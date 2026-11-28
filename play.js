@@ -2735,7 +2735,7 @@ const RANKING_PROMPTS = [
     'Du plus au moins probable de devenir un pointeur.',
     'Du premier au dernier que tu mangerais si c’était de la nourriture.',
     'Du plus sain d’esprit au plus gros fou du bus.',
-    'Du plus politisé à gauche au plus politisé à droite.'
+    'Du plus politisé à gauche (LFI) au plus politisé à droite (RN).'
 ];
 const FMK_LABELS = ['Fuck', 'Marry', 'Kill'];
 const answerKey = value => normalize(value ?? '').replace(/[^\p{Letter}\p{Number}]+/gu, ' ').trim();
