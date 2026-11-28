@@ -2732,21 +2732,34 @@ const RANKING_PROMPTS = [
     { category: 'Personnages', text: 'Du premier au dernier que tu appellerais pour déménager.' },
     { category: 'Personnages', text: 'Du plus au moins drôle.' },
     { category: 'Personnages', text: 'Du plus au moins capable de devenir un danger public.' },
-    { category: 'Personnages', text: 'Du meilleur au pire YouTuber si la carte en était un.' },
+    { category: 'Personnages', text: 'Du meilleur au pire YouTuber si le personnage en était un.' },
     { category: 'Personnages', text: 'Du plus au moins probable de devenir un pointeur.' },
     { category: 'Personnages', text: 'Du plus sain d’esprit au plus gros fou du bus.' },
+    { category: 'Personnages', text: 'Du plus au moins capable de pécho ta mère.' },
+    { category: 'Personnages', text: 'Du meilleur personnage au plus éclaté selon toi.' },
     { category: 'Personnages', text: 'Du plus politisé à gauche (LFI) au plus politisé à droite (RN).' },
+    { category: 'Personnages', text: 'Du plus au moins capable de devenir ton ou ta meilleur.e pote.' },
+    { category: 'Personnages', text: 'De premier au dernier qui lâcherait une caisse à ton enterrement.' },
+    { category: 'Personnages', text: 'Du premier au dernier qui pourrait tuer quelqu’un pour 20 balles.' },
+    { category: 'Personnages', text: 'Du premier au dernier qui pourrait devenir Président.e de la République.' },
+    { category: 'Personnages', text: 'Du plus au moins probable de casser la gueule de Jordan Bardella en pleine rue.' },
+    { category: 'Personnages', text: 'Du premier au dernier que tu mettrais en fond d’écran d’ordinateur.' },
+    { category: 'Personnages', text: 'Du premier au dernier qui pourrait faire un feat avec Squeezie.' },
+    { category: 'Personnages', text: 'Du premier au dernier qui pourrait faire son coming-out transgenre.' },
 
     // ITEMS — seules les cartes de la catégorie « Items » seront tirées.
     { category: 'Items', text: 'Du premier au dernier que tu mangerais si c’était de la nourriture.' },
-
-    // PLACEHOLDERS À COMPLÉTER — décommente et remplace le texte entre crochets.
-    // { category: 'Personnages', text: '[AJOUTER UNE CONSIGNE SUR DES PERSONNAGES]' },
-    // { category: 'Personnages', text: '[AJOUTER UNE AUTRE CONSIGNE SUR DES PERSONNAGES]' },
-    // { category: 'Personnages', text: '[AJOUTER UNE TROISIÈME CONSIGNE SUR DES PERSONNAGES]' },
-    // { category: 'Items', text: '[AJOUTER UNE CONSIGNE SUR DES ITEMS]' },
-    // { category: 'Items', text: '[AJOUTER UNE AUTRE CONSIGNE SUR DES ITEMS]' },
-    // { category: 'Items', text: '[AJOUTER UNE TROISIÈME CONSIGNE SUR DES ITEMS]' }
+    { category: 'Items', text: 'Du premier au dernier que tu mettrais dans le fion de ton pire ennemi.' },
+    { category: 'Items', text: 'Du premier au dernier que t’achèterais au marché si tu le voyais.' },
+    { category: 'Items', text: 'Du meilleur au pire item pour tuer quelqu’un en pleine rue.' },
+    { category: 'Items', text: 'Du premier au dernier objet que tu adorerais avoir chez toi.' },
+    { category: 'Items', text: 'Du premier au dernier que tu prendrais sur toi pour vivre sur une île déserte.' },
+    { category: 'Items', text: 'Du premier au dernier que tu voudrais retrouver dans ton cercueil à ta mort.' },
+    { category: 'Items', text: 'Du plus au moins glauque que tu pourrais léguer à ton ex.' },
+    { category: 'Items', text: 'Du plus au moins déplacé à trouver dans une chambre d’hôpital.' },
+    { category: 'Items', text: 'Du plus au moins étrange à trouver dans une boîte échangiste.' },
+    { category: 'Items', text: 'Du plus au moins génial à recevoir sous le sapin à Noël.' },
+    { category: 'Items', text: 'Du premier au dernier dont tu pourrais te servir comme une arme.' },
 ];
 const FMK_LABELS = ['Fuck', 'Marry', 'Kill'];
 const answerKey = value => normalize(value ?? '').replace(/[^\p{Letter}\p{Number}]+/gu, ' ').trim();
