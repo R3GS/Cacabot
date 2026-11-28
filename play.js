@@ -73,7 +73,7 @@ const GUIDES = {
     devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🕵️',
         'Le MJ est tiré parmi les volontaires. Tu peux poser une question, proposer une carte en privé ou passer sans dépenser ton quota. Après deux tours expirés, tu peux revenir avec Reprendre ma place. Une dernière minute trente s’ouvre quand les questions sont épuisées.'],
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
-        'Tout le monde reçoit les mêmes quatre cartes et la même consigne. Classe-les en privé, puis présente tes choix pendant dix secondes à ton tour. Aucun vote final : les présentations restent ouvertes à la discussion.'],
+        'Tout le monde reçoit les mêmes quatre cartes, tirées dans la catégorie liée à la consigne : Personnages ou Items. Classe-les en privé, puis présente tes choix pendant dix secondes à ton tour. Aucun vote final : les présentations restent ouvertes à la discussion.'],
     fmk: ['Fuck, Marry, Kill', 'Le jeu à la con parfait pour les cartes du TCG.', '💌',
         'Place les trois cartes Personnage, verrouille le trio puis explique chaque choix. Tu as 4 min 30. Un trio verrouillé compte même sans justification. Après les résultats, le salon vote pour la meilleure justification ou le meilleur trio.']
 };
@@ -2727,15 +2727,26 @@ const CASTING_QUESTIONS = [
     'Prouve que ta carte est la pire de tout le TCG.',
 ];
 const RANKING_PROMPTS = [
-    'Du plus au moins fiable pour garder un bébé.',
-    'Du premier au dernier que tu appellerais pour déménager.',
-    'Du plus au moins drôle.',
-    'Du plus au moins capable de devenir un danger public.',
-    'Du meilleur au pire YouTuber si la carte en était un.',
-    'Du plus au moins probable de devenir un pointeur.',
-    'Du premier au dernier que tu mangerais si c’était de la nourriture.',
-    'Du plus sain d’esprit au plus gros fou du bus.',
-    'Du plus politisé à gauche (LFI) au plus politisé à droite (RN).'
+    // PERSONNAGES — seules les cartes de la catégorie « Personnages » seront tirées.
+    { category: 'Personnages', text: 'Du plus au moins fiable pour garder un bébé.' },
+    { category: 'Personnages', text: 'Du premier au dernier que tu appellerais pour déménager.' },
+    { category: 'Personnages', text: 'Du plus au moins drôle.' },
+    { category: 'Personnages', text: 'Du plus au moins capable de devenir un danger public.' },
+    { category: 'Personnages', text: 'Du meilleur au pire YouTuber si la carte en était un.' },
+    { category: 'Personnages', text: 'Du plus au moins probable de devenir un pointeur.' },
+    { category: 'Personnages', text: 'Du plus sain d’esprit au plus gros fou du bus.' },
+    { category: 'Personnages', text: 'Du plus politisé à gauche (LFI) au plus politisé à droite (RN).' },
+
+    // ITEMS — seules les cartes de la catégorie « Items » seront tirées.
+    { category: 'Items', text: 'Du premier au dernier que tu mangerais si c’était de la nourriture.' },
+
+    // PLACEHOLDERS À COMPLÉTER — décommente et remplace le texte entre crochets.
+    // { category: 'Personnages', text: '[AJOUTER UNE CONSIGNE SUR DES PERSONNAGES]' },
+    // { category: 'Personnages', text: '[AJOUTER UNE AUTRE CONSIGNE SUR DES PERSONNAGES]' },
+    // { category: 'Personnages', text: '[AJOUTER UNE TROISIÈME CONSIGNE SUR DES PERSONNAGES]' },
+    // { category: 'Items', text: '[AJOUTER UNE CONSIGNE SUR DES ITEMS]' },
+    // { category: 'Items', text: '[AJOUTER UNE AUTRE CONSIGNE SUR DES ITEMS]' },
+    // { category: 'Items', text: '[AJOUTER UNE TROISIÈME CONSIGNE SUR DES ITEMS]' }
 ];
 const FMK_LABELS = ['Fuck', 'Marry', 'Kill'];
 const answerKey = value => normalize(value ?? '').replace(/[^\p{Letter}\p{Number}]+/gu, ' ').trim();
@@ -3906,8 +3917,14 @@ async function rankingSetup(session, custom) {
     const state = session.state;
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
-    state.prompt = shuffled(RANKING_PROMPTS)[0];
-    if (!custom) return startSocialChoices(session, 'classement', 'common');
+    if (!custom) {
+        const selectedPrompt = shuffled(RANKING_PROMPTS)[0];
+        state.prompt = selectedPrompt.text;
+        state.rankingCategory = selectedPrompt.category;
+        return startSocialChoices(session, 'classement', 'common');
+    }
+    state.rankingCategory = null;
+    state.prompt = '';
     state.writer = shuffled(session.players.keys())[0];
     gameStep(session, 'rankWrite');
     session.deadline = Date.now() + WRITE_MS;
@@ -3917,7 +3934,31 @@ async function rankingSetup(session, custom) {
         [row(gameButton(session, 'rankWrite', 'Écrire la consigne', ButtonStyle.Primary, '', '✍️'))],
         null, [state.writer]
     );
-    phaseTimer(session, WRITE_MS, () => startSocialChoices(session, 'classement', 'common'));
+    phaseTimer(session, WRITE_MS, () => {
+        const selectedPrompt = shuffled(RANKING_PROMPTS)[0];
+        state.prompt = selectedPrompt.text;
+        state.rankingCategory = selectedPrompt.category;
+        startSocialChoices(session, 'classement', 'common');
+    });
+}
+
+async function chooseRankingCategory(session) {
+    gameStep(session, 'rankCategory');
+    session.deadline = Date.now() + WRITE_MS;
+    await gameBoard(
+        session,
+        '**Consigne proposée :** ' + escapeText(session.state.prompt) + '\n\n' +
+            'Choisis le type de cartes qui correspond à ta consigne. Le tirage sera commun à tout le monde.',
+        [row(
+            gameButton(session, 'rankCharacters', 'Personnages', ButtonStyle.Primary, '', '🧑'),
+            gameButton(session, 'rankItems', 'Items', ButtonStyle.Secondary, '', '🎒')
+        )],
+        null, [session.host], gameTitle(session)
+    );
+    phaseTimer(session, WRITE_MS, () => {
+        session.state.rankingCategory = 'Personnages';
+        startSocialChoices(session, 'classement', 'common');
+    });
 }
 
 function isSlotReady(state, slot) {
@@ -3953,7 +3994,7 @@ async function renderSocialBoard(session, attachment = undefined) {
         const page = embed('📋 Classement impossible · Tirage commun', gameColor(session.game))
             .setAuthor({ name: 'RegaDex Arcade · Choix des cartes' })
             .setDescription('**Consigne**\n' + escapeText(state.prompt) + '\n\n' +
-                '**Les mêmes quatre cartes pour tout le monde.** Fais ton classement en privé, puis verrouille-le.\n' +
+                '**Tirage : ' + escapeText(state.rankingCategory || 'Personnages') + '.** Les mêmes quatre cartes pour tout le monde. Fais ton classement en privé, puis verrouille-le.\n' +
                 'Les choix des autres restent cachés jusqu’au tour de présentation.\n\n' + SEP + '\n' +
                 '📊 **Avancée · ' + readyCount + '/' + state.members.length + ' verrouillé(s)**\n' +
                 progressBar(readyCount, state.members.length) + '\n' + people + '\n\n' +
@@ -3991,7 +4032,7 @@ async function startSocialChoices(session, kind, mode = 'common') {
     }
     state.statusMessage = null;
     const size = kind === 'fmk' ? 3 : 4;
-    const category = kind === 'fmk' ? 'Personnages' : null;
+    const category = kind === 'fmk' ? 'Personnages' : kind === 'classement' ? state.rankingCategory : null;
     state.members = [...session.players.keys()];
     const common = sampleCards(size, new Set(), true, category);
     if (common.length < size) return finishGame(session, 'Le catalogue ne contient pas assez de cartes différentes pour ce jeu.');
@@ -4003,7 +4044,7 @@ async function startSocialChoices(session, kind, mode = 'common') {
     const ms = kind === 'fmk' ? 270_000 : 150_000;
     state.choiceDeadline = Date.now() + ms;
     const art = state.common
-        ? await drawVoteCards(common, { header: kind === 'fmk' ? 'FUCK • MARRY • KILL' : 'LES MÊMES CARTES POUR TOUT LE GROUPE', cardW: kind === 'fmk' ? 212 : 190, accent: kind === 'fmk' ? '#e91e63' : '#1abc9c' })
+        ? await drawVoteCards(common, { header: kind === 'fmk' ? 'FUCK • MARRY • KILL' : 'TIRAGE COMMUN · ' + (state.rankingCategory || 'PERSONNAGES').toUpperCase(), cardW: kind === 'fmk' ? 212 : 190, accent: kind === 'fmk' ? '#e91e63' : '#1abc9c' })
             .catch(error => { console.warn('[PLAY] Cartes du tirage :', error); return null; })
         : null;
     await renderSocialBoard(session, art ? new AttachmentBuilder(art, { name: kind === 'classement' ? 'tirage-commun.png' : 'tirage.png' }) : null);
@@ -4089,6 +4130,12 @@ async function socialAction(interaction, session, op) {
         state.prompt = prompt;
         touchInteraction(session, interaction);
         await privateResponse(interaction, '✍️ La consigne est enregistrée.');
+        return chooseRankingCategory(session);
+    }
+    if (['rankCharacters', 'rankItems'].includes(op) && state.step === 'rankCategory' && user === session.host) {
+        touchInteraction(session, interaction);
+        await interaction.deferUpdate();
+        state.rankingCategory = op === 'rankCharacters' ? 'Personnages' : 'Items';
         return startSocialChoices(session, 'classement', 'common');
     }
     if (['presentDone', 'presentPass'].includes(op) && state.step === 'presenting' &&
@@ -4715,7 +4762,12 @@ async function runTestBot(session, id) {
             });
             break;
         case 'rankWrite':
-            if (state.writer === id) return socialAction(mockInteraction(session, id, [], { text: shuffled(RANKING_PROMPTS)[0] }), session, 'rankPrompt');
+            if (state.writer === id) {
+                const selectedPrompt = shuffled(RANKING_PROMPTS)[0];
+                state.prompt = selectedPrompt.text;
+                state.rankingCategory = selectedPrompt.category;
+                return startSocialChoices(session, 'classement', 'common');
+            }
             break;
         case 'socialChoices': {
             const slot = state.slots.get(id);
