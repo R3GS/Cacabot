@@ -73,7 +73,7 @@ const GUIDES = {
     devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🕵️',
         'Le MJ est tiré parmi les volontaires. Tu peux poser une question, proposer une carte en privé ou passer sans dépenser ton quota. Après deux tours expirés, tu peux revenir avec Reprendre ma place. Une dernière minute trente s’ouvre quand les questions sont épuisées.'],
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
-        'Les inscrits votent pour un tirage commun ou individuel. Tout le monde reçoit la même consigne. Verrouille ta liste en privé, puis présente-la à ton tour. Le salon vote pour le classement le mieux défendu ou le plus drôle.'],
+        'Tout le monde reçoit les mêmes quatre cartes et la même consigne. Classe-les en privé, puis présente tes choix pendant dix secondes à ton tour. Aucun vote final : les présentations restent ouvertes à la discussion.'],
     fmk: ['Fuck, Marry, Kill', 'Le jeu à la con parfait pour les cartes du TCG.', '💌',
         'Place les trois cartes Personnage, verrouille le trio puis explique chaque choix. Tu as 4 min 30. Un trio verrouillé compte même sans justification. Après les résultats, le salon vote pour la meilleure justification ou le meilleur trio.']
 };
@@ -2931,10 +2931,17 @@ async function rewardMinigameWinners(session, userIds) {
     }
 }
 
-async function finishGame(session, text, attachment = null, components = []) {
+async function finishGame(session, text, attachment = null, components = [], reuseBoard = false, extraAttachment = null) {
     gameStep(session, 'finished');
-    if (session.board) await editPlayMessage(session, session.board, { components: [] });
-    await gameBoard(session, text, components, attachment);
+    if (reuseBoard && session.board && text instanceof EmbedBuilder) {
+        const payload = { embeds: [text], components, files: [attachment, extraAttachment].filter(Boolean), attachments: [], allowedMentions: { parse: [] } };
+        const updated = await editPlayMessage(session, session.board, payload);
+        if (updated) session.board = updated;
+        else session.board = await session.channel.send(silent(payload));
+    } else {
+        if (session.board) await editPlayMessage(session, session.board, { components: [] });
+        await gameBoard(session, text, components, attachment);
+    }
     if (session.sunday) {
         if (session.scheduled && Number(localParisParts().hour) >= SUNDAY_CUTOFF_HOUR) {
             await closeSession(session, 'La session est terminée. Le rendez-vous du dimanche se termine à 18 h.');
@@ -3900,7 +3907,7 @@ async function rankingSetup(session, custom) {
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
     state.prompt = shuffled(RANKING_PROMPTS)[0];
-    if (!custom) return rankingModeVote(session);
+    if (!custom) return startSocialChoices(session, 'classement', 'common');
     state.writer = shuffled(session.players.keys())[0];
     gameStep(session, 'rankWrite');
     session.deadline = Date.now() + WRITE_MS;
@@ -3910,22 +3917,7 @@ async function rankingSetup(session, custom) {
         [row(gameButton(session, 'rankWrite', 'Écrire la consigne', ButtonStyle.Primary, '', '✍️'))],
         null, [state.writer]
     );
-    phaseTimer(session, WRITE_MS, () => rankingModeVote(session));
-}
-
-async function rankingModeVote(session) {
-    const voters = new Set(session.players.keys());
-    if (session.test) for (const bid of session.bots.keys()) voters.delete(bid);
-    await openBallot(session, {
-        title: '📋 Tirage des cartes pour le classement',
-        description: '**Consigne :** ' + escapeText(session.state.prompt),
-        voters,
-        options: [
-            { value: 'common', label: 'Les mêmes cartes pour tout le monde', emoji: '🤝' },
-            { value: 'random', label: 'Un tirage différent par personne', emoji: '🎲' }
-        ],
-        choose: leaders => startSocialChoices(session, 'classement', leaders.length ? shuffled(leaders)[0] : 'common')
-    });
+    phaseTimer(session, WRITE_MS, () => startSocialChoices(session, 'classement', 'common'));
 }
 
 function isSlotReady(state, slot) {
@@ -3951,18 +3943,39 @@ function socialStatusPayload(session) {
 
 async function renderSocialBoard(session, attachment = undefined) {
     const state = session.state;
+    if (state.kind === 'classement') {
+        const readyCount = [...state.slots.values()].filter(slot => isSlotReady(state, slot)).length;
+        const people = state.members.map(id => {
+            const slot = state.slots.get(id);
+            const stateLabel = slot?.locked ? '✅ Choix verrouillés' : slot?.order?.length ? '🟡 En cours (' + slot.order.length + '/4)' : '⏳ Pas encore commencé';
+            return playerRef(session, id) + ' · ' + stateLabel;
+        }).join('\n');
+        const page = embed('📋 Classement impossible · Tirage commun', gameColor(session.game))
+            .setAuthor({ name: 'RegaDex Arcade · Choix des cartes' })
+            .setDescription('**Consigne**\n' + escapeText(state.prompt) + '\n\n' +
+                '**Les mêmes quatre cartes pour tout le monde.** Fais ton classement en privé, puis verrouille-le.\n' +
+                'Les choix des autres restent cachés jusqu’au tour de présentation.\n\n' + SEP + '\n' +
+                '📊 **Avancée · ' + readyCount + '/' + state.members.length + ' verrouillé(s)**\n' +
+                progressBar(readyCount, state.members.length) + '\n' + people + '\n\n' +
+                '⏱️ Fin des choix ' + expiry(state.choiceDeadline))
+            .setFooter({ text: 'Clique sur « Faire mon classement » pour choisir l’ordre en privé.' });
+        const existingImage = session.board?.attachments?.first();
+        if (attachment || existingImage) page.setImage('attachment://tirage-commun.png');
+        const payload = { embeds: [page], components: [row(gameButton(session, 'socialPanel', 'Faire mon classement', ButtonStyle.Primary, '', '📋'))], allowedMentions: { parse: [] } };
+        if (attachment) payload.files = [attachment];
+        else if (session.board?.attachments?.size) payload.attachments = [...session.board.attachments.values()].map(file => ({ id: file.id, filename: file.name }));
+        if (session.board) {
+            const updated = await editPlayMessage(session, session.board, payload);
+            if (updated) session.board = updated;
+            else session.board = await session.channel.send(silent(payload));
+        } else session.board = await session.channel.send(silent(payload));
+        state.statusMessage = session.board;
+        return;
+    }
     if (attachment !== undefined || !session.board) {
-        const intro = state.kind === 'fmk'
-            ? 'Répartis secrètement ces 3 cartes Personnage entre **💖 Fuck**, **💍 Marry** et **💀 Kill**.'
-            : '**Consigne :** ' + escapeText(state.prompt) + '\n*Mode : ' + (state.common ? 'Tirage commun' : 'Tirage individuel') + '*';
-        await gameBoard(
-            session,
-            intro + '\n' + SEP + '\nClique sur le bouton ci-dessous pour faire tes choix en privé.',
-            [row(gameButton(session, 'socialPanel', state.kind === 'fmk' ? 'Faire mes choix' : 'Faire mon classement', ButtonStyle.Primary, '', state.kind === 'fmk' ? '💌' : '📋'))],
-            attachment,
-            [],
-            gameTitle(session)
-        );
+        const intro = 'Répartis secrètement ces 3 cartes Personnage entre **💖 Fuck**, **💍 Marry** et **💀 Kill**.';
+        await gameBoard(session, intro + '\n' + SEP + '\nClique sur le bouton ci-dessous pour faire tes choix en privé.',
+            [row(gameButton(session, 'socialPanel', 'Faire mes choix', ButtonStyle.Primary, '', '💌'))], attachment, [], gameTitle(session));
     }
     const statusPayload = socialStatusPayload(session);
     state.statusMessage = await session.channel.send(silent(statusPayload));
@@ -3971,7 +3984,7 @@ async function renderSocialBoard(session, attachment = undefined) {
 async function startSocialChoices(session, kind, mode = 'common') {
     const state = session.state;
     state.kind = kind;
-    state.common = mode === 'common';
+    state.common = kind === 'classement' || mode === 'common';
     if (session.board) {
         await editPlayMessage(session, session.board, { components: [] }).catch(() => {});
         session.board = null;
@@ -3990,10 +4003,10 @@ async function startSocialChoices(session, kind, mode = 'common') {
     const ms = kind === 'fmk' ? 270_000 : 150_000;
     state.choiceDeadline = Date.now() + ms;
     const art = state.common
-        ? await drawVoteCards(common, { header: kind === 'fmk' ? 'FUCK • MARRY • KILL' : 'TIRAGE COMMUN' })
+        ? await drawVoteCards(common, { header: kind === 'fmk' ? 'FUCK • MARRY • KILL' : 'LES MÊMES CARTES POUR TOUT LE GROUPE', cardW: kind === 'fmk' ? 212 : 190, accent: kind === 'fmk' ? '#e91e63' : '#1abc9c' })
             .catch(error => { console.warn('[PLAY] Cartes du tirage :', error); return null; })
         : null;
-    await renderSocialBoard(session, art ? new AttachmentBuilder(art, { name: 'tirage.png' }) : null);
+    await renderSocialBoard(session, art ? new AttachmentBuilder(art, { name: kind === 'classement' ? 'tirage-commun.png' : 'tirage.png' }) : null);
     phaseTimer(session, Math.max(1, state.choiceDeadline - Date.now()), () => finishSocialChoices(session));
 }
 
@@ -4076,7 +4089,7 @@ async function socialAction(interaction, session, op) {
         state.prompt = prompt;
         touchInteraction(session, interaction);
         await privateResponse(interaction, '✍️ La consigne est enregistrée.');
-        return rankingModeVote(session);
+        return startSocialChoices(session, 'classement', 'common');
     }
     if (['presentDone', 'presentPass'].includes(op) && state.step === 'presenting' &&
         [state.presenter, session.host].includes(user)) {
@@ -4320,19 +4333,19 @@ async function finishSocialChoices(session) {
     const state = session.state;
     gameStep(session, 'socialReveal');
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
-    await session.channel.send(silent({ embeds: [embed('📋 Sélection terminée', gameColor(session.game))
-        .setDescription('Passage à la présentation des choix.')] })).catch(() => {});
-    session.board = null;
-    state.statusMessage = null;
     if (state.kind === 'fmk') await publishFmk(session, state);
     state.presenters = state.members.filter(id => state.slots.get(id).locked);
     if (!state.presenters.length) return finishGame(session, 'Personne n’a verrouillé ses choix à temps.');
     state.presentIndex = 0;
+    if (state.kind === 'classement') return presentRankingNext(session);
+    session.board = null;
+    state.statusMessage = null;
     await presentNext(session);
 }
 
 async function presentNext(session) {
     const state = session.state;
+    if (state.kind === 'classement') return presentRankingNext(session);
     const presenter = state.presenters[state.presentIndex++];
     if (!presenter) return socialFinalVote(session);
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
@@ -4393,6 +4406,80 @@ async function presentNext(session) {
         [presenter]
     );
     phaseTimer(session, ms, () => presentNext(session));
+}
+
+async function presentRankingNext(session) {
+    const state = session.state;
+    const presenter = state.presenters[state.presentIndex++];
+    if (!presenter) return finishRankingPresentation(session);
+    state.presenter = presenter;
+    const slot = state.slots.get(presenter);
+    gameStep(session, 'presenting');
+    session.deadline = Date.now() + RATE_MS;
+    const ordered = slot.order.map(id => slot.cards.find(card => card.id === id)).filter(Boolean);
+    const art = await drawVoteCards(ordered, {
+        header: 'CLASSEMENT DE ' + (session.people.get(presenter)?.name || 'PARTICIPANT').toUpperCase(),
+        cardW: 220,
+        numbered: true,
+        accent: '#1abc9c'
+    }).catch(error => { console.warn('[PLAY] Canvas de présentation classement :', error); return null; });
+    const page = embed('📋 Classement impossible · Présentation ' + state.presentIndex + '/' + state.presenters.length, gameColor(session.game))
+        .setAuthor({ name: 'RegaDex Arcade · À vous la parole' })
+        .setDescription('🎙️ **' + escapeText(session.people.get(presenter)?.name || 'Participant·e') + '**\n\n' +
+            socialLines(state, slot) + '\n\n' + SEP + '\n' +
+            'La présentation reste ouverte à la discussion pendant **10 secondes**. Prochaine personne juste après.')
+        .setFooter({ text: 'Présentation ' + state.presentIndex + ' sur ' + state.presenters.length + ' · sans vote' });
+    if (art) page.setImage('attachment://presentation.png');
+    const payload = {
+        embeds: [page],
+        files: art ? [new AttachmentBuilder(art, { name: 'presentation.png' })] : [],
+        attachments: [],
+        components: [],
+        allowedMentions: { parse: [] }
+    };
+    if (session.board) {
+        const updated = await editPlayMessage(session, session.board, payload);
+        if (updated) session.board = updated;
+        else session.board = await session.channel.send(silent(payload));
+    } else session.board = await session.channel.send(silent(payload));
+    state.statusMessage = null;
+    phaseTimer(session, RATE_MS, () => presentRankingNext(session));
+}
+
+async function finishRankingPresentation(session) {
+    const state = session.state;
+    const cards = state.members.length ? [...state.slots.values()][0].cards : [];
+    const art = await drawVoteCards(cards, {
+        header: 'LE CLASSEMENT IMPOSSIBLE · RÉCAPITULATIF',
+        cardW: 185,
+        accent: '#1abc9c'
+    }).catch(error => { console.warn('[PLAY] Canvas final classement :', error); return null; });
+    const sections = state.members.map(id => {
+        const slot = state.slots.get(id);
+        const name = escapeText(session.people.get(id)?.name || 'Participant·e');
+        if (!slot?.locked) return '**' + name + '** · *N’a pas verrouillé son classement à temps.*';
+        return '**' + name + '**\n' + socialLines(state, slot);
+    });
+    let summary = '**Consigne**\n' + escapeText(state.prompt) + '\n\n' + sections.join('\n\n' + SEP + '\n\n') +
+        '\n\n' + SEP + '\nPas de vote ni de gagnant : ces classements sont là pour lancer la discussion !';
+    let fullRoster = null;
+    if (summary.length > 3800) {
+        fullRoster = sections.join('\n\n' + SEP + '\n\n');
+        summary = '**Consigne**\n' + escapeText(state.prompt) + '\n\n' +
+            'Toutes les présentations sont terminées. Le récapitulatif complet de chaque classement est joint au Canvas.\n\n' +
+            'Pas de vote ni de gagnant : ces classements sont là pour lancer la discussion !';
+    }
+    const page = embed('📋 Classement impossible · Récapitulatif final', gameColor(session.game))
+        .setAuthor({ name: 'RegaDex Arcade · Toutes les présentations sont terminées' })
+        .setDescription(summary)
+        .setFooter({ text: 'Merci à tout le monde d’avoir joué · les mêmes quatre cartes pour tous' });
+    if (art) page.setImage('attachment://recap-classement.png');
+    const attachment = art ? new AttachmentBuilder(art, { name: 'recap-classement.png' }) : null;
+    if (fullRoster) {
+        const rosterFile = new AttachmentBuilder(Buffer.from(fullRoster, 'utf8'), { name: 'classements-complets.txt' });
+        return finishGame(session, page, attachment, [], true, rosterFile);
+    }
+    return finishGame(session, page, attachment, [], true);
 }
 
 async function socialFinalVote(session) {
