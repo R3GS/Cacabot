@@ -192,19 +192,19 @@ const RARITY_ORDER = {
     'Personnalisée': 6
 };
 const RARITY_WEIGHTS = {
-    'Commune': 64.25,
-    'Rare': 22,
-    'Épique': 8,
-    'Légendaire': 5,
+    'Commune': 50,
+    'Rare': 30.96,
+    'Épique': 11.26,
+    'Légendaire': 7.03,
     'Full Art': 0.6,
     'Négative': 0.15
 };
 
 const FOCUS_RARITY_WEIGHTS = {
-    'Commune': 63.1,
-    'Rare': 22,
-    'Épique': 8,
-    'Légendaire': 5,
+    'Commune': 50,
+    'Rare': 30.24,
+    'Épique': 10.99,
+    'Légendaire': 6.87,
     'Full Art': 1.5,
     'Négative': 0.4
 };
@@ -4116,7 +4116,7 @@ async function renderMasterSetCanvas(member, u, setNumber = DEFAULT_SET_NUMBER) 
     return buffer;
 }
 
-async function renderTradeRecapCanvas(nameA, cardsA, nameB, cardsB) {
+async function renderTradeRecapCanvas(nameA, cardsA, nameB, cardsB, ptsA = 0, ptsB = 0) {
     const W = 1360;
     const H = 680;
     const canvas = createCanvas(W, H);
@@ -4162,7 +4162,29 @@ async function renderTradeRecapCanvas(nameA, cardsA, nameB, cardsB) {
     ctx.fillText('⇄', W / 2, boxY + boxH / 2);
     ctx.restore();
 
-    const drawSide = async (title, list, startX) => {
+    const drawPointsBadge = (pts, cx, cy, large = false) => {
+        const txt = `+${pts} pt${pts > 1 ? 's' : ''} RegaDex`;
+        ctx.save();
+        ctx.font = `bold ${large ? 24 : 16}px "LemonMilk", "Sans"`;
+        const tw = ctx.measureText(txt).width;
+        const pw = tw + (large ? 44 : 30);
+        const ph = large ? 54 : 34;
+        ctx.fillStyle = 'rgba(241, 196, 15, 0.16)';
+        ctx.strokeStyle = '#FFD700';
+        ctx.lineWidth = large ? 2.5 : 1.8;
+        ctx.shadowColor = 'rgba(255, 215, 0, 0.45)';
+        ctx.shadowBlur = large ? 16 : 10;
+        drawRoundRect(ctx, cx - pw / 2, cy - ph / 2, pw, ph, ph / 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FFD700';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(txt, cx, cy + 1, pw - 16);
+        ctx.restore();
+    };
+
+    const drawSide = async (title, list, pts, startX) => {
         // Rectangle gris clair avec ombre portée
         ctx.save();
         ctx.shadowColor = 'rgba(0, 0, 0, 0.52)';
@@ -4197,16 +4219,20 @@ async function renderTradeRecapCanvas(nameA, cardsA, nameB, cardsB) {
         ctx.restore();
 
         const cardsZoneTop = boxY + 68;
-        const cardsZoneBottom = boxY + boxH - 18;
+        const cardsZoneBottom = boxY + boxH - (pts > 0 && list.length > 0 ? 58 : 18);
 
         if (list.length === 0) {
-            ctx.save();
-            ctx.fillStyle = '#AAAAAA';
-            ctx.font = 'bold 20px "LemonMilk", "Sans"';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText('Aucune carte', startX + boxW / 2, (cardsZoneTop + cardsZoneBottom) / 2, boxW - 40);
-            ctx.restore();
+            if (pts > 0) {
+                drawPointsBadge(pts, startX + boxW / 2, (cardsZoneTop + cardsZoneBottom) / 2, true);
+            } else {
+                ctx.save();
+                ctx.fillStyle = '#AAAAAA';
+                ctx.font = 'bold 20px "LemonMilk", "Sans"';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('Aucune carte', startX + boxW / 2, (cardsZoneTop + cardsZoneBottom) / 2, boxW - 40);
+                ctx.restore();
+            }
             return;
         }
 
@@ -4248,10 +4274,14 @@ async function renderTradeRecapCanvas(nameA, cardsA, nameB, cardsB) {
             ctx.fillText(card.id, x + cW / 2, y + cH + 12, cW + 10);
             ctx.restore();
         }
+
+        if (pts > 0) {
+            drawPointsBadge(pts, startX + boxW / 2, boxY + boxH - 28, false);
+        }
     };
 
-    await drawSide(nameA, cardsA, 48);
-    await drawSide(nameB, cardsB, W - 48 - boxW);
+    await drawSide(nameA, cardsA, Math.max(0, Number(ptsA) || 0), 48);
+    await drawSide(nameB, cardsB, Math.max(0, Number(ptsB) || 0), W - 48 - boxW);
 
     return toJpeg(canvas, 0.90);
 }
@@ -4847,10 +4877,10 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
             title: '✨ Raretés & Cartes spéciales',
             description:
                 `### 🎲 Probabilités de tirage\n` +
-                `⚪ **Commune :** \`64,25 %\`\n` +
-                `🔵 **Rare :** \`22 %\`\n` +
-                `🟣 **Épique :** \`8 %\`\n` +
-                `🟡 **Légendaire :** \`5 %\`\n` +
+                `⚪ **Commune :** \`50 %\`\n` +
+                `🔵 **Rare :** \`30,96 %\`\n` +
+                `🟣 **Épique :** \`11,26 %\`\n` +
+                `🟡 **Légendaire :** \`7,03 %\`\n` +
                 `🌈 **Full Art :** \`0,6 %\`\n` +
                 `🕳️ **Négative :** \`0,15 %\`\n\n` +
                 `### 🌟 Cartes spéciales\n` +
@@ -4929,18 +4959,17 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `Utilise \`!trade @membre\` ou le menu contextuel Discord sur un membre.\n` +
                 `La personne invitée peut **accepter ou refuser**.\n` +
                 `Le fil d'échange peut être public ou silencieux.\n\n` +
-                `### 🃏 Proposer des cartes\n` +
-                `• Chaque participant peut proposer jusqu'à **3 cartes**.\n` +
-                `• Les dons, dernières copies et échanges de raretés différentes sont autorisés.\n` +
+                `### 🃏 Proposer des cartes & des points\n` +
+                `• Chaque participant peut proposer jusqu'à **3 cartes** et/ou des **points RegaDex**.\n` +
+                `• Les dons *(de cartes ou de points)*, dernières copies et échanges déséquilibrés sont autorisés.\n` +
                 `• Un indicateur montre les cartes manquantes pour terminer le Set.\n\n` +
                 `### 🔒 Validation\n` +
                 `• Les deux participants doivent **verrouiller leur offre**.\n` +
                 `• Toute modification déverrouille automatiquement les deux offres.\n` +
-                `• Un échange déséquilibré demande une **double confirmation**.\n\n` +
+                `• Un échange déséquilibré ou incluant des points demande une **double confirmation**.\n\n` +
                 `### ✅ Fin de l'échange\n` +
-                `• Les cartes sont transférées et un récapitulatif visuel est publié.\n` +
-                `• Chaque participant reçoit **+3 points RegaDex** dès le premier échange validé du fil.\n` +
-                `• Ce bonus est attribué **une seule fois par fil**, même si plusieurs échanges sont réalisés.\n` +
+                `• Les cartes et points sont transférés et un récapitulatif visuel est publié.\n` +
+                `• Le bonus de **+3 points RegaDex** est attribué dès le premier échange *(1× par fil ; non accordé au bénéficiaire d'un transfert de points)*.\n` +
                 `• Après chaque échange, les participants peuvent décider de continuer ou de fermer le fil.\n` +
                 `• Un fil inactif pendant **24 heures** se ferme automatiquement.`
         },
@@ -8568,26 +8597,41 @@ async function initiateTradePrompt(targetResponder, initiatorMember, targetMembe
     return replySilent(targetResponder, payload);
 }
 
-function formatOfferLines(offerIds, ownerUserId = null) {
-    if (!offerIds || offerIds.length === 0) return '*Aucune carte sélectionnée*';
-    const counts = {};
-    for (const id of offerIds) counts[id] = (counts[id] || 0) + 1;
-    const ownerU = ownerUserId ? getOrCreateTcgUser(ownerUserId) : null;
-    return Object.entries(counts).map(([id, q]) => {
-        const c = cardById.get(id);
-        const meta = c ? (RARITY_META[c.rarity] || RARITY_META['Commune']) : { emoji: '🃏' };
-        const isLast = ownerU ? ((ownerU.cards?.[id] || 0) - q <= 0) : false;
-        return `${meta.emoji} \`${id}\` **${c ? c.name : id}**${q > 1 ? ` ×${q}` : ''}${isLast ? ' *(⚠️ dernière copie)*' : ''}`;
-    }).join('\n');
+function getTradePointOffer(trade, uid) {
+    return Math.max(0, Math.floor(Number(trade?.pointOffers?.[uid]) || 0));
+}
+
+function formatOfferLines(offerIds, ownerUserId = null, pointsOffered = 0) {
+    const pts = Math.max(0, Math.floor(Number(pointsOffered) || 0));
+    const lines = [];
+    if (Array.isArray(offerIds) && offerIds.length > 0) {
+        const counts = {};
+        for (const id of offerIds) counts[id] = (counts[id] || 0) + 1;
+        const ownerU = ownerUserId ? getOrCreateTcgUser(ownerUserId) : null;
+        for (const [id, q] of Object.entries(counts)) {
+            const c = cardById.get(id);
+            const meta = c ? (RARITY_META[c.rarity] || RARITY_META['Commune']) : { emoji: '🃏' };
+            const isLast = ownerU ? ((ownerU.cards?.[id] || 0) - q <= 0) : false;
+            lines.push(`${meta.emoji} \`${id}\` **${c ? c.name : id}**${q > 1 ? ` ×${q}` : ''}${isLast ? ' *(⚠️ dernière copie)*' : ''}`);
+        }
+    }
+    if (pts > 0) {
+        lines.push(`🪙 **${pts} point${pts > 1 ? 's' : ''} RegaDex**`);
+    }
+    return lines.length > 0 ? lines.join('\n') : '*Aucune carte ni point*';
 }
 
 function buildTradeThreadPayload(trade) {
     const lockA = trade.lockedOffers[trade.initiatorId] ? '✅ Validée' : '⏳ En modification';
     const lockB = trade.lockedOffers[trade.targetId] ? '✅ Validée' : '⏳ En modification';
-    const compA = getUserCompletionStats(getOrCreateTcgUser(trade.initiatorId));
-    const compB = getUserCompletionStats(getOrCreateTcgUser(trade.targetId));
+    const uA = getOrCreateTcgUser(trade.initiatorId);
+    const uB = getOrCreateTcgUser(trade.targetId);
+    const compA = getUserCompletionStats(uA);
+    const compB = getUserCompletionStats(uB);
     const missingA = Math.max(0, compA.totalSet - compA.uniqueCount);
     const missingB = Math.max(0, compB.totalSet - compB.uniqueCount);
+    const ptsA = getTradePointOffer(trade, trade.initiatorId);
+    const ptsB = getTradePointOffer(trade, trade.targetId);
 
     const sep = '────────────────────────────────────────';
     const embed = new EmbedBuilder()
@@ -8595,19 +8639,19 @@ function buildTradeThreadPayload(trade) {
         .setTitle('🔄 Table d\'échange RegaDex')
         .setDescription(
             `### 📜 Règles de l'échange\n` +
-            `• **Cartes :** jusqu'à **3 cartes** par personne *(dons & dernières copies autorisés)*\n` +
-            `• **Liberté totale :** tous les types d'échanges sont possibles *(double confirmation si inéquitable)*\n` +
-            `• **Bonus :** **+${POINTS_PER_TRADE} pts RegaDex** crédités à chacun dès le premier échange réussi *(1× par fil ; rappel publié à la fermeture)*\n` +
+            `• **Offre :** jusqu'à **3 cartes** et/ou des **points RegaDex** *(dons purs autorisés)*\n` +
+            `• **Liberté totale :** tous les types d'échanges sont possibles *(double confirmation si inéquitable ou avec points)*\n` +
+            `• **Bonus :** **+${POINTS_PER_TRADE} pts RegaDex** dès le 1er échange *(1×/fil ; non accordé au bénéficiaire d'un transfert de points)*\n` +
             `-# ⚠️ Toute modification déverrouille automatiquement la validation des deux joueurs.\n` +
             `${sep}\n` +
             `### 📊 Repère — ${SET1_NAME}\n` +
-            `• Il manque **${missingA}/${compA.totalSet}** cartes à <@${trade.initiatorId}>\n` +
-            `• Il manque **${missingB}/${compB.totalSet}** cartes à <@${trade.targetId}>\n` +
+            `• <@${trade.initiatorId}> : il manque **${missingA}/${compA.totalSet}** cartes • Solde : **${uA.points || 0} pts**\n` +
+            `• <@${trade.targetId}> : il manque **${missingB}/${compB.totalSet}** cartes • Solde : **${uB.points || 0} pts**\n` +
             `${sep}\n` +
-            `### 🟦 Offre de <@${trade.initiatorId}> *(${lockA} • ${trade.offers[trade.initiatorId].length}/3)*\n` +
-            `${formatOfferLines(trade.offers[trade.initiatorId], trade.initiatorId)}\n\n` +
-            `### 🟪 Offre de <@${trade.targetId}> *(${lockB} • ${trade.offers[trade.targetId].length}/3)*\n` +
-            `${formatOfferLines(trade.offers[trade.targetId], trade.targetId)}`
+            `### 🟦 Offre de <@${trade.initiatorId}> *(${lockA} • ${trade.offers[trade.initiatorId].length}/3${ptsA > 0 ? ` • ${ptsA} pts` : ''})*\n` +
+            `${formatOfferLines(trade.offers[trade.initiatorId], trade.initiatorId, ptsA)}\n\n` +
+            `### 🟪 Offre de <@${trade.targetId}> *(${lockB} • ${trade.offers[trade.targetId].length}/3${ptsB > 0 ? ` • ${ptsB} pts` : ''})*\n` +
+            `${formatOfferLines(trade.offers[trade.targetId], trade.targetId, ptsB)}`
         )
         .setFooter({ text: `Échange #${(trade.tradeCount || 0) + 1} • Fermeture auto après 24h d'inactivité` });
 
@@ -8621,6 +8665,11 @@ function buildTradeThreadPayload(trade) {
             .setCustomId(`tcg:tr:rem:${trade.id}`)
             .setLabel('Retirer une carte')
             .setEmoji('➖')
+            .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+            .setCustomId(`tcg:tr:pts:${trade.id}`)
+            .setLabel('Points')
+            .setEmoji('🪙')
             .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
             .setCustomId(`tcg:tr:lock:${trade.id}`)
@@ -8886,6 +8935,8 @@ function buildTradeUnfairConfirmPayload(trade) {
     const idB = trade.targetId;
     const offerA = trade.offers[idA] || [];
     const offerB = trade.offers[idB] || [];
+    const ptsA = getTradePointOffer(trade, idA);
+    const ptsB = getTradePointOffer(trade, idB);
     const uA = getOrCreateTcgUser(idA);
     const uB = getOrCreateTcgUser(idB);
     const countMap = (arr) => {
@@ -8898,20 +8949,28 @@ function buildTradeUnfairConfirmPayload(trade) {
     const hasLastA = Object.entries(needA).some(([cid, q]) => ((uA.cards?.[cid] || 0) - q) <= 0);
     const hasLastB = Object.entries(needB).some(([cid, q]) => ((uB.cards?.[cid] || 0) - q) <= 0);
 
-    const fmtRarities = (arr) => arr.length === 0
-        ? '*Aucune carte (don)*'
-        : arr.map(id => {
-            const c = cardById.get(id);
-            const r = c?.rarity || 'Commune';
-            const m = RARITY_META[r] || RARITY_META['Commune'];
-            return `${m.emoji} ${r}`;
-        }).join(', ');
+    const fmtSummary = (arr, pts) => {
+        const parts = [];
+        if (arr.length > 0) {
+            parts.push(arr.map(id => {
+                const c = cardById.get(id);
+                const r = c?.rarity || 'Commune';
+                const m = RARITY_META[r] || RARITY_META['Commune'];
+                return `${m.emoji} ${r}`;
+            }).join(', '));
+        }
+        if (pts > 0) parts.push(`🪙 **${pts} pt${pts > 1 ? 's' : ''}**`);
+        return parts.length > 0 ? parts.join(' + ') : '*Rien (don)*';
+    };
     const vA = Boolean(trade.unfairConfirm?.votes?.[idA]);
     const vB = Boolean(trade.unfairConfirm?.votes?.[idB]);
 
     const extraWarns = [];
-    if (offerA.length === 0 || offerB.length === 0) {
-        extraWarns.push('🎁 **Don à sens unique** *(aucune carte en retour)*');
+    if ((offerA.length === 0 && ptsA === 0) || (offerB.length === 0 && ptsB === 0)) {
+        extraWarns.push('🎁 **Don à sens unique** *(aucune contrepartie en retour)*');
+    }
+    if (ptsA > 0 || ptsB > 0) {
+        extraWarns.push('🪙 **Points RegaDex engagés** *(vérifiez bien les montants)*');
     }
     if (hasLastA || hasLastB) {
         const who = [hasLastA ? `<@${idA}>` : null, hasLastB ? `<@${idB}>` : null].filter(Boolean).join(' & ');
@@ -8920,11 +8979,11 @@ function buildTradeUnfairConfirmPayload(trade) {
 
     const embed = new EmbedBuilder()
         .setColor(0xf39c12)
-        .setTitle('⚠️ Échange inéquitable — Confirmation requise')
+        .setTitle('⚠️ Confirmation d’échange requise')
         .setDescription(
-            `Cet échange ne contient pas le même nombre ou les mêmes raretés de cartes des deux côtés :\n\n` +
-            `• **<@${idA}>** (${offerA.length}) : ${fmtRarities(offerA)}\n` +
-            `• **<@${idB}>** (${offerB.length}) : ${fmtRarities(offerB)}\n` +
+            `Cet échange est asymétrique ou inclut des points RegaDex :\n\n` +
+            `• **<@${idA}>** : ${fmtSummary(offerA, ptsA)}\n` +
+            `• **<@${idB}>** : ${fmtSummary(offerB, ptsB)}\n` +
             (extraWarns.length > 0 ? `\n${extraWarns.join('\n')}\n` : '') +
             `\nConfirmez-vous quand même cet échange ? Les **deux** participant.es doivent valider :\n` +
             `• <@${idA}> : ${vA ? '✅ Confirmé' : '⏳ En attente'}\n` +
@@ -8955,13 +9014,15 @@ async function executeTradeIfBothLocked(thread, trade, client) {
     const freeMode = isTradeFreeModeActive();
     const offerA = trade.offers[idA] || [];
     const offerB = trade.offers[idB] || [];
-    if (offerA.length === 0 && offerB.length === 0) {
+    const ptsA = getTradePointOffer(trade, idA);
+    const ptsB = getTradePointOffer(trade, idB);
+    if (offerA.length === 0 && offerB.length === 0 && ptsA === 0 && ptsB === 0) {
         trade.lockedOffers[idA] = false;
         trade.lockedOffers[idB] = false;
         trade.unfairConfirm = null;
         tcgBridge.demanderSauvegarde();
         await refreshTradePanel(thread, trade);
-        await sendSilent(thread, "❌ **Échange bloqué :** au moins un·e participant.e doit proposer **1 carte**.").catch(() => {});
+        await sendSilent(thread, "❌ **Échange bloqué :** au moins un·e participant.e doit proposer **1 carte ou des points**.").catch(() => {});
         return false;
     }
 
@@ -9009,14 +9070,34 @@ async function executeTradeIfBothLocked(thread, trade, client) {
         }
     }
 
+    if ((uA.points || 0) < ptsA) {
+        trade.lockedOffers[idA] = false;
+        trade.lockedOffers[idB] = false;
+        trade.unfairConfirm = null;
+        tcgBridge.demanderSauvegarde();
+        await refreshTradePanel(thread, trade);
+        await sendSilent(thread, `❌ <@${idA}> n'a plus assez de points RegaDex (**${ptsA} pts** requis). Validation annulée.`).catch(() => {});
+        return false;
+    }
+    if ((uB.points || 0) < ptsB) {
+        trade.lockedOffers[idA] = false;
+        trade.lockedOffers[idB] = false;
+        trade.unfairConfirm = null;
+        tcgBridge.demanderSauvegarde();
+        await refreshTradePanel(thread, trade);
+        await sendSilent(thread, `❌ <@${idB}> n'a plus assez de points RegaDex (**${ptsB} pts** requis). Validation annulée.`).catch(() => {});
+        return false;
+    }
+
     const getSortedRarities = (arr) => arr
         .map(id => cardById.get(id)?.rarity || 'Commune')
         .sort((a, b) => (RARITY_ORDER[a] ?? 0) - (RARITY_ORDER[b] ?? 0));
     const raritiesA = getSortedRarities(offerA);
     const raritiesB = getSortedRarities(offerB);
     const isBalanced = offerA.length === offerB.length && raritiesA.join('|') === raritiesB.join('|');
+    const needsDoubleConfirm = !isBalanced || ptsA > 0 || ptsB > 0;
 
-    if (!freeMode && !isBalanced && !(trade.unfairConfirm?.votes?.[idA] && trade.unfairConfirm?.votes?.[idB])) {
+    if (!freeMode && needsDoubleConfirm && !(trade.unfairConfirm?.votes?.[idA] && trade.unfairConfirm?.votes?.[idB])) {
         trade.unfairConfirm = { votes: { [idA]: false, [idB]: false } };
         tcgBridge.demanderSauvegarde();
         await sendSilent(thread, buildTradeUnfairConfirmPayload(trade)).catch(() => {});
@@ -9040,6 +9121,10 @@ async function executeTradeIfBothLocked(thread, trade, client) {
         }
         uA.cards[cid] = (uA.cards[cid] || 0) + q;
     }
+    if (ptsA > 0 || ptsB > 0) {
+        uA.points = Math.max(0, (uA.points || 0) - ptsA + ptsB);
+        uB.points = Math.max(0, (uB.points || 0) - ptsB + ptsA);
+    }
 
     trade.unfairConfirm = null;
     uA.stats.tradesCompleted = (uA.stats.tradesCompleted || 0) + 1;
@@ -9047,21 +9132,36 @@ async function executeTradeIfBothLocked(thread, trade, client) {
     trade.tradeCount = (trade.tradeCount || 0) + 1;
     if (!trade.pointsRewarded) {
         trade.pointsRewarded = true;
-        uA.points = (uA.points || 0) + POINTS_PER_TRADE;
-        uB.points = (uB.points || 0) + POINTS_PER_TRADE;
+        const recipients = [];
+        if (ptsA === 0 && ptsB === 0) {
+            recipients.push(idA, idB);
+        } else if (ptsA > 0 && ptsB === 0) {
+            recipients.push(idA);
+        } else if (ptsB > 0 && ptsA === 0) {
+            recipients.push(idB);
+        }
+        for (const rid of recipients) {
+            const ru = getOrCreateTcgUser(rid);
+            ru.points = (ru.points || 0) + POINTS_PER_TRADE;
+        }
+        trade.rewardRecipients = recipients;
     }
     trade.lastActivityAt = Date.now();
 
-    // Les cartes ont été transférées.
+    // Les cartes et points ont été transférés.
     // Bloquer les interactions pendant la finalisation
     // des annonces et du récapitulatif.
     trade.finalizing = true;
 
-    // Conserver offerA et offerB pour les récapitulatifs,
+    // Conserver offerA, offerB, ptsA et ptsB pour les récapitulatifs,
     // mais vider les offres actives immédiatement.
     trade.offers = {
         [idA]: [],
         [idB]: []
+    };
+    trade.pointOffers = {
+        [idA]: 0,
+        [idB]: 0
     };
 
     trade.lockedOffers = {
@@ -9177,19 +9277,26 @@ async function executeTradeIfBothLocked(thread, trade, client) {
         }
     }
 
-    const recapBuffer = await renderTradeRecapCanvas(nameA, offerA, nameB, offerB);
+    const recapBuffer = await renderTradeRecapCanvas(nameA, offerA, nameB, offerB, ptsA, ptsB);
     const dateStr = new Date().toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }) + ' à ' +
         new Date().toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris' });
+
+    const recList = Array.isArray(trade.rewardRecipients) ? trade.rewardRecipients : [idA, idB];
+    const bonusTradeLine = trade.tradeCount === 1
+        ? (recList.length === 2
+            ? `\n\n🪙 **Bonus de trade :** chacun a reçu **+${POINTS_PER_TRADE} points RegaDex**.`
+            : recList.length === 1
+                ? `\n\n🪙 **Bonus de trade :** <@${recList[0]}> a reçu **+${POINTS_PER_TRADE} points RegaDex** *(non accordé au bénéficiaire d'un transfert de points)*.`
+                : `\n\n🪙 **Bonus de trade :** aucun point bonus accordé *(les deux offres contenaient des points)*.`)
+        : '';
 
     const recapEmbed = new EmbedBuilder()
         .setColor(0x2ecc71)
         .setTitle(`✅ Échange #${trade.tradeCount} validé !`)
         .setDescription(
-            `**${nameA}** (<@${idA}>) a donné :\n${formatOfferLines(offerA)}\n\n` +
-            `**${nameB}** (<@${idB}>) a donné :\n${formatOfferLines(offerB)}` +
-            (trade.tradeCount === 1
-                ? `\n\n🪙 **Bonus de trade :** chacun a reçu **+${POINTS_PER_TRADE} points RegaDex**.`
-                : '') +
+            `**${nameA}** (<@${idA}>) a donné :\n${formatOfferLines(offerA, null, ptsA)}\n\n` +
+            `**${nameB}** (<@${idB}>) a donné :\n${formatOfferLines(offerB, null, ptsB)}` +
+            bonusTradeLine +
             (tradeMilestones.length > 0 ? `\n\n🏆 **Palier(s) de complétion atteint(s) :**\n${tradeMilestones.map(l => `• ${l}`).join('\n')}` : '')
         )
         .setImage('attachment://trade_recap.jpg')
@@ -9210,8 +9317,8 @@ async function executeTradeIfBothLocked(thread, trade, client) {
                 `📅 **Date :** ${dateStr}\n` +
                 `👥 **Échangeur·euses :** **${nameA}** (<@${idA}>) ⇄ **${nameB}** (<@${idB}>)\n` +
                 `🧵 **Thread :** <#${thread.id}>\n\n` +
-                `**${nameA} → ${nameB} :**\n${formatOfferLines(offerA)}\n\n` +
-                `**${nameB} → ${nameA} :**\n${formatOfferLines(offerB)}`
+                `**${nameA} → ${nameB} :**\n${formatOfferLines(offerA, null, ptsA)}\n\n` +
+                `**${nameB} → ${nameA} :**\n${formatOfferLines(offerB, null, ptsB)}`
             )
             .setImage('attachment://trade_recap_log.jpg')
             .setTimestamp();
@@ -9336,16 +9443,27 @@ async function sendTradeRewardBeforeClose(thread, trade) {
     annoncesPointsEchangeEnCours.add(thread.id);
 
     try {
-        const uA = getOrCreateTcgUser(trade.initiatorId);
-        const uB = getOrCreateTcgUser(trade.targetId);
+        const recipients = Array.isArray(trade.rewardRecipients)
+            ? trade.rewardRecipients
+            : [trade.initiatorId, trade.targetId];
+
+        if (recipients.length === 0) {
+            trade.rewardAnnounced = true;
+            tcgBridge.demanderSauvegarde();
+            return true;
+        }
+
+        const lignes = recipients.map(rid => {
+            const ru = getOrCreateTcgUser(rid);
+            return `• <@${rid}> : **+${POINTS_PER_TRADE} pts** *(Nouveau solde : **${ru.points} pts**)*`;
+        });
 
         const embed = new EmbedBuilder()
             .setColor(0xf1c40f)
             .setTitle('🪙 Rappel du bonus RegaDex')
             .setDescription(
-                `Les **+${POINTS_PER_TRADE} points RegaDex** ont déjà été crédités à chacun lors du premier échange réussi de ce fil *(bonus unique par fil)* :\n\n` +
-                `• <@${trade.initiatorId}> : **+${POINTS_PER_TRADE} pts** *(Nouveau solde : **${uA.points} pts**)*\n` +
-                `• <@${trade.targetId}> : **+${POINTS_PER_TRADE} pts** *(Nouveau solde : **${uB.points} pts**)*`
+                `Le bonus de **+${POINTS_PER_TRADE} points RegaDex** a déjà été crédité lors du premier échange réussi de ce fil *(bonus unique par fil)* :\n\n` +
+                lignes.join('\n')
             );
 
         await sendSilent(thread, { embeds: [embed] });
@@ -14596,6 +14714,7 @@ async function handleTcgInteraction(interaction) {
                 isPublic: conf.isPublic,
                 canEveryoneTalk: conf.isPublic ? conf.canEveryoneTalk : false,
                 offers: { [conf.initiatorId]: [], [conf.targetId]: [] },
+                pointOffers: { [conf.initiatorId]: 0, [conf.targetId]: 0 },
                 lockedOffers: { [conf.initiatorId]: false, [conf.targetId]: false },
                 postTradeVotes: { [conf.initiatorId]: null, [conf.targetId]: null },
                 tradeCount: 0,
@@ -14748,7 +14867,7 @@ async function handleTcgInteraction(interaction) {
                 const transferred = await executeTradeIfBothLocked(thread, trade, client);
                 await interaction.editReply({
                     content: transferred
-                        ? '✅ **Double confirmation validée !** Les cartes ont été transférées.'
+                        ? '✅ **Double confirmation validée !** L’échange a été exécuté.'
                         : '⚠️ La validation n’a pas abouti. Consultez le panneau du trade dans le fil.',
                     embeds: [],
                     components: []
@@ -15001,6 +15120,56 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
 
+        if (sub === 'pts' && interaction.isButton()) {
+            const u = getOrCreateTcgUser(uid);
+            const curPts = getTradePointOffer(trade, uid);
+            const modal = new ModalBuilder()
+                .setCustomId(`tcg:tr:ptsmodal:${threadId}`)
+                .setTitle('🪙 Proposer des points RegaDex');
+            const input = new TextInputBuilder()
+                .setCustomId('points_amount')
+                .setLabel(`Montant (0 pour retirer • Solde : ${u.points || 0} pts)`)
+                .setStyle(TextInputStyle.Short)
+                .setPlaceholder('Ex : 15')
+                .setRequired(true);
+            if (curPts > 0) input.setValue(String(curPts));
+            modal.addComponents(new ActionRowBuilder().addComponents(input));
+            await interaction.showModal(modal);
+            return true;
+        }
+
+        if (sub === 'ptsmodal' && interaction.isModalSubmit()) {
+            const rawVal = interaction.fields.getTextInputValue('points_amount').trim();
+            if (!/^\d+$/.test(rawVal)) {
+                await interaction.reply({ content: '❌ Entre un nombre entier positif valide (ou `0` pour retirer).', flags: 64 });
+                return true;
+            }
+            const amount = parseInt(rawVal, 10);
+            const u = getOrCreateTcgUser(uid);
+            if (amount > (u.points || 0)) {
+                await interaction.reply({
+                    content: `❌ Solde insuffisant ! Tu possèdes actuellement **${u.points || 0} pts RegaDex**.`,
+                    flags: 64
+                });
+                return true;
+            }
+            trade.pointOffers = trade.pointOffers || { [trade.initiatorId]: 0, [trade.targetId]: 0 };
+            trade.pointOffers[uid] = amount;
+            trade.lockedOffers[trade.initiatorId] = false;
+            trade.lockedOffers[trade.targetId] = false;
+            trade.unfairConfirm = null;
+            tcgBridge.demanderSauvegarde();
+
+            await interaction.reply({
+                content: amount === 0
+                    ? '🪙 Points retirés de ton offre.'
+                    : `🪙 **${amount} point${amount > 1 ? 's' : ''} RegaDex** proposé${amount > 1 ? 's' : ''} dans ton offre !`,
+                flags: 64
+            });
+            await refreshTradePanel(thread, trade);
+            return true;
+        }
+
         if (sub === 'search' && interaction.isButton()) {
             const modal = new ModalBuilder()
                 .setCustomId(`tcg:tr:modal:${threadId}`)
@@ -15208,6 +15377,11 @@ async function handleTcgInteraction(interaction) {
                 trade.offers = {
                     [trade.initiatorId]: [],
                     [trade.targetId]: []
+                };
+
+                trade.pointOffers = {
+                    [trade.initiatorId]: 0,
+                    [trade.targetId]: 0
                 };
 
                 trade.lockedOffers = {

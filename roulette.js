@@ -822,6 +822,10 @@ const rouletteVoteRedirectCharges = new Map();
 const rouletteVoteVotants = new Map();
 const rouletteVotesPublics = new Map();
 const rouletteVoteTimers = new Map();
+const rouletteMalusDifferesEnCours = new Map(); // userId -> { userId, outcomeId, titre, dureeMs, isBan, expiresAt, timer, channel, msg, runFn }
+const rouletteEpingleCollectors = new Map(); // `${channelId}:${userId}` -> { collector }
+const rouletteEpingleWebhookSync = new Map(); // messageId -> { resolve }
+const ROULETTE_MALUS_DIFFERE_MS = 30 * 1000;
 const rouletteRedirectBonusCharges = new Map();
 const rouletteRedirectBonusChoixCible = new Map();
 const roulettePartageBonusChoixCible = new Map();
@@ -1959,9 +1963,103 @@ function annulerTiragesAGogo(userId) {
     rouletteCoupTripleCharges.delete(userId);
 }
 
-function malusDiffere(message, nom, titre, futur, passe, action) {
-    message.differe = { action, texteFinal: `💀 **${nom}** ${passe}.` };
-    return `⚠️ **${nom}**, tu es tombé.e sur le malus **${titre}** : tu seras ${futur}.\nProfite de tes **10 dernières secondes** !`;
+function malusDiffere(message, nom, titre, futur, passe, action, meta = {}) {
+    message.differe = {
+        action,
+        texteFinal: `💀 **${nom}** ${passe}.`,
+        outcomeId: meta.outcomeId || null,
+        titre,
+        dureeMs: meta.dureeMs || 0,
+        isBan: Boolean(meta.isBan),
+        userId: message.member?.id || null
+    };
+    const nbPoison = rouletteInventaire.get(message.member?.id)?.echangeurPoison || 0;
+    const notePoison = nbPoison > 0
+        ? `\n-# 🧪 *Tu possèdes un **Échangeur de poison** : utilise \`!rlt claim\` dans les 30s pour le transférer !*`
+        : '';
+    return `⚠️ **${nom}**, tu es tombé.e sur le malus **${titre}** : tu seras ${futur}.\nProfite de tes **30 dernières secondes** !${notePoison}`;
+}
+
+function reprogrammerMalusDiffere30s(userId) {
+    const entry = rouletteMalusDifferesEnCours.get(userId);
+    if (!entry || typeof entry.runFn !== 'function') return false;
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.expiresAt = Date.now() + ROULETTE_MALUS_DIFFERE_MS;
+    entry.timer = setTimeout(entry.runFn, ROULETTE_MALUS_DIFFERE_MS);
+    entry.timer.unref?.();
+    return true;
+}
+
+function planifierMalusDiffere(msg, differeObj, onAfterExecute = null, fallbackChannel = null) {
+    if (!differeObj || typeof differeObj.action !== 'function') return;
+    const userId = differeObj.userId;
+    if (userId && rouletteMalusDifferesEnCours.has(userId)) {
+        const ancien = rouletteMalusDifferesEnCours.get(userId);
+        if (ancien?.timer) clearTimeout(ancien.timer);
+        rouletteMalusDifferesEnCours.delete(userId);
+    }
+    const entry = {
+        userId: userId || null,
+        outcomeId: differeObj.outcomeId || null,
+        titre: differeObj.titre || 'Malus différé',
+        dureeMs: differeObj.dureeMs || 0,
+        isBan: Boolean(differeObj.isBan),
+        expiresAt: Date.now() + ROULETTE_MALUS_DIFFERE_MS,
+        timer: null,
+        msg: msg || null,
+        channel: msg?.channel || fallbackChannel || null,
+        runFn: null
+    };
+    entry.runFn = async () => {
+        if (userId && rouletteMalusDifferesEnCours.get(userId) !== entry) return;
+        if (userId) rouletteMalusDifferesEnCours.delete(userId);
+        try {
+            await differeObj.action();
+            if (typeof onAfterExecute === 'function') {
+                await onAfterExecute(entry);
+            } else if (entry.channel) {
+                await entry.channel.send({
+                    content: differeObj.texteFinal,
+                    flags: [MessageFlags.SuppressNotifications]
+                }).catch(() => {});
+            }
+        } catch (err) {
+            console.warn('[ROULETTE] Résultat différé échoué :', err);
+        }
+    };
+    if (userId) rouletteMalusDifferesEnCours.set(userId, entry);
+    entry.timer = setTimeout(entry.runFn, ROULETTE_MALUS_DIFFERE_MS);
+    entry.timer.unref?.();
+}
+
+function planifierMalusDiffereTransfert(cibleMember, outcomeId, titre, dureeMs, isBan, channel) {
+    const labelDuree = outcomeId === 'malus-exclu-heure' ? '1 heure'
+        : outcomeId === 'malus-exclu-jour' ? '1 jour'
+        : outcomeId === 'malus-exclu-semaine' ? '1 semaine'
+        : '';
+    const texteFinal = isBan
+        ? `💀 **${cibleMember.displayName}** a été banni.e du serveur.`
+        : `💀 **${cibleMember.displayName}** a été exclu.e pendant **${labelDuree}**.`;
+
+    planifierMalusDiffere(null, {
+        userId: cibleMember.id,
+        outcomeId,
+        titre,
+        dureeMs,
+        isBan,
+        texteFinal,
+        action: async () => {
+            if (isBan) {
+                await cibleMember.ban({ reason: 'Roulette (Échangeur de poison)' }).catch(err => console.error('[ROULETTE] Bannissement transféré échoué :', err));
+            } else {
+                const ok = await cibleMember.timeout(dureeMs, 'Roulette (Échangeur de poison)').then(() => true).catch(err => {
+                    console.error('[ROULETTE] Timeout transféré échoué :', err);
+                    return false;
+                });
+                if (ok) rouletteTimeoutUntil.set(cibleMember.id, Date.now() + dureeMs);
+            }
+        }
+    }, null, channel);
 }
 
 function appliquerBonusMiracle(member, auteurNom, libelleMalus) {
@@ -2143,10 +2241,14 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
                 return `🛡️ **${auteurNom}** est Modo : l'exclusion de 1 heure est remplacée par un cooldown de **1 heure**.`;
             }
             return malusDiffere(message, auteurNom, 'Exclusion de 1 heure', 'exclu.e pendant **1 heure**', 'a été exclu.e pendant **1 heure**',
-                () => {
-                    member.timeout(60 * 60 * 1000, 'Roulette').catch(err => console.error('[ROULETTE] Timeout 1 h échoué :', member.id, err));
-                    rouletteTimeoutUntil.set(member.id, Date.now() + 60 * 60 * 1000);
-                });
+                async () => {
+                    const ok = await member.timeout(60 * 60 * 1000, 'Roulette').then(() => true).catch(err => {
+                        console.error('[ROULETTE] Timeout 1 h échoué :', err);
+                        return false;
+                    });
+                    if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 60 * 60 * 1000);
+                },
+                { outcomeId: 'malus-exclu-heure', dureeMs: 60 * 60 * 1000 });
         case 'malus-exclu-jour':
             if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et évite l'exclusion de 1 jour !`;
             deverrouillerSucces(member.id, 'silence-radio', message.channel);
@@ -2156,10 +2258,14 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
                 return `🛡️ **${auteurNom}** est Modo : l'exclusion de 1 jour est remplacée par un cooldown de **1 jour**.`;
             }
             return malusDiffere(message, auteurNom, 'Exclusion de 1 jour', 'exclu.e pendant **1 jour**', 'a été exclu.e pendant **1 jour**',
-                () => {
-                    member.timeout(24 * 60 * 60 * 1000, 'Roulette').catch(err => console.error('[ROULETTE] Timeout 1 jour échoué :', member.id, err));
-                    rouletteTimeoutUntil.set(member.id, Date.now() + 24 * 60 * 60 * 1000);
-                });
+                async () => {
+                    const ok = await member.timeout(24 * 60 * 60 * 1000, 'Roulette').then(() => true).catch(err => {
+                        console.error('[ROULETTE] Timeout 1 jour échoué :', err);
+                        return false;
+                    });
+                    if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 24 * 60 * 60 * 1000);
+                },
+                { outcomeId: 'malus-exclu-jour', dureeMs: 24 * 60 * 60 * 1000 });
         case 'malus-exclu-semaine':
             deverrouillerSucces(member.id, 'survivant-enfer', message.channel);
             if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et évite l'exclusion de 1 semaine !`;
@@ -2169,10 +2275,14 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
                 return `🛡️ **${auteurNom}** est Modo : l'exclusion de 1 semaine est remplacée par un cooldown de **1 semaine**.`;
             }
             return malusDiffere(message, auteurNom, 'Exclusion de 1 semaine', 'exclu.e pendant **1 semaine**', 'a été exclu.e pendant **1 semaine**',
-                () => {
-                    member.timeout(7 * 24 * 60 * 60 * 1000, 'Roulette').catch(err => console.error('[ROULETTE] Timeout 1 semaine échoué :', member.id, err));
-                    rouletteTimeoutUntil.set(member.id, Date.now() + 7 * 24 * 60 * 60 * 1000);
-                });
+                async () => {
+                    const ok = await member.timeout(7 * 24 * 60 * 60 * 1000, 'Roulette').then(() => true).catch(err => {
+                        console.error('[ROULETTE] Timeout 1 semaine échoué :', err);
+                        return false;
+                    });
+                    if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 7 * 24 * 60 * 60 * 1000);
+                },
+                { outcomeId: 'malus-exclu-semaine', dureeMs: 7 * 24 * 60 * 60 * 1000 });
         case 'bonus-gif-ou-audio': {
             const todayStr = new Date().toDateString();
             const rec = roulettePapayouDaily.get(member.id) ?? { date: todayStr, count: 0 };
@@ -2296,7 +2406,15 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
                 rouletteCooldowns.set(member.id, Date.now() + 7 * 24 * 60 * 60 * 1000);
                 return `🛡️ **${auteurNom}** est Modo : le ban est remplacé par un cooldown de **1 semaine**.`;
             }
-            return malusDiffere(message, auteurNom, 'Ban définitif', 'banni.e du serveur', 'a été banni.e du serveur', () => member.ban({ reason: 'Roulette' }).catch(err => console.error('[ROULETTE] Bannissement échoué :', err)));
+            return malusDiffere(
+                message,
+                auteurNom,
+                'Ban définitif',
+                'banni.e du serveur',
+                'a été banni.e du serveur',
+                () => member.ban({ reason: 'Roulette' }).catch(err => console.error('[ROULETTE] Bannissement échoué :', err)),
+                { outcomeId: 'malus-ban', isBan: true }
+            );
         case 'bonus-couronne':
             deverrouillerSucces(member.id, 'laristocrate', message.channel);
             rouletteCouronneUntil.set(member.id, Date.now() + 12 * 60 * 60 * 1000);
@@ -3084,6 +3202,7 @@ async function cloturerVoteRoulette(timerEntry, client) {
     if (!voteData || voteData.cloture) return;
     voteData.cloture = true;
     rouletteVotesPublics.set(msgId, voteData);
+    if (!voteData.isTest) bridge.demanderSauvegarde();
 
     client?.activeVotes?.delete(msgId);
 
@@ -3176,9 +3295,21 @@ async function cloturerVoteRoulette(timerEntry, client) {
                 rouletteCooldowns.set(voteData.targetId, Date.now() + 24 * 60 * 60 * 1000);
                 sanctionTexte = `🛡️ <@${voteData.targetId}> est Modo : l'exclusion de **1 jour** est convertie en cooldown roulette de **24 heures**.`;
             } else {
-                if (membre) await membre.timeout(24 * 60 * 60 * 1000, 'Roulette - vote').catch(err => console.error('[ROULETTE] Sanction du vote impossible :', err));
-                rouletteTimeoutUntil.set(voteData.targetId, Date.now() + 24 * 60 * 60 * 1000);
-                sanctionTexte = `🔇 <@${voteData.targetId}> est condamné.e et **exclu.e pendant 1 jour** !`;
+                let timeoutOk = false;
+                if (membre) {
+                    timeoutOk = await membre.timeout(24 * 60 * 60 * 1000, 'Roulette - vote')
+                        .then(() => true)
+                        .catch(err => {
+                            console.error('[ROULETTE] Sanction du vote impossible :', err);
+                            return false;
+                        });
+                }
+                if (timeoutOk) {
+                    rouletteTimeoutUntil.set(voteData.targetId, Date.now() + 24 * 60 * 60 * 1000);
+                    sanctionTexte = `🔇 <@${voteData.targetId}> est condamné.e et **exclu.e pendant 1 jour** !`;
+                } else {
+                    sanctionTexte = `⚠️ Impossible d'appliquer l'exclusion Discord sur <@${voteData.targetId}> *(permissions insuffisantes ou rôle supérieur)*.`;
+                }
             }
 
             const muteGif = getRouletteGifAsset('Mute.gif', 'rlt_mute.gif');
@@ -3257,6 +3388,12 @@ function migrateVoteRouletteMessage(oldMsgId, newMsgId) {
         rouletteVoteTimers.set(newMsgId, timerEntry);
     }
 
+    const pendingCanvas = rouletteVoteCanvasPending.get(oldMsgId);
+    if (pendingCanvas) {
+        rouletteVoteCanvasPending.delete(oldMsgId);
+        rouletteVoteCanvasPending.set(newMsgId, pendingCanvas);
+    }
+
     const client = rouletteClient || bridge?.client;
     if (client?.activeVotes?.has(oldMsgId)) {
         const accusedId = client.activeVotes.get(oldMsgId);
@@ -3280,6 +3417,15 @@ async function demarrerVoteRoulette(msg, membre, isTest = false) {
     // Sécurité absolue : jamais de vote réel sur Epsys (sauf commande test explicite)
     if (!isTest && (membre.id === bridge.EPSYS_ID || membre.id === '436218312574107658')) {
         return;
+    }
+
+    // Empêche de démarrer un deuxième vote actif concurrent sur la même cible
+    if (!isTest) {
+        for (const existing of rouletteVotesPublics.values()) {
+            if (existing && !existing.cloture && !existing.isTest && existing.targetId === membre.id && Date.now() < existing.expireAt) {
+                return;
+            }
+        }
     }
 
     const expireAt = Date.now() + (isTest ? 5 * 60 * 1000 : 2 * 60 * 60 * 1000);
@@ -6126,7 +6272,8 @@ async function tirerEtConstruireResultatRoulette(authorId, guild, channel, clien
             : `\n\n🃏 **Participation Roulette : +1 point RegaDex**\n💰 **Nouveau solde : ${soldeRouletteTcg} points RegaDex**`
         : '';
 
-    const texteComplet = prefixeRedirect + texte + extraVoteTexte + noteBouclierModo + ligneSoldeTcg;
+    const prefixeRedirectFmt = prefixeRedirect ? `${prefixeRedirect.replace(/\n+$/, '')}\n\n` : '';
+    const texteComplet = prefixeRedirectFmt + texte + extraVoteTexte + noteBouclierModo + ligneSoldeTcg;
 
     const gifOptions = {
         pityActive: estPityActive,
@@ -6179,29 +6326,33 @@ async function tirerEtConstruireResultatRoulette(authorId, guild, channel, clien
         pingsCible: pingsRedirection,
         outcomeId,
         gifOptions,
-        differe: differes.length > 0 ? async () => {
-            await Promise.all(differes.map(d => d.action()));
+        differe: differes.length > 0 ? {
+            ...differes[0],
+            action: async () => {
+                await Promise.all(differes.map(d => d.action()));
+            },
+            renderFinalEmbed: () => {
+                const lignesFinales = [
+                    ...textesImmediatesSansDiffere,
+                    ...differes.map(d => d.texteFinal)
+                ].join('\n');
 
-            const lignesFinales = [
-                ...textesImmediatesSansDiffere,
-                ...differes.map(d => d.texteFinal)
-            ].join('\n');
+                const texteFinalComplet =
+                    prefixeRedirectFmt +
+                    lignesFinales +
+                    extraVoteTexte +
+                    noteBouclierModo +
+                    ligneSoldeTcg;
 
-            const texteFinalComplet =
-                prefixeRedirect +
-                lignesFinales +
-                extraVoteTexte +
-                noteBouclierModo +
-                ligneSoldeTcg;
-
-            return buildRouletteResultEmbed(
-                outcomeId,
-                texteFinalComplet,
-                authorId,
-                auteurNom,
-                cooldownMinutes,
-                gifOptions
-            );
+                return buildRouletteResultEmbed(
+                    outcomeId,
+                    texteFinalComplet,
+                    authorId,
+                    auteurNom,
+                    cooldownMinutes,
+                    gifOptions
+                );
+            }
         } : null
     };
 }
@@ -7743,10 +7894,17 @@ async function handleRouletteMessage(message, response, client, helpers) {
             const gifForce = getRouletteOutcomeGifAttachment(outcomeId, texte, {});
             const filesForce = [...(proxy.files ?? [])];
             if (gifForce) filesForce.push(gifForce);
-            await message.reply({
+            const envForce = await message.reply({
                 embeds: [buildRouletteResultEmbed(outcomeId, texte, cible.id, cible.displayName)],
                 files: filesForce
             });
+            if (proxy.differe && envForce) {
+                planifierMalusDiffere(envForce, proxy.differe, async () => {
+                    const embedFinal = buildRouletteResultEmbed(outcomeId, proxy.differe.texteFinal, cible.id, cible.displayName);
+                    memoriserResultatRoulette(envForce.id, embedFinal, outcomeId, {});
+                    await envForce.edit({ embeds: [embedFinal] }).catch(() => {});
+                });
+            }
             return true;
         }
         if (adminSuccesAliases.includes(command)) {
@@ -8097,16 +8255,11 @@ async function handleRouletteMessage(message, response, client, helpers) {
             if (resultat.attenteChoix) rouletteChoixEnAttente.add(envoye.id);
             if (resultat.vote) await demarrerVoteRoulette(envoye, resultat.vote);
             if (resultat.differe) {
-                const timerDiffere = setTimeout(async () => {
-                    try {
-                        const embedFinal = await resultat.differe();
-                        memoriserResultatRoulette(envoye.id, embedFinal, resultat.outcomeId, resultat.gifOptions);
-                        await envoye.edit({ embeds: [embedFinal] }).catch(() => {});
-                    } catch (err) {
-                        console.warn('[ROULETTE] Résultat différé échoué :', err);
-                    }
-                }, 10000);
-                timerDiffere.unref?.();
+                planifierMalusDiffere(envoye, resultat.differe, async () => {
+                    const embedFinal = resultat.differe.renderFinalEmbed();
+                    memoriserResultatRoulette(envoye.id, embedFinal, resultat.outcomeId, resultat.gifOptions);
+                    await envoye.edit({ embeds: [embedFinal] }).catch(() => {});
+                });
             }
             return true;
         }
@@ -8209,16 +8362,11 @@ async function handleRouletteSlash(interaction, client) {
             if (res.attenteChoix) rouletteChoixEnAttente.add(env.id);
             if (res.vote) await demarrerVoteRoulette(env, res.vote);
             if (res.differe) {
-                const timerDiffere = setTimeout(async () => {
-                    try {
-                        const embedFinal = await res.differe();
-                        memoriserResultatRoulette(env.id, embedFinal, res.outcomeId, res.gifOptions);
-                        await env.edit({ embeds: [embedFinal] }).catch(() => {});
-                    } catch (err) {
-                        console.warn('[ROULETTE] Résultat différé échoué :', err);
-                    }
-                }, 10000);
-                timerDiffere.unref?.();
+                planifierMalusDiffere(env, res.differe, async () => {
+                    const embedFinal = res.differe.renderFinalEmbed();
+                    memoriserResultatRoulette(env.id, embedFinal, res.outcomeId, res.gifOptions);
+                    await env.edit({ embeds: [embedFinal] }).catch(() => {});
+                });
             }
             return true;
         }
@@ -8324,6 +8472,10 @@ function listerMalusActifs(userId) {
     if (rouletteDoubleTempsUntil.has(userId) && now < rouletteDoubleTempsUntil.get(userId)) {
         liste.push({ key: 'doubleTemps', label: '⏳ Malus x2', dureeRestante: rouletteDoubleTempsUntil.get(userId) - now });
     }
+    const differeEnCours = rouletteMalusDifferesEnCours.get(userId);
+    if (differeEnCours && now < differeEnCours.expiresAt) {
+        liste.push({ key: 'differe', label: `⏳ ${differeEnCours.titre} (en cours)`, dureeRestante: differeEnCours.expiresAt - now });
+    }
     return liste;
 }
 
@@ -8390,6 +8542,24 @@ function transfererMalus(sourceId, destId, malusKey, guild) {
         rouletteDoubleTempsUntil.delete(sourceId);
         rouletteDoubleTempsUntil.set(destId, now + dureeRestante);
         nomMalus = "Malus x2";
+    } else if (malusKey === 'differe') {
+        const diffEntry = rouletteMalusDifferesEnCours.get(sourceId);
+        if (diffEntry) {
+            if (diffEntry.timer) clearTimeout(diffEntry.timer);
+            rouletteMalusDifferesEnCours.delete(sourceId);
+            const cibleMember = guild?.members.cache.get(destId);
+            if (cibleMember) {
+                planifierMalusDiffereTransfert(
+                    cibleMember,
+                    diffEntry.outcomeId,
+                    diffEntry.titre,
+                    diffEntry.dureeMs,
+                    diffEntry.isBan,
+                    diffEntry.channel
+                );
+            }
+            nomMalus = `${diffEntry.titre} (30s)`;
+        }
     }
 
     return { nomMalus };
@@ -8549,6 +8719,13 @@ async function handleRouletteButton(interaction, client) {
             });
         }
 
+        if (outcomeId.startsWith('malus-') && outcomeId !== 'malus-brise-bouclier' && (rouletteBouclierActif.get(cible.id) || 0) > 0) {
+            return interaction.reply({
+                content: `🛡️ **Redirection annulée !** **${cible.displayName}** possède un **Bouclier** actif.\n↩️ Ton privilège de vote reste intact *(rien n'est utilisé)* et le malus reste inchangé.`,
+                flags: 64
+            });
+        }
+
         // Décrémente la charge
         const restantes = charges - 1;
         if (restantes <= 0) rouletteVoteRedirectCharges.delete(targetUserId);
@@ -8572,6 +8749,9 @@ async function handleRouletteButton(interaction, client) {
         envoyerHallOfShame(interaction.guild, cible, entryMalusVote, interaction.member).catch(() => {});
         const proxy = { member: cible, channel: interaction.channel, guild: interaction.guild };
         const texteCible = await appliquerEtDecrireResultat(outcomeId, proxy, cible.displayName, 0);
+        if (proxy.differe) {
+            planifierMalusDiffere(null, proxy.differe, null, interaction.channel);
+        }
 
         // Désactive le menu déroulant sur le message d'origine
         const rowDesactive = new ActionRowBuilder().addComponents(
@@ -8763,17 +8943,62 @@ async function handleRouletteButton(interaction, client) {
             return true;
         } else if (itemChoisi === 'epingleSalon') {
             messageConfirmation = `📌 **MESSAGE ÉPINGLÉ ACTIVÉ !** <@${targetUserId}>, envoie dans ce salon le message que tu souhaites épingler définitivement (tu as **5 minutes**) !`;
+            const epKey = `${interaction.channelId}:${targetUserId}`;
+            const precedentEp = rouletteEpingleCollectors.get(epKey);
+            if (precedentEp?.collector) precedentEp.collector.stop('replaced');
+
             const collector = interaction.channel.createMessageCollector({
                 filter: m => m.author.id === targetUserId,
                 time: 5 * 60 * 1000, max: 1
             });
+            const epEntry = { collector };
+            rouletteEpingleCollectors.set(epKey, epEntry);
+
             collector.on('collect', async (m) => {
+                if (rouletteEpingleCollectors.get(epKey) === epEntry) {
+                    rouletteEpingleCollectors.delete(epKey);
+                }
+                const nowCk = Date.now();
+                const hasTextTransfo = !estSalonExcluMalusTexte(m.channel) && !estMessageExempte(m.content || '') && (
+                    (rouletteLettreInterdite.has(targetUserId) && nowCk < rouletteLettreInterdite.get(targetUserId).until) ||
+                    (rouletteLeetUntil.has(targetUserId) && nowCk < rouletteLeetUntil.get(targetUserId)) ||
+                    (rouletteUwuUntil.has(targetUserId) && nowCk < rouletteUwuUntil.get(targetUserId)) ||
+                    (rouletteEmojiUntil.has(targetUserId) && nowCk < rouletteEmojiUntil.get(targetUserId)) ||
+                    Object.values(rouletteTransfos.get(targetUserId) ?? {}).some(fin => nowCk < fin)
+                );
+
+                if (hasTextTransfo) {
+                    const syncRes = await new Promise((resolve) => {
+                        const t = setTimeout(() => {
+                            rouletteEpingleWebhookSync.delete(m.id);
+                            resolve({ type: 'raw' });
+                        }, 3000);
+                        t.unref?.();
+                        rouletteEpingleWebhookSync.set(m.id, {
+                            resolve: (payload) => {
+                                clearTimeout(t);
+                                rouletteEpingleWebhookSync.delete(m.id);
+                                resolve(payload);
+                            }
+                        });
+                    });
+                    if (syncRes?.type === 'webhook' && syncRes.msgWebhook) {
+                        await syncRes.msgWebhook.pin().catch(() => {});
+                        deverrouillerSucces(targetUserId, 'epingle', interaction.channel);
+                        await syncRes.msgWebhook.reply('✅ Ton message a été épinglé définitivement dans ce salon !').catch(() => {});
+                        return;
+                    }
+                }
+
                 await m.pin().catch(() => {});
                 deverrouillerSucces(targetUserId, 'epingle', interaction.channel);
-                m.reply(`✅ Ton message a été épinglé définitivement dans ce salon !`);
+                m.reply(`✅ Ton message a été épinglé définitivement dans ce salon !`).catch(() => {});
             });
             collector.on('end', (collected, reason) => {
-                if (collected.size === 0) {
+                if (rouletteEpingleCollectors.get(epKey) === epEntry) {
+                    rouletteEpingleCollectors.delete(epKey);
+                }
+                if (collected.size === 0 && reason !== 'replaced') {
                     crediterInventaireRoulette(targetUserId, 'epingleSalon', 1);
                     interaction.followUp({ content: `⏳ Temps écoulé ! Ton bonus **Message épinglé** a été replacé dans ton inventaire (\`!rlt claim\`).`, flags: 64 }).catch(() => {});
                 }
@@ -8829,7 +9054,9 @@ async function handleRouletteButton(interaction, client) {
 
             const optionsMalus = malusActifs.map(m => ({
                 label: m.label.slice(0, 100),
-                description: `Reste : ~${Math.ceil(m.dureeRestante / 60000)} min`.slice(0, 100),
+                description: (m.dureeRestante < 60000
+                    ? `Reste : ~${Math.ceil(m.dureeRestante / 1000)} s`
+                    : `Reste : ~${Math.ceil(m.dureeRestante / 60000)} min`).slice(0, 100),
                 value: m.key
             }));
 
@@ -9296,16 +9523,11 @@ async function handleRouletteButton(interaction, client) {
         if (res.attenteChoix) rouletteChoixEnAttente.add(interaction.message.id);
         if (res.vote) await demarrerVoteRoulette(interaction.message, res.vote);
         if (res.differe) {
-            const timerDiffere = setTimeout(async () => {
-                try {
-                    const embedFinal = await res.differe();
-                    memoriserResultatRoulette(interaction.message.id, embedFinal, res.outcomeId, res.gifOptions);
-                    await interaction.message.edit({ embeds: [embedFinal] }).catch(() => {});
-                } catch (err) {
-                    console.warn('[ROULETTE] Résultat différé échoué :', err);
-                }
-            }, 10000);
-            timerDiffere.unref?.();
+            planifierMalusDiffere(interaction.message, res.differe, async () => {
+                const embedFinal = res.differe.renderFinalEmbed();
+                memoriserResultatRoulette(interaction.message.id, embedFinal, res.outcomeId, res.gifOptions);
+                await interaction.message.edit({ embeds: [embedFinal] }).catch(() => {});
+            });
         }
         return true;
     }
@@ -9582,18 +9804,13 @@ async function handleRouletteButton(interaction, client) {
         if (res.attenteChoix) rouletteChoixEnAttente.add(envoye.id);
         if (res.vote) await demarrerVoteRoulette(envoye, res.vote);
         if (res.differe) {
-            const timerDiffere = setTimeout(async () => {
-                try {
-                    const embedFinal = await res.differe();
-                    const dFin = embedFinal?.data?.description || '';
-                    if (dFin && !dFin.includes(tagUtilise)) embedFinal.setDescription(`${dFin}\n${tagUtilise}`);
-                    memoriserResultatRoulette(envoye.id, embedFinal, res.outcomeId, res.gifOptions);
-                    await envoye.edit({ embeds: [embedFinal] }).catch(() => {});
-                } catch (err) {
-                    console.warn('[ROULETTE] Résultat différé échoué :', err);
-                }
-            }, 10000);
-            timerDiffere.unref?.();
+            planifierMalusDiffere(envoye, res.differe, async () => {
+                const embedFinal = res.differe.renderFinalEmbed();
+                const dFin = embedFinal?.data?.description || '';
+                if (dFin && !dFin.includes(tagUtilise)) embedFinal.setDescription(`${dFin}\n${tagUtilise}`);
+                memoriserResultatRoulette(envoye.id, embedFinal, res.outcomeId, res.gifOptions);
+                await envoye.edit({ embeds: [embedFinal] }).catch(() => {});
+            });
         }
         return true;
     }
@@ -9624,16 +9841,11 @@ async function handleRouletteButton(interaction, client) {
         if (res.attenteChoix) rouletteChoixEnAttente.add(envoye.id);
         if (res.vote) await demarrerVoteRoulette(envoye, res.vote);
         if (res.differe) {
-            const timerDiffere = setTimeout(async () => {
-                try {
-                    const embedFinal = await res.differe();
-                    memoriserResultatRoulette(envoye.id, embedFinal, res.outcomeId, res.gifOptions);
-                    await envoye.edit({ embeds: [embedFinal] }).catch(() => {});
-                } catch (err) {
-                    console.warn('[ROULETTE] Résultat différé échoué :', err);
-                }
-            }, 10000);
-            timerDiffere.unref?.();
+            planifierMalusDiffere(envoye, res.differe, async () => {
+                const embedFinal = res.differe.renderFinalEmbed();
+                memoriserResultatRoulette(envoye.id, embedFinal, res.outcomeId, res.gifOptions);
+                await envoye.edit({ embeds: [embedFinal] }).catch(() => {});
+            });
         }
         return true;
     }
@@ -9778,6 +9990,40 @@ async function handleRouletteButton(interaction, client) {
         }
         if (estProtegeAntiAcharnement(cible.id)) {
             return interaction.reply({ content: ROULETTE_ANTI_ACHARNEMENT_MSG, flags: 64 });
+        }
+
+        if (malusKey === 'differe') {
+            const diffActif = rouletteMalusDifferesEnCours.get(targetUserId);
+            if (!diffActif || Date.now() >= diffActif.expiresAt) {
+                crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
+                bridge.demanderSauvegarde();
+                return interaction.update({
+                    content: "⏳ Trop tard, ce malus différé vient déjà d'être exécuté ! Ton **Échangeur de poison** reste dans ton inventaire.",
+                    components: []
+                });
+            }
+            if (bridge.estModo?.(cible)) {
+                crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
+                reprogrammerMalusDiffere30s(targetUserId);
+                bridge.demanderSauvegarde();
+                return interaction.reply({
+                    content: `🛡️ Impossible de transférer une exclusion ou un ban vers ${mentionRoleModoRoulette()} ! Ton **Échangeur de poison** est conservé et ton compte à rebours de 30s repart à zéro.`,
+                    flags: 64
+                });
+            }
+        }
+
+        if ((rouletteBouclierActif.get(cible.id) || 0) > 0) {
+            crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
+            const resetOk = malusKey === 'differe' ? reprogrammerMalusDiffere30s(targetUserId) : false;
+            bridge.demanderSauvegarde();
+            return interaction.update({
+                content:
+                    `🛡️ **Transfert annulé !** **${cible.displayName}** possède un **Bouclier** actif.\n` +
+                    `↩️ Ton **Échangeur de poison** est remboursé, son bouclier reste intact` +
+                    `${resetOk ? ', et ton compte à rebours de **30 secondes** repart à zéro' : ''} !`,
+                components: []
+            });
         }
 
         const transfertResult = transfererMalus(targetUserId, cible.id, malusKey, interaction.guild);
@@ -9944,6 +10190,7 @@ async function handleRouletteTransfoMessage(message, client) {
         }
     }
     if (!modifie) {
+        rouletteEpingleWebhookSync.get(message.id)?.resolve({ type: 'raw' });
         if (echoReplique) {
             const echoTimer = setTimeout(() => { message.reply(echoReplique).catch(() => {}); }, 1200);
             echoTimer.unref?.();
@@ -9954,6 +10201,7 @@ async function handleRouletteTransfoMessage(message, client) {
     const salonWebhook = message.channel.isThread() ? message.channel.parent : message.channel;
     const webhook = await assurerWebhookRoulette(salonWebhook);
     if (!webhook) {
+        rouletteEpingleWebhookSync.get(message.id)?.resolve({ type: 'raw' });
         if (echoReplique) {
             const echoTimer = setTimeout(() => { message.reply(echoReplique).catch(() => {}); }, 1200);
             echoTimer.unref?.();
@@ -9990,6 +10238,9 @@ async function handleRouletteTransfoMessage(message, client) {
             flags: [MessageFlags.SuppressEmbeds],
             wait: true
         });
+        rouletteEpingleWebhookSync.get(message.id)?.resolve(
+            msgWebhook ? { type: 'webhook', msgWebhook } : { type: 'raw' }
+        );
         if (msgWebhook?.id) {
             if (!client.webhookMessagesAuthors) client.webhookMessagesAuthors = new Map();
             client.webhookMessagesAuthors.set(msgWebhook.id, message.author.id);

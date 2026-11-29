@@ -25,6 +25,8 @@ const JOIN_MS = 30_000;
 const READY_MS = 15_000;
 const PICK_MS = 90_000;
 const RATE_MS = 10_000;
+const RANKING_PRESENT_MS = 20_000;
+const FMK_COOLDOWN_MS = 60_000;
 const CONTINUE_MS = 60_000;
 const WEEKDAY_SESSION_LIMIT = 3;
 const SUNDAY_CUTOFF_HOUR = 18;
@@ -73,9 +75,9 @@ const GUIDES = {
     devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🕵️',
         'Le MJ est tiré parmi les volontaires. Tu peux poser une question, proposer une carte en privé ou passer sans dépenser ton quota. Après deux tours expirés, tu peux revenir avec Reprendre ma place. Une dernière minute trente s’ouvre quand les questions sont épuisées.'],
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
-        'Tout le monde reçoit les mêmes quatre cartes, tirées dans la catégorie liée à la consigne : Personnages ou Items. Classe-les en privé, puis présente tes choix pendant dix secondes à ton tour. Aucun vote final : les présentations restent ouvertes à la discussion.'],
+        'Tout le monde reçoit les mêmes quatre cartes (Personnages ou Items). Classe-les en privé, puis chaque classement défile toutes les 20 secondes avec des votes D’accord (+50) et Pas d’accord (-50).'],
     fmk: ['Fuck, Marry, Kill', 'Le jeu à la con parfait pour les cartes du TCG.', '💌',
-        'Place les trois cartes Personnage, verrouille le trio puis explique chaque choix. Tu as 4 min 30. Un trio verrouillé compte même sans justification. Après les résultats, le salon vote pour la meilleure justification ou le meilleur trio.']
+        'Place les trois cartes Personnage, valide le trio puis explique chaque choix. Tu as 4 min 30. Chacun présente son trio (60 s), puis le récapitulatif global s’affiche avant le vote final.']
 };
 const MIN_PLAYERS = { vitrine: 2, cavale: 1, casting: 2, devine: 2, classement: 1, fmk: 1 };
 const PROMPT_BLANK = '〔…〕';
@@ -149,8 +151,8 @@ const STEP_TIPS = {
     castDebate: 'Débattez dans le salon • L’hôte peut passer au vote à tout moment.',
     rankSetup: 'Consigne préparée tire une question • Consigne d’un membre désigne quelqu’un au hasard.',
     rankWrite: 'Écrire la consigne ouvre le formulaire de la personne désignée.',
-    socialChoices: 'Ouvre ton panneau privé, place tes cartes puis verrouille.',
-    presenting: 'J’ai fini et Passer donnent la parole à la personne suivante.'
+    socialChoices: 'Ouvre ton panneau privé, place tes cartes puis valide.',
+    presenting: 'J’ai fini et Passer donnent la parole à la personne suivante (réservé au présentateur).'
 };
 
 const menus = new Map();
@@ -299,7 +301,7 @@ async function makeSession(channel, { host, game, test = false, invited = null, 
     const bots = new Map(test ? TEST_NAMES.slice(0, botCount).map((name, i) => ['bot-' + i, { id: 'bot-' + i, name: name + ' [bot]' }]) : []);
     const players = new Map(host && !scheduled ? [[host, hostPlayer], ...bots] : [...bots]);
     const session = {
-        channel, host: hostPlayer.id, game, invited, test, bots, allowLate: false, queue: Promise.resolve(),
+        channel, host: hostPlayer.id, game, invited, test, bots, allowLate: !test, queue: Promise.resolve(),
         players, people: new Map(players), pending: new Map(), optedOut: new Set(), results: new Map(),
         timer: null, botTimer: null, round: 0, startRound: safeStartRound, roundStarted: false,
         scheduled, sunday, scheduleDate: scheduled ? localDateKey(localParisParts()) : null,
@@ -714,6 +716,17 @@ function controlId(session, action, ...rest) {
     return idFor(action, session.channel.id, ...rest);
 }
 
+function lateJoinButton(session) {
+    if (session.test || !session.allowLate || ['lobby', 'continue', 'closed'].includes(session.phase) || session.state?.step === 'finished') return null;
+    return button(controlId(session, 'join', session.lobbyId), 'Rejoindre ensuite', ButtonStyle.Secondary, '✋');
+}
+
+function withLateJoin(session, rows = []) {
+    const btn = lateJoinButton(session);
+    if (!btn || rows.length >= 5) return rows;
+    return [...rows, row(btn)];
+}
+
 function sessionButtons(session, joinLabel = 'Rejoindre') {
     if (session.phase === 'lobby') {
         const minRequired = MIN_PLAYERS[session.game] || 1;
@@ -743,7 +756,7 @@ function sessionButtons(session, joinLabel = 'Rejoindre') {
     )];
 }
 
-function lobbyPayload(session) {
+function lobbyPayload(session, joined = []) {
     const [name, desc, icon, guide] = GUIDES[session.game];
     const minP = MIN_PLAYERS[session.game];
     const totalRounds = (session.game === 'vitrine' || session.game === 'cavale') ? ROUND_COUNT : 1;
@@ -774,6 +787,15 @@ function lobbyPayload(session) {
             { name: '📘 Comment jouer', value: cut(guide, 1024), inline: false }
         )
         .setFooter({ text: 'RegaDex Arcade • Inscriptions 30 s • Préparation 15 s' });
+    const realJoined = joined.filter(id => !session.bots.has(id));
+    if (realJoined.length && !session.test) {
+        return {
+            content: '🔔 Nouvelle session ! ' + realJoined.map(id => playerRef(session, id)).join(' ') + ' rejoint la partie !',
+            embeds: [page],
+            components: sessionButtons(session),
+            allowedMentions: { parse: [], users: realJoined }
+        };
+    }
     return silent({ embeds: [page], components: sessionButtons(session) });
 }
 
@@ -781,8 +803,7 @@ async function openLobby(session) {
     if (session.lobby) await editPlayMessage(session, session.lobby, { components: [] });
     if (session.lobbyId) session.startRound = 1;
     session.roundStarted = false;
-    for (const [id, player] of session.pending) session.players.set(id, player);
-    session.pending.clear();
+    const joined = promotePending(session);
     session.phase = 'lobby';
     session.board = null; session.state = null; session.ballot = null;
     session.lobbyId = (session.lobbyId || 0) + 1; session.round = 0;
@@ -794,7 +815,7 @@ async function openLobby(session) {
         const daily = scheduleState.daily[day] || { sessions: 0, game: session.game };
         daily.sessions++; daily.game = session.game; scheduleState.daily[day] = daily; saveScheduleState();
     }
-    session.lobby = await session.channel.send(lobbyPayload(session));
+    session.lobby = await session.channel.send(lobbyPayload(session, joined));
     phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => prepareGameStart(session));
 }
 async function prepareGameStart(session) {
@@ -879,7 +900,7 @@ async function phraseCanvas(value) {
     return exportPng(canvas);
 }
 
-async function pickPayload(session) {
+async function pickPayload(session, joined = []) {
     const done = session.answers.size;
     const total = session.roundPlayers.size;
     const statusLines = [...session.roundPlayers].map(uid => {
@@ -914,16 +935,29 @@ async function pickPayload(session) {
                 session.round + ' sur ' + ROUND_COUNT
         });
 
+    const components = withLateJoin(session, [
+        row(button(controlId(session, 'pick', session.lobbyId, session.round), 'Choisir ma réponse', ButtonStyle.Primary, '🃏'))
+    ]);
+    const realJoined = joined.filter(id => !session.bots.has(id));
+    if (realJoined.length && !session.test) {
+        return {
+            content: '🔔 Nouvelle manche ! ' + realJoined.map(id => playerRef(session, id)).join(' ') + ' rejoint la partie !',
+            embeds: [page],
+            files: [new AttachmentBuilder(phraseImage, { name: 'phrase.png' })],
+            components,
+            allowedMentions: { parse: [], users: realJoined }
+        };
+    }
     return silent({
         embeds: [page],
         files: [new AttachmentBuilder(phraseImage, { name: 'phrase.png' })],
-        components: [row(button(controlId(session, 'pick', session.lobbyId, session.round), 'Choisir ma réponse', ButtonStyle.Primary, '🃏'))]
+        components
     });
 }
 
 async function startRound(session) {
-    for (const [id, player] of session.pending) session.players.set(id, player);
-    session.pending.clear();
+    const joined = [...new Set([...(session._freshJoined || []), ...promotePending(session)])];
+    session._freshJoined = null;
     const starting = !session.roundStarted;
     session.roundStarted = true;
     session.round = session.round === 0 ? (session.startRound || 1) : session.round + 1;
@@ -943,7 +977,7 @@ async function startRound(session) {
     session.drafts = new Map();
     session.deadline = Date.now() + PICK_MS;
     if (starting && session.lobby) await editPlayMessage(session, session.lobby, { components: [] });
-    session.board = await session.channel.send(await pickPayload(session));
+    session.board = await session.channel.send(await pickPayload(session, joined));
     phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => startRatings(session));
 }
 
@@ -1182,10 +1216,10 @@ async function showRating(session) {
     session.board = await session.channel.send(silent({
         embeds: [page],
         files: cardImage ? [new AttachmentBuilder(cardImage, { name: 'reponse.png' })] : [],
-        components: [row(...RATINGS.map(([key, label, points, style, emoji]) => button(
+        components: withLateJoin(session, [row(...RATINGS.map(([key, label, points, style, emoji]) => button(
             controlId(session, 'rate', session.lobbyId, session.round, session.voteIndex, key),
             label + ' (' + (points > 0 ? '+' : '') + points + ')', style, emoji
-        )))]
+        )))])
     }));
     session.phase = 'rating';
     phaseTimer(session, RATE_MS, async () => {
@@ -1266,7 +1300,7 @@ async function showPodium(session) {
     session.continuing = new Set();
     session.leaving = new Set();
     session.deadline = Date.now() + CONTINUE_MS;
-    if (session.sunday) return nextGamePoll(session, await sessionVoters(session));
+    if (session.sunday) return nextGamePoll(session, await sessionVoters(session, true));
     session.continueMessage = await session.channel.send(continuePayload(session));
     phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishContinue(session));
 }
@@ -1306,7 +1340,7 @@ async function finishContinue(session) {
         if (session.sunday && Number(localParisParts().hour) >= SUNDAY_CUTOFF_HOUR) {
             return closeSession(session, 'Le rendez-vous du dimanche se termine à 18 h.');
         }
-        return nextGamePoll(session, await sessionVoters(session));
+        return nextGamePoll(session, await sessionVoters(session, true));
     }
     const day = session.scheduleDate || localDateKey(localParisParts());
     const daily = scheduleState.daily[day] || { sessions: 1, game: session.game };
@@ -1329,7 +1363,11 @@ async function closeSession(session, reason) {
     session.phase = 'closed'; session.stopVoteActive = false; session.pausedState = null;
     clearTimeout(session.timer); clearTimeout(session.botTimer);
     await restoreSlowmode(session);
-    const messages = [session.lobby, session.board, session.state?.statusMessage, session.continueMessage, session.ballot?.message].filter(Boolean);
+    const promptMsg = session.state?.turnPromptMsg;
+    if (session.state) session.state.turnPromptMsg = null;
+    if (promptMsg) await promptMsg.delete().catch(() => {});
+    const presMsgs = (session.state?.presentationMsgs || []).map(item => item.message);
+    const messages = [session.lobby, session.board, session.state?.statusMessage, session.continueMessage, session.ballot?.message, ...presMsgs].filter(Boolean);
     await Promise.allSettled(messages.map(message => editPlayMessage(session, message, { components: [] })));
     const page = embed('🏁 Session terminée', 0x95a5a6).setDescription(reason)
         .setFooter({ text: 'Merci d’avoir joué à RegaDex Arcade !' });
@@ -2008,14 +2046,17 @@ async function devineVictoryCanvas(session, winner) {
     const W = 1600, H = 900;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
-    await stage(ctx, W, H, { accent: winner ? '#3498db' : '#94a3b8' });
+    const devineAccent = winner ? '#3498db' : '#94a3b8';
+    await stage(ctx, W, H, { accent: devineAccent, noCornerStars: true });
 
     drawGlassCard(ctx, 48, 28, W - 96, 92, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#3498db', lineWidth: 2.5 });
+    drawFivePointStar(ctx, 90, 74, 11, 5, devineAccent, devineAccent);
+    drawFivePointStar(ctx, W - 90, 74, 11, 5, devineAccent, devineAccent);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#74C0FC';
     ctx.font = 'bold 34px "LemonMilk", "Sans"';
-    ctx.fillText(winner ? 'DEVINE-CARTE  •  ENQUÊTE RÉSOLUE !' : 'DEVINE-CARTE  •  FIN DE PARTIE', W / 2, 74, W - 160);
+    ctx.fillText(winner ? 'DEVINE-CARTE  •  ENQUÊTE RÉSOLUE !' : 'DEVINE-CARTE  •  FIN DE PARTIE', W / 2, 74, W - 220);
 
     drawGlassCard(ctx, 76, 152, 470, 696, { radius: 24, fill: 'rgba(14, 17, 30, 0.86)', border: theme.hex, lineWidth: 2.5 });
     await drawCard(ctx, card, 146, 186, 330, 462, { glow: theme.glow, border: theme.hex, radius: 14 });
@@ -2079,14 +2120,16 @@ async function castingVictoryCanvas(session, leaders, votes) {
     const W = 1600, H = 900;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
-    await stage(ctx, W, H, { accent: '#e74c3c' });
+    await stage(ctx, W, H, { accent: '#e74c3c', noCornerStars: true });
 
     drawGlassCard(ctx, 48, 28, W - 96, 118, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#e74c3c', lineWidth: 2.5 });
+    drawFivePointStar(ctx, 90, 87, 11, 5, '#e74c3c', '#e74c3c');
+    drawFivePointStar(ctx, W - 90, 87, 11, 5, '#e74c3c', '#e74c3c');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ff7675';
     ctx.font = 'bold 32px "LemonMilk", "Sans"';
-    ctx.fillText(leaders.length === 1 ? 'DÉBAT DE GOLMON  •  VICTOIRE !' : 'DÉBAT DE GOLMON  •  VERDICT', W / 2, 66, W - 160);
+    ctx.fillText(leaders.length === 1 ? 'DÉBAT DE GOLMON  •  VICTOIRE !' : 'DÉBAT DE GOLMON  •  VERDICT', W / 2, 66, W - 220);
     ctx.fillStyle = '#e2e8f0';
     ctx.font = '22px Sans';
     ctx.fillText(cleanCanvasText(state.prompt), W / 2, 112, W - 160);
@@ -2158,14 +2201,16 @@ async function rankingVictoryCanvas(session, leaders, votes) {
     const W = 1600, H = 900;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
-    await stage(ctx, W, H, { accent: '#1abc9c' });
+    await stage(ctx, W, H, { accent: '#1abc9c', noCornerStars: true });
 
     drawGlassCard(ctx, 48, 28, W - 96, 114, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#1abc9c', lineWidth: 2.5 });
+    drawFivePointStar(ctx, 90, 85, 11, 5, '#1abc9c', '#1abc9c');
+    drawFivePointStar(ctx, W - 90, 85, 11, 5, '#1abc9c', '#1abc9c');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#2dd4bf';
     ctx.font = 'bold 32px "LemonMilk", "Sans"';
-    ctx.fillText('LE CLASSEMENT IMPOSSIBLE  •  VICTOIRE !', W / 2, 64, W - 160);
+    ctx.fillText('LE CLASSEMENT IMPOSSIBLE  •  VICTOIRE !', W / 2, 64, W - 220);
     ctx.fillStyle = '#e2e8f0';
     ctx.font = '22px Sans';
     ctx.fillText(cleanCanvasText(state.prompt), W / 2, 108, W - 160);
@@ -2227,14 +2272,16 @@ async function fmkVictoryCanvas(session, leaders, votes) {
     const W = 1600, H = 900;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
-    await stage(ctx, W, H, { accent: '#ec4899' });
+    await stage(ctx, W, H, { accent: '#ec4899', noCornerStars: true });
 
     drawGlassCard(ctx, 48, 28, W - 96, 92, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#ec4899', lineWidth: 2.5 });
+    drawFivePointStar(ctx, 90, 74, 11, 5, '#ec4899', '#ec4899');
+    drawFivePointStar(ctx, W - 90, 74, 11, 5, '#ec4899', '#ec4899');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f472b6';
     ctx.font = 'bold 32px "LemonMilk", "Sans"';
-    ctx.fillText('FUCK  •  MARRY  •  KILL  —  MEILLEURE JUSTIFICATION', W / 2, 74, W - 160);
+    ctx.fillText('FUCK  •  MARRY  •  KILL  —  MEILLEURE JUSTIFICATION', W / 2, 74, W - 220);
 
     const voteCounts = new Map();
     for (const v of votes.values()) voteCounts.set(v, (voteCounts.get(v) || 0) + 1);
@@ -2468,7 +2515,8 @@ async function rateResponse(interaction, session, parts) {
         voteIdx !== session.voteIndex || Date.now() >= session.deadline) return privateResponse(interaction, 'Vote clos pour cette réponse.');
     const id = interaction.user.id;
     const entry = session.entries[session.voteIndex];
-    if (id === entry.user || !session.players.has(id)) return privateResponse(interaction, 'Tu ne peux pas noter cette réponse.');
+    if (id === entry.user || (!session.players.has(id) && !session.pending.has(id)))
+        return privateResponse(interaction, 'Tu ne peux pas noter cette réponse.');
     if (entry.votes.has(id)) return privateResponse(interaction, 'Ta note est déjà enregistrée.');
     const note = RATINGS.find(item => item[0] === rating);
     if (!note) return privateResponse(interaction, 'Note inconnue.');
@@ -2479,8 +2527,9 @@ async function rateResponse(interaction, session, parts) {
     const prefix = note[4] ? note[4] + ' ' : '';
     await privateResponse(interaction, prefix + '**' + note[1] + '** enregistré (`' + (note[2] > 0 ? '+' : '') + note[2] + ' pts`).');
 
-    const eligibleVoters = [...session.roundPlayers].filter(uid => uid !== entry.user && session.players.has(uid)).length;
-    if (eligibleVoters > 0 && entry.votes.size >= eligibleVoters) {
+    const eligibleList = [...session.roundPlayers].filter(uid => uid !== entry.user && session.players.has(uid));
+    const doneCount = eligibleList.filter(uid => entry.votes.has(uid)).length;
+    if (eligibleList.length > 0 && doneCount >= eligibleList.length) {
         void enqueue(session, async () => {
             if (session.phase !== 'rating' || session.stopVoteActive || session.voteIndex !== voteIdx) return;
             clearTimeout(session.timer);
@@ -2595,11 +2644,13 @@ async function sessionInteraction(interaction, session, action, parts) {
         return showBinder(interaction, session, action, params, { lobbyId, round, owner: user });
     }
     if (action === 'pages') return gameResultPages(interaction, session, parts);
+    if (action === 'rankrecap') return rankingRecapPages(interaction, session, parts);
     if (session.phase === 'closed') return privateResponse(interaction, 'Cette partie est terminée.');
     if (action === 'ballot') return voteBallot(interaction, session, parts);
     if (session.stopVoteActive && !['cancel', 'quit'].includes(action) && !(session.test && ['settings', 'skipClock'].includes(action))) {
         return privateResponse(interaction, '⏸️ La partie est en pause pendant le vote d’arrêt (`!stop`).');
     }
+    if (action === 'rankvote') return rankVoteInteraction(interaction, session, parts);
     if (action === 'gameaction') return gameInteraction(interaction, session, parts);
     if (['join', 'late', 'cancel', 'startnow', 'quit', 'settings', 'settingsLate', 'settingsInvite', 'settingsUsers', 'skipClock'].includes(action) && Number(parts[0]) !== session.lobbyId)
         return privateResponse(interaction, 'Ce menu d’inscription a expiré.');
@@ -2617,8 +2668,23 @@ async function sessionInteraction(interaction, session, action, parts) {
         const target = session.phase === 'lobby' ? session.players : session.pending;
         target.set(user, player);
         session.people.set(user, player);
-                await privateResponse(interaction, session.phase === 'lobby' ? '✅ Tu es inscrit·e !' : '✅ Tu rejoindras la prochaine manche ou session.');
-        if (session.phase === 'lobby') await updateLobby(session);
+        if (session.phase === 'lobby') {
+            await privateResponse(interaction, '✅ Tu es inscrit·e !');
+            await updateLobby(session);
+            return;
+        }
+        if (session.phase === 'ballot' && session.ballot?.allowPendingVoter && Date.now() < session.deadline) {
+            session.ballot.voters.add(user);
+            await editPlayMessage(session, session.ballot.message, ballotPayload(session, session.ballot)).catch(() => {});
+        }
+        const msg = session.game === 'vitrine'
+            ? '✅ Tu rejoindras dès la prochaine manche ! En attendant, tu peux voter sur les réponses.'
+            : session.game === 'cavale'
+                ? '✅ Tu rejoindras dès la prochaine carte !'
+                : session.game === 'devine'
+                    ? '✅ Tu es en attente : tu participes aux votes finaux et pourras poser des questions à la prochaine partie.'
+                    : '✅ Tu es en attente : tu participes aux votes et rejoindras la prochaine session !';
+        await privateResponse(interaction, msg);
         return;
     }
     if (action === 'quit') {
@@ -2696,7 +2762,7 @@ async function handlePlayInteraction(interaction) {
                 await privateResponse(interaction, 'Cette session de test est réservée à Epsys.');
                 return true;
             }
-            if (action === 'rate' || ['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages'].includes(action))
+            if (action === 'rate' || ['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap'].includes(action))
                 await sessionInteraction(interaction, session, action, parts);
             else await enqueue(session, () => sessionInteraction(interaction, session, action, parts));
         } else await privateResponse(interaction, 'Ce menu a expiré. Lance une nouvelle partie avec `!play`.');
@@ -2777,7 +2843,7 @@ async function triggerStopVote(session, message) {
         await message.reply(silent({ content: '⏳ Un vote d’arrêt est déjà en cours dans ce salon.' })).catch(() => {});
         return true;
     }
-    const voters = await sessionVoters(session);
+    const voters = await sessionVoters(session, true);
     for (const pid of session.players.keys()) voters.add(pid);
     if (session.test) for (const bid of session.bots.keys()) voters.delete(bid);
     if (!voters.size) return true;
@@ -2854,8 +2920,13 @@ async function resumeFromStopVote(session) {
 }
 
 function promotePending(session) {
-    for (const [id, player] of session.pending) session.players.set(id, player);
+    const joined = [];
+    for (const [id, player] of session.pending) {
+        if (!session.players.has(id)) joined.push(id);
+        session.players.set(id, player);
+    }
     session.pending.clear();
+    return joined;
 }
 
 function sampleCards(count, excluded = new Set(), distinctNames = false, category = null) {
@@ -2895,39 +2966,58 @@ function gameStep(session, step) {
     session.deadline = 0;
 }
 
-async function gameBoard(session, text, components = [], attachment = null, mentions = [], title = gameTitle(session), fields = []) {
+async function gameBoard(session, text, components = [], attachment = null, mentions = [], title = gameTitle(session), fields = [], opts = {}) {
     const page = embed(title, gameColor(session.game)).setAuthor({ name: 'RegaDex · Mini-jeux' }).setDescription(cut(text, 4000));
     if (fields.length) page.addFields(fields);
     const tip = STEP_TIPS[session.state?.step];
     if (tip && components.length) page.setFooter({ text: cut(tip, 2048) });
     if (attachment) page.setImage('attachment://' + attachment.name);
+    const finalComponents = opts.noLateJoin ? components : withLateJoin(session, components);
     const realMentions = mentions.filter(id => !session.bots.has(id));
-    const payload = { embeds: [page], components, allowedMentions: { parse: [], users: realMentions } };
-    if (realMentions.length) payload.content = realMentions.map(id => playerRef(session, id)).join(' ');
+    const payload = { embeds: [page], components: finalComponents, allowedMentions: { parse: [], users: realMentions } };
+    if (opts.contentPrefix) payload.content = opts.contentPrefix;
+    else if (realMentions.length) payload.content = realMentions.map(id => playerRef(session, id)).join(' ');
     if (attachment) payload.files = [attachment];
+    if (opts.inPlace && session.board) {
+        if (!attachment) payload.attachments = [];
+        const updated = await editPlayMessage(session, session.board, payload);
+        if (updated) { session.board = updated; return; }
+    }
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
-    session.board = await session.channel.send(realMentions.length ? payload : silent(payload));
+    session.board = await session.channel.send((realMentions.length || opts.contentPrefix) ? payload : silent(payload));
 }
 
-async function sessionVoters(session) {
-    if (session.test) return new Set(session.players.keys());
-    const ids = new Set([...session.channel.guild.members.cache.values()]
-        .filter(member => !member.user.bot && !session.optedOut.has(member.id))
-        .map(member => member.id));
-    for (const id of session.players.keys()) ids.add(id);
+async function sessionVoters(session, includePending = false) {
+    const ids = new Set(session.players.keys());
+    if (!session.test && includePending) {
+        for (const id of session.pending.keys()) ids.add(id);
+    }
     return ids;
 }
 
 async function startSelectedGame(session) {
-    promotePending(session);
+    const joined = promotePending(session);
     if (session.players.size < MIN_PLAYERS[session.game]) {
         await closeSession(session, 'Pas assez de personnes inscrites pour lancer ce jeu.');
         return;
     }
-    if (session.game === 'vitrine') return startRound(session);
+    if (session.game === 'vitrine') {
+        session._freshJoined = joined;
+        return startRound(session);
+    }
     session.state = { revision: 0, step: '' };
     session.phase = 'game';
-    if (session.game === 'cavale') return startCavale(session);
+    if (session.game === 'cavale') {
+        session._freshJoined = joined;
+        return startCavale(session);
+    }
+    const realJoined = joined.filter(id => !session.bots.has(id));
+    if (realJoined.length && !session.test) {
+        await session.channel.send({
+            content: '🔔 Nouvelle session ! ' + realJoined.map(id => playerRef(session, id)).join(' ') + ' rejoint la partie !',
+            allowedMentions: { parse: [], users: realJoined }
+        }).catch(() => {});
+    }
     if (session.game === 'casting') return startCasting(session);
     if (session.game === 'devine') return startDevine(session);
     if (session.game === 'classement') return startRanking(session);
@@ -2939,11 +3029,11 @@ async function rewardMinigameWinners(session, userIds) {
     if (session.test || !winners.length) return [];
     const key = 'play-' + session.runId + '-' + session.lobbyId + '-' + session.game;
     try {
-        const rewarded = await grantMinigameTcgPoints(session.channel.client, winners, 3, key);
+        const rewarded = await grantMinigameTcgPoints(session.channel.client, winners, 5, key);
         if (rewarded.length) {
             const names = rewarded.map(id => playerRef(session, id)).join(', ');
             await session.channel.send(silent({
-                content: '🏆 ' + names + ' gagne' + (rewarded.length > 1 ? 'nt' : '') + ' **+3 points RegaDex** pour cette victoire !',
+                content: '🏆 ' + names + ' gagne' + (rewarded.length > 1 ? 'nt' : '') + ' **+5 points RegaDex** pour cette victoire !',
                 allowedMentions: { parse: [], users: rewarded }
             }));
         }
@@ -2957,21 +3047,26 @@ async function rewardMinigameWinners(session, userIds) {
 
 async function finishGame(session, text, attachment = null, components = [], reuseBoard = false, extraAttachment = null) {
     gameStep(session, 'finished');
-    if (reuseBoard && session.board && text instanceof EmbedBuilder) {
+    if (text instanceof EmbedBuilder) {
         const payload = { embeds: [text], components, files: [attachment, extraAttachment].filter(Boolean), attachments: [], allowedMentions: { parse: [] } };
-        const updated = await editPlayMessage(session, session.board, payload);
-        if (updated) session.board = updated;
-        else session.board = await session.channel.send(silent(payload));
+        if (reuseBoard && session.board) {
+            const updated = await editPlayMessage(session, session.board, payload);
+            if (updated) session.board = updated;
+            else session.board = await session.channel.send(silent(payload));
+        } else {
+            if (session.board) await editPlayMessage(session, session.board, { components: [] });
+            session.board = await session.channel.send(silent(payload));
+        }
     } else {
         if (session.board) await editPlayMessage(session, session.board, { components: [] });
-        await gameBoard(session, text, components, attachment);
+        await gameBoard(session, text, components, attachment, [], gameTitle(session), [], { noLateJoin: true });
     }
     if (session.sunday) {
         if (session.scheduled && Number(localParisParts().hour) >= SUNDAY_CUTOFF_HOUR) {
             await closeSession(session, 'La session est terminée. Le rendez-vous du dimanche se termine à 18 h.');
             return;
         }
-        return nextGamePoll(session, await sessionVoters(session));
+        return nextGamePoll(session, await sessionVoters(session, true));
     }
     session.phase = 'continue';
     session.continuing = new Set();
@@ -2981,13 +3076,13 @@ async function finishGame(session, text, attachment = null, components = [], reu
     phaseTimer(session, CONTINUE_MS, () => finishContinue(session));
 }
 
-async function openBallot(session, { title, description, voters, options, choose, ms = CONTINUE_MS, canFinishEarly = () => true }) {
+async function openBallot(session, { title, description, voters, options, choose, ms = CONTINUE_MS, canFinishEarly = () => true, allowPendingVoter = false }) {
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
     session.phase = 'ballot';
     const ballot = {
         id: session.ballotId = (session.ballotId || 0) + 1,
-        voters, options, votes: new Map(), choose, title, description, canFinishEarly
+        voters, options, votes: new Map(), choose, title, description, canFinishEarly, allowPendingVoter
     };
     session.ballot = ballot;
     session.deadline = Date.now() + ms;
@@ -3002,6 +3097,9 @@ function ballotPayload(session, ballot) {
         ? new UserSelectMenuBuilder().setCustomId(customId).setPlaceholder('Sélectionner un·e participant·e')
         : new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder('Choisir ton vote')
             .addOptions(options.map(({ value, label, emoji }) => ({ value, label: cut(label, 100), ...(emoji ? { emoji } : {}) })));
+    const components = (!session.stopVoteActive && !session.sunday && session.game)
+        ? withLateJoin(session, [row(controls)])
+        : [row(controls)];
     return {
         embeds: [embed(ballot.title, gameColor(session.game))
             .setAuthor({ name: 'Urne RegaDex · Vote en cours' })
@@ -3010,7 +3108,7 @@ function ballotPayload(session, ballot) {
                 progressBar(ballot.votes.size, ballot.voters.size) + ' **' + ballot.votes.size + '/' + ballot.voters.size + '** vote(s) · Clôture ' + expiry(session.deadline)
             )
             .setFooter({ text: 'Ton choix reste anonyme jusqu’à la clôture' })],
-        components: [row(controls)],
+        components,
         allowedMentions: { parse: [] }
     };
 }
@@ -3171,9 +3269,36 @@ function cavaleMeaningfulTokens(value) {
     );
 }
 
+function isEpsysCard(target) {
+    return /\bepsys\b/i.test(answerKey(target?.name || ''));
+}
+
+function epsysTokenMatches(gTok, tTok) {
+    if (gTok === tTok) return true;
+    if (gTok === 'pepys' && tTok === 'epsys') return false;
+    const maxDist = tTok.length >= 8 ? 2 : tTok.length >= 4 ? 1 : 0;
+    return maxDist > 0 && Math.abs(gTok.length - tTok.length) <= maxDist && distance(gTok, tTok) <= maxDist;
+}
+
 function matchesCavaleCard(query, target, names) {
     const guess = answerKey(query);
     if (!guess || guess.length > 100) return false;
+
+    if (isEpsysCard(target)) {
+        const exactTarget = { ...target, baseName: target.name };
+        if (matchesCard(guess, exactTarget, names)) return true;
+        const targetTokens = cavaleMeaningfulTokens(target.name);
+        if (targetTokens.length <= 1) return false;
+        const guessTokens = guess.split(/\s+/).filter(Boolean);
+        const used = new Set();
+        return targetTokens.every(tTok => {
+            const idx = guessTokens.findIndex((gTok, i) => !used.has(i) && epsysTokenMatches(gTok, tTok));
+            if (idx === -1) return false;
+            used.add(idx);
+            return true;
+        });
+    }
+
     if (matchesCard(guess, target, names)) return true;
 
     const expectedTokens = new Set([...nameKeys(target)].flatMap(cavaleMeaningfulTokens));
@@ -3220,7 +3345,9 @@ async function cavaleRound(session) {
         session.board = null;
         return finishGame(session, '**🏁 Fin de l’enquête**\n\n' + text);
     }
-    promotePending(session);
+    const joined = [...new Set([...(session._freshJoined || []), ...promotePending(session)])];
+    session._freshJoined = null;
+    state.lateJoined = joined;
     gameStep(session, 'guess');
     state.zoom = 0;
     state.roundStarted = Date.now();
@@ -3247,8 +3374,8 @@ async function cavaleZoom(session) {
     await stage(ctx, canvas.width, canvas.height, { accent: '#00bcd4', noCornerStars: true });
 
     drawGlassCard(ctx, 32, 18, canvas.width - 64, 54, { radius: 14, fill: 'rgba(13, 12, 24, 0.84)', border: 'rgba(0, 188, 212, 0.45)' });
-    drawFivePointStar(ctx, 90, 40, 11, 5, '#00bcd4', '#00bcd4');
-    drawFivePointStar(ctx, canvas.width - 90, 40, 11, 5, '#00bcd4', '#00bcd4');
+    drawFivePointStar(ctx, 90, 45, 11, 5, '#00bcd4', '#00bcd4');
+    drawFivePointStar(ctx, canvas.width - 90, 45, 11, 5, '#00bcd4', '#00bcd4');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#e0f7fa';
@@ -3271,18 +3398,24 @@ async function cavaleZoom(session) {
     ctx.fillText('ÉCRIS LE NOM DE LA CARTE DANS LE SALON', canvas.width / 2, 748);
 
     const png = exportPng(canvas);
+    const realJoined = (state.lateJoined || []).filter(id => !session.bots.has(id));
+    state.lateJoined = [];
+    const contentPrefix = (realJoined.length && !session.test)
+        ? '🔔 Nouvelle manche ! ' + realJoined.map(id => playerRef(session, id)).join(' ') + ' rejoint la partie !'
+        : null;
     await gameBoard(
         session,
         'Écris directement le nom de la carte dans le salon *(fautes légères tolérées)*.\n' +
         'Prochain dézoom : ' + expiry(state.roundStarted + (state.zoom + 1) * 60_000),
         [],
         new AttachmentBuilder(png, { name: 'indice.png' }),
-        [],
+        realJoined,
         '🔍 Cartes zoom · Carte ' + (state.index + 1) + '/' + state.cards.length,
         [
             { name: 'Niveau de zoom', value: progressBar(state.zoom + 1, 5, 5) + ' **Indice ' + (state.zoom + 1) + '/5**', inline: true },
             { name: 'Scores actuels', value: cavaleStandingsLine(session), inline: true }
-        ]
+        ],
+        contentPrefix ? { contentPrefix } : {}
     );
     phaseTimer(session, Math.max(1, state.roundStarted + (state.zoom + 1) * 60_000 - Date.now()), async () => {
         if (++state.zoom === 5) await revealCavale(session);
@@ -3362,7 +3495,7 @@ async function setupDevine(session) {
     state.names = new Set(getPlayCatalog().flatMap(card => [...nameKeys(card)]));
     const ids = [...session.players.keys()].filter(id => id !== state.mj);
     const limit = ids.length >= 5 ? 3 : ids.length >= 3 ? 4 : 5;
-    state.investigators = new Map(ids.map(id => [id, { left: limit, misses: 0, paused: false }]));
+    state.investigators = new Map(ids.map(id => [id, { left: limit, misses: 0, paused: false, lastPassed: false }]));
     state.order = shuffled(ids);
     state.cursor = 0;
     state.log = [];
@@ -3386,11 +3519,18 @@ function devineHistory(session) {
     });
 }
 
+function clearTurnPrompt(state) {
+    const msg = state?.turnPromptMsg;
+    if (state) state.turnPromptMsg = null;
+    if (msg) void msg.delete().catch(() => {});
+}
+
 function devineUtilities(session) {
     return row(
         button(controlId(session, 'binder'), 'Classeur', ButtonStyle.Secondary, '📖'),
         gameButton(session, 'history', 'Historique', ButtonStyle.Secondary, '', '📜').setDisabled(!session.state.log?.length),
-        gameButton(session, 'return', 'Reprendre ma place', ButtonStyle.Secondary, '', '🔄').setDisabled(![...session.state.investigators.values()].some(p => p.paused))
+        gameButton(session, 'return', 'Reprendre ma place', ButtonStyle.Secondary, '', '🔄').setDisabled(![...session.state.investigators.values()].some(p => p.paused)),
+        gameButton(session, 'secretView', 'Voir la carte secrète', ButtonStyle.Secondary, '', '🗝️')
     );
 }
 
@@ -3405,11 +3545,12 @@ async function devineBoard(session, status, controls, mentions = []) {
         { name: 'MJ & Enquêteurs (questions restantes)', value: '🎭 **MJ :** ' + playerRef(session, state.mj) + '\n' + (quotas || '—'), inline: false },
         { name: 'Dernières questions (' + state.log.length + ')', value: cut(history, 1024), inline: false }
     ];
-    await gameBoard(session, status, [...controls, devineUtilities(session)], null, mentions, '🕵️ Devine-carte · Enquête', fields);
+    await gameBoard(session, status, [...controls, devineUtilities(session)], null, mentions, '🕵️ Devine-carte · Enquête', fields, { inPlace: true });
 }
 
 async function devineTurn(session, samePlayer = null) {
     const state = session.state;
+    clearTurnPrompt(state);
     const withQuestions = [...state.investigators].filter(([, player]) => player.left > 0);
     const available = state.order.filter(id => !state.investigators.get(id).paused);
     if (!withQuestions.length) return devineLastChance(session);
@@ -3430,21 +3571,37 @@ async function devineTurn(session, samePlayer = null) {
     const investigator = state.investigators.get(current);
     gameStep(session, 'turn');
     session.deadline = Date.now() + CONTINUE_MS;
-    const control = row(
-        gameButton(session, 'ask', 'Poser une question', ButtonStyle.Primary, '', '❓').setDisabled(!investigator.left),
-        gameButton(session, 'guess', 'Proposer une carte', ButtonStyle.Success, '', '🎯'),
-        gameButton(session, 'pass', finalQuestioner ? 'Dernières réponses' : 'Passer mon tour', ButtonStyle.Secondary, '', '⏭️')
-    );
     await devineBoard(
         session,
         'Au tour de ' + playerRef(session, current) + ' · **' + investigator.left + '** question(s) restante(s)\nFin du tour ' + expiry(session.deadline),
-        [control], [current]
+        [], []
     );
+    const currentName = session.people.get(current)?.name || 'Enquêteur';
+    const turnEmbed = embed('❓ Question de ' + currentName, gameColor('devine'))
+        .setDescription(
+            playerRef(session, current) + ', à toi de jouer ! **' + investigator.left + '** question(s) restante(s).\n' +
+            'Fin du tour ' + expiry(session.deadline) +
+            (investigator.lastPassed ? '\n*Tu as passé le tour précédent : impossible de passer deux fois de suite.*' : '')
+        );
+    const control = row(
+        gameButton(session, 'ask', 'Poser une question', ButtonStyle.Primary, '', '❓').setDisabled(!investigator.left),
+        gameButton(session, 'guess', 'Proposer une carte', ButtonStyle.Success, '', '🎯'),
+        gameButton(session, 'pass', finalQuestioner ? 'Dernières réponses' : 'Passer mon tour', ButtonStyle.Secondary, '', '⏭️').setDisabled(Boolean(investigator.lastPassed))
+    );
+    const realCurrent = session.bots.has(current) ? [] : [current];
+    const promptPayload = {
+        embeds: [turnEmbed],
+        components: [control],
+        allowedMentions: { parse: [], users: realCurrent }
+    };
+    if (realCurrent.length) promptPayload.content = playerRef(session, current);
+    state.turnPromptMsg = await session.channel.send(realCurrent.length ? promptPayload : silent(promptPayload)).catch(() => null);
     phaseTimer(session, CONTINUE_MS, () => devinePass(session, true));
 }
 
 async function devinePass(session, expired) {
     const state = session.state;
+    clearTurnPrompt(state);
     const player = state.investigators.get(state.current);
     if (expired && ++player.misses >= 2) player.paused = true;
     if (!expired) player.misses = 0;
@@ -3454,6 +3611,7 @@ async function devinePass(session, expired) {
 }
 
 async function devineDormant(session) {
+    clearTurnPrompt(session.state);
     gameStep(session, 'dormant');
     session.deadline = Date.now() + CONTINUE_MS;
     await devineBoard(
@@ -3465,6 +3623,7 @@ async function devineDormant(session) {
 }
 
 async function devineLastChance(session) {
+    clearTurnPrompt(session.state);
     gameStep(session, 'finalGuess');
     session.state.finalGuesses = new Set();
     session.deadline = Date.now() + CONTINUE_MS;
@@ -3479,13 +3638,42 @@ async function devineLastChance(session) {
 async function devineWaitingMJ(session) {
     gameStep(session, 'waitingMJ');
     session.deadline = Date.now() + CONTINUE_MS;
-    const { mj, pendingQuestion } = session.state;
+    const state = session.state;
+    const { mj, pendingQuestion } = state;
     await devineBoard(
         session,
         playerRef(session, mj) + ', réponds à la question de ' + playerRef(session, pendingQuestion.asker) + ' avant ' + expiry(session.deadline) + '.',
         [row(gameButton(session, 'mjpanel', 'Ouvrir le pupitre MJ', ButtonStyle.Primary, '', '🎛️'))],
-        [mj]
+        []
     );
+    const askerName = session.people.get(pendingQuestion.asker)?.name || 'Enquêteur';
+    const mjEmbed = embed('🎛️ Question de ' + askerName, gameColor('devine'))
+        .setDescription(
+            playerRef(session, mj) + ', réponds à ' + playerRef(session, pendingQuestion.asker) + ' :\n\n' +
+            '> *' + escapeText(pendingQuestion.question) + '*\n\n⏳ Expiration ' + expiry(session.deadline)
+        );
+    const mjButtons = row(
+        gameButton(session, 'answer', 'Oui', ButtonStyle.Success, 'yes', '✅'),
+        gameButton(session, 'answer', 'Non', ButtonStyle.Danger, 'no', '❌'),
+        gameButton(session, 'answer', 'À reformuler', ButtonStyle.Secondary, 'retry', '🔁')
+    );
+    if (state.turnPromptMsg) {
+        const updated = await editPlayMessage(session, state.turnPromptMsg, {
+            content: session.bots.has(mj) ? '' : playerRef(session, mj),
+            embeds: [mjEmbed],
+            components: [mjButtons],
+            allowedMentions: { parse: [], users: session.bots.has(mj) ? [] : [mj] }
+        });
+        if (updated) state.turnPromptMsg = updated;
+    } else {
+        const realMj = session.bots.has(mj) ? [] : [mj];
+        state.turnPromptMsg = await session.channel.send(silent({
+            content: realMj.length ? playerRef(session, mj) : undefined,
+            embeds: [mjEmbed],
+            components: [mjButtons],
+            allowedMentions: { parse: [], users: realMj }
+        })).catch(() => null);
+    }
     phaseTimer(session, CONTINUE_MS, () => openDevineStop(session));
 }
 
@@ -3512,6 +3700,7 @@ async function showDevineStop(session) {
 
 async function finishDevine(session, reason, winner = null) {
     const state = session.state;
+    clearTurnPrompt(state);
     const theme = cardTheme(state.card);
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
     session.board = null;
@@ -3550,6 +3739,18 @@ async function devineAction(interaction, session, op, argument) {
         touchInteraction(session, interaction);
         await interaction.deferUpdate();
         return setupDevine(session);
+    }
+    if (op === 'secretView' && state.step !== 'finished') {
+        if (user !== state.mj) return privateResponse(interaction, '🗝️ Seul·e le Maître du Jeu peut voir la carte secrète.');
+        touchInteraction(session, interaction);
+        const theme = cardTheme(state.card);
+        return interaction.reply({
+            embeds: [embed('🗝️ Rappel · Carte secrète', gameColor('devine'))
+                .setDescription('**' + escapeText(state.card.name) + '** · `N° ' + state.card.numCode + '`\n' + theme.emoji + ' *' + escapeText(state.card.rarity) + '* · ' + escapeText(cardSetLabel(state.card)))
+                .setImage('attachment://carte.png')],
+            files: [cardFile(state.card)],
+            flags: MessageFlags.Ephemeral
+        });
     }
     if (op === 'secret' && user === state.mj && ['mjReady', 'stopVote'].includes(state.step)) {
         touchInteraction(session, interaction);
@@ -3613,23 +3814,44 @@ async function devineAction(interaction, session, op, argument) {
             flags: MessageFlags.Ephemeral
         });
     }
-    if (op === 'answer' && user === state.mj && state.pendingQuestion && ['waitingMJ', 'stopVote'].includes(state.step) &&
+    if (op === 'answer' && state.pendingQuestion && ['waitingMJ', 'stopVote'].includes(state.step) &&
         ['yes', 'no', 'retry'].includes(argument)) {
+        if (user !== state.mj) return privateResponse(interaction, '🎭 Seul·e le Maître du Jeu (' + playerRef(session, state.mj) + ') peut répondre !');
         const question = state.pendingQuestion;
         await ack(argument === 'retry' ? '🔁 La question doit être reformulée.' : '✅ Ta réponse est enregistrée.');
         if (argument === 'retry') {
+            clearTurnPrompt(state);
             state.log.push({ ...question, answer: 'À reformuler' });
             return devineTurn(session, question.asker);
         }
         state.investigators.get(question.asker).left--;
         state.log.push({ ...question, answer: argument === 'yes' ? 'Oui' : 'Non' });
         state.idleActors.clear();
+        const promptToClear = state.turnPromptMsg;
+        state.turnPromptMsg = null;
+        if (promptToClear) {
+            const badge = argument === 'yes' ? '✅ Oui' : '❌ Non';
+            await editPlayMessage(session, promptToClear, {
+                content: '',
+                embeds: [embed('💬 Réponse du MJ : ' + badge, gameColor('devine'))
+                    .setDescription('> *' + escapeText(question.question) + '*')],
+                components: []
+            }).catch(() => {});
+            setTimeout(() => { void promptToClear.delete().catch(() => {}); }, 3000).unref?.();
+        }
         return devineTurn(session);
+    }
+    if (['ask', 'guess', 'pass'].includes(op) && state.step === 'turn' && user !== state.current) {
+        return privateResponse(interaction, '⏳ Ce n’est pas ton tour ! C’est à ' + playerRef(session, state.current) + ' de jouer.');
     }
     const onTurn = investigator && user === state.current && state.step === 'turn';
     const inFinal = investigator && state.step === 'finalGuess' && !state.finalGuesses.has(user);
     if (session.deadline > 0 && Date.now() >= session.deadline) return privateResponse(interaction, 'Le délai a expiré.');
     if (op === 'pass' && onTurn) {
+        if (investigator.lastPassed) {
+            return privateResponse(interaction, '⏭️ Tu ne peux pas passer deux fois de suite ! Pose une question ou propose une carte.');
+        }
+        investigator.lastPassed = true;
         await ack('⏭️ Tu passes sans dépenser de question.');
         return devinePass(session, false);
     }
@@ -3641,6 +3863,7 @@ async function devineAction(interaction, session, op, argument) {
         const text = interaction.fields.getTextInputValue('text').trim();
         if (!text) return privateResponse(interaction, 'Écris une question avant de valider.');
         investigator.misses = 0;
+        investigator.lastPassed = false;
         state.pendingQuestion = { asker: user, question: text };
         await ack('❓ Ta question est transmise au MJ.');
         return devineWaitingMJ(session);
@@ -3653,6 +3876,7 @@ async function devineAction(interaction, session, op, argument) {
         const guess = interaction.fields.getTextInputValue('text').trim();
         if (!guess) return privateResponse(interaction, 'Indique le nom de la carte.');
         if (inFinal) state.finalGuesses.add(user);
+        else investigator.lastPassed = false;
         const correct = matchesCard(guess, state.card, state.names);
         await ack(correct ? '🎉 Bonne réponse !' : '❌ Ce n’est pas la bonne carte.');
         if (correct) return finishDevine(session, '', user);
@@ -3814,7 +4038,7 @@ async function castingVote(session, second) {
     const state = session.state;
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
-    const voters = state.duel ? new Set(state.debaters) : await sessionVoters(session);
+    const voters = state.duel ? new Set(state.debaters) : await sessionVoters(session, true);
     if (!state.duel) for (const id of state.debaters) voters.delete(id);
     if (!voters.size) return finishGame(session, 'Le débat est terminé. Le public n’a désigné personne.');
     const options = state.debaters.map(value => ({ value, label: session.people.get(value)?.name || 'Participant·e', emoji: '🎙️' }));
@@ -3823,7 +4047,7 @@ async function castingVote(session, second) {
         description: second
             ? 'Le duel est à 1–1. Mettez-vous d’accord sur la personne qui a remporté le débat.'
             : 'Votez pour la personne qui a le mieux défendu sa carte pendant le débat.',
-        voters, options,
+        voters, options, allowPendingVoter: !state.duel,
         canFinishEarly: votes => !state.duel || second || new Set(votes.values()).size === 1,
         choose: async (leaders, votes) => {
             if (state.duel && votes.size === 2 && leaders.length === 2 && !second) return castingVote(session, true);
@@ -4015,7 +4239,11 @@ async function renderSocialBoard(session, attachment = undefined) {
             .setFooter({ text: 'Clique sur « Faire mon classement » pour choisir l’ordre en privé.' });
         const existingImage = session.board?.attachments?.first();
         if (attachment || existingImage) page.setImage('attachment://tirage-commun.png');
-        const payload = { embeds: [page], components: [row(gameButton(session, 'socialPanel', 'Faire mon classement', ButtonStyle.Primary, '', '📋'))], allowedMentions: { parse: [] } };
+        const payload = {
+            embeds: [page],
+            components: withLateJoin(session, [row(gameButton(session, 'socialPanel', 'Faire mon classement', ButtonStyle.Primary, '', '📋'))]),
+            allowedMentions: { parse: [] }
+        };
         if (attachment) payload.files = [attachment];
         else if (session.board?.attachments?.size) payload.attachments = [...session.board.attachments.values()].map(file => ({ id: file.id, filename: file.name }));
         if (session.board) {
@@ -4032,7 +4260,12 @@ async function renderSocialBoard(session, attachment = undefined) {
             [row(gameButton(session, 'socialPanel', 'Faire mes choix', ButtonStyle.Primary, '', '💌'))], attachment, [], gameTitle(session));
     }
     const statusPayload = socialStatusPayload(session);
-    state.statusMessage = await session.channel.send(silent(statusPayload));
+    if (state.statusMessage) {
+        const updated = await editPlayMessage(session, state.statusMessage, statusPayload);
+        if (updated) state.statusMessage = updated;
+    } else {
+        state.statusMessage = await session.channel.send(silent(statusPayload));
+    }
 }
 
 async function startSocialChoices(session, kind, mode = 'common') {
@@ -4103,7 +4336,7 @@ function socialPanel(session, slot) {
     )));
     if (!slot.locked) components.push(row(
         gameButton(session, 'socialReset', 'Recommencer', ButtonStyle.Secondary, '', '🔄').setDisabled(!slot.order.length),
-        gameButton(session, 'socialLock', 'Verrouiller', ButtonStyle.Success, '', '🔒').setDisabled(remaining.length > 0)
+        gameButton(session, 'socialLock', 'Valider', ButtonStyle.Success, '', '✅').setDisabled(remaining.length > 0)
     ));
     if (slot.locked && state.kind === 'fmk' && !slot.reasons) {
         components.push(row(
@@ -4151,8 +4384,10 @@ async function socialAction(interaction, session, op) {
         state.rankingCategory = op === 'rankCharacters' ? 'Personnages' : 'Items';
         return startSocialChoices(session, 'classement', 'common');
     }
-    if (['presentDone', 'presentPass'].includes(op) && state.step === 'presenting' &&
-        [state.presenter, session.host].includes(user)) {
+    if (['presentDone', 'presentPass'].includes(op) && state.step === 'presenting' && state.kind === 'fmk') {
+        if (user !== state.presenter) {
+            return privateResponse(interaction, '🎙️ Seul·e le/la présentateur·rice (' + playerRef(session, state.presenter) + ') peut passer à la suite.');
+        }
         touchInteraction(session, interaction);
         await interaction.deferUpdate();
         return presentNext(session);
@@ -4216,14 +4451,16 @@ async function socialAction(interaction, session, op) {
 async function fmkChart(common, slots) {
     const canvas = createCanvas(1120, 690);
     const ctx = canvas.getContext('2d');
-    await stage(ctx, canvas.width, canvas.height, { accent: '#ec4899' });
+    await stage(ctx, canvas.width, canvas.height, { accent: '#ec4899', noCornerStars: true });
 
     drawGlassCard(ctx, 36, 18, canvas.width - 72, 64, { radius: 16, fill: 'rgba(14, 12, 26, 0.84)', border: 'rgba(236, 72, 153, 0.45)' });
+    drawFivePointStar(ctx, 76, 50, 10, 4.5, '#ec4899', '#ec4899');
+    drawFivePointStar(ctx, canvas.width - 76, 50, 10, 4.5, '#ec4899', '#ec4899');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = 'bold 30px "LemonMilk", "Sans"';
     ctx.fillStyle = '#fff7e9';
-    ctx.fillText('FUCK  •  MARRY  •  KILL  —  RÉSULTATS', canvas.width / 2, 50);
+    ctx.fillText('FUCK  •  MARRY  •  KILL  —  RÉSULTATS', canvas.width / 2, 50, canvas.width - 210);
 
     const lockedCount = [...slots.values()].filter(slot => slot.locked).length;
     const counts = common.map(card => ({
@@ -4287,14 +4524,16 @@ async function fmkChart(common, slots) {
 async function fmkPeopleCanvas(session, items, safe, pages) {
     const canvas = createCanvas(1120, 148 + 124 * Math.max(1, items.length));
     const ctx = canvas.getContext('2d');
-    await stage(ctx, canvas.width, canvas.height, { accent: '#ec4899' });
+    await stage(ctx, canvas.width, canvas.height, { accent: '#ec4899', noCornerStars: true });
 
     drawGlassCard(ctx, 36, 18, canvas.width - 72, 60, { radius: 16, fill: 'rgba(14, 12, 26, 0.84)', border: 'rgba(236, 72, 153, 0.4)' });
+    drawFivePointStar(ctx, 76, 48, 10, 4.5, '#ec4899', '#ec4899');
+    drawFivePointStar(ctx, canvas.width - 76, 48, 10, 4.5, '#ec4899', '#ec4899');
     ctx.fillStyle = '#fff7e9';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = 'bold 26px "LemonMilk", "Sans"';
-    ctx.fillText('FMK  •  CHOIX INDIVIDUELS  (' + (safe + 1) + '/' + pages + ')', canvas.width / 2, 48);
+    ctx.fillText('FMK  •  CHOIX INDIVIDUELS  (' + (safe + 1) + '/' + pages + ')', canvas.width / 2, 48, canvas.width - 210);
 
     const avatars = await Promise.all(items.map(([id]) => loadAvatar(session.people.get(id))));
     const badgeColors = ['#ec4899', '#34d399', '#a78bfa'];
@@ -4393,55 +4632,135 @@ async function finishSocialChoices(session) {
     const state = session.state;
     gameStep(session, 'socialReveal');
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
-    if (state.kind === 'fmk') await publishFmk(session, state);
     state.presenters = state.members.filter(id => state.slots.get(id).locked);
-    if (!state.presenters.length) return finishGame(session, 'Personne n’a verrouillé ses choix à temps.');
+    if (!state.presenters.length) return finishGame(session, 'Personne n’a validé ses choix à temps.');
     state.presentIndex = 0;
+    state.presentationOrder = [];
+    state.rankVotes = new Map();
+    state.presentationMsgs = [];
+    state.presentationStarted = false;
     if (state.kind === 'classement') return presentRankingNext(session);
     session.board = null;
     state.statusMessage = null;
     await presentNext(session);
 }
 
+async function fmkPresenterCanvas(session, presenter, slot, index, total) {
+    const W = 1400, H = 860;
+    const canvas = createCanvas(W, H);
+    const ctx = canvas.getContext('2d');
+    await stage(ctx, W, H, { accent: '#ec4899', noCornerStars: true });
+
+    const player = session.people.get(presenter);
+    const av = await loadAvatar(player);
+    drawGlassCard(ctx, 36, 20, W - 72, 108, { radius: 20, fill: 'rgba(14, 12, 28, 0.88)', border: '#ec4899', lineWidth: 2.2 });
+    drawAvatar(ctx, av, player, 98, 74, 36, '#ec4899');
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f472b6';
+    ctx.font = 'bold 18px "LemonMilk", "Sans"';
+    ctx.fillText('PRÉSENTATION FMK  •  ' + index + '/' + total, 156, 52);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 30px "LemonMilk", "Sans"';
+    ctx.fillText(cleanCanvasText(player?.name || 'Participant·e'), 156, 90, 920);
+    drawFivePointStar(ctx, W - 78, 74, 11, 5, '#ec4899', '#ec4899');
+
+    const colors = ['#ec4899', '#34d399', '#a78bfa'];
+    const colW = 420;
+    const gap = 34;
+    for (let i = 0; i < 3; i++) {
+        const colX = 36 + i * (colW + gap);
+        const cx = colX + colW / 2;
+        const card = slot?.cards.find(c => c.id === slot.order[i]);
+        const reason = cleanCanvasText(slot?.reasons?.[i] || (slot?.reasons ? 'Aucune justification' : 'Temps écoulé'));
+
+        drawGlassCard(ctx, colX, 148, colW, 684, { radius: 22, fill: 'rgba(14, 17, 30, 0.86)', border: colors[i], lineWidth: 2.2 });
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = colors[i];
+        ctx.font = 'bold 24px "LemonMilk", "Sans"';
+        ctx.fillText(FMK_LABELS[i].toUpperCase(), cx, 184);
+
+        if (card) {
+            const theme = cardTheme(card);
+            await drawCard(ctx, card, cx - 100, 212, 200, 280, { glow: theme.glow, border: theme.hex, radius: 12 });
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = 'bold 20px "LemonMilk", "Sans"';
+            ctx.fillText(cleanCanvasText(card.name), cx, 514, colW - 36);
+            ctx.fillStyle = theme.hex;
+            ctx.font = 'bold 14px "LemonMilk", "Sans"';
+            ctx.fillText(cleanCanvasText('N° ' + card.numCode + ' • ' + card.rarity), cx, 542, colW - 36);
+        }
+
+        drawGlassCard(ctx, colX + 20, 566, colW - 40, 244, { radius: 14, fill: 'rgba(255, 255, 255, 0.05)', border: 'rgba(255, 255, 255, 0.14)', lineWidth: 1.2 });
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '18px Sans';
+        ctx.textBaseline = 'top';
+        const words = reason.split(/\s+/).filter(Boolean);
+        const lines = [];
+        let line = '';
+        for (const w of words) {
+            const candidate = line ? line + ' ' + w : w;
+            if (line && ctx.measureText(candidate).width > colW - 76) {
+                lines.push(line);
+                line = w;
+            } else line = candidate;
+        }
+        if (line) lines.push(line);
+        lines.slice(0, 7).forEach((ln, idx) => ctx.fillText(ln, cx, 586 + idx * 29, colW - 72));
+    }
+    return encodeJpeg(canvas, 0.92);
+}
+
+async function fmkPreRecapCooldown(session) {
+    const state = session.state;
+    if (session.board) await editPlayMessage(session, session.board, { components: [] });
+    session.board = null;
+    gameStep(session, 'fmkCooldown');
+    session.deadline = Date.now() + FMK_COOLDOWN_MS;
+    await gameBoard(
+        session,
+        '⏳ **Toutes les présentations FMK sont terminées !**\nLe récapitulatif global et le vote final arrivent ' + expiry(session.deadline) + '.',
+        [], null, [], '💌 FMK · Récapitulatif imminent'
+    );
+    phaseTimer(session, FMK_COOLDOWN_MS, async () => {
+        if (session.board) await editPlayMessage(session, session.board, { components: [] });
+        session.board = null;
+        await publishFmk(session, state);
+        await socialFinalVote(session);
+    });
+}
+
 async function presentNext(session) {
     const state = session.state;
     if (state.kind === 'classement') return presentRankingNext(session);
     const presenter = state.presenters[state.presentIndex++];
-    if (!presenter) return socialFinalVote(session);
+    if (!presenter) {
+        if (state.kind === 'fmk') return fmkPreRecapCooldown(session);
+        return socialFinalVote(session);
+    }
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
     session.board = null;
     state.presenter = presenter;
     const slot = state.slots.get(presenter);
     gameStep(session, 'presenting');
     const choices = socialLines(state, slot);
-    const ms = state.kind === 'fmk' ? 60_000 : 90_000;
+    const ms = state.kind === 'fmk' ? FMK_COOLDOWN_MS : 90_000;
     session.deadline = Date.now() + ms;
     let details = '';
     let attachment = null;
+    let textFile = null;
     if (state.kind === 'fmk') {
+        const poster = await fmkPresenterCanvas(session, presenter, slot, state.presentIndex, state.presenters.length)
+            .catch(error => { console.warn('[PLAY] Canvas présentation FMK :', error); return null; });
+        if (poster) attachment = new AttachmentBuilder(poster, { name: 'fmk-presentation.jpg' });
         const reasons = FMK_LABELS.map((_, index) => '**' + socialTag(state, index) + '** · ' +
             (slot.reasons?.[index] ? escapeText(slot.reasons[index]) : (slot.reasons ? '*Aucune justification*' : '*Temps écoulé*')));
         details = '\n' + SEP + '\n' + reasons.join('\n\n');
         if (details.length > 3300) {
             details = '\n' + SEP + '\n*Justifications complètes dans le fichier joint.*';
             const plain = FMK_LABELS.map((label, index) => label + ' · ' + (slot.reasons?.[index] || 'Aucune justification')).join('\n\n');
-            const display = embed(gameTitle(session), gameColor(session.game))
-                .setAuthor({ name: 'Présentation ' + state.presentIndex + '/' + state.presenters.length })
-                .setDescription(playerRef(session, presenter) + '\n\n' + choices + details);
-            const realPresenter = session.bots.has(presenter) ? [] : [presenter];
-            const msgPayload = {
-                embeds: [display],
-                files: [new AttachmentBuilder(Buffer.from(plain), { name: 'justifications.txt' })],
-                components: [row(
-                    gameButton(session, 'presentDone', 'J’ai fini', ButtonStyle.Success, '', '✅'),
-                    gameButton(session, 'presentPass', 'Passer', ButtonStyle.Secondary, '', '⏭️')
-                )],
-                allowedMentions: { parse: [], users: realPresenter }
-            };
-            if (realPresenter.length) msgPayload.content = playerRef(session, presenter);
-            session.board = await session.channel.send(realPresenter.length ? msgPayload : silent(msgPayload));
-            phaseTimer(session, ms, () => presentNext(session));
-            return;
+            textFile = new AttachmentBuilder(Buffer.from(plain), { name: 'justifications.txt' });
         }
     } else {
         const name = session.people.get(presenter)?.name || 'CLASSEMENT';
@@ -4453,11 +4772,30 @@ async function presentNext(session) {
         }).catch(error => { console.warn('[PLAY] Cartes présentées :', error); return null; });
         if (art) attachment = new AttachmentBuilder(art, { name: 'classement.png' });
     }
+    if (textFile) {
+        const display = embed(gameTitle(session), gameColor(session.game))
+            .setAuthor({ name: 'Présentation ' + state.presentIndex + '/' + state.presenters.length })
+            .setDescription(playerRef(session, presenter) + '\n\n' + choices + details);
+        if (attachment) display.setImage('attachment://' + attachment.name);
+        const realPresenter = session.bots.has(presenter) ? [] : [presenter];
+        const msgPayload = {
+            embeds: [display],
+            files: [attachment, textFile].filter(Boolean),
+            components: withLateJoin(session, [row(
+                gameButton(session, 'presentDone', 'J’ai fini', ButtonStyle.Success, '', '✅'),
+                gameButton(session, 'presentPass', 'Passer', ButtonStyle.Secondary, '', '⏭️')
+            )]),
+            allowedMentions: { parse: [], users: realPresenter }
+        };
+        if (realPresenter.length) msgPayload.content = playerRef(session, presenter);
+        session.board = await session.channel.send(realPresenter.length ? msgPayload : silent(msgPayload));
+        phaseTimer(session, ms, () => presentNext(session));
+        return;
+    }
     await gameBoard(
         session,
         '🎙️ **Présentation ' + state.presentIndex + '/' + state.presenters.length + '** — ' + playerRef(session, presenter) + '\n' + SEP + '\n' +
-        choices + details +
-        (state.kind === 'classement' ? '\n\nDéfends ton classement avant ' + expiry(session.deadline) + ' !' : '\n\nSuite ' + expiry(session.deadline)),
+        choices + details + '\n\nSuite ' + expiry(session.deadline),
         [row(
             gameButton(session, 'presentDone', 'J’ai fini', ButtonStyle.Success, '', '✅'),
             gameButton(session, 'presentPass', 'Passer', ButtonStyle.Secondary, '', '⏭️')
@@ -4468,85 +4806,356 @@ async function presentNext(session) {
     phaseTimer(session, ms, () => presentNext(session));
 }
 
+function rankVoteButtons(session, presenter, votesMap) {
+    let agree = 0, disagree = 0;
+    if (votesMap) for (const pts of votesMap.values()) { if (pts > 0) agree++; else if (pts < 0) disagree++; }
+    return withLateJoin(session, [row(
+        button(controlId(session, 'rankvote', session.lobbyId, presenter, 'agree'), 'D’accord (+50)' + (agree ? ' · ' + agree : ''), ButtonStyle.Success, '👍'),
+        button(controlId(session, 'rankvote', session.lobbyId, presenter, 'disagree'), 'Pas d’accord (-50)' + (disagree ? ' · ' + disagree : ''), ButtonStyle.Danger, '👎')
+    )]);
+}
+
+async function rankVoteInteraction(interaction, session, [rawLobby, presenterId, choice]) {
+    const state = session.state;
+    const user = interaction.user.id;
+    if (session.phase !== 'game' || session.game !== 'classement' || state?.step !== 'presenting' || Number(rawLobby) !== session.lobbyId) {
+        return privateResponse(interaction, 'Les votes pour ces présentations sont clos.');
+    }
+    if (!session.players.has(user) && !session.pending.has(user)) {
+        return privateResponse(interaction, 'Rejoins d’abord la partie avec **Rejoindre ensuite** pour voter.');
+    }
+    if (user === presenterId) {
+        return privateResponse(interaction, 'Tu ne peux pas voter pour ton propre classement.');
+    }
+    const votesMap = state.rankVotes?.get(presenterId);
+    if (!votesMap || !['agree', 'disagree'].includes(choice)) {
+        return privateResponse(interaction, 'Ce vote a expiré.');
+    }
+    const pts = choice === 'agree' ? 50 : -50;
+    votesMap.set(user, pts);
+    touchInteraction(session, interaction);
+    const presenterName = escapeText(session.people.get(presenterId)?.name || 'Participant·e');
+    await privateResponse(interaction, (pts > 0 ? '👍 **D’accord (+50 pts)**' : '👎 **Pas d’accord (-50 pts)**') + ' enregistré pour **' + presenterName + '** !');
+    await editPlayMessage(session, interaction.message, { components: rankVoteButtons(session, presenterId, votesMap) }).catch(() => {});
+}
+
 async function presentRankingNext(session) {
     const state = session.state;
+    if (session.board && !state.presentationStarted) {
+        state.presentationStarted = true;
+        await editPlayMessage(session, session.board, { components: [] });
+        session.board = null;
+        state.statusMessage = null;
+    }
     const presenter = state.presenters[state.presentIndex++];
     if (!presenter) return finishRankingPresentation(session);
     state.presenter = presenter;
+    state.presentationOrder.push(presenter);
+    const votesMap = new Map();
+    state.rankVotes.set(presenter, votesMap);
     const slot = state.slots.get(presenter);
     gameStep(session, 'presenting');
-    session.deadline = Date.now() + RATE_MS;
+    session.deadline = Date.now() + RANKING_PRESENT_MS;
     const ordered = slot.order.map(id => slot.cards.find(card => card.id === id)).filter(Boolean);
+    const playerName = session.people.get(presenter)?.name || 'Participant·e';
     const art = await drawVoteCards(ordered, {
-        header: 'CLASSEMENT DE ' + (session.people.get(presenter)?.name || 'PARTICIPANT').toUpperCase(),
+        header: 'CLASSEMENT DE ' + playerName.toUpperCase(),
         cardW: 220,
         numbered: true,
         accent: '#1abc9c'
     }).catch(error => { console.warn('[PLAY] Canvas de présentation classement :', error); return null; });
     const page = embed('📋 Classement impossible · Présentation ' + state.presentIndex + '/' + state.presenters.length, gameColor(session.game))
-        .setAuthor({ name: 'RegaDex Arcade · À vous la parole' })
-        .setDescription('🎙️ **' + escapeText(session.people.get(presenter)?.name || 'Participant·e') + '**\n\n' +
+        .setAuthor({ name: 'RegaDex Arcade · À vous de voter' })
+        .setDescription('🎙️ **' + escapeText(playerName) + '**\n\n' +
             socialLines(state, slot) + '\n\n' + SEP + '\n' +
-            'La présentation reste ouverte à la discussion pendant **10 secondes**. Prochaine personne juste après.')
-        .setFooter({ text: 'Présentation ' + state.presentIndex + ' sur ' + state.presenters.length + ' · sans vote' });
+            'Es-tu d’accord avec ce classement ? Prochaine présentation ' + expiry(session.deadline) + '.')
+        .setFooter({ text: 'Classement de ' + cleanCanvasText(playerName) + ' • 20 secondes' });
     if (art) page.setImage('attachment://presentation.png');
-    const payload = {
+    const sent = await session.channel.send(silent({
         embeds: [page],
         files: art ? [new AttachmentBuilder(art, { name: 'presentation.png' })] : [],
+        components: rankVoteButtons(session, presenter, votesMap)
+    }));
+    if (sent) state.presentationMsgs.push({ presenter, message: sent });
+    phaseTimer(session, RANKING_PRESENT_MS, () => presentRankingNext(session));
+}
+
+async function classementRecapPage1Canvas(session, recap) {
+    const W = 1400, H = 860;
+    const canvas = createCanvas(W, H);
+    const ctx = canvas.getContext('2d');
+    await stage(ctx, W, H, { accent: '#1abc9c', noCornerStars: true });
+
+    drawGlassCard(ctx, 36, 20, W - 72, 96, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#1abc9c', lineWidth: 2.2 });
+    drawFivePointStar(ctx, 76, 68, 11, 5, '#1abc9c', '#1abc9c');
+    drawFivePointStar(ctx, W - 76, 68, 11, 5, '#1abc9c', '#1abc9c');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#2dd4bf';
+    ctx.font = 'bold 28px "LemonMilk", "Sans"';
+    ctx.fillText('CLASSEMENT IMPOSSIBLE  •  STATISTIQUES TOP 1 À TOP 4', W / 2, 52, W - 210);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '20px Sans';
+    ctx.fillText(cleanCanvasText(recap.prompt), W / 2, 92, W - 180);
+
+    const total = Math.max(1, recap.presentationOrder.length);
+    const stats = recap.cards.map(card => {
+        const counts = [0, 0, 0, 0];
+        for (const uid of recap.presentationOrder) {
+            const pos = recap.slots.get(uid)?.order?.indexOf(card.id) ?? -1;
+            if (pos >= 0 && pos < 4) counts[pos]++;
+        }
+        return { card, counts, pcts: counts.map(c => Math.round((c / total) * 100)) };
+    }).sort((a, b) =>
+        b.counts[0] - a.counts[0] ||
+        b.counts[1] - a.counts[1] ||
+        b.counts[2] - a.counts[2] ||
+        a.card.name.localeCompare(b.card.name)
+    );
+
+    const colPalette = [
+        { hex: '#FFD700', glow: 'rgba(255, 215, 0, 0.42)', fill: 'rgba(42, 32, 10, 0.86)' },
+        { hex: '#D7DEEB', glow: 'rgba(215, 222, 235, 0.34)', fill: 'rgba(24, 30, 44, 0.86)' },
+        { hex: '#CD7F32', glow: 'rgba(205, 127, 50, 0.38)', fill: 'rgba(36, 22, 16, 0.86)' },
+        { hex: '#78909C', glow: 'rgba(120, 144, 156, 0.34)', fill: 'rgba(20, 26, 36, 0.86)' }
+    ];
+    const barColors = ['#FFD700', '#D7DEEB', '#CD7F32', '#78909C'];
+    const colW = 314, gap = 24;
+    const startX = Math.round((W - (4 * colW + 3 * gap)) / 2);
+
+    for (const [idx, item] of stats.entries()) {
+        const colX = startX + idx * (colW + gap);
+        const cx = colX + colW / 2;
+        const st = colPalette[idx];
+        const theme = cardTheme(item.card);
+
+        drawGlassCard(ctx, colX, 136, colW, 692, {
+            radius: 20, fill: st.fill, border: st.hex, lineWidth: idx === 0 ? 3 : 2, glow: st.glow, glowBlur: 24
+        });
+
+        drawGlassCard(ctx, cx - 44, 152, 88, 30, { radius: 10, fill: 'rgba(10, 12, 22, 0.9)', border: st.hex, lineWidth: 1.8 });
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = st.hex;
+        ctx.font = 'bold 17px "LemonMilk", "Sans"';
+        ctx.fillText('#' + (idx + 1), cx, 167);
+
+        await drawCard(ctx, item.card, cx - 68, 194, 136, 190, { glow: st.glow, border: st.hex, radius: 12 });
+
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 18px "LemonMilk", "Sans"';
+        ctx.fillText(cleanCanvasText(item.card.name), cx, 396, colW - 28);
+        ctx.fillStyle = theme.hex;
+        ctx.font = 'bold 13px "LemonMilk", "Sans"';
+        ctx.fillText(cleanCanvasText('N° ' + item.card.numCode + ' • ' + item.card.rarity), cx, 422, colW - 28);
+
+        for (let j = 0; j < 4; j++) {
+            const y = 468 + j * 86;
+            const bx = colX + 24;
+            const bw = colW - 48;
+            const pct = item.pcts[j];
+            const cnt = item.counts[j];
+
+            ctx.textAlign = 'left';
+            ctx.fillStyle = barColors[j];
+            ctx.font = 'bold 16px "LemonMilk", "Sans"';
+            ctx.fillText('TOP ' + (j + 1), bx, y);
+
+            ctx.textAlign = 'right';
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = 'bold 15px "LemonMilk", "Sans"';
+            ctx.fillText(pct + '% (' + cnt + ')', bx + bw, y);
+
+            drawRoundRect(ctx, bx, y + 26, bw, 18, 9);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+            ctx.fill();
+            if (pct > 0) {
+                drawRoundRect(ctx, bx, y + 26, Math.max(18, (bw * pct) / 100), 18, 9);
+                ctx.fillStyle = barColors[j];
+                ctx.fill();
+            }
+        }
+    }
+    return encodeJpeg(canvas, 0.92);
+}
+
+async function classementRecapRankingsCanvas(session, recap, listPage, totalPages) {
+    const slice = recap.presentationOrder.slice(listPage * 4, listPage * 4 + 4);
+    const W = 1500;
+    const H = 138 + 186 * Math.max(1, slice.length) + 22;
+    const canvas = createCanvas(W, H);
+    const ctx = canvas.getContext('2d');
+    await stage(ctx, W, H, { accent: '#1abc9c', noCornerStars: true });
+
+    drawGlassCard(ctx, 36, 20, W - 72, 96, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#1abc9c', lineWidth: 2.2 });
+    drawFivePointStar(ctx, 76, 68, 11, 5, '#1abc9c', '#1abc9c');
+    drawFivePointStar(ctx, W - 76, 68, 11, 5, '#1abc9c', '#1abc9c');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#2dd4bf';
+    ctx.font = 'bold 28px "LemonMilk", "Sans"';
+    ctx.fillText('CLASSEMENTS INDIVIDUELS  •  PAGE ' + (listPage + 2) + '/' + totalPages, W / 2, 52, W - 210);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '20px Sans';
+    ctx.fillText(cleanCanvasText(recap.prompt), W / 2, 92, W - 180);
+
+    const avatars = await Promise.all(slice.map(id => loadAvatar(session.people.get(id))));
+    const rankColors = ['#FFD700', '#D7DEEB', '#CD7F32', '#78909C'];
+
+    for (const [idx, uid] of slice.entries()) {
+        const y = 138 + idx * 186;
+        const player = session.people.get(uid);
+        const slot = recap.slots.get(uid);
+        const st = recap.standings.find(e => e.user === uid);
+        const isTop = st?.rank === 1;
+        const score = st?.score ?? 0;
+
+        drawGlassCard(ctx, 36, y, W - 72, 168, {
+            radius: 18,
+            fill: isTop ? 'rgba(34, 28, 12, 0.86)' : 'rgba(18, 20, 36, 0.84)',
+            border: isTop ? '#FFD700' : 'rgba(26, 188, 156, 0.35)',
+            lineWidth: isTop ? 2.4 : 1.5
+        });
+
+        drawAvatar(ctx, avatars[idx], player, 102, y + 84, 38, isTop ? '#FFD700' : '#1abc9c');
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 21px "LemonMilk", "Sans"';
+        ctx.fillText(cleanCanvasText(player?.name || 'Participant·e'), 156, y + 36, 235);
+
+        ctx.fillStyle = isTop ? '#FFD700' : '#2dd4bf';
+        ctx.font = 'bold 17px "LemonMilk", "Sans"';
+        ctx.fillText((isTop ? '🏆 ' : '') + (score > 0 ? '+' : '') + score + ' pts', 156, y + 72, 235);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '15px Sans';
+        ctx.fillText('Passage #' + (listPage * 4 + idx + 1), 156, y + 104, 235);
+
+        const cards = (slot?.order || []).map(cid => slot.cards.find(c => c.id === cid)).filter(Boolean);
+        for (const [cIdx, card] of cards.entries()) {
+            const sx = 414 + cIdx * 260;
+            const rHex = rankColors[cIdx] || '#1abc9c';
+            drawGlassCard(ctx, sx, y + 16, 248, 136, { radius: 14, fill: 'rgba(255, 255, 255, 0.04)', border: rHex, lineWidth: 1.5 });
+            await drawCard(ctx, card, sx + 12, y + 26, 82, 115, { glow: cardTheme(card).glow, border: rHex, radius: 8 });
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillStyle = rHex;
+            ctx.font = 'bold 18px "LemonMilk", "Sans"';
+            ctx.fillText('#' + (cIdx + 1), sx + 106, y + 34);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = 'bold 16px "LemonMilk", "Sans"';
+            ctx.fillText(cleanCanvasText(card.name), sx + 106, y + 64, 130);
+            ctx.fillStyle = cardTheme(card).hex;
+            ctx.font = '13px Sans';
+            ctx.fillText(cleanCanvasText('N° ' + card.numCode), sx + 106, y + 92, 130);
+        }
+    }
+    return encodeJpeg(canvas, 0.92);
+}
+
+async function classementRecapPayload(session, lobbyId, pageIndex) {
+    const recap = session.rankingRecaps?.get(lobbyId);
+    if (!recap) return null;
+    const totalListPages = Math.max(1, Math.ceil(recap.presentationOrder.length / 4));
+    const totalPages = 1 + totalListPages;
+    const safePage = Math.max(0, Math.min(pageIndex, totalPages - 1));
+    const nav = totalPages > 1 ? [row(
+        button(controlId(session, 'rankrecap', lobbyId, safePage - 1), 'Précédent', ButtonStyle.Secondary, '⬅️').setDisabled(safePage === 0),
+        button(controlId(session, 'rankrecap', lobbyId, safePage + 1), 'Suivant', ButtonStyle.Secondary, '➡️').setDisabled(safePage + 1 >= totalPages)
+    )] : [];
+
+    if (safePage === 0) {
+        const img = await classementRecapPage1Canvas(session, recap).catch(error => { console.warn('[PLAY] Canvas stats classement :', error); return null; });
+        const medals = ['🥇', '🥈', '🥉'];
+        const podLines = recap.standings.slice(0, 6).map(item =>
+            (medals[item.rank - 1] || '**#' + item.rank + '**') + ' ' + playerRef(session, item.user) + ' — `' + (item.score > 0 ? '+' : '') + item.score + ' pts`'
+        ).join('\n');
+        const page = embed('📋 Classement impossible · Récapitulatif global', gameColor('classement'))
+            .setAuthor({ name: 'RegaDex Arcade • Statistiques & Podium' })
+            .setDescription(
+                '**Consigne :** ' + escapeText(recap.prompt) + '\n' + SEP + '\n' +
+                '**🏆 Podium des votes**\n' + (podLines || '*Aucun classement validé*') + '\n\n' +
+                '*Utilise ➡️ Suivant pour consulter les classements individuels (4 par page, par ordre de passage).*'
+            )
+            .setFooter({ text: 'Page 1/' + totalPages + ' • Trié de la plus à la moins placée en Top 1' });
+        if (img) page.setImage('attachment://recap-classement-stats.jpg');
+        return {
+            embeds: [page],
+            attachments: [],
+            files: img ? [new AttachmentBuilder(img, { name: 'recap-classement-stats.jpg' })] : [],
+            components: nav
+        };
+    }
+
+    const listPage = safePage - 1;
+    const slice = recap.presentationOrder.slice(listPage * 4, listPage * 4 + 4);
+    const img = await classementRecapRankingsCanvas(session, recap, listPage, totalPages).catch(error => { console.warn('[PLAY] Canvas page classement :', error); return null; });
+    const desc = slice.map((uid, idx) => {
+        const slot = recap.slots.get(uid);
+        const st = recap.standings.find(e => e.user === uid);
+        const sc = st?.score ?? 0;
+        return '**#' + (listPage * 4 + idx + 1) + ' · ' + escapeText(session.people.get(uid)?.name || 'Participant·e') + '** (`' + (sc > 0 ? '+' : '') + sc + ' pts`)\n' +
+            socialLines({ kind: 'classement' }, slot);
+    }).join('\n\n');
+    const page = embed('📋 Classement impossible · Classements (' + (safePage + 1) + '/' + totalPages + ')', gameColor('classement'))
+        .setAuthor({ name: 'RegaDex Arcade • Ordre de passage' })
+        .setDescription('**Consigne :** ' + escapeText(recap.prompt) + '\n' + SEP + '\n' + cut(desc, 3500))
+        .setFooter({ text: 'Page ' + (safePage + 1) + '/' + totalPages + ' • 4 classements par page' });
+    if (img) page.setImage('attachment://recap-classements.jpg');
+    return {
+        embeds: [page],
         attachments: [],
-        components: [],
-        allowedMentions: { parse: [] }
+        files: img ? [new AttachmentBuilder(img, { name: 'recap-classements.jpg' })] : [],
+        components: nav
     };
-    if (session.board) {
-        const updated = await editPlayMessage(session, session.board, payload);
-        if (updated) session.board = updated;
-        else session.board = await session.channel.send(silent(payload));
-    } else session.board = await session.channel.send(silent(payload));
-    state.statusMessage = null;
-    phaseTimer(session, RATE_MS, () => presentRankingNext(session));
+}
+
+async function rankingRecapPages(interaction, session, [rawLobby, rawPage]) {
+    const lobby = Number(rawLobby);
+    if (!session.rankingRecaps?.has(lobby)) return privateResponse(interaction, 'Ce récapitulatif a expiré.');
+    await interaction.deferUpdate();
+    touchInteraction(session, interaction);
+    const payload = await classementRecapPayload(session, lobby, Number(rawPage) || 0);
+    if (!payload) return;
+    await interaction.editReply({ ...payload, allowedMentions: { parse: [] } });
 }
 
 async function finishRankingPresentation(session) {
     const state = session.state;
-    const cards = state.members.length ? [...state.slots.values()][0].cards : [];
-    const art = await drawVoteCards(cards, {
-        header: 'LE CLASSEMENT IMPOSSIBLE · RÉCAPITULATIF',
-        cardW: 185,
-        accent: '#1abc9c'
-    }).catch(error => { console.warn('[PLAY] Canvas final classement :', error); return null; });
-    const sections = state.members.map(id => {
-        const slot = state.slots.get(id);
-        const name = escapeText(session.people.get(id)?.name || 'Participant·e');
-        if (!slot?.locked) return '**' + name + '** · *N’a pas verrouillé son classement à temps.*';
-        return '**' + name + '**\n' + socialLines(state, slot);
-    });
-    let summary = '**Consigne**\n' + escapeText(state.prompt) + '\n\n' + sections.join('\n\n' + SEP + '\n\n') +
-        '\n\n' + SEP + '\nPas de vote ni de gagnant : ces classements sont là pour lancer la discussion !';
-    let fullRoster = null;
-    if (summary.length > 3800) {
-        fullRoster = sections.join('\n\n' + SEP + '\n\n');
-        summary = '**Consigne**\n' + escapeText(state.prompt) + '\n\n' +
-            'Toutes les présentations sont terminées. Le récapitulatif complet de chaque classement est joint au Canvas.\n\n' +
-            'Pas de vote ni de gagnant : ces classements sont là pour lancer la discussion !';
-    }
-    const page = embed('📋 Classement impossible · Récapitulatif final', gameColor(session.game))
-        .setAuthor({ name: 'RegaDex Arcade · Toutes les présentations sont terminées' })
-        .setDescription(summary)
-        .setFooter({ text: 'Merci à tout le monde d’avoir joué · les mêmes quatre cartes pour tous' });
-    if (art) page.setImage('attachment://recap-classement.png');
-    const attachment = art ? new AttachmentBuilder(art, { name: 'recap-classement.png' }) : null;
-    if (fullRoster) {
-        const rosterFile = new AttachmentBuilder(Buffer.from(fullRoster, 'utf8'), { name: 'classements-complets.txt' });
-        return finishGame(session, page, attachment, [], true, rosterFile);
-    }
-    return finishGame(session, page, attachment, [], true);
+    await Promise.allSettled((state.presentationMsgs || []).map(item => editPlayMessage(session, item.message, { components: [] })));
+    const standings = ranked(state.presentationOrder.map(uid => {
+        const votes = state.rankVotes?.get(uid);
+        let score = 0;
+        if (votes) for (const pts of votes.values()) score += pts;
+        return { user: uid, score };
+    }));
+    const leaders = standings.filter(entry => entry.rank === 1).map(entry => entry.user);
+    if (leaders.length) await rewardMinigameWinners(session, leaders);
+
+    if (!session.rankingRecaps) session.rankingRecaps = new Map();
+    const commonCards = state.members.length ? [...state.slots.values()][0].cards : [];
+    const recap = {
+        lobbyId: session.lobbyId,
+        prompt: state.prompt,
+        category: state.rankingCategory || 'Personnages',
+        cards: commonCards,
+        presentationOrder: state.presentationOrder.filter(id => state.slots.get(id)?.locked),
+        slots: state.slots,
+        standings,
+        rankVotes: state.rankVotes
+    };
+    session.rankingRecaps.set(session.lobbyId, recap);
+    const payload = await classementRecapPayload(session, session.lobbyId, 0);
+    return finishGame(session, payload.embeds[0], payload.files[0] || null, payload.components, false);
 }
 
 async function socialFinalVote(session) {
     const state = session.state;
     const ids = state.kind === 'fmk' ? state.presenters.filter(id => state.slots.get(id).reasons?.some(Boolean)) : state.presenters;
     if (!ids.length) return finishGame(session, 'Merci d’avoir joué ! Aucune justification à départager.');
-    const voters = await sessionVoters(session);
+    const voters = await sessionVoters(session, true);
     if (!voters.size) return finishGame(session, 'Les présentations sont terminées.');
     const title = state.kind === 'fmk' ? '💌 Meilleure justification FMK' : '📋 Meilleur classement défendu';
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
@@ -4555,6 +5164,7 @@ async function socialFinalVote(session) {
         title,
         description: 'Votez pour la prestation la plus drôle ou la mieux argumentée.',
         voters,
+        allowPendingVoter: true,
         options: ids.map(value => ({ value, label: session.people.get(value)?.name || 'Participant·e', emoji: state.kind === 'fmk' ? '💌' : '📋' })),
         choose: async (leaders, votes) => {
             if (session.board) await editPlayMessage(session, session.board, { components: [] });
@@ -4586,8 +5196,10 @@ function touchInteraction() {}
 async function gameInteraction(interaction, session, [lobby, revision, op, argument]) {
     if (session.stopVoteActive) return privateResponse(interaction, '⏸️ La partie est en pause pendant le vote d’arrêt (`!stop`).');
     const state = session.state;
-    if (!state || session.phase !== 'game' || session.lobbyId !== Number(lobby) || state.revision !== Number(revision) ||
-        (session.deadline > 0 && Date.now() >= session.deadline)) return privateResponse(interaction, 'Cette action a expiré.');
+    const isDevineSecretView = session.game === 'devine' && op === 'secretView' && state?.step !== 'finished';
+    if (!state || session.phase !== 'game' || session.lobbyId !== Number(lobby) ||
+        (!isDevineSecretView && (state.revision !== Number(revision) || (session.deadline > 0 && Date.now() >= session.deadline))))
+        return privateResponse(interaction, 'Cette action a expiré.');
     if (session.game === 'devine') return devineAction(interaction, session, op, argument);
     if (session.game === 'casting') return castingAction(interaction, session, op);
     if (session.game === 'classement' || session.game === 'fmk') return socialAction(interaction, session, op);
@@ -4738,7 +5350,7 @@ async function runTestBot(session, id) {
         case 'turn':
             if (state.current === id) {
                 const player = state.investigators.get(id);
-                if (player.left && randomInt(5) > 0) {
+                if (player.left && (player.lastPassed || randomInt(5) > 0)) {
                     const query = shuffled([
                         'La carte est-elle légendaire ?',
                         'Son numéro est-il supérieur à 50 ?',
@@ -4747,7 +5359,9 @@ async function runTestBot(session, id) {
                     ])[0];
                     return devineAction(mockInteraction(session, id, [], { text: query }), session, 'question');
                 }
-                return devineAction(interaction, session, 'pass');
+                if (!player.lastPassed) return devineAction(interaction, session, 'pass');
+                const card = shuffled(getPlayCatalog().filter(c => c.id !== state.card.id))[0];
+                if (card) return devineAction(mockInteraction(session, id, [], { text: card.name }), session, 'guessSubmit');
             }
             break;
         case 'finalGuess':
@@ -4794,13 +5408,16 @@ async function runTestBot(session, id) {
             break;
         }
         case 'presenting':
-            if (state.presenter === id) {
-                if (state.kind === 'classement') {
+            if (state.kind === 'classement') {
+                if (state.presenter === id) {
                     await session.channel.send({
                         content: '🤖 **' + escapeText(session.bots.get(id).name) + '** : ' + botReason(),
                         allowedMentions: { parse: [] }
                     });
+                } else if (state.presenter) {
+                    await rankVoteInteraction(interaction, session, [session.lobbyId, state.presenter, randomInt(2) ? 'agree' : 'disagree']);
                 }
+            } else if (state.presenter === id) {
                 return socialAction(interaction, session, 'presentDone');
             }
             break;

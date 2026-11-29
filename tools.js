@@ -106,6 +106,15 @@ async function remonterMessageUtile(cibleMsg, client) {
         return { ok: false, error: "❌ `!up` est uniquement utilisable sur les **suggestions** et les **votes publics de roulette** !" };
     }
 
+    if (estVoteRouletteEnMap) {
+        const voteData = votesPublics.get(cibleMsg.id);
+        if (!voteData || voteData.cloture || (voteData.expireAt && Date.now() >= voteData.expireAt)) {
+            return { ok: false, error: "❌ Ce vote public de roulette est déjà clôturé !" };
+        }
+    } else if (estVoteRouletteEmbed) {
+        return { ok: false, error: "❌ Ce vote public de roulette est déjà clôturé ou introuvable !" };
+    }
+
     const embeds = (cibleMsg.embeds || []).map(e => EmbedBuilder.from(e));
     const files = [...(cibleMsg.attachments?.values() || [])].map(a => a.url);
 

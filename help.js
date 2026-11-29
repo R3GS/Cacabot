@@ -552,7 +552,7 @@ function buildHelpCategoryEmbed(category, user, botAvatarUrl = null) {
                 `\`!classeur [@membre]\` *(ou \`!collection\`)* • Classeur Canvas *(filtres Tout / Possédées / Doublons)*\n` +
                 `\`!carte [N° ou nom]\` • Inspecter une carte & voir **qui l'a en doublon**\n` +
                 `\`!wishlist\` *(\`!tcgwishlist\`)* • Gérer tes **5 cartes recherchées** *(prioritaires en \`!trade\`)*\n` +
-                `\`!trade [@membre]\` *(ou Clic droit → Applications)* • Échanger jusqu'à 3 cartes *(+3 pts 1×/fil)*\n` +
+                `\`!trade [@membre]\` *(ou Clic droit → Applications)* • Échanger cartes (max 3) et/ou points RegaDex\n` +
                 `\`!regadex top\` • Classements Total de cartes & Complétion Set 1 - Vestiges Regaïens\n` +
                 `\`!tcg flex [@membre]\` *(<#1572007962199851059> & <#720079691041472572>)* • Montrer sa carte préférée`
             );
