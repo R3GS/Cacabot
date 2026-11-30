@@ -10227,11 +10227,12 @@ function walkProxyStats(dir) {
 
 function collectProxyJobs(targetScope = 'all') {
     const scope = String(targetScope || 'all').toLowerCase();
-    const activeSets = getPublicSets();
+    // Le warmup est Epsys-only : un Set privé peut donc être ciblé ici sans
+    // le rendre visible aux commandes publiques ni l'inclure dans « Tout ».
     const targetSets = scope === 'all'
-        ? activeSets
+        ? getPublicSets()
         : (scope.startsWith('set:')
-            ? activeSets.filter(s => s.number === parseInt(scope.slice(4), 10))
+            ? getActiveSets().filter(s => s.number === parseInt(scope.slice(4), 10))
             : []);
     const includePerso = scope === 'all' || scope === 'perso';
 
@@ -10241,7 +10242,7 @@ function collectProxyJobs(targetScope = 'all') {
     const logoTargets = [];
 
     for (const setCfg of targetSets) {
-        const setCards = getSetCatalog(setCfg.number);
+        const setCards = getSetCatalog(setCfg.number, true);
         if (setCards.length === 0) continue;
 
         if (setAssets[setCfg.number]?.logo) {
@@ -10908,31 +10909,29 @@ async function handleAdminTcgCommand(message, lowerContent) {
                 ? '✅ **Installation confirmée :** le bot lit et écrit bien ses miniatures sur le volume.'
                 : 'ℹ️ **Cache vide pour le moment :** choisis un Set dans le menu ci-dessous pour pré-générer ses miniatures.');
 
-        const proxyOptions = getPublicSets().map(s => ({
-            label: `${s.name} (${getSetCardsCount(s.number)} cartes)`.slice(0, 100),
-            description: `Générer uniquement les proxies du Set ${s.number}`,
-            value: `set:${s.number}`,
-            emoji: '🃏'
-        }));
-        proxyOptions.push({
-            label: `Cartes Perso (${persoCatalog.length} carte${persoCatalog.length > 1 ? 's' : ''})`,
-            description: persoCatalog.length > 0 ? 'Générer uniquement les proxies de TCG/Cartes Perso' : 'Aucune carte perso détectée pour le moment',
-            value: 'perso',
-            emoji: '🌟'
-        });
-        proxyOptions.push({
-            label: `Tout générer (${cardCatalog.length + persoCatalog.length} cartes)`,
-            description: 'Pré-génère les Sets publics + toutes les Cartes Perso',
-            value: 'all',
-            emoji: '🔥'
-        });
-
-        const proxyMenu = new StringSelectMenuBuilder()
-            .setCustomId(`tcg:proxy:gen:${EPSYS_ID}`)
-            .setPlaceholder('⚡ Choisir le Set / dossier à pré-générer...')
-            .addOptions(proxyOptions);
-
-        const closeRow = new ActionRowBuilder().addComponents(buildCloseButton(EPSYS_ID));
+        const proxySetButtons = getActiveSets().map(s =>
+            new ButtonBuilder()
+                .setCustomId(`tcg:proxy:run:set:${s.number}:${EPSYS_ID}`)
+                .setLabel(`${s.shortName} (${getSetCatalog(s.number, true).length})`)
+                .setEmoji(s.emoji)
+                .setStyle(s.public ? ButtonStyle.Primary : ButtonStyle.Secondary)
+        );
+        const proxyRows = [new ActionRowBuilder().addComponents(
+            ...proxySetButtons,
+            new ButtonBuilder()
+                .setCustomId(`tcg:proxy:run:perso:${EPSYS_ID}`)
+                .setLabel(`Cartes Perso (${persoCatalog.length})`)
+                .setEmoji('🌟')
+                .setStyle(ButtonStyle.Secondary)
+                .setDisabled(persoCatalog.length === 0)
+        ), new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setCustomId(`tcg:proxy:run:all:${EPSYS_ID}`)
+                .setLabel(`Tout générer (${getPublicSets().reduce((n, s) => n + getSetCatalog(s.number, true).length, 0) + persoCatalog.length})`)
+                .setEmoji('🔥')
+                .setStyle(ButtonStyle.Success),
+            buildCloseButton(EPSYS_ID)
+        )];
 
         await replySilent(message, {
             content:
@@ -10941,8 +10940,8 @@ async function handleAdminTcgCommand(message, lowerContent) {
                 `• **Total disque :** **${stats.files}** miniature(s) (**${mb} Mo**)\n` +
                 `• **Micro-cache RAM :** **${proxyRamCache.size}/${PROXY_MAX_RAM_ITEMS}** (TTL 2 min)\n` +
                 (dimLines.length > 0 ? `\n**Détail par format :**\n${dimLines.join('\n')}\n` : '\n') +
-                `\n-# Commandes rapides : \`!rgdxproxies warmup [1|perso|all]\` • \`!rgdxproxies purge\``,
-            components: [new ActionRowBuilder().addComponents(proxyMenu), closeRow]
+                `\n-# Commandes rapides : \`!rgdxproxies warmup [1|2|perso|all]\` • \`!rgdxproxies purge\``,
+            components: proxyRows
         });
         return true;
     }
@@ -16055,12 +16054,19 @@ async function handleTcgInteraction(interaction) {
     }
 
     // ----- !RGDXPROXIES SÉLECTEUR PAR SET (EPSYS-ONLY) -----
-    if (action === 'proxy' && parts[2] === 'gen' && interaction.isStringSelectMenu()) {
+    if (action === 'proxy' && (parts[2] === 'gen' || parts[2] === 'run') &&
+        (interaction.isStringSelectMenu() || interaction.isButton())) {
         if (interaction.user.id !== EPSYS_ID) {
             await interaction.reply({ content: "Réservé à Epsys 😌", flags: 64 });
             return true;
         }
-        const scope = interaction.values[0];
+        const scope = parts[2] === 'run'
+            ? (parts[3] === 'set' ? `set:${parts[4]}` : parts[3])
+            : interaction.values[0];
+        if (!['all', 'perso'].includes(scope) && !/^set:\d+$/.test(scope)) {
+            await interaction.reply({ content: '❌ Choix de warmup invalide.', flags: 64 });
+            return true;
+        }
         let scopeLabel = 'Tous les Sets + Cartes Perso';
         if (scope === 'perso') scopeLabel = 'Cartes Perso';
         else if (scope.startsWith('set:')) scopeLabel = getSetConfig(parseInt(scope.slice(4), 10)).name;
