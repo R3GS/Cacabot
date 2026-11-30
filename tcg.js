@@ -37,10 +37,8 @@ const AFK_VOCAL_CHANNEL_ID = '1542345102930874449';
 
 // ==========================================
 //   [SET 2] CONFIGURATION MULTI-SETS REGADEX
-//   Pour activer le Set 2 plus tard :
-//   1) Ajouter `2: { ... enabled: true }` dans SETS_CONFIG
-//   2) Déposer les cartes dans TCG/Set 2/ et les assets dans TCG/Assets/ (ou TCG/Set 2/)
-//   3) Suivre les repères `// [SET 2]` dans tcg.js et index.js
+//   Pour rendre le Set 2 public le jour J :
+//   Passer `public: false` -> `public: true` dans SETS_CONFIG[2].
 // ==========================================
 const DEFAULT_SET_NUMBER = 1;
 const SETS_CONFIG = {
@@ -48,23 +46,28 @@ const SETS_CONFIG = {
         number: 1,
         name: 'Set 1 - Vestiges Regaïens',
         shortName: 'Set 1',
+        emoji: '🖥️',
         folderName: 'Set 1',
         expectedClassic: 96,
         expectedNegative: 13,
+        expectedSecret: 0,
         totalExpected: 109,
-        enabled: true
+        enabled: true,
+        public: true
+    },
+    2: {
+        number: 2,
+        name: 'Set 2 - Terreurs Obscures',
+        shortName: 'Set 2',
+        emoji: '💀',
+        folderName: 'Set 2',
+        expectedClassic: 192,
+        expectedNegative: 16,
+        expectedSecret: 3,
+        totalExpected: 208,
+        enabled: true,
+        public: false
     }
-    // [SET 2] Modèle prêt à activer le jour J :
-    // 2: {
-    //     number: 2,
-    //     name: 'Set 2 - Nom du Set 2',
-    //     shortName: 'Set 2',
-    //     folderName: 'Set 2',
-    //     expectedClassic: 96,
-    //     expectedNegative: 13,
-    //     totalExpected: 109,
-    //     enabled: true
-    // }
 };
 
 const SET1_NAME = SETS_CONFIG[1].name;
@@ -118,28 +121,57 @@ const POINTS_PER_DUPLICATE_BY_RARITY = {
     'Épique': 5,
     'Légendaire': 10,
     'Full Art': 20,
-    'Négative': 30
+    'Négative': 30,
+    'Secrète': 300
 };
+
+const FIRST_DISCOVERY_BONUS_ENABLED = true;
 
 function getDuplicatePoints(card) {
     return POINTS_PER_DUPLICATE_BY_RARITY[card?.rarity] ?? 0;
+}
+
+function getFirstDiscoveryBonus(card) {
+    if (!FIRST_DISCOVERY_BONUS_ENABLED || !card || card.isPerso) return 0;
+    return POINTS_PER_DUPLICATE_BY_RARITY[card.rarity] ?? 0;
 }
 
 const POINTS_PER_TRADE = 3;
 const MESSAGES_PER_POINT = 15;
 const VOCAL_MINUTES_PER_POINT = 10;
 
+function isSetPublic(setNumber) {
+    return Boolean(SETS_CONFIG[Number(setNumber)]?.public);
+}
+
 function getActiveSets() {
     return Object.values(SETS_CONFIG).filter(s => s.enabled);
 }
 
-function getSetConfig(setNumber = DEFAULT_SET_NUMBER) {
-    return SETS_CONFIG[setNumber] || SETS_CONFIG[DEFAULT_SET_NUMBER];
+function getPublicSets() {
+    return Object.values(SETS_CONFIG).filter(s => s.enabled && s.public);
 }
 
-function getSetCatalog(setNumber = null) {
-    if (!setNumber) return cardCatalog;
-    return cardCatalog.filter(c => (c.setNumber || 1) === setNumber);
+function getPlayableSets(includePrivate = false) {
+    return includePrivate ? getActiveSets() : getPublicSets();
+}
+
+function isSetAccessible(setNumber, includePrivate = false) {
+    const cfg = SETS_CONFIG[Number(setNumber)];
+    return Boolean(cfg?.enabled && (includePrivate || cfg.public));
+}
+
+function getSetConfig(setNumber = DEFAULT_SET_NUMBER) {
+    return SETS_CONFIG[Number(setNumber)] || SETS_CONFIG[DEFAULT_SET_NUMBER];
+}
+
+function getSetCatalog(setNumber = null, includePrivate = false) {
+    if (!setNumber) {
+        return includePrivate
+            ? cardCatalog
+            : cardCatalog.filter(c => isSetPublic(c.setNumber || DEFAULT_SET_NUMBER));
+    }
+    return cardCatalog.filter(c => (c.setNumber || 1) === Number(setNumber));
 }
 
 function getSetCardsCount(setNumber = DEFAULT_SET_NUMBER) {
