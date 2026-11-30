@@ -178,8 +178,8 @@ function buildHelpxCategoryEmbed(category, user, botAvatarUrl = null) {
                 `\`!tcgx [sous-cmd]\` *(hub, open, store, claim, classeur, carte, flex, top, reset)* • Bac à sable isolé *(109/109 cartes x5, 999k pts)*\n` +
                 `\`!tcgmastertest\` • \`!tcggodpacktest\` • \`!tcgtradetest [1-3]\` • Tester les visuels Maître du Set, God Pack & Trade\n` +
                 `\`!tcgopenlast\` *(ou \`!tcglastopen\`)* • Voir le récap des 20 dernières ouvertures + détail par sélection\n` +
-                `\`!rgdxproxies\` *(ou \`!tcgproxies\`)* • Diagnostic \`TCG/Proxies\` + menu pour générer Set par Set ou Cartes Perso\n` +
-                `\`!rgdxproxies warmup [1|perso|all]\` • Pré-génère les miniatures & lueurs sur le volume *(ou via le menu)*\n` +
+                `\`!rgdxproxies\` *(ou \`!tcgproxies\`)* • Diagnostic \`TCG/Proxies\` + boutons de génération par Set, Cartes Perso ou tout\n` +
+                `\`!rgdxproxies warmup [1|2|perso|all]\` • Pré-génère les miniatures & lueurs sur le volume *(ou via le menu)*\n` +
                 `\`!rgdxproxies purge\` • Vide le cache disque pour forcer la régénération`
             );
     }
