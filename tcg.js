@@ -37,8 +37,7 @@ const AFK_VOCAL_CHANNEL_ID = '1542345102930874449';
 
 // ==========================================
 //   [SET 2] CONFIGURATION MULTI-SETS REGADEX
-//   Pour rendre le Set 2 public le jour J :
-//   Passer `public: false` -> `public: true` dans SETS_CONFIG[2].
+//   Le Set 2 reste privé jusqu’au feu vert explicite de l’administrateur.
 // ==========================================
 const DEFAULT_SET_NUMBER = 1;
 const SETS_CONFIG = {
@@ -64,7 +63,7 @@ const SETS_CONFIG = {
         expectedClassic: 192,
         expectedNegative: 16,
         expectedSecret: 3,
-        totalExpected: 208,
+        totalExpected: 211,
         enabled: true,
         public: false
     }
@@ -126,6 +125,59 @@ const POINTS_PER_DUPLICATE_BY_RARITY = {
 };
 
 const FIRST_DISCOVERY_BONUS_ENABLED = true;
+const firstDiscoveryLocks = new Map();
+
+async function acquireFirstDiscoveryLocks(cardIds) {
+    const releases = [];
+    for (const cardId of [...new Set(cardIds)].sort()) {
+        const previous = firstDiscoveryLocks.get(cardId) || Promise.resolve();
+        let unlock;
+        const current = new Promise(resolve => { unlock = resolve; });
+        firstDiscoveryLocks.set(cardId, current);
+        await previous;
+        releases.push(() => {
+            unlock();
+            if (firstDiscoveryLocks.get(cardId) === current) firstDiscoveryLocks.delete(cardId);
+        });
+    }
+    return () => releases.reverse().forEach(release => release());
+}
+
+function initializeFirstDiscoveryRegistry() {
+    const data = getStoreData();
+    if (data.firstDiscoveryRegistryInitialized) return;
+    const registry = data.firstDiscoveryRegistry;
+    for (const [userId, user] of Object.entries(data.users || {})) {
+        if (isSandboxId(userId)) continue;
+        for (const [cardId, quantity] of Object.entries(user?.cards || {})) {
+            if (Number(quantity) > 0 && cardById.has(cardId) && !registry[cardId]) {
+                registry[cardId] = { preExisting: true, timestamp: Date.now() };
+            }
+        }
+    }
+    data.firstDiscoveryRegistryInitialized = true;
+    tcgBridge.demanderSauvegarde();
+}
+
+async function claimFirstDiscovery(userId, card) {
+    if (!FIRST_DISCOVERY_BONUS_ENABLED || isSandboxId(userId) || !card || card.isPerso) return 0;
+    initializeFirstDiscoveryRegistry();
+    const release = await acquireFirstDiscoveryLocks([card.id]);
+    try {
+        const data = getStoreData();
+        if (data.firstDiscoveryRegistry[card.id]) return 0;
+        const points = getFirstDiscoveryBonus(card);
+        data.firstDiscoveryRegistry[card.id] = { userId, timestamp: Date.now() };
+        if (points > 0) {
+            const u = getOrCreateTcgUser(userId);
+            u.points = (Number(u.points) || 0) + points;
+        }
+        tcgBridge.demanderSauvegarde();
+        return points;
+    } finally {
+        release();
+    }
+}
 
 function getDuplicatePoints(card) {
     return POINTS_PER_DUPLICATE_BY_RARITY[card?.rarity] ?? 0;
@@ -167,10 +219,9 @@ function getSetConfig(setNumber = DEFAULT_SET_NUMBER) {
 
 function getSetCatalog(setNumber = null, includePrivate = false) {
     if (!setNumber) {
-        return includePrivate
-            ? cardCatalog
-            : cardCatalog.filter(c => isSetPublic(c.setNumber || DEFAULT_SET_NUMBER));
+        return cardCatalog.filter(c => isSetAccessible(c.setNumber || DEFAULT_SET_NUMBER, includePrivate));
     }
+    if (!isSetAccessible(setNumber, includePrivate)) return [];
     return cardCatalog.filter(c => (c.setNumber || 1) === Number(setNumber));
 }
 
@@ -213,7 +264,7 @@ const CREDITS_LINKS = {
     metalforge: 'https://metalforge.xyz/'
 };
 
-const RARITY_LIST = ['Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative'];
+const RARITY_LIST = ['Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative', 'Secrète'];
 const RARITY_ORDER = {
     'Commune': 0,
     'Rare': 1,
@@ -221,7 +272,8 @@ const RARITY_ORDER = {
     'Légendaire': 3,
     'Full Art': 4,
     'Négative': 5,
-    'Personnalisée': 6
+    'Secrète': 6,
+    'Personnalisée': 7
 };
 const RARITY_WEIGHTS = {
     'Commune': 50,
@@ -229,7 +281,8 @@ const RARITY_WEIGHTS = {
     'Épique': 11.26,
     'Légendaire': 7.03,
     'Full Art': 0.6,
-    'Négative': 0.15
+    'Négative': 0.15,
+    'Secrète': 0.03
 };
 
 const FOCUS_RARITY_WEIGHTS = {
@@ -238,7 +291,8 @@ const FOCUS_RARITY_WEIGHTS = {
     'Épique': 10.99,
     'Légendaire': 6.87,
     'Full Art': 1.5,
-    'Négative': 0.4
+    'Négative': 0.4,
+    'Secrète': 0.08
 };
 
 const FOCUS_CATEGORY_WEIGHTS = {
@@ -254,6 +308,7 @@ const RARITY_META = {
     'Légendaire': { color: 0xf1c40f, hex: '#F1C40F', glow: 'rgba(241, 196, 15, 0.55)', emoji: '🟡' },
     'Full Art': { color: 0xffffff, hex: '#FFFFFF', glow: 'rgba(255, 255, 255, 0.55)', emoji: '🌈' },
     'Négative': { color: 0x2ecc71, hex: '#2ECC71', glow: 'rgba(46, 204, 113, 0.55)', emoji: '🕳️' },
+    'Secrète': { color: 0xb000ff, hex: '#B000FF', glow: 'rgba(176, 0, 255, 0.70)', emoji: '🔮' },
     'Personnalisée': { color: 0xff6b9d, hex: '#FF6B9D', glow: 'rgba(255, 107, 157, 0.65)', emoji: '🌟' }
 };
 
@@ -265,9 +320,10 @@ const BINDER_RARITY_CODES = {
     E: 'Épique',
     L: 'Légendaire',
     F: 'Full Art',
-    N: 'Négative'
+    N: 'Négative',
+    S: 'Secrète'
 };
-const BINDER_RARITY_ORDER = ['all', 'C', 'R', 'E', 'L', 'F', 'N'];
+const BINDER_RARITY_ORDER = ['all', 'C', 'R', 'E', 'L', 'F', 'N', 'S'];
 const BINDER_RARITY_BTN = {
     all: { label: 'Rareté : OFF', emoji: '💎', style: ButtonStyle.Secondary },
     C: { label: 'Communes', emoji: '⚪', style: ButtonStyle.Primary },
@@ -275,7 +331,8 @@ const BINDER_RARITY_BTN = {
     E: { label: 'Épiques', emoji: '🟣', style: ButtonStyle.Primary },
     L: { label: 'Légendaires', emoji: '🟡', style: ButtonStyle.Primary },
     F: { label: 'Full Art', emoji: '🌈', style: ButtonStyle.Primary },
-    N: { label: 'Négatives', emoji: '🕳️', style: ButtonStyle.Primary }
+    N: { label: 'Négatives', emoji: '🕳️', style: ButtonStyle.Primary },
+    S: { label: 'Secrètes', emoji: '🔮', style: ButtonStyle.Primary }
 };
 
 // ==========================================
@@ -416,6 +473,7 @@ function getStoreData() {
     if (!data.activeTrades) data.activeTrades = {};
     if (!data.pullBoosts) data.pullBoosts = {};
     if (!data.pullPunishments) data.pullPunishments = {};
+    if (!data.firstDiscoveryRegistry || typeof data.firstDiscoveryRegistry !== 'object' || Array.isArray(data.firstDiscoveryRegistry)) data.firstDiscoveryRegistry = {};
     if (typeof data.lastWeeklyBoosterKey !== 'string') data.lastWeeklyBoosterKey = '';
     if (!data.communityQuest) data.communityQuest = null;
     if (!Array.isArray(data.recentOpenings)) data.recentOpenings = [];
@@ -449,6 +507,7 @@ function getCardByIdAny(id) {
 let setAssets = {}; // [SET 2] Map setNumber -> { openingGif, boosterPng, eventBanner, logo }
 let assetPaths = {
     openingGif: null,
+    openThumbnail: null,
     mysteryCard: null,
     boosterPng: null,
     eventBanner: null,
@@ -541,13 +600,14 @@ function findSubdir(parentDir, candidates) {
 
 function parseCardFilename(filename, category, folderRarity, setNumber = DEFAULT_SET_NUMBER) {
     if (!filename.toLowerCase().endsWith('.png')) return null;
-    const match = filename.match(/^(?:(Ø)(\d+)|(\d+))(?:\s*-\s*|\s+)(.+)\.png$/iu);
+    const match = filename.match(/^(?:(Ø)(\d+)|(S)(\d+)|(\d+))(?:\s*-\s*|\s+)(.+)\.png$/iu);
     if (!match) return null;
 
     const isNegative = Boolean(match[1]);
-    const numValue = parseInt(isNegative ? match[2] : match[3], 10);
-    const numCode = isNegative ? `Ø${numValue}` : `${numValue}`;
-    const rawName = match[4].trim();
+    const isSecret = Boolean(match[3]);
+    const numValue = parseInt(isNegative ? match[2] : (isSecret ? match[4] : match[5]), 10);
+    const numCode = isNegative ? `Ø${numValue}` : (isSecret ? `S${numValue}` : `${numValue}`);
+    const rawName = match[6].trim();
     const isHolo = /\bholo$/i.test(rawName);
     const baseName = rawName.replace(/\s+holo$/i, '').trim();
 
@@ -560,14 +620,15 @@ function parseCardFilename(filename, category, folderRarity, setNumber = DEFAULT
         displayName += ' Négative';
     }
 
-    let rarity = folderRarity;
-    if (folderRarity === 'Full Art & Négative') {
+    let rarity = isSecret ? 'Secrète' : folderRarity;
+    if (!isSecret && folderRarity === 'Full Art & Négative') {
         rarity = isNegative ? 'Négative' : 'Full Art';
     }
 
     if (isNegative && folderRarity !== 'Full Art & Négative') return null;
+    if (isSecret && folderRarity !== 'Secrète') return null;
 
-    const sortIndex = (setNumber * 100000) + (isNegative ? 1000 + numValue : numValue);
+    const sortIndex = (setNumber * 100000) + (isSecret ? 90000 + numValue : (isNegative ? 1000 + numValue : numValue));
     const id = `${setNumber}-${numCode}`;
 
     return {
@@ -585,6 +646,7 @@ function parseCardFilename(filename, category, folderRarity, setNumber = DEFAULT
         rarity,
         isHolo,
         isNegative,
+        isSecret,
         holoCounterpartId: null,
         baseCounterpartId: null,
         negativeCounterpartId: null,
@@ -674,6 +736,7 @@ async function scanSet1Cards(client = null) {
 
     assetPaths = {
         openingGif: setAssets[1]?.openingGif || null,
+        openThumbnail: findExistingFile(TCG_ASSETS_DIR, ['!open.png']),
         mysteryCard: findExistingFile(TCG_ASSETS_DIR, ['Carte mystère.png', 'Carte mystere.png']),
         boosterPng: setAssets[1]?.boosterPng || null,
         eventBanner: setAssets[1]?.eventBanner || null,
@@ -705,7 +768,8 @@ async function scanSet1Cards(client = null) {
         { key: 'Rare', candidates: ['Rare', 'Rares'] },
         { key: 'Épique', candidates: ['Épique', 'Epique', 'Épiques', 'Epiques'] },
         { key: 'Légendaire', candidates: ['Légendaire', 'Legendaire', 'Légendaires', 'Legendaires'] },
-        { key: 'Full Art & Négative', candidates: ['Full Art & Négative', 'Full Art & Négatives', 'Full Art & Negative', 'Full Art & Negatives'] }
+        { key: 'Full Art & Négative', candidates: ['Full Art & Négative', 'Full Art & Négatives', 'Full Art & Negative', 'Full Art & Negatives'] },
+        { key: 'Secrète', candidates: ['Secrète', 'Secrètes', 'Secrete', 'Secretes'] }
     ];
 
     // [SET 2] Boucle dynamique sur tous les sets activés dans SETS_CONFIG
@@ -726,6 +790,7 @@ async function scanSet1Cards(client = null) {
             for (const rf of rarityFolders) {
                 const rarDir = findSubdir(catDir, rf.candidates);
                 if (!rarDir) {
+                    if (rf.key === 'Secrète' && !setCfg.expectedSecret) continue;
                     unrecognizedFiles.push(`Dossier rareté manquant : TCG/${setCfg.folderName}/${cat}/${rf.key}`);
                     continue;
                 }
@@ -800,6 +865,10 @@ async function scanSet1Cards(client = null) {
         }
         for (let i = 1; i <= setCfg.expectedNegative; i++) {
             const expectedId = `${setCfg.number}-Ø${i}`;
+            if (!newById.has(expectedId)) missingCards.push(expectedId);
+        }
+        for (let i = 1; i <= (setCfg.expectedSecret || 0); i++) {
+            const expectedId = `${setCfg.number}-S${i}`;
             if (!newById.has(expectedId)) missingCards.push(expectedId);
         }
     }
@@ -899,6 +968,7 @@ async function scanSet1Cards(client = null) {
     cardCatalog = newCatalog;
     cardById = newById;
     cardByNumCode = newByNumCode;
+    initializeFirstDiscoveryRegistry();
     persoCatalog = newPersoCatalog;
     persoById = newPersoById;
     persoByNumValue = newPersoByNumValue;
@@ -909,7 +979,8 @@ async function scanSet1Cards(client = null) {
     }
     hotBuffers.clear();
 
-    console.log(`🃏 RegaDex ${SET1_NAME} scanné : ${cardCatalog.length}/109 cartes reconnues (+ ${persoCatalog.length} carte(s) perso).`);
+    const expectedTotal = getActiveSets().reduce((total, setCfg) => total + setCfg.totalExpected, 0);
+    console.log(`🃏 RegaDex scanné : ${cardCatalog.length}/${expectedTotal} cartes reconnues (+ ${persoCatalog.length} carte(s) perso).`);
 
     const hasProblem =
         missingAssets.length > 0 ||
@@ -932,7 +1003,7 @@ async function scanSet1Cards(client = null) {
                 .setColor(0xe74c3c)
                 .setTitle('⚠️ Rapport d\'intégrité RegaDex (Démarrage)')
                 .setDescription(lines.join('\n\n').slice(0, 4000))
-                .setFooter({ text: `Cartes valides chargées : ${cardCatalog.length}/109` })
+                .setFooter({ text: `Cartes valides chargées : ${cardCatalog.length}/${expectedTotal}` })
                 .setTimestamp();
 
             await alertChan.send({ content: `<@${EPSYS_ID}>`, embeds: [embed] }).catch(() => {});
@@ -1157,7 +1228,7 @@ function buildOpenLastListPayload(guild) {
         const jump = (o.channelId && o.messageId)
             ? ` • [Voir](https://discord.com/channels/${GUILD_ID}/${o.channelId}/${o.messageId})`
             : '';
-        return `**${idx + 1}.** <t:${ts}:R> — ${who}${tag} ➔ ${cardsShort}${jump}`;
+        return `**${idx + 1}.** <t:${ts}:R> — ${who} *(${getSetConfig(o.setNumber || Number(String(o.cards?.[0]?.id || '').match(/^(\d+)-/)?.[1]) || DEFAULT_SET_NUMBER).shortName})*${tag} ➔ ${cardsShort}${jump}`;
     });
 
     const embed = new EmbedBuilder()
@@ -1198,6 +1269,8 @@ function buildOpenLastListPayload(guild) {
 }
 
 function buildOpenLastDetailPayload(entry, index, guild) {
+    const fallbackSetNumber = Number(String(entry.cards?.[0]?.id || '').match(/^(\d+)-/)?.[1]) || DEFAULT_SET_NUMBER;
+    const setCfg = getSetConfig(entry.setNumber || fallbackSetNumber);
     const member = entry.userId ? guild?.members?.cache?.get(entry.userId) : null;
     const who = entry.userId ? `<@${entry.userId}> (${member?.displayName || entry.displayName})` : `**${entry.displayName}**`;
     const ts = Math.floor((entry.timestamp || Date.now()) / 1000);
@@ -1231,7 +1304,7 @@ function buildOpenLastDetailPayload(entry, index, guild) {
             `**Carte ${i + 1}/${totalEntryCards} :** ` +
             `${meta.emoji} \`${c.id}\` **${c.name}** — ` +
             `*${c.rarity}*` +
-            `${c.isHolo ? ' *(Holo)*' : ''} • ${state}`
+            `${c.isHolo ? ' *(Holo)*' : ''}${c.firstDiscovery ? ` • 🌟 Première découverte +${getFirstDiscoveryBonus(cardById.get(c.id))} pts` : ''} • ${state}`
         );
     });
 
@@ -1261,7 +1334,7 @@ function buildOpenLastDetailPayload(entry, index, guild) {
 
     const embed = new EmbedBuilder()
         .setColor(entry.isGodPack ? 0xFFD700 : 0x3498db)
-        .setTitle(`🔍 Détail de l'ouverture #${index + 1}`)
+        .setTitle(`🔍 Détail de l'ouverture #${index + 1} — ${setCfg.shortName}`)
         .setDescription(
             `👤 **Joueur :** ${who}\n` +
             `📅 **Date :** <t:${ts}:F> (<t:${ts}:R>)\n` +
@@ -1298,6 +1371,7 @@ function buildOpenLastDetailPayload(entry, index, guild) {
 
 const TCGX_SANDBOX_ID = 'tcgx_epsys';
 let tcgxSandboxUser = null;
+let tcgxBinderSetNumber = 2;
 
 function isSandboxId(id) {
     return id === TCGX_SANDBOX_ID;
@@ -1333,6 +1407,7 @@ function buildTcgMemberProxy(realMember, userId) {
 
 function getOrCreateTcgxSandbox(forceReset = false) {
     if (!tcgxSandboxUser || forceReset) {
+        if (forceReset) tcgxBinderSetNumber = 2;
         const cards = {};
         for (const c of cardCatalog) {
             cards[c.id] = 5;
@@ -2098,8 +2173,8 @@ function isAllowedFlexChannel(channel) {
     return false;
 }
 
-function getUserCompletionStats(u, setNumber = null) {
-    const list = getSetCatalog(setNumber);
+function getUserCompletionStats(u, setNumber = null, includePrivate = false) {
+    const list = getSetCatalog(setNumber, includePrivate);
     const setCfg = getSetConfig(setNumber || DEFAULT_SET_NUMBER);
     let uniqueCount = 0;
     let totalCopies = 0;
@@ -2120,7 +2195,7 @@ function getUserCompletionStats(u, setNumber = null) {
     }
     const fallbackTotal = setNumber
         ? setCfg.totalExpected
-        : getActiveSets().reduce((acc, s) => acc + s.totalExpected, 0);
+        : getPublicSets().reduce((acc, s) => acc + s.totalExpected, 0);
     return { uniqueCount, totalCopies, totalSet: list.length || fallbackTotal, byCategory };
 }
 
@@ -2185,10 +2260,12 @@ function getCardDuplicateOwners(cardId, excludeUserId = null) {
 
 function getSanitizedWishlist(u) {
     if (!Array.isArray(u?.wishlist)) return [];
+    const includePrivate = u === tcgxSandboxUser;
     const seen = new Set();
     const valid = [];
     for (const id of u.wishlist) {
-        if (cardById.has(id) && !seen.has(id)) {
+        const card = cardById.get(id);
+        if (card && isSetAccessible(card.setNumber || DEFAULT_SET_NUMBER, includePrivate) && !seen.has(id)) {
             seen.add(id);
             valid.push(id);
             if (valid.length >= MAX_WISHLIST) break;
@@ -2226,10 +2303,10 @@ function resolveCardQuery(rawQuery, preferredSetNumber = null) {
 
         if (explicitSet !== null) {
             const fullId = `${explicitSet}-${numKey}`.toUpperCase();
-            const found = cardByNumCode.get(fullId) || cardById.get(`${explicitSet}-${numKey}`);
+            const found = isSetAccessible(explicitSet) ? (cardByNumCode.get(fullId) || cardById.get(`${explicitSet}-${numKey}`)) : null;
             if (found) return { card: found, matches: [found], isCodeQuery: true };
         } else {
-            const codeMatches = cardCatalog.filter(c => c.numCode.toUpperCase() === numKey.toUpperCase());
+            const codeMatches = getSetCatalog().filter(c => c.numCode.toUpperCase() === numKey.toUpperCase());
             if (codeMatches.length === 1) {
                 return { card: codeMatches[0], matches: codeMatches, isCodeQuery: true };
             }
@@ -2246,7 +2323,7 @@ function resolveCardQuery(rawQuery, preferredSetNumber = null) {
     // 2. Recherche intelligente par nom + modificateurs optionnels (rareté, holo, set)
     const normQ = normalizeText(q);
     if (!normQ) return { card: null, matches: [], isCodeQuery: false };
-    const allSearchable = [...cardCatalog, ...persoCatalog];
+    const allSearchable = [...getSetCatalog(), ...persoCatalog];
 
     // 2a. Les correspondances exactes seront vérifiées après
     // l'analyse des modificateurs de rareté et de variante.
@@ -2382,9 +2459,9 @@ async function resolveMemberArg(message, rawArg, onResolved) {
 //   TIRAGE DE BOOSTER (PROBAS, HOLO, PITY)
 // ==========================================
 
-function getRarityBaseWeightSums() {
+function getRarityBaseWeightSums(setNumber = null, includePrivate = false) {
     const sums = {};
-    for (const c of cardCatalog) {
+    for (const c of getSetCatalog(setNumber, includePrivate)) {
         sums[c.rarity] = (sums[c.rarity] || 0) + (c.isHolo ? 1 : 2);
     }
     return sums;
@@ -2510,11 +2587,12 @@ function getEffectiveCardWeight(
 }
 
 function getRarityPullSummary(userId = null, member = null) {
+    const publicCatalog = getSetCatalog();
     const raritySums = getRarityBaseWeightSums();
     const totalsByRarity = {};
     let totalW = 0;
     for (const r of RARITY_LIST) totalsByRarity[r] = 0;
-    for (const c of cardCatalog) {
+    for (const c of publicCatalog) {
         const w = getEffectiveCardWeight(c, raritySums, userId, member);
         totalsByRarity[c.rarity] = (totalsByRarity[c.rarity] || 0) + w;
         totalW += w;
@@ -2528,8 +2606,9 @@ function getRarityPullSummary(userId = null, member = null) {
 
 function getCardPullProbability(card, luckyUsed = false, userId = null, member = null) {
     if (!card) return 0;
-    const raritySums = getRarityBaseWeightSums();
-    const pool = cardCatalog.filter(c => !(luckyUsed && c.rarity === 'Commune'));
+    const setNumber = card.setNumber || DEFAULT_SET_NUMBER;
+    const raritySums = getRarityBaseWeightSums(setNumber, isSandboxId(userId));
+    const pool = getSetCatalog(setNumber, isSandboxId(userId)).filter(c => !(luckyUsed && c.rarity === 'Commune'));
     let totalW = 0;
     let cardW = 0;
     for (const c of pool) {
@@ -2750,8 +2829,9 @@ function drawGodPackCards(
     cardCount = 3,
     focusCategory = null
 ) {
-    const setPool = getSetCatalog(setNumber);
-    const raritySums = getRarityBaseWeightSums();
+    const includePrivate = isSandboxId(userId);
+    const setPool = getSetCatalog(setNumber, includePrivate);
+    const raritySums = getRarityBaseWeightSums(setNumber, includePrivate);
     const picked = [];
     const pickedIds = new Set();
 
@@ -2803,10 +2883,13 @@ function drawGodPackCards(
         return c;
     };
 
-    // 1 Légendaire + 1 Full Art + (50% Full Art / 50% Négative)
+    // 1 Légendaire + 1 Full Art + une troisième carte.
+    // Le Set 2 a 10% de chance de placer une Secrète en troisième position.
     pickByRarity('Légendaire');
     pickByRarity('Full Art');
-    const thirdRarity = Math.random() < 0.5 ? 'Full Art' : 'Négative';
+    const thirdRarity = setNumber === 2 && Math.random() < 0.1
+        ? 'Secrète'
+        : (Math.random() < 0.5 ? 'Full Art' : 'Négative');
     if (!pickByRarity(thirdRarity)) {
         pickByRarity(thirdRarity === 'Full Art' ? 'Négative' : 'Full Art');
     }
@@ -2834,15 +2917,17 @@ function drawGodPackCards(
         }
     }
 
-    picked.sort((a, b) => {
+    const secretCard = picked.find(card => card.rarity === 'Secrète');
+    const ordered = picked.filter(card => card.rarity !== 'Secrète').sort((a, b) => {
         const ra = RARITY_ORDER[a.rarity] ?? 0;
         const rb = RARITY_ORDER[b.rarity] ?? 0;
         if (ra !== rb) return ra - rb;
         if (a.isHolo !== b.isHolo) return a.isHolo ? 1 : -1;
         return a.sortIndex - b.sortIndex;
     });
-
-    return picked;
+    if (secretCard && ordered.length >= 2) ordered.splice(2, 0, secretCard);
+    else if (secretCard) ordered.push(secretCard);
+    return ordered;
 }
 
 function drawBoosterCards(
@@ -2895,7 +2980,8 @@ function drawBoosterCards(
         };
     }
 
-    const setPool = getSetCatalog(setNumber); // [SET 2] Pool limité au Set du booster ouvert
+    const includePrivate = isSandboxId(userId);
+    const setPool = getSetCatalog(setNumber, includePrivate);
     const onceCards = getNextBoosterGuaranteedCards(userId, setPool);
     const guaranteedPool = setPool.filter(c => isCardPullGuaranteed(c.id, userId, member) || onceCards.some(once => once.id === c.id));
     const guaranteedCards = guaranteedPool.length > cardCount
@@ -2919,7 +3005,8 @@ function drawBoosterCards(
         const godCompatibleRarities = new Set([
             'Légendaire',
             'Full Art',
-            'Négative'
+            'Négative',
+            'Secrète'
         ]);
 
         const guaranteesCompatibleWithGodPack =
@@ -2956,7 +3043,8 @@ function drawBoosterCards(
             const onlyGodRarities = godCards.every(c =>
                 c.rarity === 'Légendaire' ||
                 c.rarity === 'Full Art' ||
-                c.rarity === 'Négative'
+                c.rarity === 'Négative' ||
+                c.rarity === 'Secrète'
             );
 
             // Le God Pack doit conserver au minimum
@@ -2964,13 +3052,17 @@ function drawBoosterCards(
             // Sinon, abandonner ce tirage exceptionnel
             // et continuer avec un booster normal.
             if (hasLegendary && hasFullArt && onlyGodRarities) {
-                godCards.sort((a, b) => {
+                const secretCard = godCards.find(card => card.rarity === 'Secrète');
+                const orderedGodCards = godCards.filter(card => card.rarity !== 'Secrète').sort((a, b) => {
                     const ra = RARITY_ORDER[a.rarity] ?? 0;
                     const rb = RARITY_ORDER[b.rarity] ?? 0;
                     if (ra !== rb) return ra - rb;
                     if (a.isHolo !== b.isHolo) return a.isHolo ? 1 : -1;
                     return a.sortIndex - b.sortIndex;
                 });
+                if (secretCard && orderedGodCards.length >= 2) orderedGodCards.splice(2, 0, secretCard);
+                else if (secretCard) orderedGodCards.push(secretCard);
+                godCards.splice(0, godCards.length, ...orderedGodCards);
 
                 // Les garanties à usage unique ne sont pas encore consommées.
             // Elles seront validées après publication du booster.
@@ -3004,7 +3096,7 @@ function drawBoosterCards(
 
     const luckyActive = Boolean(u.activeBonuses?.luckyBooster);
     const pityActive = Boolean(u.pityRare);
-    const raritySums = getRarityBaseWeightSums();
+    const raritySums = getRarityBaseWeightSums(setNumber, includePrivate);
     const picked = [];
     const pickedIds = new Set();
 
@@ -3442,7 +3534,7 @@ function normalizeBinderOwnedMode(val) {
     return '0';
 }
 
-function getFilteredSortedCards(categoryFilter, sortMode, u = null, ownedModeInput = '0', rarityCode = 'all', setNumber = DEFAULT_SET_NUMBER) {
+function getFilteredSortedCards(categoryFilter, sortMode, u = null, ownedModeInput = '0', rarityCode = 'all', setNumber = DEFAULT_SET_NUMBER, includePrivate = false) {
     if (categoryFilter === 'perso') {
         let list = u ? persoCatalog.filter(c => (u.cards?.[c.id] || 0) > 0) : [];
         const ownedMode = normalizeBinderOwnedMode(ownedModeInput);
@@ -3457,10 +3549,12 @@ function getFilteredSortedCards(categoryFilter, sortMode, u = null, ownedModeInp
         return list;
     }
 
-    const baseList = getSetCatalog(setNumber); // [SET 2] Filtre sur le Set affiché
+    const baseList = getSetCatalog(setNumber, includePrivate);
     let list = categoryFilter === 'complet'
         ? [...baseList]
         : baseList.filter(c => c.category === categoryFilter);
+
+    list = list.filter(c => !c.isSecret || (u?.cards?.[c.id] || 0) > 0);
 
     const targetRarity = BINDER_RARITY_CODES[rarityCode] || null;
     if (targetRarity) {
@@ -3505,7 +3599,7 @@ function getBinderGridConfig(perPageMode, totalInCategory) {
     if (totalInCategory <= 27) return { cols: 9, rows: 3, perPage: Math.max(totalInCategory, 1) };
     if (totalInCategory <= 36) return { cols: 9, rows: 4, perPage: Math.max(totalInCategory, 1) };
     if (totalInCategory <= 50) return { cols: 10, rows: 5, perPage: Math.max(totalInCategory, 1) };
-    return { cols: 16, rows: 7, perPage: Math.max(totalInCategory, 1) };
+    return { cols: 16, rows: 7, perPage: 112 };
 }
 
 function computeBinderCardDims(W, H, grid) {
@@ -3562,7 +3656,7 @@ async function renderBinderCanvas(targetUser, u, options) {
 
     drawBackground(ctx, isLight ? 'W' : 'B', W, H);
 
-    const rawCategoryCards = getFilteredSortedCards(category, sortMode, u, '0', rarityFilter, setNumber);
+    const rawCategoryCards = getFilteredSortedCards(category, sortMode, u, '0', rarityFilter, setNumber, isSandboxId(targetUser.id));
     const allCategoryCards = playOnly
         ? rawCategoryCards.filter(isPlayEligibleCard)
         : rawCategoryCards;
@@ -3711,7 +3805,7 @@ async function renderBinderCanvas(targetUser, u, options) {
     };
 }
 
-async function renderBoosterRecapCanvas(cards, isNewFlags, theme = 'B', isGodPack = false) {
+async function renderBoosterRecapCanvas(cards, isNewFlags, theme = 'B', isGodPack = false, setNumber = DEFAULT_SET_NUMBER) {
     const W = 1280;
     const H = 1040;
     const canvas = createCanvas(W, H);
@@ -3758,9 +3852,10 @@ async function renderBoosterRecapCanvas(cards, isNewFlags, theme = 'B', isGodPac
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const isFivePack = cards.length > 3;
+    const setName = getSetConfig(setNumber).name;
     const titleText = isGodPack
-        ? (isFivePack ? `★ GOD PACK ${cards.length} CARTES ! — ${SET1_NAME} ★` : `★ GOD PACK ! — ${SET1_NAME} ★`)
-        : (isFivePack ? `Récapitulatif du Booster ${cards.length} Cartes — ${SET1_NAME}` : `Récapitulatif du Booster ${SET1_NAME}`);
+        ? (isFivePack ? `★ GOD PACK ${cards.length} CARTES ! — ${setName} ★` : `★ GOD PACK ! — ${setName} ★`)
+        : (isFivePack ? `Récapitulatif du Booster ${cards.length} Cartes — ${setName}` : `Récapitulatif du Booster ${setName}`);
     ctx.fillText(titleText, W / 2, 55, W - 120);
 
     let cardW = 285;
@@ -4346,7 +4441,9 @@ function buildProgressBar(current, total, length = 14) {
 }
 
 function buildHubEmbed(member, u) {
-    const comp = getUserCompletionStats(u);
+    const setNumber = isSandboxId(member.id) ? 2 : DEFAULT_SET_NUMBER;
+    const setCfg = getSetConfig(setNumber);
+    const comp = getUserCompletionStats(u, setNumber, isSandboxId(member.id));
     const nextTs = getNextBoosterTimestamp(u);
     const totalAvail = getTotalAvailableBoosters(u);
     const pct = comp.totalSet > 0 ? Math.round((comp.uniqueCount / comp.totalSet) * 100) : 0;
@@ -4396,11 +4493,11 @@ function buildHubEmbed(member, u) {
             name: `${member.displayName} • RegaDex TCG`,
             iconURL: member.displayAvatarURL({ dynamic: true })
         })
-        .setTitle(`🃏 Tableau de bord — ${SET1_NAME}`)
+        .setTitle(`🃏 Tableau de bord — ${setCfg.name}`)
         .setDescription(
             `Bienvenue dans ton espace **RegaDex** !\n` +
             `Ouvre tes boosters, remplis ton classeur et échange tes cartes.\n\n` +
-            `### 📚 Progression ${SET1_NAME}\n` +
+            `### 📚 Progression ${setCfg.name}\n` +
             `\`${bar}\` **${pct}%** — **${comp.uniqueCount}/${comp.totalSet}** découvertes *(${comp.totalCopies} au total)*\n\n` +
             `🧰 **Items :** \`${comp.byCategory['Items'].owned}/${comp.byCategory['Items'].total}\`  •  ` +
             `🧑 **Persos :** \`${comp.byCategory['Personnages'].owned}/${comp.byCategory['Personnages'].total}\`  •  ` +
@@ -4422,7 +4519,7 @@ function buildHubEmbed(member, u) {
                 inline: true
             }
         )
-        .setFooter({ text: `RegaDex TCG • ${SET1_NAME} — Clique sur 📘 Guide si tu débutes` });
+        .setFooter({ text: `RegaDex TCG • ${setCfg.name} — Clique sur 📘 Guide si tu débutes` });
 
     if (activeEffects.length > 0) {
         embed.addFields({
@@ -4457,8 +4554,10 @@ function buildHubEmbed(member, u) {
         inline: false
     });
 
-    if (assetPaths.eventBanner && fs.existsSync(assetPaths.eventBanner)) {
-        embed.setImage('attachment://event_banner_set1.png');
+    const bannerPath = isSandboxId(member.id) ? setAssets[2]?.eventBanner : assetPaths.eventBanner;
+    const bannerName = isSandboxId(member.id) ? 'event_banner_set2.png' : 'event_banner_set1.png';
+    if (bannerPath && fs.existsSync(bannerPath)) {
+        embed.setImage(`attachment://${bannerName}`);
     }
 
     return embed;
@@ -4535,13 +4634,16 @@ function buildHubComponents(userId, u) {
 }
 
 function buildProfilePayload(member, u, fromHub = false, showRarities = false) {
-    const comp = getUserCompletionStats(u, DEFAULT_SET_NUMBER);
+    const setNumber = isSandboxId(member.id) ? tcgxBinderSetNumber : DEFAULT_SET_NUMBER;
+    const setCfg = getSetConfig(setNumber);
+    const setCatalog = getSetCatalog(setNumber, isSandboxId(member.id));
+    const comp = getUserCompletionStats(u, setNumber, isSandboxId(member.id));
     const pct = comp.totalSet > 0 ? Math.round((comp.uniqueCount / comp.totalSet) * 100) : 0;
     const msgCur = u.msgProgress || 0;
     const vocCur = u.vocalMinutes || 0;
 
     let rarestCard = null;
-    for (const c of cardCatalog) {
+    for (const c of setCatalog) {
         if ((u.cards?.[c.id] || 0) <= 0) continue;
         if (!rarestCard) {
             rarestCard = c;
@@ -4563,9 +4665,9 @@ function buildProfilePayload(member, u, fromHub = false, showRarities = false) {
         ? getCardByIdAny(u.favoriteCardId)
         : null;
 
-    const unlockedSet1 = Array.isArray(u.completionMilestones?.['1']) ? u.completionMilestones['1'] : [];
+    const unlockedSet = Array.isArray(u.completionMilestones?.[String(setNumber)]) ? u.completionMilestones[String(setNumber)] : [];
     const milestoneTags = COMPLETION_MILESTONES.map(m =>
-        `${unlockedSet1.includes(m.pct) ? '✅' : '⬜'} ${m.pct}%`
+        `${unlockedSet.includes(m.pct) ? '✅' : '⬜'} ${m.pct}%`
     ).join(' • ');
 
     const masteredKeys = Object.keys(u.masteredSets || {}).sort((a, b) => Number(a) - Number(b));
@@ -4587,12 +4689,13 @@ function buildProfilePayload(member, u, fromHub = false, showRarities = false) {
 
     let rarityBlock = '';
     if (showRarities) {
-        const rarityLines = RARITY_LIST.map(r => {
+        const visibleRarities = RARITY_LIST.filter(r => r !== 'Secrète' || setCatalog.some(c => c.rarity === 'Secrète'));
+        const rarityLines = visibleRarities.map(r => {
             const meta = RARITY_META[r] || RARITY_META['Commune'];
             let totalInRarity = 0;
             let uniqueOwned = 0;
             let copiesOwned = 0;
-            for (const c of cardCatalog) {
+            for (const c of setCatalog) {
                 if (c.rarity !== r) continue;
                 totalInRarity++;
                 const q = u.cards?.[c.id] || 0;
@@ -4612,7 +4715,7 @@ function buildProfilePayload(member, u, fromHub = false, showRarities = false) {
             name: `Profil RegaDex • ${member.displayName}`,
             iconURL: member.displayAvatarURL({ dynamic: true })
         })
-        .setTitle(`👤 Mon profil & Statistiques ${SET1_NAME}`)
+        .setTitle(`👤 Mon profil & Statistiques ${setCfg.name}`)
         .setDescription(
             `### 🎯 Progression Points RegaDex *(Solde : **${u.points} pts**)*\n` +
             `• 💬 **Messages :** \`${buildProgressBar(msgCur, MESSAGES_PER_POINT, 10)}\` **${msgCur}/${MESSAGES_PER_POINT}** *(+1 pt à 15)*\n` +
@@ -4622,7 +4725,7 @@ function buildProfilePayload(member, u, fromHub = false, showRarities = false) {
             `### 📊 Statistiques de collection\n` +
             `• 🎁 **Boosters ouverts :** **${u.stats?.boostersOpened || 0}**\n` +
             `• 🃏 **Cartes obtenues :** **${comp.totalCopies}** au total *(\`${comp.uniqueCount}/${comp.totalSet}\` uniques — **${pct}%**)*\n` +
-            `• 🏆 **Paliers Set 1 :** ${milestoneTags}\n` +
+            `• 🏆 **Paliers ${setCfg.shortName} :** ${milestoneTags}\n` +
             `• 👑 **Rang(s) de Maître :** ${masterRanksLine}${godBoostLine}\n` +
             `• 🔁 **Doublons obtenus :** **${u.stats?.duplicatesObtained || 0}**\n` +
             `• 🔄 **Échanges effectués :** **${u.stats?.tradesCompleted || 0}**\n` +
@@ -4631,7 +4734,7 @@ function buildProfilePayload(member, u, fromHub = false, showRarities = false) {
             `• ❤️ **Wishlist (${wishlistIds.length}/${MAX_WISHLIST}) :** ${wishlistSummary}` +
             rarityBlock
         )
-        .setFooter({ text: `RegaDex TCG • ${SET1_NAME}` });
+        .setFooter({ text: `RegaDex TCG • ${setCfg.name}` });
 
     const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
@@ -4724,7 +4827,7 @@ function buildWishlistPayload(ownerMember, viewerId, fromHub = false, fromProfil
                 return dupsCache.get(cid);
             };
 
-            const pool = cardCatalog.filter(c => {
+            const pool = getSetCatalog().filter(c => {
                 if (wishSet.has(c.id)) return false;
                 const qty = ownerU.cards?.[c.id] || 0;
                 if (addFilter === 'missing') return qty <= 0;
@@ -5128,8 +5231,10 @@ function buildHubPayload(member, u) {
     const embed = buildHubEmbed(member, u);
     const components = buildHubComponents(member.id, u);
     const files = [];
-    if (assetPaths.eventBanner && fs.existsSync(assetPaths.eventBanner)) {
-        files.push(new AttachmentBuilder(assetPaths.eventBanner, { name: 'event_banner_set1.png' }));
+    const bannerPath = isSandboxId(member.id) ? setAssets[2]?.eventBanner : assetPaths.eventBanner;
+    const bannerName = isSandboxId(member.id) ? 'event_banner_set2.png' : 'event_banner_set1.png';
+    if (bannerPath && fs.existsSync(bannerPath)) {
+        files.push(new AttachmentBuilder(bannerPath, { name: bannerName }));
     }
     return { embeds: [embed], components, files };
 }
@@ -5182,6 +5287,52 @@ function buildCreditsPayload(userId, fromHub = true) {
     return { embeds: [embed], components };
 }
 
+async function buildSetSelectionPayload(member, boosterType = 'normal') {
+    const sets = getPlayableSets(isSandboxId(member.id));
+    const width = 1200;
+    const height = 620;
+    const previewWidth = 460;
+    const previewHeight = 560;
+    const gap = 100;
+    const canvas = createCanvas(width, height);
+    const ctx = canvas.getContext('2d');
+    const totalWidth = sets.length * previewWidth + Math.max(0, sets.length - 1) * gap;
+    const startX = (width - totalWidth) / 2;
+    for (let index = 0; index < sets.length; index++) {
+        const setCfg = sets[index];
+        const imagePath = setAssets[setCfg.number]?.boosterPng;
+        if (!imagePath || !fs.existsSync(imagePath)) continue;
+        const image = await loadImage(imagePath);
+        const scale = Math.min(previewWidth / image.width, previewHeight / image.height);
+        const drawWidth = image.width * scale;
+        const drawHeight = image.height * scale;
+        const x = startX + index * (previewWidth + gap) + (previewWidth - drawWidth) / 2;
+        const y = (height - drawHeight) / 2;
+        ctx.drawImage(image, x, y, drawWidth, drawHeight);
+    }
+    const isTest = isSandboxId(member.id);
+    const embed = new EmbedBuilder()
+        .setColor(0x2c3e50)
+        .setAuthor({ name: `Boosters de ${member.displayName}`, iconURL: member.displayAvatarURL({ dynamic: true }) })
+        .setTitle('🃏 Choisis ton booster')
+        .setDescription(isTest
+            ? 'Choisis le Set 1 ou le Set 2 pour ce tirage de test.'
+            : 'Choisis le booster à ouvrir.');
+    const row = new ActionRowBuilder();
+    for (const setCfg of sets) {
+        row.addComponents(new ButtonBuilder()
+            .setCustomId(`tcg:setpick:${member.id}:${setCfg.number}:${boosterType}`)
+            .setLabel(setCfg.number === 1 ? 'Vestiges Regaïens' : 'Terreurs Obscures')
+            .setEmoji(setCfg.number === 1 ? '📺' : '💀')
+            .setStyle(setCfg.number === 1 ? ButtonStyle.Primary : ButtonStyle.Danger));
+    }
+    return {
+        embeds: [embed],
+        files: [new AttachmentBuilder(canvas.toBuffer('image/png'), { name: 'choix_boosters.png' })],
+        components: [row]
+    };
+}
+
 function buildOpenPromptPayload(member, u, fromHub = false) {
     const totalAvail = getTotalAvailableBoosters(u);
     const nextTs = getNextBoosterTimestamp(u);
@@ -5228,9 +5379,9 @@ function buildOpenPromptPayload(member, u, fromHub = false) {
         .setDescription(desc);
 
     const files = [];
-    if (assetPaths.boosterPng && fs.existsSync(assetPaths.boosterPng)) {
-        files.push(new AttachmentBuilder(assetPaths.boosterPng, { name: 'booster_set1.png' }));
-        embed.setThumbnail('attachment://booster_set1.png');
+    if (assetPaths.openThumbnail && fs.existsSync(assetPaths.openThumbnail)) {
+        files.push(new AttachmentBuilder(assetPaths.openThumbnail, { name: 'open.png' }));
+        embed.setThumbnail('attachment://open.png');
     }
 
     const row = new ActionRowBuilder().addComponents(
@@ -5741,6 +5892,8 @@ function buildBoosterCardEmbed(member, session, stepIndex) {
     const lastIdx = Math.max(0, totalCards - 1);
     const card = session.cards[stepIndex];
     const isNew = session.isNewFlags[stepIndex];
+    const setCfg = getSetConfig(session.setNumber || DEFAULT_SET_NUMBER);
+    const firstDiscoveryPoints = session.firstDiscoveryFlags?.[stepIndex] ? getFirstDiscoveryBonus(card) : 0;
     const meta = RARITY_META[card.rarity] || RARITY_META['Commune'];
 
     const embed = new EmbedBuilder()
@@ -5753,10 +5906,11 @@ function buildBoosterCardEmbed(member, session, stepIndex) {
             `✨ **Rareté :** **${card.rarity}**${card.isHolo ? ' **(Holographique)**' : ''}\n` +
             (isNew
                 ? `🆕 **NOUVELLE CARTE AJOUTÉE AU REGADEX !**`
-                : `🔁 **Doublon !** **+${getDuplicatePoints(card)} points RegaDex gagnés**`)
+                : `🔁 **Doublon !** **+${getDuplicatePoints(card)} points RegaDex gagnés**`) +
+            (firstDiscoveryPoints > 0 ? `\n🌟 **Première découverte du serveur ! +${firstDiscoveryPoints} pts**` : '')
         )
         .setImage('attachment://carte_booster.png')
-        .setFooter({ text: `Booster ${totalCards > 3 ? `${totalCards} cartes ` : ''}${SET1_NAME} • Révélation ${stepIndex + 1}/${totalCards}` });
+        .setFooter({ text: `Booster ${totalCards > 3 ? `${totalCards} cartes ` : ''}${setCfg.name} • Révélation ${stepIndex + 1}/${totalCards}` });
 
     const files = [];
     if (card.filePath && fs.existsSync(card.filePath)) {
@@ -5831,7 +5985,9 @@ function buildBoosterCardEmbed(member, session, stepIndex) {
 function buildBoosterRecapEmbed(member, session, u) {
     const nextTs = getNextBoosterTimestamp(u);
     const totalAvail = getTotalAvailableBoosters(u);
-    const comp = getUserCompletionStats(u);
+    const setNumber = session.setNumber || DEFAULT_SET_NUMBER;
+    const setCfg = getSetConfig(setNumber);
+    const comp = getUserCompletionStats(u, setNumber, isSandboxId(session.userId));
 
     const pctSet = comp.totalSet > 0
         ? Math.round((comp.uniqueCount / comp.totalSet) * 100)
@@ -5842,9 +5998,10 @@ function buildBoosterRecapEmbed(member, session, u) {
     const lines = session.cards.map((card, i) => {
         const meta = RARITY_META[card.rarity] || RARITY_META['Commune'];
 
-        const statut = session.isNewFlags[i]
+        const firstDiscovery = session.firstDiscoveryFlags?.[i] ? ` • 🌟 Première découverte +${getFirstDiscoveryBonus(card)} pts` : '';
+        const statut = (session.isNewFlags[i]
             ? '🆕'
-            : `🔁 +${getDuplicatePoints(card)} pts`;
+            : `🔁 +${getDuplicatePoints(card)} pts`) + firstDiscovery;
 
         return `${meta.emoji} **${card.id}** — **${card.name}** • ${statut}`;
     });
@@ -5943,7 +6100,7 @@ function buildBoosterRecapEmbed(member, session, u) {
         : (
             session.fiveCardUsed
                 ? `📊 Récapitulatif du Booster ${session.cards.length} Cartes`
-                : '📊 Récapitulatif du Booster'
+                : `📊 Récapitulatif du Booster ${setCfg.name}`
         );
 
     const sectionBonus = bonusInfo.length > 0
@@ -5953,13 +6110,13 @@ function buildBoosterRecapEmbed(member, session, u) {
     const sectionStats =
         `\n\n🪙 **Points RegaDex gagnés :** **+${session.ptsEarned} pts**${milestoneNote}` +
         `\n💰 **Nouveau solde : ${u.points} points RegaDex**` +
-        `\n📚 **Progression ${SET1_NAME} :** **${comp.uniqueCount}/${comp.totalSet}** (${pctSet}%)` +
+        `\n📚 **Progression ${setCfg.name} :** **${comp.uniqueCount}/${comp.totalSet}** (${pctSet}%)` +
         cooldownLine;
 
     return new EmbedBuilder()
         .setColor(recapColor)
         .setAuthor({
-            name: `Booster ${SET1_NAME} de ${member.displayName}`,
+            name: `Booster ${setCfg.name} de ${member.displayName}`,
             iconURL: member.displayAvatarURL({ dynamic: true })
         })
         .setTitle(recapTitle)
@@ -5978,7 +6135,7 @@ function buildBoosterRecapEmbed(member, session, u) {
 
 async function ensureSessionRecapBuffer(session, theme) {
     if (!session.recapBuffer || session.recapTheme !== theme) {
-        session.recapBuffer = await renderBoosterRecapCanvas(session.cards, session.isNewFlags, theme, Boolean(session.isGodPack));
+        session.recapBuffer = await renderBoosterRecapCanvas(session.cards, session.isNewFlags, theme, Boolean(session.isGodPack), session.setNumber || DEFAULT_SET_NUMBER);
         session.recapTheme = theme;
     }
     return session.recapBuffer;
@@ -6116,7 +6273,7 @@ async function envoyerPantheonTcg(client, member, card, isNew, luckyUsed = false
         : '🌈 CARTE FULL ART AU PANTHÉON !';
 
     const description =
-        `Le destin a parlé ! Une carte **${card.rarity}**${card.isHolo ? ' **(Holographique)**' : ''} vient d'être tirée dans un **Booster ${SET1_NAME}** !\n` +
+        `Le destin a parlé ! Une carte **${card.rarity}**${card.isHolo ? ' **(Holographique)**' : ''} vient d'être tirée dans un **Booster ${getSetConfig(card.setNumber || DEFAULT_SET_NUMBER).name}** !\n` +
         (isNew ? `🆕 **Première découverte dans son RegaDex !**` : `🔁 **Nouvel exemplaire obtenu !**`);
 
     const embed = new EmbedBuilder()
@@ -6180,8 +6337,9 @@ async function envoyerTransfoNegativeTcg(client, member, baseCard, negCard, isNe
     await sendSilent(salon, { embeds: [embed], files }).catch(() => {});
 }
 
-async function buildGodPackPantheonPayload(member, cards, isNewFlags, theme = 'B', godBoostUsed = false, isTest = false) {
-    const buffer = await renderBoosterRecapCanvas(cards, isNewFlags, theme, true);
+async function buildGodPackPantheonPayload(member, cards, isNewFlags, theme = 'B', godBoostUsed = false, isTest = false, setNumber = DEFAULT_SET_NUMBER) {
+    const setCfg = getSetConfig(setNumber);
+    const buffer = await renderBoosterRecapCanvas(cards, isNewFlags, theme, true, setNumber);
     const cardLines = cards.map((c, i) => {
         const meta = RARITY_META[c.rarity] || RARITY_META['Légendaire'];
         const status = isNewFlags[i] ? '🆕 Première découverte' : '🔁 Doublon';
@@ -6192,7 +6350,7 @@ async function buildGodPackPantheonPayload(member, cards, isNewFlags, theme = 'B
         .setColor(0xFFD700)
         .setTitle(isTest ? '🌟 [TEST] GOD PACK AU PANTHÉON ! 🌟' : '🌟 GOD PACK AU PANTHÉON ! 🌟')
         .setDescription(
-            `Incroyable exploit sur le **${SET1_NAME}** ! <@${member.id}> vient de tirer un **God Pack**${godBoostUsed ? ' *(Boost ×5 actif)*' : ''} !\n\n` +
+            `Incroyable exploit sur le **${setCfg.name}** ! <@${member.id}> vient de tirer un **God Pack**${godBoostUsed ? ' *(Boost ×5 actif)*' : ''} !\n\n` +
             cardLines.join('\n')
         )
         .addFields(
@@ -6224,7 +6382,7 @@ async function envoyerGodPackPantheonTcg(client, member, session) {
     if (!salon) return;
 
     const u = getOrCreateTcgUser(member.id);
-    const payload = await buildGodPackPantheonPayload(member, session.cards, session.isNewFlags, u.theme, Boolean(session.godBoostUsed), false);
+    const payload = await buildGodPackPantheonPayload(member, session.cards, session.isNewFlags, u.theme, Boolean(session.godBoostUsed), false, session.setNumber || DEFAULT_SET_NUMBER);
     await sendSilent(salon, payload).catch(() => {});
 }
 
@@ -6292,7 +6450,8 @@ async function showFocusChoice(
     interaction,
     member,
     fromHub = false,
-    boosterType = 'normal'
+    boosterType = 'normal',
+    setNumber = DEFAULT_SET_NUMBER
 ) {
     const userId = member.id;
     const u = getOrCreateTcgUser(userId);
@@ -6366,7 +6525,9 @@ async function showFocusChoice(
             member,
             interaction.client,
             fromHub,
-            boosterType
+            boosterType,
+            null,
+            setNumber
         );
         return;
     }
@@ -6377,6 +6538,7 @@ async function showFocusChoice(
         token,
         boosterType,
         fromHub,
+        setNumber,
         expiresAt: Date.now() + FOCUS_CHOICE_TIMEOUT_MS
     });
 
@@ -6513,7 +6675,8 @@ async function showHalfCooldownChoice(
     client,
     fromHub = false,
     boosterType = 'normal',
-    focusCategory = null
+    focusCategory = null,
+    setNumber = DEFAULT_SET_NUMBER
 ) {
     const userId = member.id;
     const u = getOrCreateTcgUser(userId);
@@ -6525,7 +6688,9 @@ async function showHalfCooldownChoice(
             client,
             fromHub,
             boosterType,
-            focusCategory
+            focusCategory,
+            false,
+            setNumber
         );
     }
 
@@ -6537,6 +6702,7 @@ async function showHalfCooldownChoice(
         boosterType,
         fromHub,
         focusCategory,
+        setNumber,
         expiresAt: Date.now() + HALF_COOLDOWN_CHOICE_TIMEOUT_MS
     });
 
@@ -6635,7 +6801,8 @@ async function startBoosterOpening(
     fromHub = false,
     boosterType = 'normal',
     focusCategory = null,
-    useHalfCooldown = false
+    useHalfCooldown = false,
+    setNumber = DEFAULT_SET_NUMBER
 ) {
     const userId = member.id;
     const isFiveCard = boosterType === 'five';
@@ -6726,6 +6893,7 @@ async function startBoosterOpening(
     // Une fois le message publié, on ne doit plus annuler
     // automatiquement les cartes ou les ressources.
     let boosterPublished = false;
+    let releaseDiscoveryLocks = null;
 
     boostersEnCours.add(userId);
     let interactionAcknowledgementFailed = false;
@@ -6823,7 +6991,7 @@ async function startBoosterOpening(
             u,
             userId,
             member,
-            DEFAULT_SET_NUMBER,
+            setNumber,
             cardCount,
             focusCategory
         );
@@ -6888,6 +7056,22 @@ async function startBoosterOpening(
             u.inventory.secondChance = (u.inventory.secondChance || 0) + 1;
         }
 
+        let firstDiscoveryFlags = draw.cards.map(() => false);
+        let firstDiscoveryPoints = 0;
+        if (!isSandboxId(userId)) {
+            initializeFirstDiscoveryRegistry();
+            releaseDiscoveryLocks = await acquireFirstDiscoveryLocks(draw.cards.map(card => card.id));
+            const registry = getStoreData().firstDiscoveryRegistry;
+            const claimedInPack = new Set();
+            firstDiscoveryFlags = draw.cards.map(card => {
+                if (registry[card.id] || claimedInPack.has(card.id)) return false;
+                claimedInPack.add(card.id);
+                const points = getFirstDiscoveryBonus(card);
+                firstDiscoveryPoints += points;
+                return points > 0;
+            });
+        }
+
         const isNewFlags = [];
         let duplicatesInPack = 0;
         let duplicatePointsEarned = 0;
@@ -6904,7 +7088,7 @@ async function startBoosterOpening(
             }
         }
 
-        const ptsEarned = POINTS_PER_BOOSTER + duplicatePointsEarned;
+        const ptsEarned = POINTS_PER_BOOSTER + duplicatePointsEarned + firstDiscoveryPoints;
         u.points += ptsEarned;
 
         // Un seul booster ouvert = une seule ouverture comptabilisée.
@@ -6913,8 +7097,8 @@ async function startBoosterOpening(
         if (!u.stats.boostersBySet) u.stats.boostersBySet = {};
 
         // [SET 2] Remplacer DEFAULT_SET_NUMBER par le setNumber du booster ouvert
-        u.stats.boostersBySet[String(DEFAULT_SET_NUMBER)] =
-            (u.stats.boostersBySet[String(DEFAULT_SET_NUMBER)] || 0) + 1;
+        u.stats.boostersBySet[String(setNumber)] =
+            (u.stats.boostersBySet[String(setNumber)] || 0) + 1;
 
         u.stats.duplicatesObtained =
             (u.stats.duplicatesObtained || 0) + duplicatesInPack;
@@ -6963,12 +7147,14 @@ async function startBoosterOpening(
         const gifEmbed = new EmbedBuilder()
             .setColor(0xf1c40f)
             .setAuthor({ name: `Ouverture de ${member.displayName}`, iconURL: member.displayAvatarURL({ dynamic: true }) })
-            .setTitle(isFiveCard ? `🎴 Ouverture du Booster 5 Cartes ${SET1_NAME} en cours...` : `✨ Ouverture du Booster ${SET1_NAME} en cours...`);
+            .setTitle(isFiveCard ? `🎴 Ouverture du Booster 5 Cartes ${getSetConfig(setNumber).name} en cours...` : `✨ Ouverture du Booster ${getSetConfig(setNumber).name} en cours...`);
 
         const files = [];
-        if (assetPaths.openingGif && fs.existsSync(assetPaths.openingGif)) {
-            files.push(new AttachmentBuilder(assetPaths.openingGif, { name: 'ouverture_set1.gif' }));
-            gifEmbed.setImage('attachment://ouverture_set1.gif');
+        const openingGif = setAssets[setNumber]?.openingGif;
+        const openingGifName = `ouverture_set${setNumber}.gif`;
+        if (openingGif && fs.existsSync(openingGif)) {
+            files.push(new AttachmentBuilder(openingGif, { name: openingGifName }));
+            gifEmbed.setImage(`attachment://${openingGifName}`);
         }
 
         let sentMsg;
@@ -7090,6 +7276,17 @@ async function startBoosterOpening(
         // d'ouverture : on ne restaure plus automatiquement
         // les ressources du joueur.
         boosterPublished = true;
+        if (releaseDiscoveryLocks) {
+            const registry = getStoreData().firstDiscoveryRegistry;
+            for (let index = 0; index < draw.cards.length; index++) {
+                if (firstDiscoveryFlags[index] && !registry[draw.cards[index].id]) {
+                    registry[draw.cards[index].id] = { userId, timestamp: Date.now(), messageId: sentMsg.id };
+                }
+            }
+            releaseDiscoveryLocks();
+            releaseDiscoveryLocks = null;
+            try { tcgBridge.demanderSauvegarde(); } catch (saveError) { console.error('[RegaDex] Sauvegarde du registre de première découverte échouée :', saveError); }
+        }
 
         // La charge Focus a déjà été réservée avant publication.
         // Elle est maintenant définitivement affectée à ce booster.
@@ -7120,7 +7317,7 @@ async function startBoosterOpening(
         try {
             milestoneInfo = checkAndGrantCompletionMilestones(
                 userId,
-                DEFAULT_SET_NUMBER
+                setNumber
             );
         } catch (milestoneError) {
             console.error(
@@ -7145,7 +7342,9 @@ async function startBoosterOpening(
         const session = {
             userId,
             cards: draw.cards,
+            setNumber,
             isNewFlags,
+            firstDiscoveryFlags,
             ptsEarned,
             boosterSequence: u.stats.boostersOpened,
             unlockedMilestones: milestoneInfo.unlocked,
@@ -7259,6 +7458,7 @@ async function startBoosterOpening(
                 channelId: sentMsg.channelId,
                 messageId: sentMsg.id,
                 timestamp: Date.now(),
+                setNumber,
 
                 isGodPack: Boolean(draw.isGodPack),
                 luckyUsed: Boolean(draw.luckyUsed),
@@ -7279,6 +7479,7 @@ async function startBoosterOpening(
                     rarity: c.rarity,
                     isHolo: Boolean(c.isHolo),
                     isNew: Boolean(isNewFlags[idx]),
+                    firstDiscovery: Boolean(firstDiscoveryFlags[idx]),
 
                     // Montant réellement attribué au doublon.
                     duplicatePoints: isNewFlags[idx]
@@ -7298,7 +7499,7 @@ async function startBoosterOpening(
                 const labels = session.unlockedMilestones.map(m => `**${m.pct}%** (+${m.reward} pts)`).join(', ');
                 await sendSilent(
                     sentMsg.channel,
-                    `🏆 <@${userId}>, bravo ! Tu as atteint ${session.unlockedMilestones.length > 1 ? 'les paliers' : 'le palier'} ${labels} de complétion du **${SET1_NAME}** *(Nouveau solde : **${latestU.points} pts**)* !`
+                    `🏆 <@${userId}>, bravo ! Tu as atteint ${session.unlockedMilestones.length > 1 ? 'les paliers' : 'le palier'} ${labels} de complétion du **${getSetConfig(session.setNumber || DEFAULT_SET_NUMBER).name}** *(Nouveau solde : **${latestU.points} pts**)* !`
                 ).catch(() => {});
             }, 2 * 60 * 1000);
             session.milestoneTimer.unref?.();
@@ -7413,6 +7614,8 @@ async function startBoosterOpening(
             );
         }
 
+        if (releaseDiscoveryLocks) { releaseDiscoveryLocks(); releaseDiscoveryLocks = null; }
+
         const errorMessage = !boosterPublished
             ? "❌ L'ouverture de ton booster a échoué.\n" +
               "Tes ressources ont été restaurées. " +
@@ -7469,7 +7672,7 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
         ? 'number'
         : ((rarityFilter !== 'all' && sortMode === 'rarity') ? 'number' : sortMode);
     const setCfg = getSetConfig(setNumber);
-    const setCardsAll = getSetCatalog(setNumber);
+    const setCardsAll = getSetCatalog(setNumber, isSandboxId(ownerId));
     const countCat = (cat) => setCardsAll.filter(c => c.category === cat).length;
 
     const uOwner = getOrCreateTcgUser(ownerId);
@@ -7496,8 +7699,9 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
 
     const nextPerPage = perPageMode === '4' ? '18' : (perPageMode === '18' ? '36' : (perPageMode === '36' ? 'all' : '4'));
     const sizeLabel = perPageMode === 'all' ? 'All' : perPageMode;
-    const rIdx = BINDER_RARITY_ORDER.indexOf(rarityFilter);
-    const nextRarity = BINDER_RARITY_ORDER[(rIdx === -1 ? 0 : rIdx + 1) % BINDER_RARITY_ORDER.length];
+    const availableRarityOrder = BINDER_RARITY_ORDER.filter(code => code !== 'S' || setCardsAll.some(c => c.rarity === 'Secrète' && (uOwner.cards?.[c.id] || 0) > 0));
+    const rIdx = availableRarityOrder.indexOf(rarityFilter);
+    const nextRarity = availableRarityOrder[(rIdx === -1 ? 0 : rIdx + 1) % availableRarityOrder.length];
     const rBtn = BINDER_RARITY_BTN[rarityFilter] || BINDER_RARITY_BTN.all;
     const canSortByRarity = rarityFilter === 'all';
     const nextSort = canSortByRarity
@@ -7525,6 +7729,15 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
                 .setStyle(ButtonStyle.Primary)
                 .setDisabled(totalPages <= 1)
         );
+    }
+
+    if (isSandboxId(ownerId) || getPublicSets().length > 1) {
+        const nextSet = setNumber === 1 ? 2 : 1;
+        navRow.addComponents(new ButtonBuilder()
+            .setCustomId(`tcg:bset:${ownerId}:${viewerId}:${nextSet}`)
+            .setLabel(`Set ${nextSet}`)
+            .setEmoji(nextSet === 2 ? '💀' : '📺')
+            .setStyle(ButtonStyle.Primary));
     }
 
     navRow.addComponents(
@@ -7597,11 +7810,13 @@ async function buildBinderReplyPayload(ownerMember, viewerId, options = {}) {
     const u = getOrCreateTcgUser(ownerMember.id);
     const rawPerPage = options.perPageMode || '18';
     const isPersoCat = options.category === 'perso';
-    const rarityFilter = isPersoCat ? 'all' : (BINDER_RARITY_CODES[options.rarityFilter] !== undefined ? options.rarityFilter : 'all');
+    const requestedRarity = isPersoCat ? 'all' : (BINDER_RARITY_CODES[options.rarityFilter] !== undefined ? options.rarityFilter : 'all');
+    const hasOwnedSecret = Object.entries(u.cards || {}).some(([id, qty]) => id.startsWith('2-S') && Number(qty) > 0);
+    const rarityFilter = requestedRarity === 'S' && (!isSetAccessible(2, isSandboxId(ownerMember.id)) || !hasOwnedSecret) ? 'all' : requestedRarity;
     const rawSort = options.sortMode || 'number';
     const ownedMode = isPersoCat ? '0' : normalizeBinderOwnedMode(options.ownedMode ?? options.ownedOnly);
     const opts = {
-        setNumber: options.setNumber || DEFAULT_SET_NUMBER, // [SET 2]
+        setNumber: options.setNumber || (isSandboxId(ownerMember.id) ? tcgxBinderSetNumber : DEFAULT_SET_NUMBER), // [SET 2]
         category: options.category || 'complet',
         perPageMode: rawPerPage === '9' ? '4' : rawPerPage,
         page: options.page || 0,
@@ -7668,7 +7883,7 @@ function buildBinderInspectPayload(card, ownerId, viewerId, binderMsgId) {
             extraLines
         )
         .setImage('attachment://carte_regadex.png')
-        .setFooter({ text: card.isPerso ? 'RegaDex • Cartes Perso • Inspection depuis le classeur' : `RegaDex ${SET1_NAME} • Inspection depuis le classeur` });
+        .setFooter({ text: card.isPerso ? 'RegaDex • Cartes Perso • Inspection depuis le classeur' : `RegaDex ${getSetConfig(card.setNumber || DEFAULT_SET_NUMBER).name} • Inspection depuis le classeur` });
 
     const files = [];
     if (card.filePath && fs.existsSync(card.filePath)) {
@@ -7751,7 +7966,7 @@ function buildSingleCardPayload(card, viewerId, options = {}) {
     const setOwned = isPersoCard
         ? persoCatalog.filter(c => (u.cards?.[c.id] || 0) > 0)
         : getSetCatalog(Number(activeSetNumber)).filter(c => (u.cards?.[c.id] || 0) > 0);
-    const ownedCards = setOwned.length > 0 ? setOwned : cardCatalog.filter(c => (u.cards?.[c.id] || 0) > 0);
+    const ownedCards = setOwned.length > 0 ? setOwned : getSetCatalog().filter(c => (u.cards?.[c.id] || 0) > 0);
     const currentIdx = Math.max(0, ownedCards.findIndex(c => c.id === card.id));
     const canNav = ownedCards.length > 1;
     const isAlreadyFlex = u.favoriteCardId === card.id;
@@ -7794,7 +8009,7 @@ function buildSingleCardPayload(card, viewerId, options = {}) {
 
     const inWishlist = getSanitizedWishlist(u).includes(card.id);
     const wishlistFull = getSanitizedWishlist(u).length >= MAX_WISHLIST;
-    const activeSets = getActiveSets();
+    const activeSets = getPublicSets();
     const ownedPersoCount = persoCatalog.filter(c => (u.cards?.[c.id] || 0) > 0).length;
     const setTargetsCount = activeSets.length + (ownedPersoCount > 0 || isPersoCard ? 1 : 0);
 
@@ -7992,8 +8207,9 @@ function buildCarteHubPayload(authorMember, channel, options = {}) {
     const data = getStoreData();
     const activeTrade = data.activeTrades?.[channel?.id];
 
-    const ownedCards = [...cardCatalog, ...persoCatalog].filter(c => (u.cards?.[c.id] || 0) > 0);
-    const unownedCards = cardCatalog.filter(c => (u.cards?.[c.id] || 0) <= 0);
+    const publicCatalog = getSetCatalog();
+    const ownedCards = [...publicCatalog, ...persoCatalog].filter(c => (u.cards?.[c.id] || 0) > 0);
+    const unownedCards = publicCatalog.filter(c => (u.cards?.[c.id] || 0) <= 0);
     const mode = options.mode === 'missing' ? 'missing' : 'owned';
 
     const embed = new EmbedBuilder()
@@ -8335,7 +8551,7 @@ async function handleFlexCommand(targetResponder, authorMember, guild, rawArg) {
 
 function sendFlexPicker(targetResponder, member, page = 0) {
     const u = getOrCreateTcgUser(member.id);
-    const owned = [...cardCatalog, ...persoCatalog]
+    const owned = [...getSetCatalog(null, isSandboxId(member.id)), ...persoCatalog]
         .filter(c => (u.cards?.[c.id] || 0) > 0)
         .sort((a, b) => {
             const ra = RARITY_ORDER[a.rarity] ?? 0;
@@ -8393,7 +8609,7 @@ function sendFlexPicker(targetResponder, member, page = 0) {
 function sendHoloTransformPicker(targetResponder, member, page = 0, fromHub = false) {
     const u = getOrCreateTcgUser(member.id);
     const hubFlag = fromHub ? '1' : '0';
-    const compatible = cardCatalog.filter(c =>
+    const compatible = getSetCatalog().filter(c =>
         !c.isHolo &&
         c.holoCounterpartId &&
         (u.cards?.[c.id] || 0) >= 1
@@ -8469,7 +8685,7 @@ function sendHoloTransformPicker(targetResponder, member, page = 0, fromHub = fa
 function sendNegativeTransformPicker(targetResponder, member, page = 0, fromHub = false) {
     const u = getOrCreateTcgUser(member.id);
     const hubFlag = fromHub ? '1' : '0';
-    const compatible = cardCatalog.filter(c =>
+    const compatible = getSetCatalog().filter(c =>
         c.rarity === 'Full Art' &&
         !c.isHolo &&
         c.negativeCounterpartId &&
@@ -8766,7 +8982,7 @@ function getTradableDuplicates(userId, currentOfferIds) {
     const offeredCount = {};
     for (const id of currentOfferIds) offeredCount[id] = (offeredCount[id] || 0) + 1;
 
-    return cardCatalog.filter(c => {
+    return getSetCatalog().filter(c => {
         const owned = u.cards?.[c.id] || 0;
         const already = offeredCount[c.id] || 0;
         return (owned - already) >= 1;
@@ -9214,7 +9430,7 @@ async function executeTradeIfBothLocked(thread, trade, client) {
         const tradeMilestones = [];
         const masteredAfterTrade = [];
 
-        for (const setCfg of getActiveSets()) {
+        for (const setCfg of getPublicSets()) {
             const msA = checkAndGrantCompletionMilestones(idA, setCfg.number);
 
             if (msA.unlocked.length > 0) {
@@ -10011,7 +10227,7 @@ function walkProxyStats(dir) {
 
 function collectProxyJobs(targetScope = 'all') {
     const scope = String(targetScope || 'all').toLowerCase();
-    const activeSets = getActiveSets();
+    const activeSets = getPublicSets();
     const targetSets = scope === 'all'
         ? activeSets
         : (scope.startsWith('set:')
@@ -10692,7 +10908,7 @@ async function handleAdminTcgCommand(message, lowerContent) {
                 ? '✅ **Installation confirmée :** le bot lit et écrit bien ses miniatures sur le volume.'
                 : 'ℹ️ **Cache vide pour le moment :** choisis un Set dans le menu ci-dessous pour pré-générer ses miniatures.');
 
-        const proxyOptions = getActiveSets().map(s => ({
+        const proxyOptions = getPublicSets().map(s => ({
             label: `${s.name} (${getSetCardsCount(s.number)} cartes)`.slice(0, 100),
             description: `Générer uniquement les proxies du Set ${s.number}`,
             value: `set:${s.number}`,
@@ -10706,7 +10922,7 @@ async function handleAdminTcgCommand(message, lowerContent) {
         });
         proxyOptions.push({
             label: `Tout générer (${cardCatalog.length + persoCatalog.length} cartes)`,
-            description: 'Pré-génère tous les Sets actifs + toutes les Cartes Perso',
+            description: 'Pré-génère les Sets publics + toutes les Cartes Perso',
             value: 'all',
             emoji: '🔥'
         });
@@ -11013,7 +11229,7 @@ async function handleTcgMessage(message) {
 
         if (sub === 'reset') {
             getOrCreateTcgxSandbox(true);
-            await replySilent(message, '🧪 **Compte test `!tcgx` réinitialisé !** (`109/109` cartes en `x5`, `999 999 pts`, `999` boosters en inventaire).');
+            await replySilent(message, '🧪 **Compte test `!tcgx` réinitialisé !** (`211/211` cartes en `x5`, `999 999 pts`, `999` boosters en inventaire).');
             return true;
         }
 
@@ -11046,7 +11262,7 @@ async function handleTcgMessage(message) {
             return true;
         }
         if (sub === 'open' || sub === 'booster' || sub === 'go') {
-            await replySilent(message, buildOpenPromptPayload(sandboxMember, su, false));
+            await replySilent(message, await buildSetSelectionPayload(sandboxMember));
             return true;
         }
         if (sub === 'store') {
@@ -11143,7 +11359,10 @@ async function handleTcgMessage(message) {
     }
 
     if (parsed.sub === 'open') {
-        await replyPanelSilent(message, buildOpenPromptPayload(message.member, u, false), message.author.id);
+        const payload = getPublicSets().length > 1
+            ? await buildSetSelectionPayload(message.member)
+            : buildOpenPromptPayload(message.member, u, false);
+        await replyPanelSilent(message, payload, message.author.id);
         return true;
     }
 
@@ -11651,6 +11870,25 @@ async function handleTcgInteraction(interaction) {
         return true;
     }
 
+    // ----- CHOIX DU SET AVANT L'OUVERTURE -----
+    if (action === 'setpick' && interaction.isButton()) {
+        const ownerId = parts[2];
+        const setNumber = Number(parts[3]);
+        const boosterType = parts[4] === 'five' ? 'five' : 'normal';
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) {
+            await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 });
+            return true;
+        }
+        const includePrivate = isSandboxId(ownerId) && interaction.user.id === EPSYS_ID;
+        if (!isSetAccessible(setNumber, includePrivate)) {
+            await interaction.reply({ content: '❌ Ce set est réservé aux tests `!tcgx`.', flags: 64 });
+            return true;
+        }
+        const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
+        await showFocusChoice(interaction, actorMember, false, boosterType, setNumber);
+        return true;
+    }
+
     // ----- OUVERTURE DE BOOSTER -----
     if (action === 'open' && interaction.isButton()) {
         const ownerId = parts[2];
@@ -11665,13 +11903,11 @@ async function handleTcgInteraction(interaction) {
         }
 
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-
-        await showFocusChoice(
-            interaction,
-            actorMember,
-            fromHub,
-            'normal'
-        );
+        if (isSandboxId(ownerId) || getPublicSets().length > 1) {
+            await interaction.reply({ ...await buildSetSelectionPayload(actorMember, 'normal'), flags: 64 });
+        } else {
+            await showFocusChoice(interaction, actorMember, fromHub, 'normal');
+        }
 
         return true;
     }
@@ -11690,13 +11926,11 @@ async function handleTcgInteraction(interaction) {
         }
 
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-
-        await showFocusChoice(
-            interaction,
-            actorMember,
-            fromHub,
-            'five'
-        );
+        if (isSandboxId(ownerId) || getPublicSets().length > 1) {
+            await interaction.reply({ ...await buildSetSelectionPayload(actorMember, 'five'), flags: 64 });
+        } else {
+            await showFocusChoice(interaction, actorMember, fromHub, 'five');
+        }
 
         return true;
     }
@@ -11797,7 +12031,8 @@ async function handleTcgInteraction(interaction) {
                 client,
                 pending.fromHub,
                 pending.boosterType,
-                focusCategory
+                focusCategory,
+                pending.setNumber || DEFAULT_SET_NUMBER
             );
         } finally {
             focusConfirmationsEnCours.delete(ownerId);
@@ -11899,7 +12134,8 @@ async function handleTcgInteraction(interaction) {
                 pending.fromHub,
                 pending.boosterType,
                 pending.focusCategory,
-                choice === 'activate'
+                choice === 'activate',
+                pending.setNumber || DEFAULT_SET_NUMBER
             );
         } finally {
             focusConfirmationsEnCours.delete(ownerId);
@@ -12710,7 +12946,7 @@ async function handleTcgInteraction(interaction) {
         }
 
         if (itemKey === 'holoTransform') {
-            const compatibleCount = cardCatalog.filter(c =>
+            const compatibleCount = getSetCatalog().filter(c =>
                 !c.isHolo &&
                 c.holoCounterpartId &&
                 (u.cards?.[c.id] || 0) >= 1
@@ -12743,7 +12979,7 @@ async function handleTcgInteraction(interaction) {
         }
 
         if (itemKey === 'negativeTransform') {
-            const compatibleCount = cardCatalog.filter(c =>
+            const compatibleCount = getSetCatalog().filter(c =>
                 c.rarity === 'Full Art' &&
                 !c.isHolo &&
                 c.negativeCounterpartId &&
@@ -13101,6 +13337,7 @@ async function handleTcgInteraction(interaction) {
             if (u.favoriteCardId === baseId) u.favoriteCardId = null;
         }
         u.cards[negCard.id] = (u.cards[negCard.id] || 0) + 1;
+        const firstDiscoveryPts = await claimFirstDiscovery(ownerId, negCard);
         const negMilestones = checkAndGrantCompletionMilestones(ownerId, baseCard.setNumber || DEFAULT_SET_NUMBER);
         if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
         for (const sNum of (negMilestones.masteredSets || [])) {
@@ -13117,7 +13354,8 @@ async function handleTcgInteraction(interaction) {
             .setTitle('🕳️ Transformation Négative réussie !')
             .setDescription(
                 `Ta carte **${baseCard.id} • ${baseCard.name}** a basculé en **${negCard.id} • ${negCard.name}** !` +
-                `${wasNew ? '\n🆕 **NOUVELLE CARTE AJOUTÉE AU REGADEX !**' : ''}${msTxt}`
+                `${wasNew ? '\n🆕 **NOUVELLE CARTE AJOUTÉE AU REGADEX !**' : ''}` +
+                `${firstDiscoveryPts > 0 ? `\n🌟 **Première découverte du serveur ! +${firstDiscoveryPts} pts**` : ''}${msTxt}`
             )
             .setImage('attachment://negative_result.png');
 
@@ -13337,6 +13575,25 @@ async function handleTcgInteraction(interaction) {
             }
             return true;
         }
+    }
+
+    if (action === 'bset' && interaction.isButton()) {
+        const ownerId = parts[2];
+        const viewerId = parts[3];
+        const setNumber = Number(parts[4]);
+        const sandboxAccess = isSandboxId(ownerId) && interaction.user.id === EPSYS_ID;
+        const publicAccess = !isSandboxId(ownerId) && interaction.user.id === viewerId && isSetAccessible(setNumber);
+        if ((!sandboxAccess && !publicAccess) || ![1, 2].includes(setNumber)) {
+            await interaction.reply({ content: '❌ Ce sélecteur de set n’est pas accessible ici.', flags: 64 });
+            return true;
+        }
+        if (sandboxAccess) tcgxBinderSetNumber = setNumber;
+        const ownerMember = isSandboxId(ownerId)
+            ? buildTcgMemberProxy(interaction.member, ownerId)
+            : await interaction.guild.members.fetch(ownerId).catch(() => interaction.member);
+        const payload = await buildBinderReplyPayload(ownerMember, viewerId, { setNumber, fromHub: false });
+        await interaction.update({ content: null, ...payload, attachments: [] });
+        return true;
     }
 
     if (action === 'binspect' && interaction.isButton()) {
@@ -13813,7 +14070,7 @@ async function handleTcgInteraction(interaction) {
         const setOwned = activeSetNumber === 'perso'
             ? persoCatalog.filter(c => (u.cards?.[c.id] || 0) > 0)
             : getSetCatalog(activeSetNumber).filter(c => (u.cards?.[c.id] || 0) > 0);
-        const ownedCards = setOwned.length > 0 ? setOwned : cardCatalog.filter(c => (u.cards?.[c.id] || 0) > 0);
+        const ownedCards = setOwned.length > 0 ? setOwned : getSetCatalog().filter(c => (u.cards?.[c.id] || 0) > 0);
         if (ownedCards.length === 0) {
             await interaction.reply({ content: "🔒 Tu ne possèdes aucune carte dans ton RegaDex !", flags: 64 });
             return true;
@@ -13839,7 +14096,7 @@ async function handleTcgInteraction(interaction) {
         if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
         const u = getOrCreateTcgUser(ownerId);
         const ownedPerso = persoCatalog.filter(c => (u.cards?.[c.id] || 0) > 0);
-        const activeSets = getActiveSets();
+        const activeSets = getPublicSets();
         const targets = [
             ...activeSets.map(s => ({ key: String(s.number), label: s.name, setNum: s.number })),
             ...(ownedPerso.length > 0 ? [{ key: 'perso', label: 'Cartes Perso', setNum: 'perso' }] : [])
@@ -14066,6 +14323,7 @@ async function handleTcgInteraction(interaction) {
             if (u.favoriteCardId === card.id) u.favoriteCardId = null;
         }
         u.cards[negCard.id] = (u.cards[negCard.id] || 0) + 1;
+        const firstDiscoveryPts = await claimFirstDiscovery(ownerId, negCard);
         const negMilestones = checkAndGrantCompletionMilestones(ownerId, card.setNumber || DEFAULT_SET_NUMBER);
         if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
         for (const sNum of (negMilestones.masteredSets || [])) {
@@ -14098,7 +14356,7 @@ async function handleTcgInteraction(interaction) {
             : '';
 
         await interaction.update({
-            content: `🕳️ **${card.id} • ${card.name}** a basculé en **${negCard.id} • ${negCard.name}** ! *(Transformations restantes : \`${u.inventory.negativeTransform}\`)*${msTxt}`,
+            content: `🕳️ **${card.id} • ${card.name}** a basculé en **${negCard.id} • ${negCard.name}** ! *(Transformations restantes : \`${u.inventory.negativeTransform}\`)*${firstDiscoveryPts > 0 ? `\n🌟 **Première découverte du serveur ! +${firstDiscoveryPts} pts**` : ''}${msTxt}`,
             embeds: [],
             components: []
         });
@@ -15601,7 +15859,7 @@ async function handleTcgInteraction(interaction) {
             const cardsObj = (entry.cards || []).map(c => cardById.get(c.id)).filter(Boolean);
             if (cardsObj.length === 0) return true;
             const flags = (entry.cards || []).map(c => Boolean(c.isNew));
-            const buffer = await renderBoosterRecapCanvas(cardsObj, flags, 'B', Boolean(entry.isGodPack));
+            const buffer = await renderBoosterRecapCanvas(cardsObj, flags, 'B', Boolean(entry.isGodPack), cardsObj[0]?.setNumber || DEFAULT_SET_NUMBER);
             const detail = buildOpenLastDetailPayload(entry, idx, interaction.guild);
             detail.embeds[0].setImage('attachment://recap_openlast.jpg');
             detail.files = [new AttachmentBuilder(buffer, { name: 'recap_openlast.jpg' })];
@@ -16115,7 +16373,7 @@ function isPlayEligibleCard(card) {
 }
 
 function getPlayCatalog() {
-    return getActiveSets().flatMap(set => getSetCatalog(set.number))
+    return getPublicSets().flatMap(set => getSetCatalog(set.number))
         .filter(isPlayEligibleCard)
         .map(card => ({
             id: card.id,
@@ -16152,7 +16410,7 @@ function getPlayCards(userId) {
 }
 
 async function renderPlayBinder(viewer, requestedSet, page, theme, perPageMode = '18') {
-    const sets = getActiveSets().map(set => ({ id: set.number, name: set.name }));
+    const sets = getPublicSets().map(set => ({ id: set.number, name: set.name }));
     const selected = sets.find(set => set.id === requestedSet) || sets[0];
     const set = selected?.id || DEFAULT_SET_NUMBER;
     const allowedSizes = ['4', '8', '18', '36'];
