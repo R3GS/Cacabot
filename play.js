@@ -164,7 +164,7 @@ const STEP_TIPS = {
 const menus = new Map();
 const sessions = new Map();
 let playReady = false;
-let scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
+let scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {}, sessionLog: [], updatedAt: 0 };
 let schedulerTimer = null;
 let playBgCache = null;
 
@@ -226,11 +226,78 @@ function mondayOf(dateKey) {
     date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
     return date.toISOString().slice(0, 10);
 }
+let playStateBridge = {
+    getScheduleState: () => null,
+    setScheduleState: () => {},
+    saveNow: async () => {}
+};
+
+function initPlayState(bridge = {}) {
+    playStateBridge = { ...playStateBridge, ...bridge };
+}
+
 function saveScheduleState() {
+    scheduleState.updatedAt = Date.now();
     fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
     const temp = STATE_PATH + '.tmp';
     fs.writeFileSync(temp, JSON.stringify(scheduleState), { mode: 0o600 });
     fs.renameSync(temp, STATE_PATH);
+
+    const snapshot = JSON.parse(JSON.stringify(scheduleState));
+    playStateBridge.setScheduleState(snapshot);
+    return Promise.resolve()
+        .then(() => playStateBridge.saveNow())
+        .catch(error => {
+            console.error('[PLAY] Sauvegarde du calendrier impossible :', error);
+            return false;
+        });
+}
+
+async function registerSessionStarted(session) {
+    if (!session || session.test) return;
+    const dateKey = session.scheduleDate || localDateKey(localParisParts());
+    session.scheduleDate = dateKey;
+    scheduleState.started ||= {};
+    scheduleState.daily ||= {};
+    scheduleState.sessionLog = Array.isArray(scheduleState.sessionLog) ? scheduleState.sessionLog : [];
+
+    if (scheduleState.sessionLog.some(entry => entry.runId === session.runId)) return;
+    scheduleState.sessionLog.push({
+        dateKey,
+        runId: session.runId,
+        game: session.game,
+        status: 'started',
+        scheduled: Boolean(session.scheduled),
+        sunday: Boolean(session.sunday),
+        startedAt: Date.now(),
+        endedAt: null,
+        endReason: null
+    });
+    if (scheduleState.sessionLog.length > 100) scheduleState.sessionLog.splice(0, scheduleState.sessionLog.length - 100);
+
+    scheduleState.started[dateKey] = true;
+    const daily = scheduleState.daily[dateKey] || { sessions: 0, game: session.game };
+    daily.sessions = (Number(daily.sessions) || 0) + 1;
+    daily.game = session.game;
+    scheduleState.daily[dateKey] = daily;
+    await saveScheduleState();
+}
+
+async function registerSessionFinished(session, reason) {
+    if (!session || session.test) return;
+    const dateKey = session.scheduleDate || localDateKey(localParisParts());
+    session.scheduleDate = dateKey;
+    scheduleState.sessionLog = Array.isArray(scheduleState.sessionLog) ? scheduleState.sessionLog : [];
+    let record = scheduleState.sessionLog.find(entry => entry.runId === session.runId);
+    if (!record) {
+        await registerSessionStarted(session);
+        record = scheduleState.sessionLog.find(entry => entry.runId === session.runId);
+    }
+    if (!record || record.status === 'finished') return;
+    record.status = 'finished';
+    record.endedAt = Date.now();
+    record.endReason = String(reason || '').slice(0, 300);
+    await saveScheduleState();
 }
 function ensureScheduleWeek(dateKey) {
     const monday = mondayOf(dateKey);
@@ -240,7 +307,9 @@ function ensureScheduleWeek(dateKey) {
             order: shuffled(Object.keys(GUIDES)),
             started: {},
             daily: {},
-            notificationPrefs: scheduleState.notificationPrefs || {}
+            notificationPrefs: scheduleState.notificationPrefs || {},
+            sessionLog: Array.isArray(scheduleState.sessionLog) ? scheduleState.sessionLog : [],
+            updatedAt: scheduleState.updatedAt || 0
         };
         saveScheduleState();
     }
@@ -329,6 +398,7 @@ async function launchScheduledSession(client, { game = null, sunday = false, dat
     if (sessions.get(channel.id)?.phase && sessions.get(channel.id).phase !== 'closed') return;
     const session = await makeSession(channel, { host: client.user.id, game: game || 'vitrine', scheduled: true, sunday });
     session.scheduleDate = dateKey;
+    await registerSessionStarted(session);
     if (sunday) {
         const voters = new Set([...channel.guild.members.cache.values()].filter(member => !member.user.bot).map(member => member.id));
         session.players.clear(); session.people.clear(); session.phase = 'ballot';
@@ -366,29 +436,48 @@ async function tickPlaySchedule(client) {
     if (active && active.phase !== 'closed') return;
     if (dow === 0) {
         if (hour >= SUNDAY_CUTOFF_HOUR || scheduleState.started[dateKey]) return;
-        scheduleState.started[dateKey] = true; saveScheduleState();
+        scheduleState.started[dateKey] = true;
+        await saveScheduleState();
         return launchScheduledSession(client, { sunday: true, dateKey });
     }
     if (scheduleState.started[dateKey]) return;
     const game = weekdayGame(dateKey);
     if (!game) return;
     scheduleState.started[dateKey] = true;
-    scheduleState.daily[dateKey] = { sessions: 1, game };
-    saveScheduleState();
+    await saveScheduleState();
     return launchScheduledSession(client, { game, dateKey });
 }
 async function startPlayScheduler(client) {
     try {
+        let localState = null;
         if (fs.existsSync(STATE_PATH)) {
             const saved = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
-            if (saved && typeof saved === 'object' && !Array.isArray(saved))
-                scheduleState = { weekKey: saved.weekKey || '', order: saved.order || [], started: saved.started || {}, daily: saved.daily || {}, notificationPrefs: saved.notificationPrefs || {} };
+            if (saved && typeof saved === 'object' && !Array.isArray(saved)) localState = saved;
         }
+        const backupState = playStateBridge.getScheduleState();
+        const isUsableState = value => value && typeof value === 'object' && !Array.isArray(value) &&
+            (value.weekKey || value.started || value.daily || value.order);
+        const hasBackupState = isUsableState(backupState);
+        const hasLocalState = isUsableState(localState);
+        const useLocalState = hasLocalState && (!hasBackupState ||
+            Number(localState.updatedAt || 0) > Number(backupState.updatedAt || 0));
+        const saved = useLocalState ? localState : hasBackupState ? backupState : null;
+        scheduleState = {
+            weekKey: saved?.weekKey || '',
+            order: Array.isArray(saved?.order) ? saved.order : [],
+            started: saved?.started && typeof saved.started === 'object' ? saved.started : {},
+            daily: saved?.daily && typeof saved.daily === 'object' ? saved.daily : {},
+            notificationPrefs: saved?.notificationPrefs && typeof saved.notificationPrefs === 'object' ? saved.notificationPrefs : {},
+            sessionLog: Array.isArray(saved?.sessionLog) ? saved.sessionLog : [],
+            updatedAt: Number(saved?.updatedAt) || 0
+        };
         ensureScheduleWeek(localDateKey(localParisParts()));
+        if (!hasBackupState || useLocalState) await saveScheduleState();
     } catch (error) {
         console.error('[PLAY] Lecture du calendrier :', error);
-        scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
+        scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {}, sessionLog: [], updatedAt: 0 };
         ensureScheduleWeek(localDateKey(localParisParts()));
+        await saveScheduleState();
     }
     playReady = true;
     if (schedulerTimer) clearInterval(schedulerTimer);
@@ -904,11 +993,7 @@ async function openLobby(session) {
     session.lobbyHardDeadline = openedAt + LOBBY_MAX_MS;
     session.lobbyCountdownStarted = false;
     session.deadline = openedAt + (session.test ? 1_000 : JOIN_MS);
-    if (session.scheduled && session.sunday && !session.test) {
-        const day = session.scheduleDate || localDateKey(localParisParts());
-        const daily = scheduleState.daily[day] || { sessions: 0, game: session.game };
-        daily.sessions++; daily.game = session.game; scheduleState.daily[day] = daily; saveScheduleState();
-    }
+    await registerSessionStarted(session);
     session.lobby = await session.channel.send(lobbyPayload(session, joined));
     void notifyPlaySubscribers(session);
     if (session.test) {
@@ -1618,6 +1703,7 @@ async function closeSession(session, reason) {
     if (session.phase === 'closed') return;
     session.phase = 'closed'; session.stopVoteActive = false; session.pausedState = null;
     clearTimeout(session.timer); clearTimeout(session.botTimer);
+    await registerSessionFinished(session, reason);
     await restoreSlowmode(session);
     const promptMsg = session.state?.turnPromptMsg;
     if (session.state) session.state.turnPromptMsg = null;
@@ -5822,4 +5908,4 @@ async function runTestBot(session, id) {
     }
 }
 
-module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler };
+module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler, initPlayState };
