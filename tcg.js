@@ -95,6 +95,7 @@ const COMPLETION_MILESTONES = [
     { pct: 100, reward: 25 }
 ];
 const BOOSTER_GIF_DELAY_MS = 3000; // 3 secondes
+const BOOSTER_FIRST_CARD_TIMEOUT_MS = 30 * 1000;
 const CARD_3_AUTO_RECAP_MS = 10 * 1000; // 10 secondes sur la carte 3 avant récap auto
 const TRADE_INACTIVITY_MS = 24 * 60 * 60 * 1000; // 24h
 const GOD_PACK_BASE_CHANCE = 0.001; // 0,1% de base
@@ -6966,12 +6967,15 @@ async function startBoosterOpening(
             }
         }
 
+        let consumedBoosterSource;
         if (isFiveCard) {
             u.inventory.fiveCardBooster -= 1;
+            consumedBoosterSource = { type: 'inventory', key: 'fiveCardBooster' };
         } else {
             // Ordre de consommation : gratuit -> hebdo -> communautaire -> maître -> inventaire
             if (u.freeBoosters > 0) {
                 const wasFull = u.freeBoosters >= getMaxFreeBoosters(u);
+                consumedBoosterSource = { type: 'free', wasFull };
                 u.freeBoosters -= 1;
                 if (wasFull) {
                     u.lastFreeRechargeAt = Date.now();
@@ -6979,12 +6983,16 @@ async function startBoosterOpening(
                 }
             } else if ((u.inventory.weeklyBooster || 0) > 0) {
                 u.inventory.weeklyBooster -= 1;
+                consumedBoosterSource = { type: 'inventory', key: 'weeklyBooster' };
             } else if ((u.inventory.communityBooster || 0) > 0) {
                 u.inventory.communityBooster -= 1;
+                consumedBoosterSource = { type: 'inventory', key: 'communityBooster' };
             } else if ((u.inventory.masterBooster || 0) > 0) {
                 u.inventory.masterBooster -= 1;
+                consumedBoosterSource = { type: 'inventory', key: 'masterBooster' };
             } else {
                 u.inventory.booster -= 1;
+                consumedBoosterSource = { type: 'inventory', key: 'booster' };
             }
         }
 
@@ -7256,9 +7264,10 @@ async function startBoosterOpening(
                 );
             }
 
-            if (isExistingRecap && !targetResponder.message?.flags?.has?.(MessageFlags.Ephemeral)) {
+            if (isExistingRecap) {
                 disableBoosterOpenButtonOnMessage(targetResponder.message).catch(() => {});
-            } else {
+            }
+            if (!isExistingRecap || targetResponder.message?.flags?.has?.(MessageFlags.Ephemeral)) {
                 // Le tirage est publié : l'échec de fermeture du menu ne doit
                 // ni annuler l'ouverture, ni restaurer les ressources consommées.
                 try {
@@ -7437,7 +7446,11 @@ async function startBoosterOpening(
             inspectTimeout: null,
             card3AutoRecapTimer: null,
             gifTimeout: null,
-            message: sentMsg
+            message: sentMsg,
+            refundSource: consumedBoosterSource,
+            firstCardShown: false,
+            boosterRefunded: false,
+            firstCardWatchdog: null
         };
         cancelPanelAutoDelete(sentMsg.id);
         boosterSessions.set(sentMsg.id, session);
@@ -7591,14 +7604,60 @@ async function startBoosterOpening(
         }, 2 * 60 * 60 * 1000);
         sessionExpireTimer.unref?.();
 
+        session.firstCardWatchdog = setTimeout(async () => {
+            session.firstCardWatchdog = null;
+            if (session.firstCardShown || session.boosterRefunded) return;
+
+            session.boosterRefunded = true;
+            const source = session.refundSource;
+            if (source?.type === 'free') {
+                u.freeBoosters = Math.min(getMaxFreeBoosters(u), (u.freeBoosters || 0) + 1);
+                if (source.wasFull) {
+                    u.lastFreeRechargeAt = openingSnapshot.lastFreeRechargeAt;
+                    u.currentRechargeMs = openingSnapshot.currentRechargeMs;
+                }
+            } else if (source?.type === 'inventory' && source.key) {
+                u.inventory[source.key] = (Number(u.inventory[source.key]) || 0) + 1;
+            }
+            if (session.gifTimeout) {
+                clearTimeout(session.gifTimeout);
+                session.gifTimeout = null;
+            }
+            boostersEnCours.delete(userId);
+            clearBoosterInspectTimeout(session);
+            clearCard3AutoRecapTimer(session);
+            if (session.milestoneTimer) clearTimeout(session.milestoneTimer);
+            boosterSessions.delete(sentMsg.id);
+
+            if (!isSandboxId(userId)) {
+                try { tcgBridge.demanderSauvegarde(); } catch (saveError) {
+                    console.error(`[RegaDex] Erreur de sauvegarde après remboursement du booster pour ${userId} :`, saveError);
+                }
+            }
+
+            await sentMsg.edit({
+                content: `⚠️ <@${userId}>, la première carte n'a pas pu s'afficher. Le booster consommé t'a été remboursé ; tu peux réessayer.`,
+                embeds: [],
+                components: [],
+                files: [],
+                attachments: []
+            }).catch(err => console.warn('[TCG] Impossible d’afficher le remboursement du booster :', err));
+        }, BOOSTER_FIRST_CARD_TIMEOUT_MS);
+        session.firstCardWatchdog.unref?.();
+
         session.gifTimeout = setTimeout(async () => {
             session.gifTimeout = null;
-            boostersEnCours.delete(userId);
-            if (!session.skipUsed) {
+            if (!session.skipUsed && !session.boosterRefunded) {
                 try {
                     const firstPayload = buildBoosterCardEmbed(member, session, 0);
-                    if (!session.skipUsed) {
+                    if (!session.skipUsed && !session.boosterRefunded) {
                         await sentMsg.edit({ ...firstPayload, attachments: [] });
+                        session.firstCardShown = true;
+                        boostersEnCours.delete(userId);
+                        if (session.firstCardWatchdog) {
+                            clearTimeout(session.firstCardWatchdog);
+                            session.firstCardWatchdog = null;
+                        }
                         scheduleBoosterInspectTimeout(member, session);
                     }
                 } catch (err) { if (err?.code !== 10008) console.warn('[TCG] Animation du booster échouée :', err); }
@@ -7872,6 +7931,8 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
 async function buildBinderReplyPayload(ownerMember, viewerId, options = {}) {
     const ownerUser = ownerMember.user || ownerMember;
     const u = getOrCreateTcgUser(ownerMember.id);
+    const rememberedSetNumber = Number(u.binderSetNumber);
+    const defaultBinderSet = isSetAccessible(rememberedSetNumber) ? rememberedSetNumber : DEFAULT_SET_NUMBER;
     const rawPerPage = options.perPageMode || '18';
     const isPersoCat = options.category === 'perso';
     const requestedRarity = isPersoCat ? 'all' : (BINDER_RARITY_CODES[options.rarityFilter] !== undefined ? options.rarityFilter : 'all');
@@ -7880,7 +7941,7 @@ async function buildBinderReplyPayload(ownerMember, viewerId, options = {}) {
     const rawSort = options.sortMode || 'number';
     const ownedMode = isPersoCat ? '0' : normalizeBinderOwnedMode(options.ownedMode ?? options.ownedOnly);
     const opts = {
-        setNumber: options.setNumber || (isSandboxId(ownerMember.id) ? tcgxBinderSetNumber : DEFAULT_SET_NUMBER), // [SET 2]
+        setNumber: options.setNumber || (isSandboxId(ownerMember.id) ? tcgxBinderSetNumber : defaultBinderSet), // [SET 2]
         category: options.category || 'complet',
         perPageMode: rawPerPage === '9' ? '4' : rawPerPage,
         page: options.page || 0,
@@ -13712,7 +13773,15 @@ async function handleTcgInteraction(interaction) {
             await interaction.reply({ content: '❌ Ce sélecteur de set n’est pas accessible ici.', flags: 64 });
             return true;
         }
-        if (sandboxAccess) tcgxBinderSetNumber = setNumber;
+        if (sandboxAccess) {
+            tcgxBinderSetNumber = setNumber;
+        } else {
+            const ownerData = getOrCreateTcgUser(ownerId);
+            ownerData.binderSetNumber = setNumber;
+            try { tcgBridge.demanderSauvegarde(); } catch (saveError) {
+                console.error(`[RegaDex] Impossible de sauvegarder le Set du classeur pour ${ownerId} :`, saveError);
+            }
+        }
         const ownerMember = isSandboxId(ownerId)
             ? buildTcgMemberProxy(interaction.member, ownerId)
             : await interaction.guild.members.fetch(ownerId).catch(() => interaction.member);
