@@ -535,7 +535,7 @@ const FOCUS_CHOICE_TIMEOUT_MS = 60 * 1000;
 const pendingHalfCooldownChoices = new Map();
 const HALF_COOLDOWN_CHOICE_TIMEOUT_MS = 60 * 1000;
 const pendingConfirms = new Map(); // confirmId -> payload
-const binderReturnStates = new Map(); // binderMsgId -> { ownerId, viewerId, category, perPageMode, page, sortMode, rarityFilter, ownedOnly, fromHub, expiresAt }
+const binderReturnStates = new Map(); // binderMsgId -> { ownerId, viewerId, setNumber, category, perPageMode, page, sortMode, rarityFilter, ownedOnly, fromHub, expiresAt }
 const pullChanceSessions = new Map(); // sessionId -> { targetKey, cardId, mult, cardPage, createdAt }
 const punitionSessions = new Map(); // sessionId -> { targetUserId, createdAt }
 const notifTimers = new Map(); // userId -> Timeout
@@ -7757,7 +7757,7 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
     }
 
     const catMenu = new StringSelectMenuBuilder()
-        .setCustomId(`tcg:bcat:${ownerId}:${viewerId}:${perPageMode}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}`)
+        .setCustomId(`tcg:bcat:${ownerId}:${viewerId}:${perPageMode}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}:${setNumber}`)
         .setPlaceholder('Choisir un classeur...')
         .addOptions(catOptions);
 
@@ -7778,7 +7778,7 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
 
     const navRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-            .setCustomId(`tcg:bnav:prev:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}`)
+            .setCustomId(`tcg:bnav:prev:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}:${setNumber}`)
             .setEmoji('◀️')
             .setStyle(ButtonStyle.Secondary)
             .setDisabled(page <= 0)
@@ -7787,7 +7787,7 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
     if (perPageMode !== 'all') {
         navRow.addComponents(
             new ButtonBuilder()
-                .setCustomId(`tcg:bpage:${ownerId}:${viewerId}:${category}:${perPageMode}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}`)
+                .setCustomId(`tcg:bpage:${ownerId}:${viewerId}:${category}:${perPageMode}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}:${setNumber}`)
                 .setLabel(`Page ${page + 1}/${totalPages}`)
                 .setEmoji('🔢')
                 .setStyle(ButtonStyle.Primary)
@@ -7806,12 +7806,12 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
 
     navRow.addComponents(
         new ButtonBuilder()
-            .setCustomId(`tcg:bnav:next:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}`)
+            .setCustomId(`tcg:bnav:next:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}:${setNumber}`)
             .setEmoji('▶️')
             .setStyle(ButtonStyle.Secondary)
             .setDisabled(page >= totalPages - 1),
         new ButtonBuilder()
-            .setCustomId(`tcg:bsize:${ownerId}:${viewerId}:${category}:${nextPerPage}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}`)
+            .setCustomId(`tcg:bsize:${ownerId}:${viewerId}:${category}:${nextPerPage}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}:${setNumber}`)
             .setLabel(`Grille : ${sizeLabel}`)
             .setEmoji('📐')
             .setStyle(ButtonStyle.Secondary)
@@ -7827,24 +7827,24 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
     const persoSortNext = effectiveSort === 'number' ? 'quantity' : 'number';
     const filterRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-            .setCustomId(`tcg:bowned:${ownerId}:${viewerId}:${category}:${perPageMode}:${effectiveSort}:${rarityFilter}:${hubFlag}:${nextOwnedMode}`)
+            .setCustomId(`tcg:bowned:${ownerId}:${viewerId}:${category}:${perPageMode}:${effectiveSort}:${rarityFilter}:${hubFlag}:${nextOwnedMode}:${setNumber}`)
             .setLabel(ownedBtnCfg.label)
             .setEmoji(ownedBtnCfg.emoji)
             .setStyle(ownedBtnCfg.style)
             .setDisabled(isPersoView),
         new ButtonBuilder()
-            .setCustomId(`tcg:brarity:${ownerId}:${viewerId}:${category}:${perPageMode}:${nextRarity}:${nextRarity !== 'all' && effectiveSort === 'rarity' ? 'number' : effectiveSort}:${hubFlag}:${ownedFlag}`)
+            .setCustomId(`tcg:brarity:${ownerId}:${viewerId}:${category}:${perPageMode}:${nextRarity}:${nextRarity !== 'all' && effectiveSort === 'rarity' ? 'number' : effectiveSort}:${hubFlag}:${ownedFlag}:${setNumber}`)
             .setLabel(rBtn.label)
             .setEmoji(rBtn.emoji)
             .setStyle(rBtn.style)
             .setDisabled(isPersoView),
         new ButtonBuilder()
-            .setCustomId(`tcg:bsort:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${isPersoView ? persoSortNext : nextSort}:${rarityFilter}:${hubFlag}:${ownedFlag}`)
+            .setCustomId(`tcg:bsort:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${isPersoView ? persoSortNext : nextSort}:${rarityFilter}:${hubFlag}:${ownedFlag}:${setNumber}`)
             .setLabel(currentSortLabel)
             .setEmoji('🔀')
             .setStyle(ButtonStyle.Primary),
         new ButtonBuilder()
-            .setCustomId(`tcg:btheme:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}`)
+            .setCustomId(`tcg:btheme:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}:${setNumber}`)
             .setLabel(ownerTheme === 'W' ? 'Mode Clair' : 'Mode Nuit')
             .setEmoji(ownerTheme === 'W' ? '☀️' : '🌙')
             .setStyle(ButtonStyle.Secondary)
@@ -7852,7 +7852,7 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
 
     const bottomRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-            .setCustomId(`tcg:binspect:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}`)
+            .setCustomId(`tcg:binspect:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}:${setNumber}`)
             .setLabel('Inspecter')
             .setEmoji('🔎')
             .setStyle(ButtonStyle.Secondary)
@@ -13731,6 +13731,7 @@ async function handleTcgInteraction(interaction) {
         const rarityFilter = parts[8] || 'all';
         const fromHub = parts[9] === '1';
         const ownedMode = normalizeBinderOwnedMode(parts[10]);
+        const setNumber = Number(parts[11]) || DEFAULT_SET_NUMBER;
 
         if (!canControlTcgOwner(interaction.user.id, viewerId) && !canControlTcgOwner(interaction.user.id, ownerId)) {
             await interaction.reply({ content: "Ce classeur n'est pas à toi !", flags: 64 });
@@ -13742,7 +13743,7 @@ async function handleTcgInteraction(interaction) {
         }
 
         const uOwner = getOrCreateTcgUser(ownerId);
-        const cardsList = getFilteredSortedCards(category, sortMode, uOwner, ownedMode, rarityFilter);
+        const cardsList = getFilteredSortedCards(category, sortMode, uOwner, ownedMode, rarityFilter, setNumber, isSandboxId(ownerId));
         const grid = getBinderGridConfig(perPageMode, cardsList.length);
         const totalPages = Math.max(1, Math.ceil(cardsList.length / grid.perPage));
         const safePage = Math.max(0, Math.min(page, totalPages - 1));
@@ -13761,6 +13762,7 @@ async function handleTcgInteraction(interaction) {
         binderReturnStates.set(interaction.message.id, {
             ownerId,
             viewerId,
+            setNumber,
             category,
             perPageMode,
             page: safePage,
@@ -13840,6 +13842,7 @@ async function handleTcgInteraction(interaction) {
         const rarityFilter = parts[7] || 'all';
         const fromHub = parts[8] === '1';
         const ownedMode = normalizeBinderOwnedMode(parts[9]);
+        const setNumber = Number(parts[10]) || DEFAULT_SET_NUMBER;
 
         if (!canControlTcgOwner(interaction.user.id, viewerId) && !canControlTcgOwner(interaction.user.id, ownerId)) {
             await interaction.reply({ content: "Ce classeur n'est pas à toi !", flags: 64 });
@@ -13847,12 +13850,12 @@ async function handleTcgInteraction(interaction) {
         }
 
         const uOwner = getOrCreateTcgUser(ownerId);
-        const cardsList = getFilteredSortedCards(category, sortMode, uOwner, ownedMode, rarityFilter);
+        const cardsList = getFilteredSortedCards(category, sortMode, uOwner, ownedMode, rarityFilter, setNumber, isSandboxId(ownerId));
         const grid = getBinderGridConfig(perPageMode, cardsList.length);
         const totalPages = Math.max(1, Math.ceil(cardsList.length / grid.perPage));
 
         const modal = new ModalBuilder()
-            .setCustomId(`tcg:bpagesub:${ownerId}:${viewerId}:${category}:${perPageMode}:${sortMode}:${rarityFilter}:${fromHub ? '1' : '0'}:${ownedMode}`)
+            .setCustomId(`tcg:bpagesub:${ownerId}:${viewerId}:${category}:${perPageMode}:${sortMode}:${rarityFilter}:${fromHub ? '1' : '0'}:${ownedMode}:${setNumber}`)
             .setTitle('Aller à une page du classeur');
         const input = new TextInputBuilder()
             .setCustomId('page_number')
@@ -13867,7 +13870,7 @@ async function handleTcgInteraction(interaction) {
     }
 
     if ((action === 'bcat' || action === 'bsize' || action === 'bnav' || action === 'brarity' || action === 'bsort' || action === 'bowned' || action === 'btheme' || action === 'bpagesub')) {
-        let ownerId, viewerId, category, perPageMode, page, sortMode, rarityFilter, fromHub, ownedMode;
+        let ownerId, viewerId, category, perPageMode, page, sortMode, rarityFilter, fromHub, ownedMode, setNumber = DEFAULT_SET_NUMBER;
 
         if (action === 'bcat' && interaction.isStringSelectMenu()) {
             ownerId = parts[2];
@@ -13877,6 +13880,7 @@ async function handleTcgInteraction(interaction) {
             rarityFilter = parts[6] || 'all';
             fromHub = parts[7] === '1';
             ownedMode = normalizeBinderOwnedMode(parts[8]);
+            setNumber = Number(parts[9]) || DEFAULT_SET_NUMBER;
             category = interaction.values[0];
             if (category === 'perso') {
                 rarityFilter = 'all';
@@ -13893,6 +13897,7 @@ async function handleTcgInteraction(interaction) {
             rarityFilter = parts[7] || 'all';
             fromHub = parts[8] === '1';
             ownedMode = normalizeBinderOwnedMode(parts[9]);
+            setNumber = Number(parts[10]) || DEFAULT_SET_NUMBER;
             page = 0;
         } else if (action === 'bsize' && interaction.isStringSelectMenu()) {
             ownerId = parts[2];
@@ -13915,6 +13920,7 @@ async function handleTcgInteraction(interaction) {
             rarityFilter = parts[9] || 'all';
             fromHub = parts[10] === '1';
             ownedMode = normalizeBinderOwnedMode(parts[11]);
+            setNumber = Number(parts[12]) || DEFAULT_SET_NUMBER;
             if (dir === 'first') page = 0;
             else if (dir === 'prev') page = Math.max(0, page - 1);
             else if (dir === 'next') page = page + 1;
@@ -13928,6 +13934,7 @@ async function handleTcgInteraction(interaction) {
             sortMode = (rarityFilter !== 'all' && parts[7] === 'rarity') ? 'number' : parts[7];
             fromHub = parts[8] === '1';
             ownedMode = normalizeBinderOwnedMode(parts[9]);
+            setNumber = Number(parts[10]) || DEFAULT_SET_NUMBER;
             page = 0;
         } else if (action === 'bsort' && interaction.isButton()) {
             ownerId = parts[2];
@@ -13939,6 +13946,7 @@ async function handleTcgInteraction(interaction) {
             sortMode = (rarityFilter !== 'all' && parts[7] === 'rarity') ? 'number' : parts[7];
             fromHub = parts[9] === '1';
             ownedMode = normalizeBinderOwnedMode(parts[10]);
+            setNumber = Number(parts[11]) || DEFAULT_SET_NUMBER;
         } else if (action === 'bowned' && interaction.isButton()) {
             ownerId = parts[2];
             viewerId = parts[3];
@@ -13948,6 +13956,7 @@ async function handleTcgInteraction(interaction) {
             rarityFilter = parts[7] || 'all';
             fromHub = parts[8] === '1';
             ownedMode = normalizeBinderOwnedMode(parts[9]);
+            setNumber = Number(parts[10]) || DEFAULT_SET_NUMBER;
             page = 0;
         } else if (action === 'btheme' && interaction.isButton()) {
             ownerId = parts[2];
@@ -13959,6 +13968,7 @@ async function handleTcgInteraction(interaction) {
             rarityFilter = parts[8] || 'all';
             fromHub = parts[9] === '1';
             ownedMode = normalizeBinderOwnedMode(parts[10]);
+            setNumber = Number(parts[11]) || DEFAULT_SET_NUMBER;
             if (!canControlTcgOwner(interaction.user.id, ownerId)) {
                 await interaction.reply({ content: "❌ Seul le propriétaire du classeur peut changer son thème Clair/Nuit.", flags: 64 });
                 return true;
@@ -13975,7 +13985,8 @@ async function handleTcgInteraction(interaction) {
             rarityFilter = parts[7] || 'all';
             fromHub = parts[8] === '1';
             ownedMode = normalizeBinderOwnedMode(parts[9]);
-            const rawPage = interaction.fields.getTextInputValue('page_number').trim();
+            setNumber = Number(parts[10]) || DEFAULT_SET_NUMBER;
+            const rawPage = interaction.fields.getTextInputValue('page_number').trim()
             const pageNum = parseInt(rawPage, 10);
             if (!/^\d+$/.test(rawPage) || isNaN(pageNum) || pageNum < 1) {
                 await interaction.reply({ content: "❌ Merci d'entrer un numéro de page valide (nombre entier ≥ 1).", flags: 64 });
@@ -13999,7 +14010,7 @@ async function handleTcgInteraction(interaction) {
         const ownerMember = isSandboxId(ownerId)
             ? buildTcgMemberProxy(interaction.member, TCGX_SANDBOX_ID)
             : await interaction.guild.members.fetch(ownerId).catch(() => interaction.member);
-        const payload = await buildBinderReplyPayload(ownerMember, viewerId, { category, perPageMode, page, sortMode, rarityFilter, ownedMode, fromHub });
+        const payload = await buildBinderReplyPayload(ownerMember, viewerId, { setNumber, category, perPageMode, page, sortMode, rarityFilter, ownedMode, fromHub });
         if (action === 'bpagesub' && !interaction.isFromMessage?.()) {
             const msg = await interaction.editReply(payload);
             schedulePanelAutoDelete(msg);
