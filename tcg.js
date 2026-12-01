@@ -4441,14 +4441,18 @@ function buildProgressBar(current, total, length = 14) {
 }
 
 function buildHubEmbed(member, u) {
-    const setNumber = isSandboxId(member.id) ? 2 : DEFAULT_SET_NUMBER;
+    const isTest = isSandboxId(member.id);
+    const setNumber = isTest ? 2 : DEFAULT_SET_NUMBER;
     const setCfg = getSetConfig(setNumber);
-    const comp = getUserCompletionStats(u, setNumber, isSandboxId(member.id));
+    const progressSets = isTest ? [setCfg] : getPublicSets();
+    const progressLines = progressSets.map(progressSet => {
+        const progress = getUserCompletionStats(u, progressSet.number, isTest);
+        const percent = progress.totalSet > 0 ? Math.round((progress.uniqueCount / progress.totalSet) * 100) : 0;
+        const progressBar = buildProgressBar(progress.uniqueCount, progress.totalSet, 16);
+        return `**${progressSet.name}** · \`${progressBar}\` **${percent}%** — ${progress.uniqueCount}/${progress.totalSet}`;
+    }).join('\n');
     const nextTs = getNextBoosterTimestamp(u);
     const totalAvail = getTotalAvailableBoosters(u);
-    const pct = comp.totalSet > 0 ? Math.round((comp.uniqueCount / comp.totalSet) * 100) : 0;
-    const bar = buildProgressBar(comp.uniqueCount, comp.totalSet, 16);
-
     const timerLine = u.freeBoosters >= getMaxFreeBoosters(u)
         ? `• Recharge : **Stock max (\`${u.freeBoosters}/${getMaxFreeBoosters(u)}\`)**`
         : `• Prochain : <t:${Math.floor(nextTs / 1000)}:R>`;
@@ -4493,15 +4497,12 @@ function buildHubEmbed(member, u) {
             name: `${member.displayName} • RegaDex TCG`,
             iconURL: member.displayAvatarURL({ dynamic: true })
         })
-        .setTitle(`🃏 Tableau de bord — ${setCfg.name}`)
+        .setTitle(`🃏 Tableau de bord — ${isTest ? setCfg.name : 'RegaDex'}`)
         .setDescription(
             `Bienvenue dans ton espace **RegaDex** !\n` +
             `Ouvre tes boosters, remplis ton classeur et échange tes cartes.\n\n` +
-            `### 📚 Progression ${setCfg.name}\n` +
-            `\`${bar}\` **${pct}%** — **${comp.uniqueCount}/${comp.totalSet}** découvertes *(${comp.totalCopies} au total)*\n\n` +
-            `🧰 **Items :** \`${comp.byCategory['Items'].owned}/${comp.byCategory['Items'].total}\`  •  ` +
-            `🧑 **Persos :** \`${comp.byCategory['Personnages'].owned}/${comp.byCategory['Personnages'].total}\`  •  ` +
-            `🎬 **Réfs :** \`${comp.byCategory['Références'].owned}/${comp.byCategory['Références'].total}\`\n` +
+            `### 📚 Progression des collections\n` +
+            `${progressLines}\n` +
             `────────────────────────────────────────`
         )
         .addFields(
@@ -4519,7 +4520,7 @@ function buildHubEmbed(member, u) {
                 inline: true
             }
         )
-        .setFooter({ text: `RegaDex TCG • ${setCfg.name} — Clique sur 📘 Guide si tu débutes` });
+        .setFooter({ text: `RegaDex TCG • ${isTest ? setCfg.name : 'Collections'} — Clique sur 📘 Guide si tu débutes` });
 
     if (activeEffects.length > 0) {
         embed.addFields({
@@ -4554,8 +4555,10 @@ function buildHubEmbed(member, u) {
         inline: false
     });
 
-    const bannerPath = isSandboxId(member.id) ? setAssets[2]?.eventBanner : assetPaths.eventBanner;
-    const bannerName = isSandboxId(member.id) ? 'event_banner_set2.png' : 'event_banner_set1.png';
+    const set2BannerPath = setAssets[2]?.eventBanner;
+    const useSet2Banner = Boolean(set2BannerPath && fs.existsSync(set2BannerPath));
+    const bannerPath = useSet2Banner ? set2BannerPath : assetPaths.eventBanner;
+    const bannerName = useSet2Banner ? 'event_banner_set2.png' : 'event_banner_set1.png';
     if (bannerPath && fs.existsSync(bannerPath)) {
         embed.setImage(`attachment://${bannerName}`);
     }
@@ -5231,8 +5234,10 @@ function buildHubPayload(member, u) {
     const embed = buildHubEmbed(member, u);
     const components = buildHubComponents(member.id, u);
     const files = [];
-    const bannerPath = isSandboxId(member.id) ? setAssets[2]?.eventBanner : assetPaths.eventBanner;
-    const bannerName = isSandboxId(member.id) ? 'event_banner_set2.png' : 'event_banner_set1.png';
+    const set2BannerPath = setAssets[2]?.eventBanner;
+    const useSet2Banner = Boolean(set2BannerPath && fs.existsSync(set2BannerPath));
+    const bannerPath = useSet2Banner ? set2BannerPath : assetPaths.eventBanner;
+    const bannerName = useSet2Banner ? 'event_banner_set2.png' : 'event_banner_set1.png';
     if (bannerPath && fs.existsSync(bannerPath)) {
         files.push(new AttachmentBuilder(bannerPath, { name: bannerName }));
     }
@@ -5315,8 +5320,8 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
     const twoSetLayout = previews.length === 2;
     const positions = twoSetLayout
         ? [
-            { x: width / 2 - 132, y: height / 2 + 5, angle: -0.075, glow: 'rgba(88, 151, 255, 0.72)' },
-            { x: width / 2 + 132, y: height / 2 - 2, angle: 0.065, glow: 'rgba(191, 157, 255, 0.72)' }
+            { x: width * 0.36 - 132, y: height / 2 + 5, angle: -0.075, glow: 'rgba(88, 151, 255, 0.72)' },
+            { x: width * 0.36 + 132, y: height / 2 - 2, angle: 0.065, glow: 'rgba(191, 157, 255, 0.72)' }
         ]
         : previews.map((_, index) => ({
             x: width * (index + 1) / (previews.length + 1),
