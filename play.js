@@ -4097,19 +4097,52 @@ async function undercoverBoard(session, text, components = [], mentions = [], ti
 }
 
 function undercoverVoteComponents(session) {
-    const suspects = new UserSelectMenuBuilder().setCustomId(controlId(session, 'gameaction', session.lobbyId, session.state.revision, 'undercoverSuspect'))
-        .setPlaceholder('Voter contre une personne suspectée').setMinValues(1).setMaxValues(1);
     return [
         row(gameButton(session, 'undercoverContinue', 'Continuer', ButtonStyle.Secondary, '', '⏭️')),
-        row(suspects),
+        row(gameButton(session, 'undercoverSuspectOpen', 'Voter contre un joueur', ButtonStyle.Danger, '', '🗳️')),
         row(gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))
     ];
 }
 
 function undercoverFinalVoteComponents(session) {
-    const select = new UserSelectMenuBuilder().setCustomId(controlId(session, 'gameaction', session.lobbyId, session.state.revision, 'undercoverFinalVote'))
-        .setPlaceholder('Choisir la personne à éliminer').setMinValues(1).setMaxValues(1);
+    const select = new StringSelectMenuBuilder()
+        .setCustomId(controlId(session, 'gameaction', session.lobbyId, session.state.revision, 'undercoverFinalVote'))
+        .setPlaceholder('Choisir la personne à éliminer')
+        .addOptions(session.state.finalCandidates.map(id => ({
+            label: cut(session.people.get(id)?.name || session.bots.get(id)?.name || 'Participant·e', 100),
+            value: id
+        })));
     return [row(select), row(gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))];
+}
+
+function undercoverSuspectPicker(session, user, requestedPage = 0) {
+    const state = session.state;
+    const targets = [...state.alive].filter(id => id !== user).sort((a, b) => {
+        const nameA = session.people.get(a)?.name || session.bots.get(a)?.name || '';
+        const nameB = session.people.get(b)?.name || session.bots.get(b)?.name || '';
+        return nameA.localeCompare(nameB, 'fr', { sensitivity: 'base' });
+    });
+    const pageSize = 25;
+    const pageCount = Math.max(1, Math.ceil(targets.length / pageSize));
+    const page = Math.max(0, Math.min(Number(requestedPage) || 0, pageCount - 1));
+    const options = targets.slice(page * pageSize, (page + 1) * pageSize).map(id => ({
+        label: cut(session.people.get(id)?.name || session.bots.get(id)?.name || 'Participant·e', 100),
+        value: id
+    }));
+    const select = new StringSelectMenuBuilder()
+        .setCustomId(controlId(session, 'gameaction', session.lobbyId, state.revision, 'undercoverSuspectSelect', page))
+        .setPlaceholder('Choisir un joueur encore en jeu')
+        .addOptions(options);
+    const components = [row(select)];
+    if (pageCount > 1) components.push(row(
+        button(controlId(session, 'gameaction', session.lobbyId, state.revision, 'undercoverSuspectPage', Math.max(0, page - 1)), 'Précédent', ButtonStyle.Secondary, '⬅️').setDisabled(page === 0),
+        button(controlId(session, 'gameaction', session.lobbyId, state.revision, 'undercoverSuspectPage', Math.min(pageCount - 1, page + 1)), 'Suivant', ButtonStyle.Secondary, '➡️').setDisabled(page + 1 >= pageCount)
+    ));
+    return {
+        content: '**Choisis une personne encore en jeu**' + (pageCount > 1 ? ' · Page ' + (page + 1) + '/' + pageCount : '') + '. Seules les personnes qui jouent apparaissent ici; ton choix reste privé.',
+        components,
+        allowedMentions: { parse: [] }
+    };
 }
 
 async function startUndercoverRound(session) {
@@ -4319,7 +4352,7 @@ async function undercoverFinalWordNext(session) {
     });
 }
 
-async function undercoverAction(interaction, session, op) {
+async function undercoverAction(interaction, session, op, argument) {
     const state = session.state;
     const user = interaction.user.id;
     if (op === 'undercoverCard') {
@@ -4342,7 +4375,18 @@ async function undercoverAction(interaction, session, op) {
     if (op === 'undercoverSubmitWord') return undercoverWordSubmit(interaction, session, false);
     if (op === 'undercoverSubmitFinalWord') return undercoverWordSubmit(interaction, session, true);
     if (op === 'undercoverContinue') return submitUndercoverVote(interaction, session, null);
-    if (op === 'undercoverSuspect') return submitUndercoverVote(interaction, session, interaction.values?.[0]);
+    if (op === 'undercoverSuspectOpen') {
+        if (state.step !== 'undercoverVote' || !state.voters.has(user)) return privateResponse(interaction, 'Ce vote ne t’est pas ouvert.');
+        return interaction.reply({ ...undercoverSuspectPicker(session, user), flags: MessageFlags.Ephemeral });
+    }
+    if (op === 'undercoverSuspectPage') {
+        if (state.step !== 'undercoverVote' || !state.voters.has(user)) return privateResponse(interaction, 'Ce vote ne t’est pas ouvert.');
+        return interaction.update(undercoverSuspectPicker(session, user, argument));
+    }
+    if (op === 'undercoverSuspectSelect' || op === 'undercoverSuspect') {
+        if (state.step !== 'undercoverVote' || !state.voters.has(user)) return privateResponse(interaction, 'Ce vote ne t’est pas ouvert.');
+        return submitUndercoverVote(interaction, session, interaction.values?.[0]);
+    }
     if (op === 'undercoverFinalVote') {
         if (state.step !== 'undercoverFinal' || !state.finalVoters.has(user)) return privateResponse(interaction, 'Ce vote est réservé aux personnes éliminées.');
         const target = interaction.values?.[0];
@@ -5359,7 +5403,7 @@ async function gameInteraction(interaction, session, [lobby, revision, op, argum
         (!isDevineSecretView && (state.revision !== Number(revision) || (session.deadline > 0 && Date.now() >= session.deadline))))
         return privateResponse(interaction, 'Cette action a expiré.');
     if (session.game === 'devine') return devineAction(interaction, session, op, argument);
-    if (session.game === 'undercover') return undercoverAction(interaction, session, op);
+    if (session.game === 'undercover') return undercoverAction(interaction, session, op, argument);
     if (session.game === 'classement' || session.game === 'fmk') return socialAction(interaction, session, op);
     return privateResponse(interaction, 'Cette action n’est pas disponible.');
 }
