@@ -388,60 +388,6 @@ let arretEnCours = false;
 // Structure : { [channelId]: messageId }
 let avertissementsRedemarrageMinijeux = {};
 
-async function envoyerAvertissementsRedemarrageMinijeux() {
-    const maintenant = Date.now();
-
-    const salonsActifs = [
-        {
-            channelId: MOTUS_CHANNEL_ID,
-            actif: Boolean(
-                motusData?.mot &&
-                !motusData.termine &&
-                motusData.expireAt > maintenant
-            )
-        },
-        {
-            channelId: PENDU_CHANNEL_ID,
-            actif: Boolean(
-                penduData?.mot &&
-                !penduData.termine &&
-                penduData.expireAt > maintenant
-            )
-        },
-        {
-            channelId: REBUS_CHANNEL_ID,
-            actif: Boolean(
-                rebusSessionData?.active &&
-                rebusSessionData.limite16hTimestamp > maintenant
-            )
-        }
-    ];
-
-    for (const { channelId, actif } of salonsActifs) {
-        if (!actif) continue;
-
-        try {
-            const salon = await client.channels.fetch(channelId);
-
-            if (!salon?.isTextBased()) continue;
-
-            const avertissement = await salon.send({
-                content:
-                    '🔄 **Redémarrage imminent de Cacabot !** ' +
-                    'Veuillez patienter quelques secondes avant de reprendre la partie.',
-                allowedMentions: { parse: [] }
-            });
-
-            avertissementsRedemarrageMinijeux[channelId] = avertissement.id;
-        } catch (error) {
-            console.error(
-                `[MINI-JEUX] Impossible de prévenir le salon ${channelId} :`,
-                error
-            );
-        }
-    }
-}
-
 async function restaurerAvertissementsRedemarrageMinijeux() {
     const avertissements = {
         ...avertissementsRedemarrageMinijeux
@@ -514,9 +460,6 @@ async function arreterAvecSauvegarde(signal) {
 
     console.log(`🛑 ${signal} reçu, sauvegarde avant arrêt...`);
 
-    if (donneesChargees && client.isReady()) {
-        await envoyerAvertissementsRedemarrageMinijeux();
-    }
 
     if (saveEnAttente) {
         clearTimeout(saveEnAttente);
