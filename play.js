@@ -567,7 +567,14 @@ async function handlePlayMessage(message) {
 
     const testMatch = trimmed.match(/^!playx(?:\s+(next|stop))?$/i);
     if (testMatch) {
-        if (message.channelId !== PLAY_TEST_CHANNEL_ID || message.author.id !== PLAY_TEST_OWNER_ID) return false;
+        if (message.author.id !== PLAY_TEST_OWNER_ID) {
+            await message.reply(silent({ content: '🔒 `!playx` est réservé à Epsys.' }));
+            return true;
+        }
+        if (message.channelId !== PLAY_TEST_CHANNEL_ID) {
+            await message.reply(silent({ content: '🧪 Lance `!playx` dans le salon <#' + PLAY_TEST_CHANNEL_ID + '>.' }));
+            return true;
+        }
         const action = testMatch[1]?.toLowerCase();
         const testSession = sessions.get(message.channelId);
         if (action === 'next') {
@@ -612,7 +619,7 @@ async function handlePlayMessage(message) {
             await message.reply(silent({ content: 'Une session est déjà en cours dans le salon des mini-jeux. Termine-la avant de forcer un autre jeu.' }));
             return true;
         }
-        const aliases = { undercover: 'undercover', debat: 'undercover', blanc: 'vitrine', zoom: 'cavale', devine: 'devine', classement: 'classement', fmk: 'fmk' };
+        const aliases = { undercover: 'undercover', blanc: 'vitrine', zoom: 'cavale', devine: 'devine', classement: 'classement', fmk: 'fmk' };
         const game = aliases[force[1].toLowerCase()];
         if (!game) {
             await message.reply(silent({ content: 'Jeu inconnu. Choix : undercover, blanc, zoom, devine, classement ou fmk.' }));
