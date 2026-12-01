@@ -276,20 +276,20 @@ const RARITY_ORDER = {
     'Personnalisée': 7
 };
 const RARITY_WEIGHTS = {
-    'Commune': 50,
+    'Commune': 52.79,
     'Rare': 30.96,
-    'Épique': 11.26,
-    'Légendaire': 7.03,
+    'Épique': 10,
+    'Légendaire': 5.5,
     'Full Art': 0.6,
     'Négative': 0.15,
     'Secrète': 0.03
 };
 
 const FOCUS_RARITY_WEIGHTS = {
-    'Commune': 50,
+    'Commune': 52.36,
     'Rare': 30.24,
-    'Épique': 10.99,
-    'Légendaire': 6.87,
+    'Épique': 10,
+    'Légendaire': 5.5,
     'Full Art': 1.5,
     'Négative': 0.4,
     'Secrète': 0.08
@@ -5012,10 +5012,10 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
             title: '✨ Raretés & Cartes spéciales',
             description:
                 `### 🎲 Probabilités de tirage\n` +
-                `⚪ **Commune :** \`50 %\`\n` +
+                `⚪ **Commune :** \`52,79 %\`\n` +
                 `🔵 **Rare :** \`30,96 %\`\n` +
-                `🟣 **Épique :** \`11,26 %\`\n` +
-                `🟡 **Légendaire :** \`7,03 %\`\n` +
+                `🟣 **Épique :** \`10 %\`\n` +
+                `🟡 **Légendaire :** \`5,5 %\`\n` +
                 `🌈 **Full Art :** \`0,6 %\`\n` +
                 `🕳️ **Négative :** \`0,15 %\`\n\n` +
                 `### 🌟 Cartes spéciales\n` +
@@ -7276,6 +7276,11 @@ async function startBoosterOpening(
         // d'ouverture : on ne restaure plus automatiquement
         // les ressources du joueur.
         boosterPublished = true;
+        // Le bonus ×25 est consommé par le premier God Pack obtenu,
+        // mais uniquement après confirmation de sa publication.
+        if (draw.isGodPack && draw.godBoostUsed && !isSandboxId(userId)) {
+            u.activeBonuses.godPackBoostUntil = 0;
+        }
         if (releaseDiscoveryLocks) {
             const registry = getStoreData().firstDiscoveryRegistry;
             for (let index = 0; index < draw.cards.length; index++) {
@@ -16367,20 +16372,21 @@ function grantMinigameTcgPoints(client, userIds, points = 2, rewardKey = null) {
     return operation;
 }
 
-function isPlayEligibleCard(card) {
+function isPlayEligibleCard(card, allowFullArt = false) {
     return Boolean(
         card?.filePath &&
         !card.isPerso &&
         !card.isHolo &&
         !card.isNegative &&
-        card.rarity !== 'Full Art' &&
+        (allowFullArt || card.rarity !== 'Full Art') &&
         card.rarity !== 'Négative'
     );
 }
 
-function getPlayCatalog() {
+function getPlayCatalog(allowFullArt = false) {
+    // Les mini-jeux publics et !playx restent limités aux Sets publics.
     return getPublicSets().flatMap(set => getSetCatalog(set.number))
-        .filter(isPlayEligibleCard)
+        .filter(card => isPlayEligibleCard(card, allowFullArt))
         .map(card => ({
             id: card.id,
             name: card.name,
