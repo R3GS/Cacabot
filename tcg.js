@@ -5294,8 +5294,8 @@ function buildCreditsPayload(userId, fromHub = true) {
 
 async function buildSetSelectionPayload(member, boosterType = 'normal') {
     const sets = getPlayableSets(isSandboxId(member.id));
-    const width = 1200;
-    const height = 620;
+    const width = 560;
+    const height = 500;
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
     const previews = [];
@@ -5320,8 +5320,8 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
     const twoSetLayout = previews.length === 2;
     const positions = twoSetLayout
         ? [
-            { x: width * 0.205 - 88, y: height / 2 + 5, angle: -0.075, glow: 'rgba(88, 151, 255, 0.72)' },
-            { x: width * 0.205 + 88, y: height / 2 - 2, angle: 0.065, glow: 'rgba(191, 157, 255, 0.72)' }
+            { x: width * 0.44 - 88, y: height / 2 + 5, angle: -0.075, glow: 'rgba(88, 151, 255, 0.72)' },
+            { x: width * 0.44 + 88, y: height / 2 - 2, angle: 0.065, glow: 'rgba(191, 157, 255, 0.72)' }
         ]
         : previews.map((_, index) => ({
             x: width * (index + 1) / (previews.length + 1),
