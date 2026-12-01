@@ -65,7 +65,7 @@ const SETS_CONFIG = {
         expectedSecret: 3,
         totalExpected: 211,
         enabled: true,
-        public: false
+        public: true
     }
 };
 
