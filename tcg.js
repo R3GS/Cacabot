@@ -5291,25 +5291,60 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
     const sets = getPlayableSets(isSandboxId(member.id));
     const width = 1200;
     const height = 620;
-    const previewWidth = 460;
-    const previewHeight = 560;
-    const gap = 100;
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
-    const totalWidth = sets.length * previewWidth + Math.max(0, sets.length - 1) * gap;
-    const startX = (width - totalWidth) / 2;
-    for (let index = 0; index < sets.length; index++) {
-        const setCfg = sets[index];
+    const previews = [];
+
+    for (const setCfg of sets) {
         const imagePath = setAssets[setCfg.number]?.boosterPng;
         if (!imagePath || !fs.existsSync(imagePath)) continue;
-        const image = await loadImage(imagePath);
-        const scale = Math.min(previewWidth / image.width, previewHeight / image.height);
-        const drawWidth = image.width * scale;
-        const drawHeight = image.height * scale;
-        const x = startX + index * (previewWidth + gap) + (previewWidth - drawWidth) / 2;
-        const y = (height - drawHeight) / 2;
-        ctx.drawImage(image, x, y, drawWidth, drawHeight);
+        try {
+            const image = await loadImage(imagePath);
+            const scale = Math.min(580 / image.height, 410 / image.width);
+            previews.push({
+                setCfg,
+                image,
+                drawWidth: image.width * scale,
+                drawHeight: image.height * scale
+            });
+        } catch (error) {
+            console.warn('[TCG] Aperçu du booster impossible :', setCfg.number, error?.message || error);
+        }
     }
+
+    const twoSetLayout = previews.length === 2;
+    const positions = twoSetLayout
+        ? [
+            { x: width / 2 - 132, y: height / 2 + 5, angle: -0.075, glow: 'rgba(88, 151, 255, 0.72)' },
+            { x: width / 2 + 132, y: height / 2 - 2, angle: 0.065, glow: 'rgba(191, 157, 255, 0.72)' }
+        ]
+        : previews.map((_, index) => ({
+            x: width * (index + 1) / (previews.length + 1),
+            y: height / 2,
+            angle: 0,
+            glow: 'rgba(167, 139, 250, 0.6)'
+        }));
+
+    previews.forEach((preview, index) => {
+        const pos = positions[index];
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.rotate(pos.angle);
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 14;
+        ctx.drawImage(preview.image, -preview.drawWidth / 2, -preview.drawHeight / 2, preview.drawWidth, preview.drawHeight);
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.rotate(pos.angle);
+        ctx.shadowColor = pos.glow;
+        ctx.shadowBlur = 30;
+        ctx.drawImage(preview.image, -preview.drawWidth / 2, -preview.drawHeight / 2, preview.drawWidth, preview.drawHeight);
+        ctx.restore();
+    });
+
     const isTest = isSandboxId(member.id);
     const embed = new EmbedBuilder()
         .setColor(0x2c3e50)
