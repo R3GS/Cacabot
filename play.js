@@ -24,8 +24,16 @@ const IDLE_MS = 15 * 60_000;
 const JOIN_MS = 30_000;
 const READY_MS = 15_000;
 const PICK_MS = 90_000;
-const RATE_MS = 10_000;
-const RANKING_PRESENT_MS = 20_000;
+const RATE_MS = 15_000;
+const RANKING_PRESENT_MS = 15_000;
+const CAVALE_CARD_COUNT = 7;
+const gameRoundCount = game => game === 'cavale' ? CAVALE_CARD_COUNT : ROUND_COUNT;
+const CAVALE_REVEAL_GAP_MS = 10_000;
+const BMC_DECK_SIZE = 8;
+const UNDERCOVER_WORD_MS = 120_000;
+const UNDERCOVER_EXTENSION_MS = 30_000;
+const UNDERCOVER_VOTE_MS = 180_000;
+const UNDERCOVER_FINAL_VOTE_MS = 60_000;
 const FMK_COOLDOWN_MS = 60_000;
 const CONTINUE_MS = 60_000;
 const WEEKDAY_SESSION_LIMIT = 3;
@@ -39,15 +47,15 @@ const IGNORABLE_DISCORD_CODES = new Set([10003, 10008, 10062, 40060, 50001, 5001
 const GAME_COLORS = {
     vitrine: 0x9b59b6,
     cavale: 0xe67e22,
-    casting: 0xe74c3c,
+    undercover: 0x6f42c1,
     devine: 0x3498db,
     classement: 0x1abc9c,
     fmk: 0xe91e63
 };
 const GAME_META = {
     vitrine: '5 manches • ~8 min',
-    cavale: '5 cartes • ~5-15 min',
-    casting: 'Débat 5 min • 2 joueurs+',
+    cavale: '7 cartes • ~5-15 min',
+    undercover: 'Enquête secrète • 3 joueurs+',
     devine: 'Enquête • 2 joueurs+',
     classement: 'Top 4 • 1 joueur+',
     fmk: 'Trio + justifs • 1 joueur+'
@@ -67,19 +75,19 @@ const RATINGS = [
 ];
 const GUIDES = {
     vitrine: ['Blanc Manger Caca', 'Complète la phrase avec 1 ou 2 cartes du TCG.', '🎭',
-        'Cinq manches. Cherche les cartes par nom ou numéro en 90 secondes. Les réponses sont anonymes et défilent 10 secondes chacune. Une note par réponse des autres. Sans vote, elle vaut Meh. J’adore ! s’utilise une fois sur les cinq manches.'],
+        'Cinq manches. Chacun reçoit un deck privé de 8 Personnages et 8 Items, sans Holo ni Full Art. Les cartes jouées sont remplacées entre les manches; une même personne ne reçoit jamais deux fois la même carte pendant la session. Les réponses anonymes défilent 15 secondes chacune.'],
     cavale: ['Cartes zoom', 'Reconnais les illustrations à partir de détails zoomés.', '🔍',
-        'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome un peu chaque minute. Première bonne réponse gagnante, révélation au bout de cinq minutes maximum. Cinq cartes par partie.'],
-    casting: ['Débat de golmon', 'Choisis un sujet, et défends ton candidat dans un débat de cinq minutes.', '🎙️',
-        'Deux volontaires tirés au sort, ou un duel à deux. Chacun peut changer de carte trois fois en privé avant de la verrouiller. Les cartes sont révélées ensemble. Le public vote à la fin du débat. En duel, les deux personnes votent.'],
+        'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome un peu chaque minute. Première bonne réponse gagnante, révélation au bout de cinq minutes maximum. Sept cartes par partie, dont les Full Art.'],
+    undercover: ['Undercover', 'Donnez chacun un mot sur votre carte et repérez les personnes qui n’ont pas la même.', '🕵️',
+        'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chacun a 2 minutes pour donner un mot unique (puis 30 secondes après un rappel). Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer un suspect. À deux survivants, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle n’est révélé qu’à l’élimination.'],
     devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🕵️',
         'Le MJ est tiré parmi les volontaires. Tu peux poser une question, proposer une carte en privé ou passer sans dépenser ton quota. Après deux tours expirés, tu peux revenir avec Reprendre ma place. Une dernière minute trente s’ouvre quand les questions sont épuisées.'],
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
-        'Tout le monde reçoit les mêmes quatre cartes (Personnages ou Items). Classe-les en privé, puis chaque classement défile toutes les 20 secondes avec des votes D’accord (+50) et Pas d’accord (-50).'],
+        'Tout le monde reçoit les mêmes quatre cartes (Personnages ou Items) et une consigne préparée. Classe-les en privé, puis chaque classement défile 15 secondes avec des votes D’accord (+50) et Pas d’accord (-50).'],
     fmk: ['Fuck, Marry, Kill', 'Le jeu à la con parfait pour les cartes du TCG.', '💌',
         'Place les trois cartes Personnage, valide le trio puis explique chaque choix. Tu as 4 min 30. Chacun présente son trio (60 s), puis le récapitulatif global s’affiche avant le vote final.']
 };
-const MIN_PLAYERS = { vitrine: 2, cavale: 1, casting: 2, devine: 2, classement: 1, fmk: 1 };
+const MIN_PLAYERS = { vitrine: 2, cavale: 1, undercover: 3, devine: 2, classement: 1, fmk: 1 };
 const PROMPT_BLANK = '〔…〕';
 const PROMPTS = [
     'Jordan Bardella a été remplacé par 〔…〕 pendant son congé maladie, et c’est un excellent choix.',
@@ -144,13 +152,9 @@ const STEP_TIPS = {
     stopVote: 'Arrêter ajoute ta voix (majorité des enquêteurs requise).',
     dormant: 'Reprendre la partie relance le tour • Reprendre ma place te réinscrit dans la rotation.',
     finalGuess: 'Proposer ma dernière carte envoie une tentative privée unique.',
-    castingSetup: 'Le menu combine le format du débat et l’origine du sujet (réservé à l’hôte).',
-    castVolunteer: 'Je veux débattre t’inscrit au tirage des deux candidats.',
-    castPrompt: 'Écrire la question ouvre le formulaire de la personne désignée.',
-    castCards: 'Voir / changer ma carte ouvre ton tirage en privé (3 relances max).',
-    castDebate: 'Débattez dans le salon • L’hôte peut passer au vote à tout moment.',
-    rankSetup: 'Consigne préparée tire une question • Consigne d’un membre désigne quelqu’un au hasard.',
-    rankWrite: 'Écrire la consigne ouvre le formulaire de la personne désignée.',
+    undercoverWords: 'À ton tour, donne un mot en 2 minutes avec le bouton (puis 30 secondes après rappel). Le mot est public; ta carte reste privée et aucun rôle n’est révélé.',
+    undercoverVote: 'Vote privé pendant 3 minutes : continuer ou désigner une personne. Les choix restent anonymes.',
+    undercoverFinal: 'Les personnes éliminées départagent les deux dernières en 1 minute. En cas d’égalité, les deux donnent un dernier mot puis le vote recommence.',
     socialChoices: 'Ouvre ton panneau privé, place tes cartes puis valide.',
     presenting: 'J’ai fini et Passer donnent la parole à la personne suivante (réservé au présentateur).'
 };
@@ -193,6 +197,7 @@ const button = (id, label, style = ButtonStyle.Secondary, emoji = null) => {
 const gameColor = game => GAME_COLORS[game] || COLOR;
 const embed = (title, color = COLOR) => new EmbedBuilder().setColor(color).setTitle(title);
 const cardSetLabel = card => card?.setLabel || (card?.id ? 'Set ' + String(card.id).split('-')[0] : 'RegaDex');
+const cardNumberLabel = card => Number(card?.setNumber) === 1 ? 'N° ' + card.numCode : '[N°' + (card?.setNumber || '?') + ']-' + card.numCode;
 const progressBar = (current, total, length = 12) => {
     if (!total || total <= 0) return '▱'.repeat(length);
     const filled = Math.max(0, Math.min(length, Math.round((current / total) * length)));
@@ -292,7 +297,7 @@ async function makeSession(channel, { host, game, test = false, invited = null, 
     const id = channel.id;
     const existing = sessions.get(id);
     if (existing && existing.phase !== 'closed') return existing;
-    const totalRounds = (game === 'vitrine' || game === 'cavale') ? ROUND_COUNT : 1;
+    const totalRounds = (game === 'vitrine' || game === 'cavale') ? gameRoundCount(game) : 1;
     const safeStartRound = test ? Math.min(totalRounds, Math.max(1, Number(startRound) || 1)) : 1;
     const member = host && host !== channel.client.user.id ? channel.guild.members.cache.get(host) : null;
     const hostPlayer = member
@@ -452,7 +457,7 @@ function chooseGameMenu(menu, guide) {
     const main = embed(menu.test ? '🧪 Mini-jeux RegaDex Arcade • Mode test' : '🎮 Mini-jeux RegaDex Arcade', 0xf1c40f)
         .setAuthor({ name: menu.test ? 'RegaDex Arcade • Environnement de test' : 'RegaDex Arcade • Salon de jeu' })
         .setDescription(intro + '\n\n' + SEP + '\n\n' + gameList)
-        .setFooter({ text: 'Cartes classiques uniquement (hors Holo, Full Art & Négatives) • !stop possible en partie' });
+        .setFooter({ text: 'Les cartes disponibles dépendent du mini-jeu • Holo et Négatives exclues • !stop possible en partie' });
 
     const select = new StringSelectMenuBuilder()
         .setCustomId(idFor('game', menu.id))
@@ -475,9 +480,10 @@ function launchMenu(menu) {
     const min = MIN_PLAYERS[menu.game];
     const meta = GAME_META[menu.game].replace(/\s*•\s*\d+\s*joueurs?\+?/i, '');
     if (menu.test) {
-        const botsCount = Math.min(TEST_NAMES.length, Math.max(1, Number(menu.botCount) || 2));
+        const minBots = menu.game === 'undercover' ? MIN_PLAYERS.undercover - 1 : 1;
+        const botsCount = Math.min(TEST_NAMES.length, Math.max(minBots, Number(menu.botCount) || 2));
         const hasRounds = menu.game === 'vitrine' || menu.game === 'cavale';
-        const totalRounds = hasRounds ? ROUND_COUNT : 1;
+        const totalRounds = hasRounds ? gameRoundCount(menu.game) : 1;
         const startRound = hasRounds ? Math.min(totalRounds, Math.max(1, Number(menu.startRound) || 1)) : 1;
         const botList = TEST_NAMES.slice(0, botsCount).map(n => n + ' [bot]').join(', ');
         const preview = embed('🧪 ' + icon + ' ' + name + ' • Mode test', gameColor(menu.game))
@@ -499,7 +505,7 @@ function launchMenu(menu) {
                     value: String(i + 1),
                     emoji: '🤖',
                     default: i + 1 === botsCount
-                }))))
+                })).filter((_, i) => i + 1 >= minBots)))
         ];
         if (hasRounds) {
             rows.push(row(new StringSelectMenuBuilder().setCustomId(idFor('startround', menu.id)).setPlaceholder('🎯 Manche de départ')
@@ -543,6 +549,14 @@ async function handlePlayMessage(message) {
     if (message.author.bot) return false;
     const trimmed = message.content.trim();
     const active = sessions.get(message.channelId);
+    if (active?.game === 'undercover' && active.phase !== 'closed' && active.state?.eliminated?.includes(message.author.id)) {
+        await message.delete().catch(() => {});
+        if (!active.state.lastEliminatedWarning || Date.now() - active.state.lastEliminatedWarning >= 30_000) {
+            active.state.lastEliminatedWarning = Date.now();
+            await message.channel.send(silent({ content: '⚠️ Les personnes éliminées ne peuvent pas parler ici avant la fin de la session. ⚠️' })).catch(() => {});
+        }
+        return true;
+    }
     if (active && active.phase !== 'closed' && /^!stop$/i.test(trimmed)) {
         return enqueue(active, () => triggerStopVote(active, message)).catch(async error => { await recoverSession(active, error); return true; });
     }
@@ -598,10 +612,10 @@ async function handlePlayMessage(message) {
             await message.reply(silent({ content: 'Une session est déjà en cours dans le salon des mini-jeux. Termine-la avant de forcer un autre jeu.' }));
             return true;
         }
-        const aliases = { debat: 'casting', blanc: 'vitrine', zoom: 'cavale', devine: 'devine', classement: 'classement', fmk: 'fmk' };
+        const aliases = { undercover: 'undercover', debat: 'undercover', blanc: 'vitrine', zoom: 'cavale', devine: 'devine', classement: 'classement', fmk: 'fmk' };
         const game = aliases[force[1].toLowerCase()];
         if (!game) {
-            await message.reply(silent({ content: 'Jeu inconnu. Choix : debat, blanc, zoom, devine, classement ou fmk.' }));
+            await message.reply(silent({ content: 'Jeu inconnu. Choix : undercover, blanc, zoom, devine, classement ou fmk.' }));
             return true;
         }
         const session = await makeSession(message.channel, { host: message.author.id, game });
@@ -676,7 +690,7 @@ async function createSession(interaction, menu, invited = null, botCount = 0, st
                 .setAuthor({ name: 'RegaDex Arcade' })
                 .setDescription(summary + '\n' + SEP + '\n' +
                     (session.test
-                        ? '🧪 Test lancé dans ce salon avec **' + session.bots.size + ' bot(s)**, au départ de la manche **' + session.startRound + '/' + ((session.game === 'vitrine' || session.game === 'cavale') ? ROUND_COUNT : 1) + '**.\n**!playx next** avance le chrono ; **!playx stop** ferme le test.'
+                        ? '🧪 Test lancé dans ce salon avec **' + session.bots.size + ' bot(s)**, au départ de la manche **' + session.startRound + '/' + ((session.game === 'vitrine' || session.game === 'cavale') ? gameRoundCount(session.game) : 1) + '**.\n**!playx next** avance le chrono ; **!playx stop** ferme le test.'
                         : '🎮 Le jeu se déroule directement dans ce salon. L’inscription est ouverte pendant 30 secondes, puis les inscrit·es reçoivent 15 secondes avant le début.')
                 )],
             components: []
@@ -759,7 +773,7 @@ function sessionButtons(session, joinLabel = 'Rejoindre') {
 function lobbyPayload(session, joined = []) {
     const [name, desc, icon, guide] = GUIDES[session.game];
     const minP = MIN_PLAYERS[session.game];
-    const totalRounds = (session.game === 'vitrine' || session.game === 'cavale') ? ROUND_COUNT : 1;
+    const totalRounds = (session.game === 'vitrine' || session.game === 'cavale') ? gameRoundCount(session.game) : 1;
     const chosenRound = Math.min(totalRounds, Math.max(1, session.startRound || 1));
     const hostPlayer = session.people.get(session.host);
     const list = [...session.players.values()].map(player => '• **' + escapeText(player.name) + '**' + (player.id === session.host ? ' 👑' : '')).join('\n') || '*Aucun·e inscrit·e*';
@@ -900,6 +914,122 @@ async function phraseCanvas(value) {
     return exportPng(canvas);
 }
 
+
+const BMC_CATEGORIES = ['Personnages', 'Items'];
+
+function bmcSeenSet(session, id) {
+    if (!session.bmcSeen.has(id)) session.bmcSeen.set(id, new Set());
+    return session.bmcSeen.get(id);
+}
+
+async function drawBmcCard(session, id, category) {
+    const pool = playCatalog(session).filter(card => card.category === category);
+    const seen = bmcSeenSet(session, id);
+    let available = pool.filter(card => !seen.has(card.id) && !session.bmcDealt.has(card.id));
+    if (!available.length) {
+        if (!session.bmcWarned.has(category)) {
+            session.bmcWarned.add(category);
+            await session.channel.send(silent({ content: '⚠️ Le stock de cartes **' + category + '** est épuisé. Cacabot peut désormais distribuer des cartes déjà apparues à d’autres joueurs; personne ne recevra deux fois la même carte pendant cette session.' })).catch(() => {});
+        }
+        available = pool.filter(card => !seen.has(card.id));
+    }
+    const card = shuffled(available)[0];
+    if (!card) return null;
+    seen.add(card.id);
+    session.bmcDealt.add(card.id);
+    return card;
+}
+
+async function ensureBmcDecks(session, ids) {
+    for (const id of ids) {
+        if (!session.bmcDecks.has(id)) session.bmcDecks.set(id, { Personnages: [], Items: [] });
+        const hand = session.bmcDecks.get(id);
+        bmcSeenSet(session, id);
+        for (const category of BMC_CATEGORIES) {
+            while (hand[category].length < BMC_DECK_SIZE) {
+                const card = await drawBmcCard(session, id, category);
+                if (!card) break;
+                hand[category].push(card);
+            }
+        }
+    }
+}
+
+async function bmcDeckCanvas(session, id, newCards = []) {
+    const W = 1240, H = 510;
+    const canvas = createCanvas(W, H);
+    const ctx = canvas.getContext('2d');
+    await stage(ctx, W, H, { accent: '#9b59b6', noCornerStars: true });
+    const hand = session.bmcDecks.get(id);
+    const newIds = new Set(newCards.map(card => card.id));
+    for (let categoryIndex = 0; categoryIndex < BMC_CATEGORIES.length; categoryIndex++) {
+        const category = BMC_CATEGORIES[categoryIndex];
+        const cards = hand?.[category] || [];
+        const baseX = 44 + categoryIndex * 608;
+        drawGlassCard(ctx, baseX, 22, 576, 42, { radius: 12, fill: 'rgba(12, 15, 26, 0.88)', border: '#9b59b6' });
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 20px "LemonMilk", "Sans"';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(category.toUpperCase() + ' · ' + cards.length + '/' + BMC_DECK_SIZE, baseX + 288, 43);
+        for (const [index, card] of cards.entries()) {
+            const col = index % 4, rowIndex = Math.floor(index / 4);
+            const x = baseX + 7 + col * 140, y = 82 + rowIndex * 194;
+            const isNew = newIds.has(card.id);
+            await drawCard(ctx, card, x + 17, y, 92, 130, {
+                glow: isNew ? 'rgba(255,255,255,0.98)' : cardTheme(card).glow,
+                border: isNew ? '#FFFFFF' : cardTheme(card).hex, radius: 8
+            });
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Sans';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+            ctx.fillText(cleanCanvasText(card.name), x, y + 135, 130);
+            if (isNew) {
+                ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 11px "LemonMilk", "Sans"';
+                ctx.fillText('Nouvelle carte', x, y + 158, 130);
+            }
+        }
+    }
+    return exportPng(canvas);
+}
+
+async function bmcDeckPayload(session, id, newCards = []) {
+    const image = await bmcDeckCanvas(session, id, newCards);
+    const page = embed('🃏 Ton deck · Blanc Manger Caca', gameColor('vitrine'))
+        .setDescription('Tes deux mains sont privées. Les cartes jouées quittent ton deck; les nouvelles sont signalées par une lueur blanche.')
+        .setImage('attachment://deck.png')
+        .setFooter({ text: '8 Personnages et 8 Items au départ • Sans Holo ni Full Art' });
+    return { embeds: [page], files: [new AttachmentBuilder(image, { name: 'deck.png' })], components: [] };
+}
+
+async function sendBmcDeckEphemeral(session, id, newCards = []) {
+    const interaction = session.bmcInteractions?.get(id);
+    const payload = await bmcDeckPayload(session, id, newCards);
+    if (interaction?.followUp) {
+        try {
+            await interaction.followUp({ ...payload, flags: MessageFlags.Ephemeral });
+            return;
+        } catch {}
+    }
+    const user = await session.channel.client.users.fetch(id).catch(() => null);
+    await user?.send(payload).catch(() => {});
+}
+
+async function replenishBmcDecks(session) {
+    const newByPlayer = new Map();
+    for (const id of session.players.keys()) {
+        const answer = session.answers.get(id);
+        const counts = new Map();
+        for (const card of answer?.cards || []) counts.set(card.category, (counts.get(card.category) || 0) + 1);
+        const hand = session.bmcDecks.get(id), added = [];
+        for (const [category, count] of counts) {
+            for (let i = 0; i < count; i++) {
+                const card = await drawBmcCard(session, id, category);
+                if (card) { hand[category].push(card); added.push(card); }
+            }
+        }
+        newByPlayer.set(id, added);
+    }
+    await Promise.all([...newByPlayer].map(([id, cards]) => sendBmcDeckEphemeral(session, id, cards)));
+}
+
 async function pickPayload(session, joined = []) {
     const done = session.answers.size;
     const total = session.roundPlayers.size;
@@ -936,7 +1066,8 @@ async function pickPayload(session, joined = []) {
         });
 
     const components = withLateJoin(session, [
-        row(button(controlId(session, 'pick', session.lobbyId, session.round), 'Choisir ma réponse', ButtonStyle.Primary, '🃏'))
+        row(button(controlId(session, 'pick', session.lobbyId, session.round), 'Choisir ma réponse', ButtonStyle.Primary, '🃏'),
+            button(controlId(session, 'bmcdeck', session.lobbyId), 'Voir mon deck', ButtonStyle.Secondary, '📦'))
     ]);
     const realJoined = joined.filter(id => !session.bots.has(id));
     if (realJoined.length && !session.test) {
@@ -958,6 +1089,7 @@ async function pickPayload(session, joined = []) {
 async function startRound(session) {
     const joined = [...new Set([...(session._freshJoined || []), ...promotePending(session)])];
     session._freshJoined = null;
+    await ensureBmcDecks(session, [...session.players.keys()]);
     const starting = !session.roundStarted;
     session.roundStarted = true;
     session.round = session.round === 0 ? (session.startRound || 1) : session.round + 1;
@@ -1046,7 +1178,9 @@ function cardSearchRank(card, rawQuery) {
 
 function playingCards(session, player, draft) {
     const rawQuery = String(draft?.query || '').trim();
-    const cards = playCardsFor(session, player).filter(card => !draft.cards.includes(card.id));
+    const category = draft?.category || 'Personnages';
+    const cards = playCardsFor(session, player).filter(card =>
+        !draft.cards.includes(card.id) && (session.game !== 'vitrine' || card.category === category));
     if (!rawQuery) return cards;
     return cards
         .map((card, index) => ({ card, index, rank: cardSearchRank(card, rawQuery) }))
@@ -1146,6 +1280,9 @@ async function draftPayload(session, user, draft) {
         button(controlId(session, 'lock', ...key), 'Valider', ButtonStyle.Success, '✅').setDisabled(cards.length !== session.holes)
     ];
     const components = [row(...controls)];
+    if (session.game === 'vitrine') components.unshift(row(new StringSelectMenuBuilder()
+        .setCustomId(controlId(session, 'deckcategory', ...key)).setPlaceholder('Choisir Personnages ou Items')
+        .addOptions(BMC_CATEGORIES.map(value => ({ label: value, value, default: (draft.category || 'Personnages') === value })))));
     const canPickFromMenu = cards.length < session.holes || session.holes === 1;
     const navButtons = [];
     if (canPickFromMenu && available.length) {
@@ -1172,6 +1309,7 @@ async function draftPayload(session, user, draft) {
         preview.setFooter({ text: queryText ? 'Aucune carte trouvée pour ce filtre. Clique sur Effacer filtre.' : 'Aucune carte restante disponible.' });
     }
     navButtons.push(button(controlId(session, 'pbinder', ...key), 'Classeur', ButtonStyle.Secondary, '📖'));
+    if (session.game === 'vitrine') navButtons.push(button(controlId(session, 'bmcdeck', session.lobbyId), 'Mon deck', ButtonStyle.Secondary, '📦'));
     components.push(row(...navButtons));
     return { embeds: [preview], attachments: [], files: [new AttachmentBuilder(phraseImage, { name: 'phrase.png' })], components };
 }
@@ -1219,7 +1357,7 @@ async function showRating(session) {
         components: withLateJoin(session, [row(...RATINGS.map(([key, label, points, style, emoji]) => button(
             controlId(session, 'rate', session.lobbyId, session.round, session.voteIndex, key),
             label + ' (' + (points > 0 ? '+' : '') + points + ')', style, emoji
-        )))])
+        ))), ...(session.game === 'vitrine' ? [row(button(controlId(session, 'bmcdeck', session.lobbyId), 'Voir mon deck', ButtonStyle.Secondary, '📦'))] : [])])
     }));
     session.phase = 'rating';
     phaseTimer(session, RATE_MS, async () => {
@@ -1241,6 +1379,7 @@ function ranked(entries) {
 
 async function finishRound(session) {
     session.phase = 'reveal';
+    await replenishBmcDecks(session);
     await restoreSlowmode(session);
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
 
@@ -1561,7 +1700,7 @@ async function drawVoteCards(cards, options = {}) {
     const gap = options.gap || 28;
     const padX = 44;
     const numbered = Boolean(options.numbered);
-    const headerH = phrase ? 244 : (options.header ? (numbered ? 92 : 70) : (numbered ? 46 : 24));
+    const headerH = phrase ? 244 : options.subtitle ? 124 : (options.header ? (numbered ? 92 : 70) : (numbered ? 46 : 24));
     const width = Math.max(540, padX * 2 + count * cardW + (count - 1) * gap);
     const height = headerH + cardH + 80;
     const canvas = createCanvas(width, height);
@@ -1580,8 +1719,13 @@ async function drawVoteCards(cards, options = {}) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#fff7e9';
-        ctx.font = 'bold 21px "LemonMilk", "Sans"';
+        ctx.font = 'bold ' + (options.compactHeader ? 16 : 21) + 'px "LemonMilk", "Sans"';
         ctx.fillText(cleanCanvasText(options.header), width / 2, 38, width - 92);
+    }
+    if (options.subtitle) {
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#e2e8f0'; ctx.font = '18px Sans';
+        ctx.fillText(cleanCanvasText(options.subtitle), width / 2, 88, width - 100);
     }
 
     const totalCardsW = count * cardW + (count - 1) * gap;
@@ -1625,7 +1769,7 @@ async function drawVoteCards(cards, options = {}) {
 
         ctx.fillStyle = theme.hex;
         ctx.font = 'bold 13px "LemonMilk", "Sans"';
-        ctx.fillText(cleanCanvasText('N° ' + card.numCode + ' • ' + card.rarity), x + cardW / 2, startY + cardH + 34, cardW + 16);
+        ctx.fillText(cleanCanvasText(cardNumberLabel(card) + ' • ' + card.rarity), x + cardW / 2, startY + cardH + 34, cardW + 16);
     }));
 
     return exportPng(canvas);
@@ -2050,8 +2194,8 @@ async function devineVictoryCanvas(session, winner) {
     await stage(ctx, W, H, { accent: devineAccent, noCornerStars: true });
 
     drawGlassCard(ctx, 48, 28, W - 96, 92, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#3498db', lineWidth: 2.5 });
-    drawFivePointStar(ctx, 90, 74, 11, 5, devineAccent, devineAccent);
-    drawFivePointStar(ctx, W - 90, 74, 11, 5, devineAccent, devineAccent);
+    drawFivePointStar(ctx, 90, 74, 18, 5, '#74C0FC', '#74C0FC');
+    drawFivePointStar(ctx, W - 90, 74, 18, 5, '#74C0FC', '#74C0FC');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#74C0FC';
@@ -2075,8 +2219,8 @@ async function devineVictoryCanvas(session, winner) {
     const [winAv, mjAv] = await Promise.all([loadAvatar(winPlayer), loadAvatar(mjPlayer)]);
 
     if (winner && winPlayer) {
-        drawFivePointStar(ctx, 1055 - 230, 224, 14, 6, '#FFD700', '#FFD700');
-        drawFivePointStar(ctx, 1055 + 230, 224, 14, 6, '#FFD700', '#FFD700');
+        drawFivePointStar(ctx, 1055 - 175, 224, 14, 6, '#FFD700', '#FFD700');
+        drawFivePointStar(ctx, 1055 + 175, 224, 14, 6, '#FFD700', '#FFD700');
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#FFD700';
@@ -2111,87 +2255,6 @@ async function devineVictoryCanvas(session, winner) {
     ctx.font = 'bold 20px "LemonMilk", "Sans"';
     ctx.textAlign = 'right';
     ctx.fillText((state.log?.length || 0) + ' QUESTION(S) POSÉE(S)', 1428, 705);
-
-    return encodeJpeg(canvas, 0.92);
-}
-
-async function castingVictoryCanvas(session, leaders, votes) {
-    const state = session.state;
-    const W = 1600, H = 900;
-    const canvas = createCanvas(W, H);
-    const ctx = canvas.getContext('2d');
-    await stage(ctx, W, H, { accent: '#e74c3c', noCornerStars: true });
-
-    drawGlassCard(ctx, 48, 28, W - 96, 118, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#e74c3c', lineWidth: 2.5 });
-    drawFivePointStar(ctx, 90, 87, 11, 5, '#e74c3c', '#e74c3c');
-    drawFivePointStar(ctx, W - 90, 87, 11, 5, '#e74c3c', '#e74c3c');
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ff7675';
-    ctx.font = 'bold 32px "LemonMilk", "Sans"';
-    ctx.fillText(leaders.length === 1 ? 'DÉBAT DE GOLMON  •  VICTOIRE !' : 'DÉBAT DE GOLMON  •  VERDICT', W / 2, 66, W - 220);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '22px Sans';
-    ctx.fillText(cleanCanvasText(state.prompt), W / 2, 112, W - 160);
-
-    const voteCounts = new Map();
-    for (const v of votes.values()) voteCounts.set(v, (voteCounts.get(v) || 0) + 1);
-    const avatars = await Promise.all(state.debaters.map(id => loadAvatar(session.people.get(id))));
-
-    for (let i = 0; i < state.debaters.length; i++) {
-        const uid = state.debaters[i];
-        const player = session.people.get(uid);
-        const card = state.slots.get(uid)?.card;
-        const isWin = leaders.includes(uid);
-        const count = voteCounts.get(uid) || 0;
-        const x = i === 0 ? 72 : 832;
-        const y = 176;
-        const bw = 696;
-        const bh = 674;
-
-        drawGlassCard(ctx, x, y, bw, bh, {
-            radius: 24,
-            fill: isWin ? 'rgba(42, 28, 12, 0.88)' : 'rgba(16, 18, 30, 0.84)',
-            border: isWin ? '#FFD700' : 'rgba(255, 255, 255, 0.18)',
-            lineWidth: isWin ? 3.5 : 1.5
-        });
-
-        const cx = x + bw / 2;
-        if (isWin) {
-            drawFivePointStar(ctx, cx - 140, y + 40, 12, 5, '#FFD700', '#FFD700');
-            drawFivePointStar(ctx, cx + 140, y + 40, 12, 5, '#FFD700', '#FFD700');
-            ctx.fillStyle = '#FFD700';
-            ctx.font = 'bold 22px "LemonMilk", "Sans"';
-            ctx.fillText(leaders.length > 1 ? 'EX ÆQUO' : 'VAINQUEUR', cx, y + 40);
-        } else {
-            ctx.fillStyle = '#94a3b8';
-            ctx.font = 'bold 20px "LemonMilk", "Sans"';
-            ctx.fillText('FINALISTE', cx, y + 40);
-        }
-
-        drawAvatar(ctx, avatars[i], player, cx, y + 126, 56, isWin ? '#FFD700' : '#94a3b8');
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 28px "LemonMilk", "Sans"';
-        ctx.fillText(cleanCanvasText(player?.name || 'Candidat'), cx, y + 210, bw - 48);
-
-        if (card) {
-            const theme = cardTheme(card);
-            await drawCard(ctx, card, cx - 102, y + 250, 204, 286, { glow: theme.glow, border: theme.hex, radius: 12 });
-            ctx.fillStyle = '#FFFFFF';
-            ctx.font = 'bold 20px "LemonMilk", "Sans"';
-            ctx.fillText(cleanCanvasText(card.name), cx, y + 562, bw - 48);
-        }
-
-        drawGlassCard(ctx, cx - 140, y + 594, 280, 52, {
-            radius: 14,
-            fill: isWin ? 'rgba(255, 215, 0, 0.16)' : 'rgba(255, 255, 255, 0.06)',
-            border: isWin ? '#FFD700' : 'rgba(255,255,255,0.2)',
-            lineWidth: 1.5
-        });
-        ctx.fillStyle = isWin ? '#FFD700' : '#cbd5e1';
-        ctx.font = 'bold 24px "LemonMilk", "Sans"';
-        ctx.fillText(count + ' VOTE' + (count > 1 ? 'S' : ''), cx, y + 620);
-    }
 
     return encodeJpeg(canvas, 0.92);
 }
@@ -2362,11 +2425,13 @@ async function sendResult(session, title, entries, options = {}) {
         return null;
     });
     if (image) result.setImage('attachment://resultats.jpg');
+    const components = [...(options.components || [])];
+    if (session.game === 'vitrine') components.push(row(button(controlId(session, 'bmcdeck', session.lobbyId), 'Voir mon deck', ButtonStyle.Secondary, '📦')));
     await session.channel.send({
         ...silent({
             embeds: [result],
             files: image ? [new AttachmentBuilder(image, { name: 'resultats.jpg' })] : [],
-            components: options.components || []
+            components
         }),
         allowedMentions: { parse: [] }
     });
@@ -2455,22 +2520,24 @@ async function menuInteraction(interaction, action, menu) {
             if (interaction.values && GUIDES[interaction.values[0]]) {
                 menu.game = interaction.values[0];
                 if (menu.test) {
-                    menu.botCount = Math.min(TEST_NAMES.length, Math.max(1, (MIN_PLAYERS[menu.game] || 1) - 1, menu.botCount || 2));
+                    const minBots = menu.game === 'undercover' ? MIN_PLAYERS.undercover - 1 : 1;
+                    menu.botCount = Math.min(TEST_NAMES.length, Math.max(minBots, (MIN_PLAYERS[menu.game] || 1) - 1, menu.botCount || 2));
                     menu.startRound = 1;
                 }
             }
             return menu.game ? interaction.update(launchMenu(menu)) : interaction.update(chooseGameMenu(menu));
         case 'bots': {
             const amount = Number(interaction.values?.[0]);
-            if (menu.test && menu.game && Number.isInteger(amount) && amount >= 1 && amount <= TEST_NAMES.length) {
+            const minBots = menu.game === 'undercover' ? MIN_PLAYERS.undercover - 1 : 1;
+            if (menu.test && menu.game && Number.isInteger(amount) && amount >= minBots && amount <= TEST_NAMES.length) {
                 menu.botCount = amount;
                 return interaction.update(launchMenu(menu));
             }
-            return privateResponse(interaction, 'Choisis entre un et trois bots.');
+            return privateResponse(interaction, 'Choisis le nombre de bots requis pour ce jeu.');
         }
         case 'startround': {
             const chosen = Number(interaction.values?.[0]);
-            if (menu.test && menu.game && Number.isInteger(chosen) && chosen >= 1 && chosen <= ROUND_COUNT) {
+            if (menu.test && menu.game && Number.isInteger(chosen) && chosen >= 1 && chosen <= gameRoundCount(menu.game)) {
                 menu.startRound = chosen;
                 return interaction.update(launchMenu(menu));
             }
@@ -2484,9 +2551,10 @@ async function menuInteraction(interaction, action, menu) {
         }
         case 'starttest': {
             if (!menu.test || !menu.game) return privateResponse(interaction, 'Ce lancement est indisponible.');
-            const botsCount = Math.min(TEST_NAMES.length, Math.max(1, Number(menu.botCount) || 2));
+            const minBots = menu.game === 'undercover' ? MIN_PLAYERS.undercover - 1 : 1;
+            const botsCount = Math.min(TEST_NAMES.length, Math.max(minBots, Number(menu.botCount) || 2));
             const startRound = (menu.game === 'vitrine' || menu.game === 'cavale')
-                ? Math.min(ROUND_COUNT, Math.max(1, Number(menu.startRound) || 1))
+                ? Math.min(gameRoundCount(menu.game), Math.max(1, Number(menu.startRound) || 1))
                 : 1;
             return createSession(interaction, menu, null, botsCount, startRound, Boolean(menu.sunday));
         }
@@ -2518,6 +2586,7 @@ async function rateResponse(interaction, session, parts) {
     if (id === entry.user || (!session.players.has(id) && !session.pending.has(id)))
         return privateResponse(interaction, 'Tu ne peux pas noter cette réponse.');
     if (entry.votes.has(id)) return privateResponse(interaction, 'Ta note est déjà enregistrée.');
+    if (session.game === 'vitrine') session.bmcInteractions?.set(id, interaction);
     const note = RATINGS.find(item => item[0] === rating);
     if (!note) return privateResponse(interaction, 'Note inconnue.');
     if (rating === 'love' && session.loveUsed.has(id)) return privateResponse(interaction, 'Tu as déjà utilisé **J’adore !** pendant cette session.');
@@ -2527,20 +2596,6 @@ async function rateResponse(interaction, session, parts) {
     const prefix = note[4] ? note[4] + ' ' : '';
     await privateResponse(interaction, prefix + '**' + note[1] + '** enregistré (`' + (note[2] > 0 ? '+' : '') + note[2] + ' pts`).');
 
-    const eligibleList = [...session.roundPlayers].filter(uid => uid !== entry.user && session.players.has(uid));
-    const doneCount = eligibleList.filter(uid => entry.votes.has(uid)).length;
-    if (eligibleList.length > 0 && doneCount >= eligibleList.length) {
-        void enqueue(session, async () => {
-            if (session.phase !== 'rating' || session.stopVoteActive || session.voteIndex !== voteIdx) return;
-            clearTimeout(session.timer);
-            clearTimeout(session.botTimer);
-            session.timerRevision++;
-            for (const points of entry.votes.values()) entry.score += points;
-            session.scores.set(entry.user, (session.scores.get(entry.user) ?? 0) + entry.score);
-            session.voteIndex++;
-            await showRating(session);
-        }).catch(error => recoverSession(session, error));
-    }
 }
 
 async function pickInteraction(interaction, session, action, parts) {
@@ -2556,10 +2611,17 @@ async function pickInteraction(interaction, session, action, parts) {
         session.drafts.set(id, draft);
     }
     touchInteraction(session, interaction);
+    session.bmcInteractions?.set(id, interaction);
     const isEphemeralMsg = Boolean(interaction.message?.flags?.has(MessageFlags.Ephemeral));
 
     if (action === 'pick') {
+        if (session.answers.has(id)) return privateResponse(interaction, 'Ta réponse est déjà verrouillée pour cette manche.');
+        draft.category ||= 'Personnages';
         return interaction.reply({ ...await draftPayload(session, id, draft), flags: MessageFlags.Ephemeral });
+    }
+    if (action === 'deckcategory') {
+        draft.category = interaction.values[0];
+        draft.page = 0;
     }
     if (action === 'query') {
         return interaction.showModal(searchModal(session, id, draft));
@@ -2594,10 +2656,16 @@ async function pickInteraction(interaction, session, action, parts) {
         }
     }
     if (action === 'lock') {
+        if (session.answers.has(id)) return privateResponse(interaction, 'Ta réponse est déjà verrouillée pour cette manche.');
         const owned = playCardsFor(session, id);
         const selected = draft.cards.map(cardId => owned.find(card => card.id === cardId));
         if (selected.length !== session.holes || selected.some(card => !card)) return privateResponse(interaction, 'Choisis toutes les cartes dans ton classeur.');
         session.answers.set(id, { user: id, cards: selected, votes: new Map(), score: 0 });
+        const hand = session.bmcDecks.get(id);
+        for (const card of selected) {
+            const list = hand?.[card.category];
+            if (list) { const at = list.findIndex(item => item.id === card.id); if (at >= 0) list.splice(at, 1); }
+        }
         const confirmImage = await phraseCanvas(completePhrase(session.prompt, selected));
         const confirmPayload = {
             embeds: [embed('✅ Réponse enregistrée (secrète)', gameColor('vitrine'))
@@ -2605,6 +2673,7 @@ async function pickInteraction(interaction, session, action, parts) {
                 .setImage('attachment://phrase.png')],
             components: [], attachments: [], files: [new AttachmentBuilder(confirmImage, { name: 'phrase.png' })]
         };
+        confirmPayload.components = [row(button(controlId(session, 'bmcdeck', session.lobbyId), 'Voir mon deck', ButtonStyle.Secondary, '📦'))];
         if (isEphemeralMsg) await interaction.update(confirmPayload);
         else await interaction.reply({ ...confirmPayload, flags: MessageFlags.Ephemeral });
         if (session.answers.size >= session.roundPlayers.size) await startRatings(session);
@@ -2619,6 +2688,12 @@ async function pickInteraction(interaction, session, action, parts) {
 async function sessionInteraction(interaction, session, action, parts) {
     const player = readPlayer(interaction);
     const user = player.id;
+    if (action === 'bmcdeck') {
+        if (session.game !== 'vitrine' || Number(parts[0]) !== session.lobbyId || session.phase === 'closed')
+            return privateResponse(interaction, 'Ce deck n’est plus disponible.');
+        session.bmcInteractions?.set(user, interaction);
+        return interaction.reply({ ...await bmcDeckPayload(session, user), flags: MessageFlags.Ephemeral });
+    }
     if (action === 'standing') {
         const [lobby, page] = parts.map(Number);
         if (!session.results.has(lobby)) return privateResponse(interaction, 'Ce classement a expiré.');
@@ -2657,7 +2732,7 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (['settings', 'settingsLate', 'settingsInvite', 'settingsUsers', 'skipClock'].includes(action))
         return sessionSettings(interaction, session, action, parts);
     if (action === 'rate') return rateResponse(interaction, session, parts);
-    if (['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'lock', 'pback'].includes(action))
+    if (['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'lock', 'pback', 'deckcategory'].includes(action))
         return pickInteraction(interaction, session, action === 'pback' ? 'back' : action, parts);
     if (action === 'join') {
         if (session.test || session.optedOut.has(user) || (session.invited && !session.invited.has(user)))
@@ -2762,7 +2837,7 @@ async function handlePlayInteraction(interaction) {
                 await privateResponse(interaction, 'Cette session de test est réservée à Epsys.');
                 return true;
             }
-            if (action === 'rate' || ['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap'].includes(action))
+            if (action === 'rate' || ['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'deckcategory', 'bmcdeck', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap'].includes(action))
                 await sessionInteraction(interaction, session, action, parts);
             else await enqueue(session, () => sessionInteraction(interaction, session, action, parts));
         } else await privateResponse(interaction, 'Ce menu a expiré. Lance une nouvelle partie avec `!play`.');
@@ -2777,21 +2852,6 @@ async function handlePlayInteraction(interaction) {
     return true;
 }
 
-// Parcours commun aux cinq autres jeux et aux votes entre parties.
-const CASTING_QUESTIONS = [
-    'Qui pourrait réaliser le meilleur film d’action possible ?',
-    'Qui remplirait mieux le rôle de Président.e de la République ?',
-    'Qui pourrait pécho la mère de ton adversaire ?',
-    'Prouve que ta carte est meilleure que celle de ton adversaire.',
-    'Quelle carte pourrait renverser tout le YouTube Game ?',
-    'Qui pourrait être en tête de cortège dans une manifestation pacifiste ?',
-    'Qui pourrait être le ou la meilleur.e prof devant 150 élèves ?',
-    'Quelle carte pourrait être la plus drôle à voir IRL ?',
-    'Qui pourrait se chier dessus en public et n’avoir aucune réaction ?',
-    'Quelle carte pourrait avoir toute une série à son effigie ?',
-    'Quelle carte pourrait soigner le cancer si c’était possible ?',
-    'Prouve que ta carte est la pire de tout le TCG.',
-];
 const RANKING_PROMPTS = [
     // PERSONNAGES — seules les cartes de la catégorie « Personnages » seront tirées.
     { category: 'Personnages', text: 'Du plus au moins fiable pour garder un bébé.' },
@@ -2929,8 +2989,8 @@ function promotePending(session) {
     return joined;
 }
 
-function sampleCards(count, excluded = new Set(), distinctNames = false, category = null) {
-    const cards = shuffled(getPlayCatalog()).filter(card => !excluded.has(card.id) && (!category || card.category === category));
+function sampleCards(count, excluded = new Set(), distinctNames = false, category = null, catalog = null) {
+    const cards = shuffled(catalog || getPlayCatalog()).filter(card => !excluded.has(card.id) && (!category || card.category === category));
     if (!distinctNames) return cards.slice(0, count);
     const seen = new Set();
     return cards.filter(card => {
@@ -2970,7 +3030,8 @@ async function gameBoard(session, text, components = [], attachment = null, ment
     const page = embed(title, gameColor(session.game)).setAuthor({ name: 'RegaDex · Mini-jeux' }).setDescription(cut(text, 4000));
     if (fields.length) page.addFields(fields);
     const tip = STEP_TIPS[session.state?.step];
-    if (tip && components.length) page.setFooter({ text: cut(tip, 2048) });
+    if (tip && components.length) page.setFooter({ text: cut(opts.footer || tip, 2048) });
+    else if (opts.footer) page.setFooter({ text: cut(opts.footer, 2048) });
     if (attachment) page.setImage('attachment://' + attachment.name);
     const finalComponents = opts.noLateJoin ? components : withLateJoin(session, components);
     const realMentions = mentions.filter(id => !session.bots.has(id));
@@ -3003,6 +3064,12 @@ async function startSelectedGame(session) {
     }
     if (session.game === 'vitrine') {
         session._freshJoined = joined;
+        session.bmcDecks ||= new Map();
+        session.bmcSeen ||= new Map();
+        session.bmcDealt ||= new Set();
+        session.bmcWarned ||= new Set();
+        session.bmcInteractions ||= new Map();
+        await ensureBmcDecks(session, [...session.players.keys()]);
         return startRound(session);
     }
     session.state = { revision: 0, step: '' };
@@ -3018,7 +3085,7 @@ async function startSelectedGame(session) {
             allowedMentions: { parse: [], users: realJoined }
         }).catch(() => {});
     }
-    if (session.game === 'casting') return startCasting(session);
+    if (session.game === 'undercover') return startUndercover(session);
     if (session.game === 'devine') return startDevine(session);
     if (session.game === 'classement') return startRanking(session);
     return startSocialChoices(session, 'fmk');
@@ -3314,9 +3381,10 @@ function cavaleStandingsLine(session) {
 
 async function startCavale(session) {
     const state = session.state;
-    state.cards = sampleCards(5, new Set(), true);
+    const catalog = playCatalog(session, true);
+    state.cards = sampleCards(CAVALE_CARD_COUNT, new Set(), true, null, catalog);
     if (!state.cards.length) return finishGame(session, 'Aucune carte disponible dans le catalogue.');
-    state.names = new Set(getPlayCatalog().flatMap(card => [...nameKeys(card)]));
+    state.names = new Set(catalog.flatMap(card => [...nameKeys(card)]));
     state.wonCards = new Map();
     state.index = Math.min(Math.max(0, state.cards.length - 1), Math.max(0, (session.startRound || 1) - 1));
     await cavaleRound(session);
@@ -3452,12 +3520,13 @@ async function revealCavale(session, winner = null) {
         cardFile(card),
         [],
         '🔍 Carte révélée · ' + (state.index + 1) + '/' + state.cards.length,
-        [{ name: 'Scores', value: cavaleStandingsLine(session), inline: false }]
+        [{ name: 'Scores', value: cavaleStandingsLine(session), inline: false }],
+        { footer: 'Prochaine carte dans 10 secondes' }
     );
     state.image = null;
     state.index++;
     session.board = null;
-    phaseTimer(session, 3500, () => cavaleRound(session));
+    phaseTimer(session, CAVALE_REVEAL_GAP_MS, () => cavaleRound(session));
 }
 
 async function renderDevineVolunteers(session) {
@@ -3818,7 +3887,8 @@ async function devineAction(interaction, session, op, argument) {
         ['yes', 'no', 'retry'].includes(argument)) {
         if (user !== state.mj) return privateResponse(interaction, '🎭 Seul·e le Maître du Jeu (' + playerRef(session, state.mj) + ') peut répondre !');
         const question = state.pendingQuestion;
-        await ack(argument === 'retry' ? '🔁 La question doit être reformulée.' : '✅ Ta réponse est enregistrée.');
+        touchInteraction(session, interaction);
+        await interaction.deferUpdate().catch(() => {});
         if (argument === 'retry') {
             clearTurnPrompt(state);
             state.log.push({ ...question, answer: 'À reformuler' });
@@ -3829,16 +3899,7 @@ async function devineAction(interaction, session, op, argument) {
         state.idleActors.clear();
         const promptToClear = state.turnPromptMsg;
         state.turnPromptMsg = null;
-        if (promptToClear) {
-            const badge = argument === 'yes' ? '✅ Oui' : '❌ Non';
-            await editPlayMessage(session, promptToClear, {
-                content: '',
-                embeds: [embed('💬 Réponse du MJ : ' + badge, gameColor('devine'))
-                    .setDescription('> *' + escapeText(question.question) + '*')],
-                components: []
-            }).catch(() => {});
-            setTimeout(() => { void promptToClear.delete().catch(() => {}); }, 3000).unref?.();
-        }
+        if (promptToClear) await promptToClear.delete().catch(() => {});
         return devineTurn(session);
     }
     if (['ask', 'guess', 'pass'].includes(op) && state.step === 'turn' && user !== state.current) {
@@ -3865,7 +3926,8 @@ async function devineAction(interaction, session, op, argument) {
         investigator.misses = 0;
         investigator.lastPassed = false;
         state.pendingQuestion = { asker: user, question: text };
-        await ack('❓ Ta question est transmise au MJ.');
+        touchInteraction(session, interaction);
+        await interaction.deferUpdate().catch(() => {});
         return devineWaitingMJ(session);
     }
     if (op === 'guess' && (onTurn || inFinal)) {
@@ -3888,314 +3950,324 @@ async function devineAction(interaction, session, op, argument) {
     return privateResponse(interaction, 'Cette action ne t’est pas ouverte maintenant.');
 }
 
-async function startCasting(session) {
-    gameStep(session, 'castingSetup');
-    session.deadline = Date.now() + JOIN_MS;
-    const group = session.players.size > 2 ? [
-        { value: 'group|bank', label: 'Groupe · Sujet préparé', emoji: '🎭' },
-        { value: 'group|custom', label: 'Groupe · Sujet écrit par un membre', emoji: '✍️' }
-    ] : [];
-    await gameBoard(
-        session,
-        playerRef(session, session.host) + ' choisit le format du débat et l’origine du sujet.\nDéfaut automatique ' + expiry(session.deadline) + '.',
-        [row(gameSelect(session, 'castSetup', [
-            ...group,
-            { value: 'duel|bank', label: '1 contre 1 · Sujet préparé', emoji: '⚔️' },
-            { value: 'duel|custom', label: '1 contre 1 · Sujet écrit par un membre', emoji: '✍️' }
-        ], 'Choisir le format'))],
-        null, [session.host]
-    );
-    phaseTimer(session, JOIN_MS, () => castingSetup(session, session.players.size > 2 ? 'group|bank' : 'duel|bank'));
-}
 
-async function renderCastingVolunteers(session) {
-    const state = session.state;
-    const list = [...state.volunteers].map(id => '• ' + playerRef(session, id)).join('\n') || '*Aucun·e volontaire pour le moment*';
-    await gameBoard(
-        session,
-        'Inscrivez-vous pour débattre ! Deux candidat·es seront tiré·es au sort ' + expiry(session.deadline) + '.',
-        [row(
-            gameButton(session, 'castVolunteer', 'Je veux débattre', ButtonStyle.Primary, '', '🎙️'),
-            gameButton(session, 'castDraw', 'Lancer le tirage', ButtonStyle.Success, '', '🎲').setDisabled(state.volunteers.size < 2)
-        )],
-        null, [], '🎙️ Débat de golmon · Volontaires',
-        [{ name: 'Volontaires (' + state.volunteers.size + '/2 min)', value: list, inline: false }]
-    );
-}
+// Parcours commun aux mini-jeux.
 
-async function castingSetup(session, value) {
-    const state = session.state;
-    clearTimeout(session.timer);
-    clearTimeout(session.botTimer);
-    const [mode, source] = value.split('|');
-    state.duel = mode === 'duel';
-    state.custom = source === 'custom';
-    state.volunteers = new Set();
-    gameStep(session, 'castVolunteer');
-    if (state.duel && session.players.size === 2) {
-        state.volunteers = new Set(session.players.keys());
-        return selectDebaters(session);
-    }
-    session.deadline = Date.now() + JOIN_MS;
-    await renderCastingVolunteers(session);
-    phaseTimer(session, JOIN_MS, () => selectDebaters(session));
-}
+const UNDERCOVER_PAIRS = [
+    "67 × Quoicoubeh",
+    "Epsys × Compte abandonné d'Epsys",
+    "Epsys × Evil Epsys",
+    "Jean-Luc Mélenchon × Meeting de Jean-Luc Mélenchon",
+    "Jean-Luc Mélenchon × Philippe Poutou",
+    "Cacabot × Erreurs de code de Cacabot",
+    "Epsys × Cravate d'Epsys",
+    "Feldup × Piscine de jus de Feldup",
+    "Pepys × Lunettes de Pepys",
+    "Epsys × Feldup",
+    "Cacabot × Modération",
+    "Révolte lycéenne × Mai 68",
+    "Mai 68 × Gilets Jaunes",
+    "Sainte Monster × Monster Blanche",
+    "Un pneu × Un autre pneu"
+];
 
-async function selectDebaters(session) {
-    const state = session.state;
-    clearTimeout(session.timer);
-    clearTimeout(session.botTimer);
-    if (state.volunteers.size < 2) return finishGame(session, 'Il faut au moins deux volontaires pour lancer le débat.');
-    state.debaters = shuffled(state.volunteers).slice(0, 2);
-    state.prompt = shuffled(CASTING_QUESTIONS)[0];
-    if (!state.custom) return castingCards(session);
-    const spectators = [...session.players.keys()].filter(id => !state.debaters.includes(id));
-    state.writer = shuffled(spectators.length ? spectators : state.debaters)[0];
-    gameStep(session, 'castPrompt');
-    session.deadline = Date.now() + WRITE_MS;
-    await gameBoard(
-        session,
-        playerRef(session, state.writer) + ', rédige le sujet du débat avant ' + expiry(session.deadline) + '.',
-        [row(gameButton(session, 'castWrite', 'Écrire la question', ButtonStyle.Primary, '', '✍️'))],
-        null, [state.writer]
-    );
-    phaseTimer(session, WRITE_MS, () => castingCards(session));
-}
-
-async function renderCastingCardsBoard(session, mentions = []) {
-    const state = session.state;
-    const statusList = state.debaters.map(id => {
-        const locked = state.slots.get(id)?.locked;
-        return (locked ? '✅' : '⏳') + ' ' + playerRef(session, id);
-    }).join('\n');
-    const lockedCount = [...state.slots.values()].filter(item => item.locked).length;
-    await gameBoard(
-        session,
-        '**Sujet du débat :** ' + escapeText(state.prompt) + '\n' + SEP + '\n' +
-        'Les deux candidat·es choisissent et verrouillent leur carte en privé.\nFin du tirage ' + expiry(session.deadline),
-        [row(gameButton(session, 'castPanel', 'Voir / changer ma carte', ButtonStyle.Primary, '', '🃏'))],
-        null, mentions, '🎙️ Débat de golmon · Préparation',
-        [{ name: 'Candidat·es (' + lockedCount + '/2 prêt·es)', value: statusList, inline: false }]
-    );
-}
-
-async function castingCards(session) {
-    const state = session.state;
-    clearTimeout(session.timer);
-    clearTimeout(session.botTimer);
-    const cards = sampleCards(2, new Set(), true);
-    if (cards.length < 2) return finishGame(session, 'Deux cartes différentes sont nécessaires pour le Casting.');
-    state.drawn = new Set(cards.map(card => card.id));
-    state.slots = new Map(state.debaters.map((id, i) => [id, { card: cards[i], remaining: 3, locked: false }]));
-    gameStep(session, 'castCards');
-    session.deadline = Date.now() + PICK_MS;
-    await renderCastingCardsBoard(session, state.debaters);
-    phaseTimer(session, PICK_MS, () => castingDebate(session));
-}
-
-function castingPanel(session, slot) {
-    const theme = cardTheme(slot.card);
-    const view = embed('🃏 Ma carte · Débat de golmon', gameColor('casting'))
-        .setDescription(
-            '**' + escapeText(slot.card.name) + '** · `N° ' + slot.card.numCode + '`\n' +
-            theme.emoji + ' *' + escapeText(slot.card.rarity) + '* · ' + escapeText(cardSetLabel(slot.card)) + '\n' + SEP + '\n' +
-            '🎲 **' + slot.remaining + '/3** changement(s) restant(s)' + (slot.locked ? '\n🔒 **Carte verrouillée**' : '')
-        )
-        .setImage('attachment://carte.png');
-    return {
-        embeds: [view],
-        files: [cardFile(slot.card)],
-        components: [row(
-            gameButton(session, 'castReroll', 'Changer de carte', ButtonStyle.Secondary, '', '🎲').setDisabled(slot.locked || slot.remaining === 0),
-            gameButton(session, 'castLock', 'Verrouiller', ButtonStyle.Success, '', '🔒').setDisabled(slot.locked)
-        )]
-    };
-}
-
-async function castingDebate(session) {
-    const state = session.state;
-    clearTimeout(session.timer);
-    clearTimeout(session.botTimer);
-    for (const slot of state.slots.values()) slot.locked = true;
-    gameStep(session, 'castDebate');
-    session.deadline = Date.now() + 300_000;
-    const cards = state.debaters.map(id => state.slots.get(id).card);
-    const art = await drawVoteCards(cards, { header: 'DÉBAT DE GOLMON • LES CANDIDATS', cardW: 230 })
-        .catch(error => { console.warn('[PLAY] Cartes du Casting :', error); return null; });
-    await gameBoard(
-        session,
-        '**Sujet :** ' + escapeText(state.prompt) + '\n' + SEP + '\n' +
-        state.debaters.map((id, i) => '🎙️ ' + playerRef(session, id) + ' défend **' + escapeText(cards[i].name) + '**').join('\n') +
-        '\n\nVous avez **5 minutes** pour débattre dans ce salon. Fin ' + expiry(session.deadline),
-        [row(gameButton(session, 'castEndDebate', 'Passer au vote', ButtonStyle.Primary, '', '🗳️'))],
-        art ? new AttachmentBuilder(art, { name: 'candidats.png' }) : null,
-        state.debaters
-    );
-    phaseTimer(session, 300_000, () => castingVote(session, false));
-}
-
-async function castingVote(session, second) {
-    const state = session.state;
-    clearTimeout(session.timer);
-    clearTimeout(session.botTimer);
-    const voters = state.duel ? new Set(state.debaters) : await sessionVoters(session, true);
-    if (!state.duel) for (const id of state.debaters) voters.delete(id);
-    if (!voters.size) return finishGame(session, 'Le débat est terminé. Le public n’a désigné personne.');
-    const options = state.debaters.map(value => ({ value, label: session.people.get(value)?.name || 'Participant·e', emoji: '🎙️' }));
-    await openBallot(session, {
-        title: second ? '🎙️ Départage du duel' : '🎙️ Qui vous a convaincu·es ?',
-        description: second
-            ? 'Le duel est à 1–1. Mettez-vous d’accord sur la personne qui a remporté le débat.'
-            : 'Votez pour la personne qui a le mieux défendu sa carte pendant le débat.',
-        voters, options, allowPendingVoter: !state.duel,
-        canFinishEarly: votes => !state.duel || second || new Set(votes.values()).size === 1,
-        choose: async (leaders, votes) => {
-            if (state.duel && votes.size === 2 && leaders.length === 2 && !second) return castingVote(session, true);
-            if (session.board) await editPlayMessage(session, session.board, { components: [] });
-            session.board = null;
-            const poster = leaders.length
-                ? await castingVictoryCanvas(session, leaders, votes).catch(error => {
-                    console.warn('[PLAY] Canvas Casting :', error);
-                    return null;
-                })
-                : null;
-            const attachment = poster ? new AttachmentBuilder(poster, { name: 'casting-victoire.jpg' }) : null;
-            if (leaders.length) await rewardMinigameWinners(session, leaders);
-            if (leaders.length === 1) return finishGame(session, '🏆 Le débat est remporté par ' + playerRef(session, leaders[0]) + ' !', attachment);
-            return finishGame(session, leaders.length ? '🤝 Le débat se termine sur un match nul.' : 'Le débat est terminé. Aucun vote enregistré.', attachment);
+function undercoverPairCards(session) {
+    const byName = new Map();
+    for (const card of playCatalog(session)) {
+        for (const name of [card.name, card.baseName]) {
+            const key = normalize(name);
+            if (key && !byName.has(key)) byName.set(key, card);
         }
+    }
+    return UNDERCOVER_PAIRS.map(pair => pair.split(' × ').map(name => byName.get(normalize(name))))
+        .filter(pair => pair.length === 2 && pair[0] && pair[1] && pair[0].id !== pair[1].id);
+}
+
+function undercoverRoleCount(n) {
+    return Math.max(1, Math.floor((n - 1) / 5) + 1);
+}
+
+async function startUndercover(session) {
+    const state = session.state;
+    session.allowLate = false;
+    const ids = shuffled([...session.players.keys()]);
+    const pairs = undercoverPairCards(session);
+    if (!pairs.length) return finishGame(session, 'Aucune paire validée ne correspond aux cartes disponibles. Vérifie les noms dans le catalogue.');
+    const [civilCard, undercoverCard] = shuffled(pairs)[0];
+    const undercoverCount = undercoverRoleCount(ids.length);
+    state.roles = new Map(ids.map((id, i) => [id, i < undercoverCount ? 'undercover' : 'civil']));
+    state.cards = new Map(ids.map(id => [id, state.roles.get(id) === 'undercover' ? undercoverCard : civilCard]));
+    state.alive = new Set(ids);
+    state.eliminated = [];
+    state.usedWords = [];
+    state.round = 0;
+    state.rotationOrder = [...ids];
+    state.rotationPointer = randomInt(ids.length);
+    state.finalTieRound = 0;
+
+    await session.channel.send(silent({ embeds: [embed('🕵️ Undercover · Début de partie', gameColor('undercover'))
+        .setDescription('**' + ids.length + ' joueur·euses** · **' + undercoverCount + ' Undercover**\n' +
+            'Aucun rôle n’est révélé au départ. Affiche ta carte avec le bouton privé; ne la montre pas aux autres. Les inscriptions sont fermées jusqu’à la fin de la partie.\n\nÀ ton tour, donne un seul mot lié à ta carte. Les mots seront publics et uniques pendant toute la session.')] }));
+    return startUndercoverRound(session);
+}
+
+async function startUndercoverRound(session) {
+    const state = session.state;
+    if (await checkUndercoverEnd(session)) return;
+    state.round++;
+    state.roundWords = new Map();
+    state.wordIndex = 0;
+    const alive = new Set(state.alive);
+    const count = state.rotationOrder.length;
+    let start = state.rotationPointer % count;
+    while (!alive.has(state.rotationOrder[start])) start = (start + 1) % count;
+    state.order = Array.from({ length: count }, (_, offset) => state.rotationOrder[(start + offset) % count])
+        .filter(id => alive.has(id));
+    state.rotationPointer = (start + 1) % count;
+    return undercoverNextWord(session);
+}
+
+async function undercoverNextWord(session) {
+    const state = session.state;
+    if (await checkUndercoverEnd(session)) return;
+    if (state.wordIndex >= state.order.length) return startUndercoverVote(session);
+    const current = state.order[state.wordIndex];
+    const lines = state.order.map(id => (state.roundWords.has(id) ? '✅ ' + escapeText(state.roundWords.get(id)) + ' — ' : (id === current ? '🎙️ ' : '⏳ ') ) + playerRef(session, id)).join('\n');
+    gameStep(session, 'undercoverWords');
+    session.deadline = Date.now() + UNDERCOVER_WORD_MS;
+    await gameBoard(session, '**Manche ' + state.round + '** · ' + playerRef(session, current) + ' donne un mot.\nUn seul mot lié à ta carte; pas de doublon ni de mot très proche.\n\n' + lines + '\n\nTu as ' + expiry(session.deadline) + '.',
+        [row(gameButton(session, 'undercoverWord', 'Donner mon mot', ButtonStyle.Primary, '', '💬'),
+            gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))],
+        null, [current], '🕵️ Undercover · Manche ' + state.round);
+    phaseTimer(session, UNDERCOVER_WORD_MS, () => undercoverWordExtension(session));
+}
+
+async function undercoverWordExtension(session) {
+    const state = session.state;
+    const current = state.order[state.wordIndex];
+    if (!current || !state.alive.has(current)) return undercoverNextWord(session);
+    const mention = session.bots.has(current) ? '' : playerRef(session, current);
+    const lines = state.order.map(id => (state.roundWords.has(id) ? '✅ ' + escapeText(state.roundWords.get(id)) + ' — ' : '⏳ ') + playerRef(session, id)).join('\n');
+    await gameBoard(session, (mention ? mention + ' ' : '') + '⏰ Tu as **30 secondes supplémentaires**. Sans réponse, tu seras éliminé·e et ton rôle sera révélé, mais pas ta carte.\n\n' + lines,
+        [row(gameButton(session, 'undercoverWord', 'Donner mon mot', ButtonStyle.Danger, '', '⏰'),
+            gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))],
+        null, [current], '🕵️ Undercover · Prolongation');
+    phaseTimer(session, UNDERCOVER_EXTENSION_MS, async () => {
+        await eliminateUndercover(session, current, 'délai dépassé', true);
+        state.wordIndex++;
+        await undercoverNextWord(session);
     });
 }
 
-async function castingAction(interaction, session, op) {
+async function undercoverWordSubmit(interaction, session, final = false) {
     const state = session.state;
     const user = interaction.user.id;
-    const slot = state.slots?.get(user);
-    if (op === 'castSetup' && user === session.host && state.step === 'castingSetup' &&
-        /^(group|duel)\|(bank|custom)$/.test(interaction.values?.[0])) {
-        touchInteraction(session, interaction);
-        await interaction.deferUpdate();
-        return castingSetup(session, interaction.values[0]);
+    const current = final ? state.finalTurnOrder[state.finalWordIndex] : state.order[state.wordIndex];
+    if (user !== current) return privateResponse(interaction, 'Ce n’est pas ton tour de donner un mot.');
+    const word = interaction.fields.getTextInputValue('word').trim();
+    const key = normalize(word).replace(/[^\p{L}\p{N}]/gu, '');
+    if (!word || /\s/u.test(word) || !key) return privateResponse(interaction, 'Entre un seul mot, sans espace.');
+    const conflict = state.usedWords.find(entry => entry.key === key || distance(entry.key, key) <= 1);
+    if (conflict) return privateResponse(interaction, 'Ce mot est trop proche de « ' + escapeText(conflict.word) + ' ». Propose-en un autre.');
+    state.usedWords.push({ word, key });
+    await interaction.deferUpdate().catch(() => {});
+    await session.channel.send({ content: '💬 **' + escapeText(session.people.get(user)?.name || 'Participant·e') + '** : **' + escapeText(word) + '**', allowedMentions: { parse: [] } });
+    if (final) {
+        state.finalWordIndex++;
+        return undercoverFinalWordNext(session);
     }
-    if (op === 'castVolunteer' && state.step === 'castVolunteer' && session.players.has(user)) {
-        state.volunteers.add(user);
-        await privateResponse(interaction, '🎙️ Ton inscription au tirage est enregistrée.');
-        touchInteraction(session, interaction);
-        await renderCastingVolunteers(session);
+    state.roundWords.set(user, word);
+    state.wordIndex++;
+    return undercoverNextWord(session);
+}
+
+async function startUndercoverVote(session) {
+    const state = session.state;
+    if (await checkUndercoverEnd(session)) return;
+    gameStep(session, 'undercoverVote');
+    state.votes = new Map();
+    state.voters = new Set(state.alive);
+    const suspects = new UserSelectMenuBuilder().setCustomId(controlId(session, 'gameaction', session.lobbyId, state.revision, 'undercoverSuspect'))
+        .setPlaceholder('Voter contre une personne suspectée').setMinValues(1).setMaxValues(1);
+    await gameBoard(session, '🕯️ **Temps de discussion**\nVote en privé pour continuer ou soupçonner une personne. Le scrutin ferme dès que tout le monde a voté ou après **3 minutes**. Si moins de la moitié des suffrages vise la même personne, personne n’est éliminé.',
+        [row(gameButton(session, 'undercoverContinue', 'Continuer', ButtonStyle.Secondary, '', '⏭️')),
+            row(suspects), row(gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))],
+        null, [], '🕵️ Undercover · Vote', [{ name: 'Avancée des votes', value: '0/' + state.voters.size, inline: false }]);
+    phaseTimer(session, UNDERCOVER_VOTE_MS, () => finishUndercoverVote(session));
+}
+
+async function submitUndercoverVote(interaction, session, target) {
+    const state = session.state;
+    const user = interaction.user.id;
+    if (state.step !== 'undercoverVote' || !state.voters.has(user)) return privateResponse(interaction, 'Ce vote ne t’est pas ouvert.');
+    if (target && (!state.alive.has(target) || target === user)) return privateResponse(interaction, 'Choisis une autre personne encore en jeu.');
+    state.votes.set(user, target || null);
+    await privateResponse(interaction, '✅ Vote enregistré. Tu peux modifier ton choix avant la clôture.');
+    const done = state.votes.size;
+    await editPlayMessage(session, session.board, { embeds: [embed('🕵️ Undercover · Vote', gameColor('undercover'))
+        .setDescription('Le vote ferme à la fin des votes ou après 3 minutes. Les choix restent anonymes.')
+        .addFields({ name: 'Avancée des votes', value: progressBar(done, state.voters.size, 14) + ' **' + done + '/' + state.voters.size + '**', inline: false })] });
+    if (done >= state.voters.size) {
+        clearTimeout(session.timer); clearTimeout(session.botTimer); session.timerRevision++;
+        return finishUndercoverVote(session);
+    }
+}
+
+async function finishUndercoverVote(session) {
+    const state = session.state;
+    const tally = new Map();
+    for (const target of state.votes.values()) if (target) tally.set(target, (tally.get(target) || 0) + 1);
+    const max = Math.max(0, ...tally.values());
+    const leaders = [...tally].filter(([, count]) => count === max && max > 0).map(([id]) => id);
+    const chosen = leaders.length === 1 && max >= Math.ceil(state.votes.size / 2) ? leaders[0] : null;
+    if (chosen) await eliminateUndercover(session, chosen, 'vote des joueurs', true);
+    if (await checkUndercoverEnd(session)) return;
+    gameStep(session, 'undercoverResult');
+    await gameBoard(session, (chosen
+        ? 'La prochaine manche commence dans **10 secondes**.'
+        : '**Personne n’est éliminé·e.** Aucun suspect n’a reçu la moitié des suffrages exprimés.\nLa prochaine manche commence dans **10 secondes**.'),
+        [], null, [], '🕵️ Undercover · Résultat');
+    phaseTimer(session, 10_000, () => startUndercoverRound(session));
+}
+
+async function eliminateUndercover(session, id, reason, revealRole) {
+    const state = session.state;
+    if (!state.alive.has(id)) return;
+    state.alive.delete(id);
+    state.eliminated.push(id);
+    const role = state.roles.get(id) === 'undercover' ? 'Undercover' : 'civil';
+    await gameBoard(session, playerRef(session, id) + ' est éliminé·e (' + reason + '). Rôle révélé : **' + role + '**. Sa carte reste secrète.',
+        [], null, [], '🕵️ Undercover · Élimination');
+}
+
+async function checkUndercoverEnd(session) {
+    const state = session.state;
+    if (!state?.roles) return false;
+    const alive = [...state.alive];
+    const under = alive.filter(id => state.roles.get(id) === 'undercover');
+    const civils = alive.filter(id => state.roles.get(id) === 'civil');
+    if (!under.length) {
+        await finishGame(session, '**Les civils gagnent !** Tous les Undercover ont été éliminés.');
+        return true;
+    }
+    if (!civils.length) {
+        await finishGame(session, '**Les Undercover gagnent !** Tous les civils ont été éliminés.');
+        return true;
+    }
+    if (alive.length === 2 && under.length === 1 && civils.length === 1) {
+        await startUndercoverFinal(session);
+        return true;
+    }
+    return false;
+}
+
+async function startUndercoverFinal(session) {
+    const state = session.state;
+    gameStep(session, 'undercoverFinal');
+    state.finalVotes = new Map();
+    state.finalVoters = new Set(state.eliminated);
+    state.finalCandidates = [...state.alive];
+    if (!state.finalVoters.size) {
+        const out = state.finalCandidates[randomInt(state.finalCandidates.length)];
+        await eliminateUndercover(session, out, 'départage sans votant·e éliminé·e', true);
+        return finishGame(session, state.roles.get(out) === 'undercover' ? '**Les civils gagnent !**' : '**Les Undercover gagnent !**');
+    }
+    const select = new UserSelectMenuBuilder().setCustomId(controlId(session, 'gameaction', session.lobbyId, state.revision, 'undercoverFinalVote'))
+        .setPlaceholder('Choisir la personne à éliminer').setMinValues(1).setMaxValues(1);
+    const voters = [...state.finalVoters].filter(id => !session.bots.has(id));
+    await gameBoard(session, voters.map(id => playerRef(session, id)).join(' ') + '\nLes personnes éliminées choisissent qui doit sortir. Vote de **1 minute**, clôture dès que tout le monde a voté.' +
+        (state.finalTieRound ? '\nÉgalité précédente : les deux ont donné un nouveau mot.' : ''),
+        [row(select), row(gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))], null, voters, '⚖️ Undercover · Vote final',
+        [{ name: 'Avancée des votes', value: '0/' + state.finalVoters.size, inline: false }]);
+    phaseTimer(session, UNDERCOVER_FINAL_VOTE_MS, () => finishUndercoverFinalVote(session));
+}
+
+async function finishUndercoverFinalVote(session) {
+    const state = session.state;
+    const counts = new Map(state.finalCandidates.map(id => [id, 0]));
+    for (const id of state.finalVotes.values()) counts.set(id, (counts.get(id) || 0) + 1);
+    const max = Math.max(0, ...counts.values());
+    const winners = [...counts].filter(([, n]) => n === max).map(([id]) => id);
+    if (winners.length !== 1) {
+        state.finalTieRound = (state.finalTieRound || 0) + 1;
+        state.finalWords = new Map();
+        state.finalWordIndex = 0;
+        state.finalTurnOrder = shuffled([...state.finalCandidates]);
+        return undercoverFinalWordNext(session);
+    }
+    const out = winners[0];
+    await eliminateUndercover(session, out, 'vote final des personnes éliminées', true);
+    return finishGame(session, state.roles.get(out) === 'undercover' ? '**Les civils gagnent !**' : '**Les Undercover gagnent !**');
+}
+
+async function undercoverFinalWordNext(session) {
+    const state = session.state;
+    if (state.finalWordIndex >= state.finalTurnOrder.length) return startUndercoverFinal(session);
+    const current = state.finalTurnOrder[state.finalWordIndex];
+    gameStep(session, 'undercoverFinalWord');
+    session.deadline = Date.now() + UNDERCOVER_WORD_MS;
+    await gameBoard(session, playerRef(session, current) + ', donne un nouveau mot pour ta carte avant ' + expiry(session.deadline) + '.',
+        [row(gameButton(session, 'undercoverWord', 'Donner mon mot', ButtonStyle.Primary, '', '💬'),
+            gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))],
+        null, [current], '🕵️ Undercover · Dernier mot');
+    phaseTimer(session, UNDERCOVER_WORD_MS, () => {
+        const mention = session.bots.has(current) ? '' : playerRef(session, current) + ' ';
+        void session.channel.send({ content: mention + '⏰ Il te reste 30 secondes; ensuite tu seras éliminé·e et ton rôle révélé. Ta carte restera secrète.', allowedMentions: { parse: [], users: session.bots.has(current) ? [] : [current] } });
+        phaseTimer(session, UNDERCOVER_EXTENSION_MS, async () => {
+            await eliminateUndercover(session, current, 'absence au dernier mot', true);
+            return finishGame(session, state.roles.get(current) === 'undercover' ? '**Les civils gagnent !**' : '**Les Undercover gagnent !**');
+        });
+    });
+}
+
+async function undercoverAction(interaction, session, op) {
+    const state = session.state;
+    const user = interaction.user.id;
+    if (op === 'undercoverCard') {
+        const card = state.cards.get(user);
+        if (!card) return privateResponse(interaction, 'Aucune carte ne t’a été attribuée dans cette partie.');
+        const page = embed('🃏 Ta carte · Undercover', gameColor('undercover'))
+            .setDescription('**' + escapeText(card.name) + '**\n' + cardNumberLabel(card) + ' · ' + escapeText(cardSetLabel(card)) +
+                '\n\nAucun rôle n’est indiqué. Garde cette carte secrète.')
+            .setImage('attachment://carte.png');
+        return interaction.reply({ embeds: [page], files: [cardFile(card)], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+    }
+    if (op === 'undercoverWord') {
+        const final = state.step === 'undercoverFinalWord';
+        if (!final && state.step !== 'undercoverWords') return privateResponse(interaction, 'Le tour est terminé.');
+        const current = final ? state.finalTurnOrder[state.finalWordIndex] : state.order[state.wordIndex];
+        if (current !== user) return privateResponse(interaction, 'Ce n’est pas ton tour.');
+        return interaction.showModal(gameModal(session, final ? 'undercoverSubmitFinalWord' : 'undercoverSubmitWord',
+            'Ton mot', [{ id: 'word', label: 'Un seul mot en rapport avec ta carte', max: 40 }]));
+    }
+    if (op === 'undercoverSubmitWord') return undercoverWordSubmit(interaction, session, false);
+    if (op === 'undercoverSubmitFinalWord') return undercoverWordSubmit(interaction, session, true);
+    if (op === 'undercoverContinue') return submitUndercoverVote(interaction, session, null);
+    if (op === 'undercoverSuspect') return submitUndercoverVote(interaction, session, interaction.values?.[0]);
+    if (op === 'undercoverFinalVote') {
+        if (state.step !== 'undercoverFinal' || !state.finalVoters.has(user)) return privateResponse(interaction, 'Ce vote est réservé aux personnes éliminées.');
+        const target = interaction.values?.[0];
+        if (!state.finalCandidates.includes(target)) return privateResponse(interaction, 'Choisis une personne encore en jeu.');
+        state.finalVotes.set(user, target);
+        await privateResponse(interaction, '✅ Ton vote final est enregistré.');
+        const done = state.finalVotes.size;
+        await editPlayMessage(session, session.board, { embeds: [embed('⚖️ Undercover · Vote final', gameColor('undercover'))
+            .setDescription(progressBar(done, state.finalVoters.size, 14) + ' **' + done + '/' + state.finalVoters.size + '**')] });
+        if (done >= state.finalVoters.size) {
+            clearTimeout(session.timer); clearTimeout(session.botTimer); session.timerRevision++;
+            return finishUndercoverFinalVote(session);
+        }
         return;
     }
-    if (op === 'castDraw' && state.step === 'castVolunteer') {
-        if (user !== session.host) return privateResponse(interaction, 'Seul·e l’hôte peut lancer le tirage.');
-        if (state.volunteers.size < 2) return privateResponse(interaction, 'Il faut au moins deux volontaires.');
-        touchInteraction(session, interaction);
-        await interaction.deferUpdate();
-        return selectDebaters(session);
-    }
-    if (op === 'castEndDebate' && state.step === 'castDebate') {
-        if (user !== session.host) return privateResponse(interaction, 'Seul·e l’hôte peut clore le débat en avance.');
-        touchInteraction(session, interaction);
-        await interaction.deferUpdate();
-        return castingVote(session, false);
-    }
-    if (op === 'castWrite' && state.step === 'castPrompt' && user === state.writer) {
-        touchInteraction(session, interaction);
-        return interaction.showModal(gameModal(session, 'castPrompt', 'Sujet du débat', [{ id: 'text', label: 'Ta question', max: 180 }]));
-    }
-    if (op === 'castPrompt' && state.step === 'castPrompt' && user === state.writer) {
-        const prompt = interaction.fields.getTextInputValue('text').trim();
-        if (!prompt) return privateResponse(interaction, 'Écris une question avant de valider.');
-        state.prompt = prompt;
-        touchInteraction(session, interaction);
-        await privateResponse(interaction, '✍️ Le sujet est enregistré.');
-        return castingCards(session);
-    }
-    if (state.step !== 'castCards' || !slot) return privateResponse(interaction, 'Cette action ne t’est pas ouverte.');
-    if (op === 'castPanel') {
-        touchInteraction(session, interaction);
-        return interaction.reply({ ...castingPanel(session, slot), flags: MessageFlags.Ephemeral });
-    }
-    if (slot.locked) return privateResponse(interaction, 'Ta carte est déjà verrouillée.');
-    if (op === 'castReroll' && slot.remaining > 0) {
-        const card = sampleCards(1, state.drawn, true)[0];
-        if (!card) return privateResponse(interaction, 'Il ne reste plus de carte à tirer.');
-        slot.remaining--;
-        slot.card = card;
-        state.drawn.add(card.id);
-        touchInteraction(session, interaction);
-        return interaction.update({ ...castingPanel(session, slot), attachments: [] });
-    }
-    if (op === 'castLock') {
-        slot.locked = true;
-        touchInteraction(session, interaction);
-        await interaction.update({ ...castingPanel(session, slot), attachments: [] });
-        if ([...state.slots.values()].every(item => item.locked)) return castingDebate(session);
-        await renderCastingCardsBoard(session);
-        return;
-    }
-    return privateResponse(interaction, 'Cette action ne t’est pas ouverte.');
+    return privateResponse(interaction, 'Cette action n’est pas ouverte.');
 }
 
 async function startRanking(session) {
-    gameStep(session, 'rankSetup');
-    session.deadline = Date.now() + JOIN_MS;
-    await gameBoard(
-        session,
-        playerRef(session, session.host) + ' choisit l’origine de la consigne.\nPar défaut ' + expiry(session.deadline) + '.',
-        [row(
-            gameButton(session, 'rankBank', 'Consigne préparée', ButtonStyle.Primary, '', '📋'),
-            gameButton(session, 'rankCustom', 'Consigne d’un membre', ButtonStyle.Secondary, '', '✍️')
-        )],
-        null, [session.host]
-    );
-    phaseTimer(session, JOIN_MS, () => rankingSetup(session, false));
-}
-
-async function rankingSetup(session, custom) {
     const state = session.state;
-    clearTimeout(session.timer);
-    clearTimeout(session.botTimer);
-    if (!custom) {
-        const selectedPrompt = shuffled(RANKING_PROMPTS)[0];
-        state.prompt = selectedPrompt.text;
-        state.rankingCategory = selectedPrompt.category;
-        return startSocialChoices(session, 'classement', 'common');
-    }
-    state.rankingCategory = null;
-    state.prompt = '';
-    state.writer = shuffled(session.players.keys())[0];
-    gameStep(session, 'rankWrite');
-    session.deadline = Date.now() + WRITE_MS;
-    await gameBoard(
-        session,
-        playerRef(session, state.writer) + ', rédige la consigne du classement avant ' + expiry(session.deadline) + '.',
-        [row(gameButton(session, 'rankWrite', 'Écrire la consigne', ButtonStyle.Primary, '', '✍️'))],
-        null, [state.writer]
-    );
-    phaseTimer(session, WRITE_MS, () => {
-        const selectedPrompt = shuffled(RANKING_PROMPTS)[0];
-        state.prompt = selectedPrompt.text;
-        state.rankingCategory = selectedPrompt.category;
-        startSocialChoices(session, 'classement', 'common');
-    });
-}
-
-async function chooseRankingCategory(session) {
-    gameStep(session, 'rankCategory');
-    session.deadline = Date.now() + WRITE_MS;
-    await gameBoard(
-        session,
-        '**Consigne proposée :** ' + escapeText(session.state.prompt) + '\n\n' +
-            'Choisis le type de cartes qui correspond à ta consigne. Le tirage sera commun à tout le monde.',
-        [row(
-            gameButton(session, 'rankCharacters', 'Personnages', ButtonStyle.Primary, '', '🧑'),
-            gameButton(session, 'rankItems', 'Items', ButtonStyle.Secondary, '', '🎒')
-        )],
-        null, [session.host], gameTitle(session)
-    );
-    phaseTimer(session, WRITE_MS, () => {
-        session.state.rankingCategory = 'Personnages';
-        startSocialChoices(session, 'classement', 'common');
-    });
+    const selectedPrompt = shuffled(RANKING_PROMPTS)[0];
+    state.prompt = selectedPrompt.text;
+    state.rankingCategory = selectedPrompt.category;
+    return startSocialChoices(session, 'classement', 'common');
 }
 
 function isSlotReady(state, slot) {
@@ -4290,7 +4362,7 @@ async function startSocialChoices(session, kind, mode = 'common') {
     const ms = kind === 'fmk' ? 270_000 : 150_000;
     state.choiceDeadline = Date.now() + ms;
     const art = state.common
-        ? await drawVoteCards(common, { header: kind === 'fmk' ? 'FUCK • MARRY • KILL' : 'TIRAGE COMMUN · ' + (state.rankingCategory || 'PERSONNAGES').toUpperCase(), cardW: kind === 'fmk' ? 212 : 190, accent: kind === 'fmk' ? '#e91e63' : '#1abc9c' })
+        ? await drawVoteCards(common, { header: kind === 'fmk' ? 'FUCK • MARRY • KILL' : 'TIRAGE · ' + (state.rankingCategory || 'PERSONNAGES').toUpperCase(), subtitle: kind === 'classement' ? state.prompt : '', compactHeader: kind === 'classement', cardW: kind === 'fmk' ? 212 : 190, accent: kind === 'fmk' ? '#e91e63' : '#1abc9c' })
             .catch(error => { console.warn('[PLAY] Cartes du tirage :', error); return null; })
         : null;
     await renderSocialBoard(session, art ? new AttachmentBuilder(art, { name: kind === 'classement' ? 'tirage-commun.png' : 'tirage.png' }) : null);
@@ -4361,29 +4433,6 @@ function socialAllReady(state) {
 async function socialAction(interaction, session, op) {
     const state = session.state;
     const user = interaction.user.id;
-    if ((op === 'rankBank' || op === 'rankCustom') && state.step === 'rankSetup' && user === session.host) {
-        touchInteraction(session, interaction);
-        await interaction.deferUpdate();
-        return rankingSetup(session, op === 'rankCustom');
-    }
-    if (op === 'rankWrite' && state.step === 'rankWrite' && user === state.writer) {
-        touchInteraction(session, interaction);
-        return interaction.showModal(gameModal(session, 'rankPrompt', 'Consigne du classement', [{ id: 'text', label: 'Ta consigne', max: 180 }]));
-    }
-    if (op === 'rankPrompt' && state.step === 'rankWrite' && user === state.writer) {
-        const prompt = interaction.fields.getTextInputValue('text').trim();
-        if (!prompt) return privateResponse(interaction, 'Écris une consigne avant de valider.');
-        state.prompt = prompt;
-        touchInteraction(session, interaction);
-        await privateResponse(interaction, '✍️ La consigne est enregistrée.');
-        return chooseRankingCategory(session);
-    }
-    if (['rankCharacters', 'rankItems'].includes(op) && state.step === 'rankCategory' && user === session.host) {
-        touchInteraction(session, interaction);
-        await interaction.deferUpdate();
-        state.rankingCategory = op === 'rankCharacters' ? 'Personnages' : 'Items';
-        return startSocialChoices(session, 'classement', 'common');
-    }
     if (['presentDone', 'presentPass'].includes(op) && state.step === 'presenting' && state.kind === 'fmk') {
         if (user !== state.presenter) {
             return privateResponse(interaction, '🎙️ Seul·e le/la présentateur·rice (' + playerRef(session, state.presenter) + ') peut passer à la suite.');
@@ -4689,7 +4738,7 @@ async function fmkPresenterCanvas(session, presenter, slot, index, total) {
             ctx.fillText(cleanCanvasText(card.name), cx, 514, colW - 36);
             ctx.fillStyle = theme.hex;
             ctx.font = 'bold 14px "LemonMilk", "Sans"';
-            ctx.fillText(cleanCanvasText('N° ' + card.numCode + ' • ' + card.rarity), cx, 542, colW - 36);
+            ctx.fillText(cleanCanvasText(cardNumberLabel(card) + ' • ' + card.rarity), cx, 542, colW - 36);
         }
 
         drawGlassCard(ctx, colX + 20, 566, colW - 40, 244, { radius: 14, fill: 'rgba(255, 255, 255, 0.05)', border: 'rgba(255, 255, 255, 0.14)', lineWidth: 1.2 });
@@ -4765,7 +4814,9 @@ async function presentNext(session) {
     } else {
         const name = session.people.get(presenter)?.name || 'CLASSEMENT';
         const art = await drawVoteCards(slot.order.map(id => slot.cards.find(card => card.id === id)), {
-            header: 'CLASSEMENT DE ' + name.toUpperCase(),
+            header: 'TIRAGE · ' + (state.rankingCategory || 'PERSONNAGES').toUpperCase(),
+            subtitle: state.prompt,
+            compactHeader: true,
             cardW: 196,
             numbered: true,
             accent: '#1abc9c'
@@ -4806,12 +4857,10 @@ async function presentNext(session) {
     phaseTimer(session, ms, () => presentNext(session));
 }
 
-function rankVoteButtons(session, presenter, votesMap) {
-    let agree = 0, disagree = 0;
-    if (votesMap) for (const pts of votesMap.values()) { if (pts > 0) agree++; else if (pts < 0) disagree++; }
+function rankVoteButtons(session, presenter) {
     return withLateJoin(session, [row(
-        button(controlId(session, 'rankvote', session.lobbyId, presenter, 'agree'), 'D’accord (+50)' + (agree ? ' · ' + agree : ''), ButtonStyle.Success, '👍'),
-        button(controlId(session, 'rankvote', session.lobbyId, presenter, 'disagree'), 'Pas d’accord (-50)' + (disagree ? ' · ' + disagree : ''), ButtonStyle.Danger, '👎')
+        button(controlId(session, 'rankvote', session.lobbyId, presenter, 'agree'), 'D’accord', ButtonStyle.Success, '👍'),
+        button(controlId(session, 'rankvote', session.lobbyId, presenter, 'disagree'), 'Pas d’accord', ButtonStyle.Danger, '👎')
     )]);
 }
 
@@ -4836,7 +4885,15 @@ async function rankVoteInteraction(interaction, session, [rawLobby, presenterId,
     touchInteraction(session, interaction);
     const presenterName = escapeText(session.people.get(presenterId)?.name || 'Participant·e');
     await privateResponse(interaction, (pts > 0 ? '👍 **D’accord (+50 pts)**' : '👎 **Pas d’accord (-50 pts)**') + ' enregistré pour **' + presenterName + '** !');
-    await editPlayMessage(session, interaction.message, { components: rankVoteButtons(session, presenterId, votesMap) }).catch(() => {});
+    const eligible = Math.max(0, session.players.size + session.pending.size - 1);
+    const original = interaction.message.embeds?.[0];
+    if (original) {
+        const description = String(original.description || '').split('\n\n🗳️ Votes enregistrés')[0];
+        await editPlayMessage(session, interaction.message, {
+            embeds: [new EmbedBuilder(original.toJSON()).setDescription(description + '\n\n🗳️ Votes enregistrés : ' + votesMap.size + '/' + eligible)],
+            components: rankVoteButtons(session, presenterId)
+        }).catch(() => {});
+    } else await editPlayMessage(session, interaction.message, { components: rankVoteButtons(session, presenterId) }).catch(() => {});
 }
 
 async function presentRankingNext(session) {
@@ -4859,7 +4916,9 @@ async function presentRankingNext(session) {
     const ordered = slot.order.map(id => slot.cards.find(card => card.id === id)).filter(Boolean);
     const playerName = session.people.get(presenter)?.name || 'Participant·e';
     const art = await drawVoteCards(ordered, {
-        header: 'CLASSEMENT DE ' + playerName.toUpperCase(),
+        header: 'TIRAGE · ' + (state.rankingCategory || 'PERSONNAGES').toUpperCase(),
+        subtitle: state.prompt,
+        compactHeader: true,
         cardW: 220,
         numbered: true,
         accent: '#1abc9c'
@@ -4869,12 +4928,12 @@ async function presentRankingNext(session) {
         .setDescription('🎙️ **' + escapeText(playerName) + '**\n\n' +
             socialLines(state, slot) + '\n\n' + SEP + '\n' +
             'Es-tu d’accord avec ce classement ? Prochaine présentation ' + expiry(session.deadline) + '.')
-        .setFooter({ text: 'Classement de ' + cleanCanvasText(playerName) + ' • 20 secondes' });
+        .setFooter({ text: 'Classement de ' + cleanCanvasText(playerName) + ' • 15 secondes' });
     if (art) page.setImage('attachment://presentation.png');
     const sent = await session.channel.send(silent({
         embeds: [page],
         files: art ? [new AttachmentBuilder(art, { name: 'presentation.png' })] : [],
-        components: rankVoteButtons(session, presenter, votesMap)
+        components: rankVoteButtons(session, presenter)
     }));
     if (sent) state.presentationMsgs.push({ presenter, message: sent });
     phaseTimer(session, RANKING_PRESENT_MS, () => presentRankingNext(session));
@@ -4948,7 +5007,7 @@ async function classementRecapPage1Canvas(session, recap) {
         ctx.fillText(cleanCanvasText(item.card.name), cx, 396, colW - 28);
         ctx.fillStyle = theme.hex;
         ctx.font = 'bold 13px "LemonMilk", "Sans"';
-        ctx.fillText(cleanCanvasText('N° ' + item.card.numCode + ' • ' + item.card.rarity), cx, 422, colW - 28);
+        ctx.fillText(cleanCanvasText(cardNumberLabel(item.card) + ' • ' + item.card.rarity), cx, 422, colW - 28);
 
         for (let j = 0; j < 4; j++) {
             const y = 468 + j * 86;
@@ -5027,7 +5086,7 @@ async function classementRecapRankingsCanvas(session, recap, listPage, totalPage
 
         ctx.fillStyle = isTop ? '#FFD700' : '#2dd4bf';
         ctx.font = 'bold 17px "LemonMilk", "Sans"';
-        ctx.fillText((isTop ? '🏆 ' : '') + (score > 0 ? '+' : '') + score + ' pts', 156, y + 72, 235);
+        ctx.fillText(score + 'pts', 156, y + 72, 235);
 
         ctx.fillStyle = '#94a3b8';
         ctx.font = '15px Sans';
@@ -5049,7 +5108,7 @@ async function classementRecapRankingsCanvas(session, recap, listPage, totalPage
             ctx.fillText(cleanCanvasText(card.name), sx + 106, y + 64, 130);
             ctx.fillStyle = cardTheme(card).hex;
             ctx.font = '13px Sans';
-            ctx.fillText(cleanCanvasText('N° ' + card.numCode), sx + 106, y + 92, 130);
+            ctx.fillText(cleanCanvasText(cardNumberLabel(card)), sx + 106, y + 92, 130);
         }
     }
     return encodeJpeg(canvas, 0.92);
@@ -5070,7 +5129,7 @@ async function classementRecapPayload(session, lobbyId, pageIndex) {
         const img = await classementRecapPage1Canvas(session, recap).catch(error => { console.warn('[PLAY] Canvas stats classement :', error); return null; });
         const medals = ['🥇', '🥈', '🥉'];
         const podLines = recap.standings.slice(0, 6).map(item =>
-            (medals[item.rank - 1] || '**#' + item.rank + '**') + ' ' + playerRef(session, item.user) + ' — `' + (item.score > 0 ? '+' : '') + item.score + ' pts`'
+            (medals[item.rank - 1] || '**#' + item.rank + '**') + ' ' + playerRef(session, item.user) + ' — `' + item.score + ' pts`'
         ).join('\n');
         const page = embed('📋 Classement impossible · Récapitulatif global', gameColor('classement'))
             .setAuthor({ name: 'RegaDex Arcade • Statistiques & Podium' })
@@ -5096,7 +5155,7 @@ async function classementRecapPayload(session, lobbyId, pageIndex) {
         const slot = recap.slots.get(uid);
         const st = recap.standings.find(e => e.user === uid);
         const sc = st?.score ?? 0;
-        return '**#' + (listPage * 4 + idx + 1) + ' · ' + escapeText(session.people.get(uid)?.name || 'Participant·e') + '** (`' + (sc > 0 ? '+' : '') + sc + ' pts`)\n' +
+        return '**#' + (listPage * 4 + idx + 1) + ' · ' + escapeText(session.people.get(uid)?.name || 'Participant·e') + '** (`' + sc + ' pts`)\n' +
             socialLines({ kind: 'classement' }, slot);
     }).join('\n\n');
     const page = embed('📋 Classement impossible · Classements (' + (safePage + 1) + '/' + totalPages + ')', gameColor('classement'))
@@ -5201,7 +5260,7 @@ async function gameInteraction(interaction, session, [lobby, revision, op, argum
         (!isDevineSecretView && (state.revision !== Number(revision) || (session.deadline > 0 && Date.now() >= session.deadline))))
         return privateResponse(interaction, 'Cette action a expiré.');
     if (session.game === 'devine') return devineAction(interaction, session, op, argument);
-    if (session.game === 'casting') return castingAction(interaction, session, op);
+    if (session.game === 'undercover') return undercoverAction(interaction, session, op);
     if (session.game === 'classement' || session.game === 'fmk') return socialAction(interaction, session, op);
     return privateResponse(interaction, 'Cette action n’est pas disponible.');
 }
@@ -5211,9 +5270,17 @@ function playerRef(session, id) {
     return bot ? '**' + escapeText(bot.name) + '**' : '<@' + id + '>';
 }
 
+function playCatalog(session, allowFullArt = false) {
+    return getPlayCatalog(Boolean(session?.test), allowFullArt).map(card => ({ ...card, setLabel: cardSetLabel(card) }));
+}
+
 function playCardsFor(session, id) {
+    if (session.game === 'vitrine' && session.bmcDecks?.has(id)) {
+        const hand = session.bmcDecks.get(id);
+        return [...hand.Personnages, ...hand.Items];
+    }
     if (!session.test) return getPlayCards(id);
-    return getPlayCatalog().map(card => ({ ...card, setLabel: cardSetLabel(card) }));
+    return playCatalog(session);
 }
 
 function settingsPayload(session, invites = false) {
@@ -5370,32 +5437,37 @@ async function runTestBot(session, id) {
                 if (card) return devineAction(mockInteraction(session, id, [], { text: card.name }), session, 'guessSubmit');
             }
             break;
-        case 'castVolunteer': return castingAction(interaction, session, 'castVolunteer');
-        case 'castPrompt':
-            if (state.writer === id) return castingAction(mockInteraction(session, id, [], { text: shuffled(CASTING_QUESTIONS)[0] }), session, 'castPrompt');
-            break;
-        case 'castCards':
-            if (state.slots.has(id) && !state.slots.get(id).locked) {
-                const rerolls = randomInt(4);
-                for (let i = 0; i < rerolls; i++) await castingAction(interaction, session, 'castReroll');
-                return castingAction(interaction, session, 'castLock');
-            }
-            break;
-        case 'castDebate':
-            if (state.slots.has(id)) await session.channel.send({
-                content: '🤖 **' + escapeText(session.bots.get(id).name) + '** défend **' +
-                    escapeText(state.slots.get(id).card.name) + '** : ' + botReason(),
-                allowedMentions: { parse: [] }
+        case 'undercoverWords':
+        case 'undercoverFinalWord': {
+            const final = state.step === 'undercoverFinalWord';
+            const current = final ? state.finalTurnOrder[state.finalWordIndex] : state.order[state.wordIndex];
+            if (current !== id) break;
+            const words = [
+                'orage', 'miroir', 'fusée', 'velours', 'citron', 'boussole', 'fantôme',
+                'puzzle', 'cascade', 'grenouille', 'satellite', 'parapluie', 'cactus',
+                'comète', 'biscuit', 'labyrinthe', 'violon', 'volcan', 'chaussette',
+                'horloge', 'papillon', 'mystère', 'accordéon', 'montagne', 'éclipse',
+                'caméra', 'sirène', 'astronaute', 'tornade', 'piano', 'dragon', 'cristal'
+            ];
+            const word = shuffled(words).find(candidate => {
+                const key = normalize(candidate).replace(/[^\p{L}\p{N}]/gu, '');
+                return !state.usedWords.some(entry => entry.key === key || distance(entry.key, key) <= 1);
             });
+            if (!word) break;
+            return undercoverWordSubmit(mockInteraction(session, id, [], { word }), session, final);
+        }
+        case 'undercoverVote': {
+            if (!state.voters.has(id)) break;
+            const suspects = [...state.alive].filter(target => target !== id);
+            const target = randomInt(3) === 0 || !suspects.length ? null : shuffled(suspects)[0];
+            return submitUndercoverVote(mockInteraction(session, id), session, target);
+        }
+        case 'undercoverFinal': {
+            if (!state.finalVoters.has(id)) break;
+            const target = shuffled(state.finalCandidates)[0];
+            if (target) return undercoverAction(mockInteraction(session, id, [target]), session, 'undercoverFinalVote');
             break;
-        case 'rankWrite':
-            if (state.writer === id) {
-                const selectedPrompt = shuffled(RANKING_PROMPTS)[0];
-                state.prompt = selectedPrompt.text;
-                state.rankingCategory = selectedPrompt.category;
-                return startSocialChoices(session, 'classement', 'common');
-            }
-            break;
+        }
         case 'socialChoices': {
             const slot = state.slots.get(id);
             if (!slot || slot.locked) break;
