@@ -530,6 +530,7 @@ const hotBuffers = new Map();     // buffers des pièces jointes les plus envoy�
 const boostersEnCours = new Set();
 const boosterSessions = new Map(); // messageId -> session
 const pendingFocusChoices = new Map(); // userId -> sélection Focus en attente
+const pendingSetSelections = new Map(); // userId -> token du dernier menu Set valide
 const focusConfirmationsEnCours = new Set();
 const FOCUS_CHOICE_TIMEOUT_MS = 60 * 1000;
 
@@ -5295,6 +5296,11 @@ function buildCreditsPayload(userId, fromHub = true) {
 
 async function buildSetSelectionPayload(member, boosterType = 'normal', fromHub = false) {
     const sets = getPlayableSets(isSandboxId(member.id));
+    const selectionToken = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    pendingSetSelections.set(member.id, {
+        token: selectionToken,
+        expiresAt: Date.now() + FOCUS_CHOICE_TIMEOUT_MS
+    });
     const width = 560;
     const height = 500;
     const canvas = createCanvas(width, height);
@@ -5363,7 +5369,7 @@ async function buildSetSelectionPayload(member, boosterType = 'normal', fromHub 
     const row = new ActionRowBuilder();
     for (const setCfg of sets) {
         row.addComponents(new ButtonBuilder()
-            .setCustomId(`tcg:setpick:${member.id}:${setCfg.number}:${boosterType}${hubSuffix}`)
+            .setCustomId(`tcg:setpick:${member.id}:${setCfg.number}:${boosterType}${hubSuffix}:${selectionToken}`)
             .setLabel(setCfg.number === 1 ? 'Vestiges Regaïens' : 'Terreurs Obscures')
             .setEmoji(setCfg.number === 1 ? '📺' : '💀')
             .setStyle(setCfg.number === 1 ? ButtonStyle.Primary : ButtonStyle.Danger));
@@ -12079,10 +12085,18 @@ async function handleTcgInteraction(interaction) {
         const setNumber = Number(parts[3]);
         const boosterType = parts[4] === 'five' ? 'five' : 'normal';
         const fromHub = parts[5] === '1';
+        const selectionToken = parts[5] === '1' ? parts[6] : parts[5];
         if (!canControlTcgOwner(interaction.user.id, ownerId)) {
             await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 });
             return true;
         }
+        const pendingSetSelection = pendingSetSelections.get(ownerId);
+        if (!pendingSetSelection || pendingSetSelection.token !== selectionToken || Date.now() >= pendingSetSelection.expiresAt) {
+            if (pendingSetSelection?.token === selectionToken) pendingSetSelections.delete(ownerId);
+            await interaction.reply({ content: '⏳ Ce menu a déjà été utilisé ou a expiré. Relance l’ouverture du booster.', flags: 64 });
+            return true;
+        }
+        pendingSetSelections.delete(ownerId);
         const includePrivate = isSandboxId(ownerId) && interaction.user.id === EPSYS_ID;
         if (!isSetAccessible(setNumber, includePrivate)) {
             await interaction.reply({ content: '❌ Ce set est réservé aux tests `!tcgx`.', flags: 64 });
