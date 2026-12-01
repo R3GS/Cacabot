@@ -4078,20 +4078,46 @@ async function undercoverCanvas(session, headline, detail = '') {
         ctx.fillText(name, x + 20, y + 25, cardW - 40);
         ctx.fillStyle = recorded ? '#ddd6fe' : isCurrent ? '#fde68a' : '#cbd5e1';
         ctx.font = '17px "Sans"';
-        const shownWord = recorded ? '💬  ' + cleanCanvasText(recorded) : eliminated ? 'Rôle révélé : ' + (state.roles.get(id) === 'undercover' ? 'Undercover' : 'Civil') : voted ? 'Vote enregistré • anonyme' : isFinalCandidate ? 'Dernier vote en cours' : isCurrent ? 'C’est ton tour : donne un mot' : 'En attente';
+        const shownWord = recorded ? 'Mot proposé ✓' : eliminated ? 'Rôle révélé : ' + (state.roles.get(id) === 'undercover' ? 'Undercover' : 'Civil') : voted ? 'Vote enregistré • anonyme' : isFinalCandidate ? 'Dernier vote en cours' : isCurrent ? 'C’est ton tour : donne un mot' : 'En attente';
         ctx.fillText(shownWord, x + 20, y + 54, cardW - 40);
     }
     ctx.textAlign = 'center';
     ctx.fillStyle = '#c4b5fd';
     ctx.font = '16px "Sans"';
-    ctx.fillText('Les cartes et les rôles restent secrets jusqu’à l’élimination.', width / 2, height - 24, width - 100);
+    ctx.fillText('Les mots sont affichés dans le salon. Les cartes et les rôles restent secrets jusqu’à l’élimination.', width / 2, height - 24, width - 100);
     return exportPng(canvas);
 }
 
 async function undercoverBoard(session, text, components = [], mentions = [], title = gameTitle(session), fields = [], canvasTitle = title, canvasDetail = '') {
     const png = await undercoverCanvas(session, canvasTitle, canvasDetail);
     const attachment = new AttachmentBuilder(png, { name: 'undercover-tableau.png' });
-    return gameBoard(session, text, components, attachment, mentions, title, fields, { inPlace: true, noLateJoin: true });
+    const canvasEmbed = embed('🕵️ Tableau Undercover', gameColor('undercover'))
+        .setDescription('Suivi de la manche et des personnes encore en jeu.')
+        .setImage('attachment://undercover-tableau.png');
+    const canvasPayload = { embeds: [canvasEmbed], components: [], files: [attachment], attachments: [], allowedMentions: { parse: [] } };
+    if (session.state.canvasMessage) {
+        const updated = await editPlayMessage(session, session.state.canvasMessage, canvasPayload);
+        session.state.canvasMessage = updated || await session.channel.send(silent(canvasPayload));
+    } else {
+        session.state.canvasMessage = await session.channel.send(silent(canvasPayload));
+    }
+    return gameBoard(session, text, components, null, mentions, title, fields, { inPlace: true, noLateJoin: true });
+}
+
+function undercoverVoteComponents(session) {
+    const suspects = new UserSelectMenuBuilder().setCustomId(controlId(session, 'gameaction', session.lobbyId, session.state.revision, 'undercoverSuspect'))
+        .setPlaceholder('Voter contre une personne suspectée').setMinValues(1).setMaxValues(1);
+    return [
+        row(gameButton(session, 'undercoverContinue', 'Continuer', ButtonStyle.Secondary, '', '⏭️')),
+        row(suspects),
+        row(gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))
+    ];
+}
+
+function undercoverFinalVoteComponents(session) {
+    const select = new UserSelectMenuBuilder().setCustomId(controlId(session, 'gameaction', session.lobbyId, session.state.revision, 'undercoverFinalVote'))
+        .setPlaceholder('Choisir la personne à éliminer').setMinValues(1).setMaxValues(1);
+    return [row(select), row(gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))];
 }
 
 async function startUndercoverRound(session) {
@@ -4152,6 +4178,7 @@ async function undercoverWordSubmit(interaction, session, final = false) {
     if (conflict) return privateResponse(interaction, 'Ce mot est trop proche de « ' + escapeText(conflict.word) + ' ». Propose-en un autre.');
     state.usedWords.push({ word, key });
     await interaction.deferUpdate().catch(() => {});
+    await session.channel.send({ content: '💬 **' + escapeText(session.people.get(user)?.name || 'Participant·e') + '** : **' + escapeText(word) + '**', allowedMentions: { parse: [] } });
     if (final) {
         state.finalWords.set(user, word);
         state.finalWordIndex++;
@@ -4168,11 +4195,8 @@ async function startUndercoverVote(session) {
     gameStep(session, 'undercoverVote');
     state.votes = new Map();
     state.voters = new Set(state.alive);
-    const suspects = new UserSelectMenuBuilder().setCustomId(controlId(session, 'gameaction', session.lobbyId, state.revision, 'undercoverSuspect'))
-        .setPlaceholder('Voter contre une personne suspectée').setMinValues(1).setMaxValues(1);
     await undercoverBoard(session, '🕯️ **Temps de discussion** — vote en privé pour continuer ou désigner une personne. Le scrutin ferme dès que tout le monde a voté ou après **3 minutes**. Les votes sont anonymes.',
-        [row(gameButton(session, 'undercoverContinue', 'Continuer', ButtonStyle.Secondary, '', '⏭️')),
-            row(suspects), row(gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))],
+        undercoverVoteComponents(session),
         [], '🕵️ Undercover · Vote', [{ name: 'Avancée', value: '0/' + state.voters.size, inline: true }], 'DISCUSSION & VOTE', 'Les choix restent secrets. Personne ne sort si aucun nom ne reçoit la moitié des suffrages.');
     phaseTimer(session, UNDERCOVER_VOTE_MS, () => finishUndercoverVote(session));
 }
@@ -4185,7 +4209,7 @@ async function submitUndercoverVote(interaction, session, target) {
     state.votes.set(user, target || null);
     await privateResponse(interaction, '✅ Vote enregistré. Tu peux modifier ton choix avant la clôture.');
     const done = state.votes.size;
-    await undercoverBoard(session, 'Vote privé en cours. Les choix ne sont jamais affichés.', [], [], '🕵️ Undercover · Vote',
+    await undercoverBoard(session, 'Vote privé en cours. Les choix ne sont jamais affichés.', undercoverVoteComponents(session), [], '🕵️ Undercover · Vote',
         [{ name: 'Avancée', value: progressBar(done, state.voters.size, 14) + ' **' + done + '/' + state.voters.size + '**', inline: true }], 'DISCUSSION & VOTE', done + '/' + state.voters.size + ' votes reçus.');
     if (done >= state.voters.size) {
         clearTimeout(session.timer); clearTimeout(session.botTimer); session.timerRevision++;
@@ -4252,12 +4276,10 @@ async function startUndercoverFinal(session) {
         await eliminateUndercover(session, out, 'départage sans votant·e éliminé·e', true);
         return finishGame(session, state.roles.get(out) === 'undercover' ? '**Les civils gagnent !**' : '**Les Undercover gagnent !**');
     }
-    const select = new UserSelectMenuBuilder().setCustomId(controlId(session, 'gameaction', session.lobbyId, state.revision, 'undercoverFinalVote'))
-        .setPlaceholder('Choisir la personne à éliminer').setMinValues(1).setMaxValues(1);
     const voters = [...state.finalVoters].filter(id => !session.bots.has(id));
     await undercoverBoard(session, voters.map(id => playerRef(session, id)).join(' ') + '\nLes personnes éliminées choisissent qui doit sortir. Vote de **1 minute**, clôture dès que tout le monde a voté.' +
         (state.finalTieRound ? '\nÉgalité précédente : les deux ont donné un nouveau mot.' : ''),
-        [row(select), row(gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))], voters, '⚖️ Undercover · Vote final',
+        undercoverFinalVoteComponents(session), voters, '⚖️ Undercover · Vote final',
         [{ name: 'Avancée', value: '0/' + state.finalVoters.size, inline: true }], 'VOTE FINAL', 'Les personnes éliminées départagent les deux derniers joueur·euses en 1 minute.');
     phaseTimer(session, UNDERCOVER_FINAL_VOTE_MS, () => finishUndercoverFinalVote(session));
 }
@@ -4334,7 +4356,7 @@ async function undercoverAction(interaction, session, op) {
         state.finalVotes.set(user, target);
         await privateResponse(interaction, '✅ Ton vote final est enregistré.');
         const done = state.finalVotes.size;
-        await undercoverBoard(session, 'Vote final privé en cours.', [], [], '⚖️ Undercover · Vote final',
+        await undercoverBoard(session, 'Vote final privé en cours.', undercoverFinalVoteComponents(session), [], '⚖️ Undercover · Vote final',
             [{ name: 'Avancée', value: progressBar(done, state.finalVoters.size, 14) + ' **' + done + '/' + state.finalVoters.size + '**', inline: true }], 'VOTE FINAL', done + '/' + state.finalVoters.size + ' votes reçus.');
         if (done >= state.finalVoters.size) {
             clearTimeout(session.timer); clearTimeout(session.botTimer); session.timerRevision++;
