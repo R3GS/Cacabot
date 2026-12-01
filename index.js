@@ -10,6 +10,7 @@ let monthlyData = {};
 let youtubeWatchData = {};
 let reactionRolesData = {}; // messageId -> { channelId, roles: { emojiKey: roleId } }
 let motusData = { dateKey: 0, mot: '', termine: false, vainqueurId: null, tentatives: {}, messageId: null };
+let playScheduleData = {};
 let motusStats = {}; // userId -> { victoires: number, parties: number }
 let rebusStats = {};
 let rebusLastDateKey = 0;
@@ -182,6 +183,7 @@ async function loadAll() {
         rebusStats = jsonRecord.rebusStats ?? {};
         rebusLastDateKey = jsonRecord.rebusLastDateKey ?? 0;
         rebusSessionData = jsonRecord.rebusSessionData ?? null;
+        playScheduleData = jsonRecord.playScheduleData ?? {};
         penduData = jsonRecord.penduData ?? { dateKey: 0, mot: '', lettresTrouvees: [], lettresFausses: [], erreursCollectives: 0, expireAt: 0, termine: false, vainqueurId: null, tentativesJoueurs: {}, compteurMessages: 0, messageId: null };
         penduStats = jsonRecord.penduStats ?? {};
 
@@ -285,6 +287,7 @@ function saveAll() {
             youtubeWatch: youtubeWatchData,
             reactionRoles: reactionRolesData,
             motusData: motusData,
+            playScheduleData: playScheduleData,
             motusStats: motusStats,
             rebusStats: rebusStats,
             rebusLastDateKey: rebusLastDateKey,
@@ -628,7 +631,7 @@ const { handleInteractionMessage, handleInteractionButton, handleInteractionSlas
 
 ///help.js
 const { getHelpResponse, handleHelpMessage, handleHelpInteraction } = require('./help.js');
-const { handlePlayMessage, handlePlayInteraction, startPlayScheduler } = require('./play.js');
+const { handlePlayMessage, handlePlayInteraction, startPlayScheduler, initPlayState } = require('./play.js');
 
 ///minijeux.js
 const {
@@ -863,6 +866,12 @@ initMinijeuxState({
     trackBattlePassProgress: (uid, type, amt, meta) => trackBattlePassProgress(uid, type, amt, meta),
     grantTcgPoints: (uids, pts, rewardKey) =>
         grantMinigameTcgPoints(client, uids, pts, rewardKey)
+});
+
+initPlayState({
+    getScheduleState: () => playScheduleData,
+    setScheduleState: state => { playScheduleData = state || {}; },
+    saveNow: () => saveAll()
 });
 
 ///tcg.js
