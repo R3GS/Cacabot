@@ -5305,7 +5305,7 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
         if (!imagePath || !fs.existsSync(imagePath)) continue;
         try {
             const image = await loadImage(imagePath);
-            const scale = Math.min(580 / image.height, 410 / image.width);
+            const scale = Math.min(580 / image.height, 410 / image.width) * 0.67;
             previews.push({
                 setCfg,
                 image,
@@ -5320,8 +5320,8 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
     const twoSetLayout = previews.length === 2;
     const positions = twoSetLayout
         ? [
-            { x: width * 0.36 - 132, y: height / 2 + 5, angle: -0.075, glow: 'rgba(88, 151, 255, 0.72)' },
-            { x: width * 0.36 + 132, y: height / 2 - 2, angle: 0.065, glow: 'rgba(191, 157, 255, 0.72)' }
+            { x: width * 0.205 - 88, y: height / 2 + 5, angle: -0.075, glow: 'rgba(88, 151, 255, 0.72)' },
+            { x: width * 0.205 + 88, y: height / 2 - 2, angle: 0.065, glow: 'rgba(191, 157, 255, 0.72)' }
         ]
         : previews.map((_, index) => ({
             x: width * (index + 1) / (previews.length + 1),
