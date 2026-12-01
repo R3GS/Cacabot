@@ -4091,17 +4091,9 @@ async function undercoverCanvas(session, headline, detail = '') {
 async function undercoverBoard(session, text, components = [], mentions = [], title = gameTitle(session), fields = [], canvasTitle = title, canvasDetail = '') {
     const png = await undercoverCanvas(session, canvasTitle, canvasDetail);
     const attachment = new AttachmentBuilder(png, { name: 'undercover-tableau.png' });
-    const canvasEmbed = embed('🕵️ Tableau Undercover', gameColor('undercover'))
-        .setDescription('Suivi de la manche et des personnes encore en jeu.')
-        .setImage('attachment://undercover-tableau.png');
-    const canvasPayload = { embeds: [canvasEmbed], components: [], files: [attachment], attachments: [], allowedMentions: { parse: [] } };
-    if (session.state.canvasMessage) {
-        const updated = await editPlayMessage(session, session.state.canvasMessage, canvasPayload);
-        session.state.canvasMessage = updated || await session.channel.send(silent(canvasPayload));
-    } else {
-        session.state.canvasMessage = await session.channel.send(silent(canvasPayload));
-    }
-    return gameBoard(session, text, components, null, mentions, title, fields, { inPlace: true, noLateJoin: true });
+    const newRound = Boolean(session.state.pendingRoundBoard);
+    session.state.pendingRoundBoard = false;
+    return gameBoard(session, text, components, attachment, mentions, title, fields, { inPlace: !newRound, noLateJoin: true });
 }
 
 function undercoverVoteComponents(session) {
@@ -4124,6 +4116,7 @@ async function startUndercoverRound(session) {
     const state = session.state;
     if (await checkUndercoverEnd(session)) return;
     state.round++;
+    state.pendingRoundBoard = true;
     state.roundWords = new Map();
     state.wordIndex = 0;
     const alive = new Set(state.alive);
@@ -4178,7 +4171,7 @@ async function undercoverWordSubmit(interaction, session, final = false) {
     if (conflict) return privateResponse(interaction, 'Ce mot est trop proche de « ' + escapeText(conflict.word) + ' ». Propose-en un autre.');
     state.usedWords.push({ word, key });
     await interaction.deferUpdate().catch(() => {});
-    await session.channel.send({ content: '💬 **' + escapeText(session.people.get(user)?.name || 'Participant·e') + '** : **' + escapeText(word) + '**', allowedMentions: { parse: [] } });
+    await session.channel.send({ content: '💬 **' + escapeText(session.people.get(user)?.name || session.bots.get(user)?.name || 'Participant·e') + '** propose le mot **' + escapeText(word) + '** !', allowedMentions: { parse: [] } });
     if (final) {
         state.finalWords.set(user, word);
         state.finalWordIndex++;
@@ -4198,6 +4191,7 @@ async function startUndercoverVote(session) {
     await undercoverBoard(session, '🕯️ **Temps de discussion** — vote en privé pour continuer ou désigner une personne. Le scrutin ferme dès que tout le monde a voté ou après **3 minutes**. Les votes sont anonymes.',
         undercoverVoteComponents(session),
         [], '🕵️ Undercover · Vote', [{ name: 'Avancée', value: '0/' + state.voters.size, inline: true }], 'DISCUSSION & VOTE', 'Les choix restent secrets. Personne ne sort si aucun nom ne reçoit la moitié des suffrages.');
+    await undercoverBotBanter(session);
     phaseTimer(session, UNDERCOVER_VOTE_MS, () => finishUndercoverVote(session));
 }
 
@@ -5474,6 +5468,25 @@ const BOT_REASONS = [
     'Ce choix fait plus de sens dans ma tête.'
 ];
 const botReason = () => BOT_REASONS[randomInt(BOT_REASONS.length)];
+const UNDERCOVER_BOT_BANTER = [
+    'Je préfère attendre avant d’accuser quelqu’un, mais certains mots m’intriguent.',
+    'Je garde mon vote secret. J’ai envie d’entendre encore un peu la discussion.',
+    'Ce tour ne m’a pas vraiment aidé·e à trouver qui bluffe 😅',
+    'Je ne sais pas vous, mais un des mots était particulièrement vague…',
+    'Je note les indices, je ne vais pas me précipiter sur un suspect.'
+];
+
+async function undercoverBotBanter(session) {
+    if (!session.test || !session.state?.alive?.size) return;
+    const speaker = shuffled([...session.state.alive].filter(id => session.bots.has(id)))[0];
+    if (!speaker) return;
+    const name = session.bots.get(speaker)?.name || 'Participant·e';
+    const line = shuffled(UNDERCOVER_BOT_BANTER)[0];
+    await session.channel.send({
+        content: '💭 **' + escapeText(name) + '** : ' + line,
+        allowedMentions: { parse: [] }
+    }).catch(() => {});
+}
 
 async function runTestBots(session, revision) {
     for (const id of shuffled(session.bots.keys())) {
