@@ -8404,6 +8404,12 @@ async function handleRouletteSlash(interaction, client) {
 }
 
 function annulerMalusSurMembre(userId, outcomeId, member) {
+    const malusDiffere = rouletteMalusDifferesEnCours.get(userId);
+    if (malusDiffere?.outcomeId === outcomeId) {
+        if (malusDiffere.timer) clearTimeout(malusDiffere.timer);
+        rouletteMalusDifferesEnCours.delete(userId);
+    }
+
     if (outcomeId.startsWith('malus-timeout-')) {
         rouletteTimeoutUntil.delete(userId);
         member?.timeout(null).catch(() => {});
