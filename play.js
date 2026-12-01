@@ -4214,6 +4214,7 @@ async function startUndercover(session) {
     state.eliminated = [];
     state.usedWords = [];
     state.lastWords = new Map();
+    state.playerWords = new Map();
     state.round = 0;
     state.rotationOrder = [...ids];
     state.rotationPointer = randomInt(ids.length);
@@ -4228,14 +4229,34 @@ async function undercoverCanvas(session, headline, detail = '') {
     const state = session.state;
     const players = state.rotationOrder || [...state.alive];
     const columns = 3;
-    const rowHeight = 94;
-    const rows = Math.max(1, Math.ceil(players.length / columns));
     const width = 1440;
-    const height = Math.max(570, 292 + rows * rowHeight);
-    const canvas = createCanvas(width, height);
+    const columnsGap = 18;
+    const margin = 54;
+    const cardW = (width - margin * 2 - columnsGap * (columns - 1)) / columns;
+    const rows = Math.max(1, Math.ceil(players.length / columns));
+    const playerWords = id => {
+        const words = state.playerWords?.get(id);
+        if (Array.isArray(words)) return words;
+        const lastWord = state.lastWords?.get(id);
+        return lastWord ? [lastWord] : [];
+    };
+    const rowHeights = Array.from({ length: rows }, (_, rowIndex) => {
+        const rowPlayers = players.slice(rowIndex * columns, (rowIndex + 1) * columns);
+        const maxLines = Math.max(1, ...rowPlayers.map(id =>
+            playerWords(id).length + (!state.alive.has(id) ? 1 : 0)));
+        return Math.max(76, 48 + maxLines * 22);
+    });
+    const rowOffsets = [];
+    let contentHeight = 0;
+    for (let i = 0; i < rowHeights.length; i++) {
+        rowOffsets.push(contentHeight);
+        contentHeight += rowHeights[i] + (i ? 18 : 0);
+    }
+    const widthHeight = Math.max(570, 274 + contentHeight + 48);
+    const canvas = createCanvas(width, widthHeight);
     const ctx = canvas.getContext('2d');
     const accent = '#a78bfa';
-    await stage(ctx, width, height, { accent, noCornerStars: true });
+    await stage(ctx, width, widthHeight, { accent, noCornerStars: true });
     drawGlassCard(ctx, 40, 26, width - 80, 84, { radius: 22, fill: 'rgba(12, 10, 25, 0.88)', border: 'rgba(167, 139, 250, 0.7)', lineWidth: 2.5, glow: 'rgba(124, 58, 237, 0.28)', glowBlur: 22 });
     drawFivePointStar(ctx, 86, 68, 13, 6, '#c4b5fd', '#a78bfa');
     drawFivePointStar(ctx, width - 86, 68, 13, 6, '#c4b5fd', '#a78bfa');
@@ -4255,23 +4276,21 @@ async function undercoverCanvas(session, headline, detail = '') {
     const meta = players.length + ' joueur·euses  •  ' + state.undercoverCount + ' Undercover  •  rôles secrets';
     ctx.fillText(cleanCanvasText(detail ? detail + '  •  ' + meta : meta), 84, 211, width - 170);
 
-    const columnsGap = 18;
-    const margin = 54;
-    const cardW = (width - margin * 2 - columnsGap * (columns - 1)) / columns;
     for (let i = 0; i < players.length; i++) {
         const id = players[i];
         const col = i % columns;
         const rowIndex = Math.floor(i / columns);
         const x = margin + col * (cardW + columnsGap);
-        const y = 274 + rowIndex * rowHeight;
+        const y = 274 + rowOffsets[rowIndex];
+        const cardHeight = rowHeights[rowIndex];
         const eliminated = !state.alive.has(id);
         const isCurrent = (state.step === 'undercoverWords' && state.order?.[state.wordIndex] === id) ||
             (state.step === 'undercoverFinalWord' && state.finalTurnOrder?.[state.finalWordIndex] === id);
         const isFinalCandidate = state.step === 'undercoverFinal' && state.finalCandidates?.includes(id);
-        const word = state.lastWords?.get(id);
         const voted = state.step === 'undercoverVote' ? state.votes?.has(id) : state.step === 'undercoverFinal' ? state.finalVotes?.has(id) : false;
+        const words = playerWords(id);
         const border = eliminated ? 'rgba(248, 113, 113, 0.78)' : isCurrent ? 'rgba(250, 204, 21, 0.95)' : 'rgba(196, 181, 253, 0.38)';
-        drawGlassCard(ctx, x, y, cardW, 76, { radius: 15, fill: eliminated ? 'rgba(52, 18, 28, 0.9)' : 'rgba(18, 15, 34, 0.88)', border, lineWidth: isCurrent ? 2.4 : 1.4, glow: isCurrent ? 'rgba(250, 204, 21, 0.28)' : eliminated ? 'rgba(248, 113, 113, 0.2)' : null, glowBlur: 16 });
+        drawGlassCard(ctx, x, y, cardW, cardHeight, { radius: 15, fill: eliminated ? 'rgba(52, 18, 28, 0.9)' : 'rgba(18, 15, 34, 0.88)', border, lineWidth: isCurrent ? 2.4 : 1.4, glow: isCurrent ? 'rgba(250, 204, 21, 0.28)' : eliminated ? 'rgba(248, 113, 113, 0.2)' : null, glowBlur: 16 });
         const person = session.people.get(id);
         const bot = session.bots.get(id);
         const name = cleanCanvasText(person?.name || bot?.name || 'Participant·e');
@@ -4279,23 +4298,34 @@ async function undercoverCanvas(session, headline, detail = '') {
         ctx.textBaseline = 'middle';
         ctx.fillStyle = eliminated ? '#fca5a5' : '#f8fafc';
         ctx.font = 'bold 20px "LemonMilk", "Sans"';
-        ctx.fillText(name, x + 20, y + 25, cardW - 40);
-        ctx.fillStyle = eliminated ? '#f87171' : word ? '#ddd6fe' : isCurrent ? '#fde68a' : '#cbd5e1';
-        ctx.font = '17px "Sans"';
-        const shownWord = word
-            ? '« ' + cleanCanvasText(word) + ' »'
-            : eliminated
-                ? 'Éliminé·e • rôle révélé : ' + (state.roles.get(id) === 'undercover' ? 'Undercover' : 'civil')
+        ctx.fillText(name, x + 20, y + 23, cardW - 40);
+
+        ctx.font = '16px "Sans"';
+        if (words.length) {
+            words.forEach((word, wordIndex) => {
+                ctx.fillStyle = eliminated ? '#f87171' : '#ddd6fe';
+                ctx.fillText((wordIndex + 1) + '. ' + cleanCanvasText(word), x + 20, y + 48 + wordIndex * 22, cardW - 40);
+            });
+        } else {
+            ctx.fillStyle = eliminated ? '#f87171' : isCurrent ? '#fde68a' : '#cbd5e1';
+            const status = eliminated
+                ? 'Aucun mot • rôle révélé : ' + (state.roles.get(id) === 'undercover' ? 'Undercover' : 'civil')
                 : voted ? 'Vote enregistré • anonyme' : isFinalCandidate ? 'Dernier vote en cours' : isCurrent ? 'C’est ton tour : donne un mot' : 'En attente';
-        ctx.fillText(shownWord, x + 20, y + 54, cardW - 40);
+            ctx.fillText(cleanCanvasText(status), x + 20, y + 51, cardW - 40);
+        }
+        if (eliminated && words.length) {
+            ctx.fillStyle = '#fca5a5';
+            ctx.font = '14px "Sans"';
+            ctx.fillText('Éliminé·e • rôle révélé : ' + (state.roles.get(id) === 'undercover' ? 'Undercover' : 'civil'),
+                x + 20, y + 48 + words.length * 22, cardW - 40);
+        }
     }
     ctx.textAlign = 'center';
     ctx.fillStyle = '#c4b5fd';
     ctx.font = '16px "Sans"';
-    ctx.fillText('Les mots sont affichés dans le salon. Les cartes et les rôles restent secrets jusqu’à l’élimination.', width / 2, height - 24, width - 100);
+    ctx.fillText('Tous les mots de chaque joueur sont listés ici; les cartes restent secrètes.', width / 2, widthHeight - 24, width - 100);
     return exportPng(canvas);
 }
-
 async function undercoverBoard(session, text, components = [], mentions = [], title = gameTitle(session), fields = [], canvasTitle = title, canvasDetail = '') {
     const png = await undercoverCanvas(session, canvasTitle, canvasDetail);
     const attachment = new AttachmentBuilder(png, { name: 'undercover-tableau.png' });
@@ -4448,6 +4478,10 @@ async function undercoverWordSubmit(interaction, session, final = false) {
     state.usedWords.push({ word, key });
     state.lastWords ||= new Map();
     state.lastWords.set(user, word);
+    state.playerWords ||= new Map();
+    const userWords = state.playerWords.get(user) || [];
+    userWords.push(word);
+    state.playerWords.set(user, userWords);
     await interaction.deferUpdate().catch(() => {});
     await session.channel.send({ content: '💬 **' + escapeText(session.people.get(user)?.name || session.bots.get(user)?.name || 'Participant·e') + '** propose le mot **' + escapeText(word) + '** !', allowedMentions: { parse: [] } });
     if (final) {
