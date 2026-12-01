@@ -4349,22 +4349,16 @@ async function undercoverPrivateCardCanvas(session, userId) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f5f3ff';
     ctx.font = 'bold 30px "LemonMilk", "Sans"';
-    ctx.fillText('TA CARTE  •  UNDERCOVER', width / 2, 76, width - 250);
+    ctx.fillText('TA CARTE', width / 2, 76, width - 250);
 
-    drawGlassCard(ctx, 82, 154, width - 164, 898, { radius: 24, fill: 'rgba(15, 12, 30, 0.88)', border: 'rgba(196, 181, 253, 0.42)', lineWidth: 2 });
-    await drawCard(ctx, card, 251, 204, 398, 558, { glow: 'rgba(167, 139, 250, 0.6)', border: '#c4b5fd', radius: 16 });
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 27px "LemonMilk", "Sans"';
-    ctx.fillText(cleanCanvasText(card.name), width / 2, 812, width - 220);
-    ctx.fillStyle = '#c4b5fd';
-    ctx.font = '20px "Sans"';
-    ctx.fillText(cleanCanvasText(cardNumberLabel(card) + '  •  ' + card.rarity + '  •  ' + cardSetLabel(card)), width / 2, 852, width - 220);
+    drawGlassCard(ctx, 70, 142, width - 140, 970, { radius: 24, fill: 'rgba(15, 12, 30, 0.88)', border: 'rgba(196, 181, 253, 0.42)', lineWidth: 2 });
+    await drawCard(ctx, card, 170, 170, 560, 784, { glow: 'rgba(167, 139, 250, 0.6)', border: '#c4b5fd', radius: 16 });
     ctx.fillStyle = '#e2e8f0';
     ctx.font = 'bold 21px "Sans"';
-    ctx.fillText('Garde cette carte pour toi.', width / 2, 936, width - 180);
+    ctx.fillText('Garde cette carte pour toi.', width / 2, 1018, width - 180);
     ctx.fillStyle = '#a5b4fc';
     ctx.font = '17px "Sans"';
-    ctx.fillText('Aucun rôle ne t’est révélé.', width / 2, 978, width - 180);
+    ctx.fillText('Aucun rôle ne t’est révélé.', width / 2, 1058, width - 180);
     return exportPng(canvas);
 }
 
