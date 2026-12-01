@@ -10734,6 +10734,85 @@ async function handleAdminTcgCommand(message, lowerContent) {
         return true;
     }
 
+    // !tcggivepts [@membre/@rôle/ID/nom] [montant] (Epsys-only)
+    m = lowerContent.match(/^!tcggivepts(?:\s+(.*))?$/i);
+    if (m) {
+        if (message.author.id !== EPSYS_ID) return true;
+
+        const rawArgs = message.content.trim().replace(/^!tcggivepts\s*/i, '').trim();
+        const tokens = rawArgs.split(/\s+/).filter(Boolean);
+        const amountStr = tokens.pop();
+        const amount = /^\d+$/.test(amountStr || '') ? Number(amountStr) : NaN;
+        const targetQuery = tokens.join(' ').trim();
+
+        if (!Number.isSafeInteger(amount) || amount <= 0 || !targetQuery) {
+            await replySilent(message, 'Usage : `!tcggivepts [@membre/@rôle/ID/nom] [montant positif]`.');
+            return true;
+        }
+
+        let role = message.mentions?.roles?.first() || null;
+        const roleIdMatch = targetQuery.match(/^(?:<@&)?(\d{17,20})>?$/);
+        if (!role && roleIdMatch) {
+            role = message.guild.roles.cache.get(roleIdMatch[1])
+                || await message.guild.roles.fetch(roleIdMatch[1]).catch(() => null);
+        }
+        if (!role && !roleIdMatch) {
+            const roleName = targetQuery.replace(/^@/, '').trim();
+            const normalizedRoleName = normalizeText(roleName);
+            role = message.guild.roles.cache.find(r => normalizeText(r.name) === normalizedRoleName) || null;
+        }
+
+        if (role) {
+            await message.guild.members.fetch().catch(() => {});
+            const targets = [...role.members.values()].filter(member => !member.user.bot);
+            if (targets.length === 0) {
+                await replySilent(message, `❌ Aucun membre humain ne possède le rôle **${role.name}**.`);
+                return true;
+            }
+            if (!Number.isSafeInteger(amount * targets.length)) {
+                await replySilent(message, '❌ Le total distribué dépasserait la limite de points prise en charge.');
+                return true;
+            }
+
+            const userBalances = targets.map(target => ({
+                target,
+                userData: getOrCreateTcgUser(target.id)
+            }));
+            if (userBalances.some(({ userData }) => !Number.isSafeInteger((Number(userData.points) || 0) + amount))) {
+                await replySilent(message, '❌ Le montant ferait dépasser la limite de points prise en charge.');
+                return true;
+            }
+            for (const { userData } of userBalances) {
+                userData.points = Math.max(0, (Number(userData.points) || 0) + amount);
+            }
+            tcgBridge.demanderSauvegarde();
+            const totalGiven = amount * targets.length;
+            await replySilent(
+                message,
+                `🪙 **${amount} pts** attribués à chacun des **${targets.length} membres** du rôle **${role.name}** *(total distribué : **${totalGiven} pts**).* `
+            );
+            return true;
+        }
+
+        await resolveMemberArg(message, targetQuery, async (target) => {
+            if (!target) return;
+            if (target.user?.bot || target.bot) {
+                await replySilent(message, '❌ Impossible de donner des points à un bot.');
+                return;
+            }
+            const userData = getOrCreateTcgUser(target.id);
+            const newBalance = (Number(userData.points) || 0) + amount;
+            if (!Number.isSafeInteger(newBalance)) {
+                await replySilent(message, '❌ Le montant ferait dépasser la limite de points prise en charge.');
+                return;
+            }
+            userData.points = Math.max(0, newBalance);
+            tcgBridge.demanderSauvegarde();
+            await replySilent(message, `🪙 **+${amount} pts** attribués à <@${target.id}> *(nouveau solde : **${userData.points} pts**).* `);
+        });
+        return true;
+    }
+
     // 3. !rgdxpts give/set | !tcgpts give/set | !regadexpts give/set
     m = lowerContent.match(/^!(?:rgdx|tcg|regadex)\s*pts\s*(give|set)(?:\s+(.*))?$/i);
     if (m) {
