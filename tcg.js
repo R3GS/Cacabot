@@ -37,7 +37,7 @@ const AFK_VOCAL_CHANNEL_ID = '1542345102930874449';
 
 // ==========================================
 //   [SET 2] CONFIGURATION MULTI-SETS REGADEX
-//   Le Set 2 reste privé jusqu’au feu vert explicite de l’administrateur.
+//   Le Set 2 est désormais accessible au public.
 // ==========================================
 const DEFAULT_SET_NUMBER = 1;
 const SETS_CONFIG = {
