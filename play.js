@@ -4120,7 +4120,7 @@ async function undercoverNextWord(session) {
     await undercoverBoard(session, '**À ' + escapeText(session.people.get(current)?.name || 'ton tour') + ' de jouer.** Donne un seul mot lié à ta carte; les mots proches sont refusés. Tu as ' + expiry(session.deadline) + '.',
         [row(gameButton(session, 'undercoverWord', 'Donner mon mot', ButtonStyle.Primary, '', '💬'),
             gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))],
-        [], '🕵️ Undercover · Manche ' + state.round, [], 'À QUI LE TOUR ?', (state.order.length - state.wordIndex) + ' mot(s) restant(s) dans cette manche.');
+        [current], '🕵️ Undercover · Manche ' + state.round, [], 'À QUI LE TOUR ?', (state.order.length - state.wordIndex) + ' mot(s) restant(s) dans cette manche.');
     phaseTimer(session, UNDERCOVER_WORD_MS, () => undercoverWordExtension(session));
 }
 
