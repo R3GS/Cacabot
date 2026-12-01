@@ -5292,7 +5292,7 @@ function buildCreditsPayload(userId, fromHub = true) {
     return { embeds: [embed], components };
 }
 
-async function buildSetSelectionPayload(member, boosterType = 'normal') {
+async function buildSetSelectionPayload(member, boosterType = 'normal', fromHub = false) {
     const sets = getPlayableSets(isSandboxId(member.id));
     const width = 560;
     const height = 500;
@@ -5358,10 +5358,11 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
         .setDescription(isTest
             ? 'Choisis le Set 1 ou le Set 2 pour ce tirage de test.'
             : 'Choisis le booster à ouvrir.');
+    const hubSuffix = fromHub ? ':1' : '';
     const row = new ActionRowBuilder();
     for (const setCfg of sets) {
         row.addComponents(new ButtonBuilder()
-            .setCustomId(`tcg:setpick:${member.id}:${setCfg.number}:${boosterType}`)
+            .setCustomId(`tcg:setpick:${member.id}:${setCfg.number}:${boosterType}${hubSuffix}`)
             .setLabel(setCfg.number === 1 ? 'Vestiges Regaïens' : 'Terreurs Obscures')
             .setEmoji(setCfg.number === 1 ? '📺' : '💀')
             .setStyle(setCfg.number === 1 ? ButtonStyle.Primary : ButtonStyle.Danger));
@@ -5371,6 +5372,17 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
         files: [new AttachmentBuilder(canvas.toBuffer('image/png'), { name: 'choix_boosters.png' })],
         components: [row]
     };
+}
+
+async function showBoosterSetPicker(interaction, member, fromHub = false, boosterType = 'normal') {
+    if (isSandboxId(member.id) || getPublicSets().length > 1) {
+        await interaction.reply({
+            ...await buildSetSelectionPayload(member, boosterType, fromHub),
+            flags: MessageFlags.Ephemeral
+        });
+        return;
+    }
+    await showFocusChoice(interaction, member, fromHub, boosterType);
 }
 
 function buildOpenPromptPayload(member, u, fromHub = false) {
@@ -11741,7 +11753,7 @@ async function handleTcgInteraction(interaction) {
             const viewerProxy = buildTcgMemberProxy(viewerMember, viewerId);
 
             if (action === 'open' || action === 'open5') {
-                await showFocusChoice(
+                await showBoosterSetPicker(
                     interaction,
                     viewerProxy,
                     false,
@@ -11998,6 +12010,7 @@ async function handleTcgInteraction(interaction) {
         const ownerId = parts[2];
         const setNumber = Number(parts[3]);
         const boosterType = parts[4] === 'five' ? 'five' : 'normal';
+        const fromHub = parts[5] === '1';
         if (!canControlTcgOwner(interaction.user.id, ownerId)) {
             await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 });
             return true;
@@ -12008,7 +12021,7 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        await showFocusChoice(interaction, actorMember, false, boosterType, setNumber);
+        await showFocusChoice(interaction, actorMember, fromHub, boosterType, setNumber);
         return true;
     }
 
@@ -12026,11 +12039,7 @@ async function handleTcgInteraction(interaction) {
         }
 
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        if (isSandboxId(ownerId) || getPublicSets().length > 1) {
-            await interaction.reply({ ...await buildSetSelectionPayload(actorMember, 'normal'), flags: 64 });
-        } else {
-            await showFocusChoice(interaction, actorMember, fromHub, 'normal');
-        }
+        await showBoosterSetPicker(interaction, actorMember, fromHub, 'normal');
 
         return true;
     }
@@ -12049,11 +12058,7 @@ async function handleTcgInteraction(interaction) {
         }
 
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        if (isSandboxId(ownerId) || getPublicSets().length > 1) {
-            await interaction.reply({ ...await buildSetSelectionPayload(actorMember, 'five'), flags: 64 });
-        } else {
-            await showFocusChoice(interaction, actorMember, fromHub, 'five');
-        }
+        await showBoosterSetPicker(interaction, actorMember, fromHub, 'five');
 
         return true;
     }
@@ -13279,21 +13284,11 @@ async function handleTcgInteraction(interaction) {
         }
 
         if (itemKey === 'booster') {
-            await showFocusChoice(
-                interaction,
-                actorMember,
-                fromHub,
-                'normal'
-            );
+            await showBoosterSetPicker(interaction, actorMember, fromHub, 'normal');
             return true;
         }
         if (itemKey === 'fiveCardBooster') {
-            await showFocusChoice(
-                interaction,
-                actorMember,
-                fromHub,
-                'five'
-            );
+            await showBoosterSetPicker(interaction, actorMember, fromHub, 'five');
             return true;
         }
         if (itemKey === 'negativeTransform') {
