@@ -2033,13 +2033,19 @@ function planifierMalusDiffere(msg, differeObj, onAfterExecute = null, fallbackC
 }
 
 function planifierMalusDiffereTransfert(cibleMember, outcomeId, titre, dureeMs, isBan, channel) {
-    const labelDuree = outcomeId === 'malus-exclu-heure' ? '1 heure'
+    const labelDuree = outcomeId === 'malus-timeout-3min' ? '3 minutes'
+        : outcomeId === 'malus-timeout-5min' ? '5 minutes'
+        : outcomeId === 'malus-timeout-20min' ? '20 minutes'
+        : outcomeId === 'malus-exclu-heure' ? '1 heure'
         : outcomeId === 'malus-exclu-jour' ? '1 jour'
         : outcomeId === 'malus-exclu-semaine' ? '1 semaine'
         : '';
+    const estMute = outcomeId.startsWith('malus-timeout-');
     const texteFinal = isBan
         ? `💀 **${cibleMember.displayName}** a été banni.e du serveur.`
-        : `💀 **${cibleMember.displayName}** a été exclu.e pendant **${labelDuree}**.`;
+        : estMute
+            ? `🔇 **${cibleMember.displayName}** a été mute pendant **${labelDuree}**.`
+            : `💀 **${cibleMember.displayName}** a été exclu.e pendant **${labelDuree}**.`;
 
     planifierMalusDiffere(null, {
         userId: cibleMember.id,
@@ -2061,7 +2067,6 @@ function planifierMalusDiffereTransfert(cibleMember, outcomeId, titre, dureeMs, 
         }
     }, null, channel);
 }
-
 function appliquerBonusMiracle(member, auteurNom, libelleMalus) {
     const curJ = rouletteJackpotBonus.get(member.id) || 0;
     rouletteJackpotBonus.set(member.id, Math.min(ROULETTE_JACKPOT_MAX, Number((curJ + 0.05).toFixed(4))));
@@ -2213,16 +2218,28 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et évite le mute de 3 minutes !`;
             if (estModoUser) return `🛡️ **${auteurNom}** est Modo : le mute de 3 minutes est annulé !`;
             annulerTiragesAGogo(member.id);
-            await member.timeout(3 * 60 * 1000, 'Roulette').catch(err => console.error('[ROULETTE] Timeout 3 min échoué :', member.id, err));
-            rouletteTimeoutUntil.set(member.id, Date.now() + 3 * 60 * 1000);
-            return `**${auteurNom}** est mute pendant **3 minutes**.`;
+            return malusDiffere(message, auteurNom, 'Mute de 3 minutes', 'mute pendant **3 minutes**', 'a été mute pendant **3 minutes**',
+                async () => {
+                    const ok = await member.timeout(3 * 60 * 1000, 'Roulette').then(() => true).catch(err => {
+                        console.error('[ROULETTE] Timeout 3 min échoué :', member.id, err);
+                        return false;
+                    });
+                    if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 3 * 60 * 1000);
+                },
+                { outcomeId: 'malus-timeout-3min', dureeMs: 3 * 60 * 1000 });
         case 'malus-timeout-5min':
             if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et évite le mute de 5 minutes !`;
             if (estModoUser) return `🛡️ **${auteurNom}** est Modo : le mute de 5 minutes est annulé !`;
             annulerTiragesAGogo(member.id);
-            await member.timeout(5 * 60 * 1000, 'Roulette').catch(err => console.error('[ROULETTE] Timeout 5 min échoué :', member.id, err));
-            rouletteTimeoutUntil.set(member.id, Date.now() + 5 * 60 * 1000);
-            return `**${auteurNom}** est mute pendant **5 minutes**.`;
+            return malusDiffere(message, auteurNom, 'Mute de 5 minutes', 'mute pendant **5 minutes**', 'a été mute pendant **5 minutes**',
+                async () => {
+                    const ok = await member.timeout(5 * 60 * 1000, 'Roulette').then(() => true).catch(err => {
+                        console.error('[ROULETTE] Timeout 5 min échoué :', member.id, err);
+                        return false;
+                    });
+                    if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 5 * 60 * 1000);
+                },
+                { outcomeId: 'malus-timeout-5min', dureeMs: 5 * 60 * 1000 });
         case 'malus-timeout-20min':
             if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et évite le mute de 20 minutes !`;
             annulerTiragesAGogo(member.id);
@@ -2230,9 +2247,15 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
                 rouletteCooldowns.set(member.id, Date.now() + 20 * 60 * 1000);
                 return `🛡️ **${auteurNom}** est Modo : le mute de 20 minutes est remplacé par un cooldown de **20 minutes**.`;
             }
-            await member.timeout(20 * 60 * 1000, 'Roulette').catch(err => console.error('[ROULETTE] Timeout 20 min échoué :', member.id, err));
-            rouletteTimeoutUntil.set(member.id, Date.now() + 20 * 60 * 1000);
-            return `**${auteurNom}** est mute pendant **20 minutes**.`;
+            return malusDiffere(message, auteurNom, 'Mute de 20 minutes', 'mute pendant **20 minutes**', 'a été mute pendant **20 minutes**',
+                async () => {
+                    const ok = await member.timeout(20 * 60 * 1000, 'Roulette').then(() => true).catch(err => {
+                        console.error('[ROULETTE] Timeout 20 min échoué :', member.id, err);
+                        return false;
+                    });
+                    if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 20 * 60 * 1000);
+                },
+                { outcomeId: 'malus-timeout-20min', dureeMs: 20 * 60 * 1000 });
         case 'malus-exclu-heure':
             if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et évite l'exclusion de 1 heure !`;
             annulerTiragesAGogo(member.id);
@@ -10007,7 +10030,7 @@ async function handleRouletteButton(interaction, client) {
                 reprogrammerMalusDiffere30s(targetUserId);
                 bridge.demanderSauvegarde();
                 return interaction.reply({
-                    content: `🛡️ Impossible de transférer une exclusion ou un ban vers ${mentionRoleModoRoulette()} ! Ton **Échangeur de poison** est conservé et ton compte à rebours de 30s repart à zéro.`,
+                    content: `🛡️ Impossible de transférer un mute, une exclusion ou un ban vers ${mentionRoleModoRoulette()} ! Ton **Échangeur de poison** est conservé et ton compte à rebours de 30s repart à zéro.`,
                     flags: 64
                 });
             }
