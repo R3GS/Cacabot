@@ -21,8 +21,10 @@ const PLAY_ROLE_CHANNEL_ID = '1559082682313474059';
 const PARIS_TZ = 'Europe/Paris';
 const TCG_BG_PATH = path.resolve(process.cwd(), 'TCG', 'Assets', 'Background RegaDex B.jpg');
 const IDLE_MS = 15 * 60_000;
-const JOIN_MS = 30_000;
-const READY_MS = 15_000;
+const JOIN_MS = 10 * 60_000;
+const LOBBY_MAX_MS = 20 * 60_000;
+const LOBBY_START_COUNTDOWN_MS = 5 * 60_000;
+const DEVINE_VOLUNTEER_MS = 30_000;
 const PICK_MS = 90_000;
 const RATE_MS = 15_000;
 const RANKING_PRESENT_MS = 15_000;
@@ -162,7 +164,7 @@ const STEP_TIPS = {
 const menus = new Map();
 const sessions = new Map();
 let playReady = false;
-let scheduleState = { weekKey: '', order: [], started: {}, daily: {} };
+let scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
 let schedulerTimer = null;
 let playBgCache = null;
 
@@ -233,7 +235,13 @@ function saveScheduleState() {
 function ensureScheduleWeek(dateKey) {
     const monday = mondayOf(dateKey);
     if (scheduleState.weekKey !== monday || !Array.isArray(scheduleState.order) || scheduleState.order.length !== Object.keys(GUIDES).length) {
-        scheduleState = { weekKey: monday, order: shuffled(Object.keys(GUIDES)), started: {}, daily: {} };
+        scheduleState = {
+            weekKey: monday,
+            order: shuffled(Object.keys(GUIDES)),
+            started: {},
+            daily: {},
+            notificationPrefs: scheduleState.notificationPrefs || {}
+        };
         saveScheduleState();
     }
 }
@@ -270,7 +278,7 @@ function playInfoEmbed(activeSession = null) {
         .setAuthor({ name: 'Les rendez-vous RegaDex' })
         .setDescription(
             'Chaque jour à **17 h (heure de Paris)**, Cacabot ouvre une session publique dans <#' + PLAY_CHANNEL_ID + '>.\n' +
-            'Les inscriptions durent **30 secondes**, puis les personnes inscrites reçoivent **15 secondes** pour se préparer.\n\n' +
+            'Les inscriptions durent jusqu’à **10 minutes** (jusqu’à **20 minutes** si le minimum n’est pas atteint). Dès que le minimum est atteint, le départ est annoncé **5 minutes à l’avance**.\n\n' +
             '### 🎲 Au programme\n' +
             Object.entries(GUIDES).map(([id, [name, summary, icon]]) => icon + ' **' + name + '** — ' + summary).join('\n') +
             '\n\n' + SEP + '\n\n### ⏰ Prochaine session\n' + chosen +
@@ -374,12 +382,12 @@ async function startPlayScheduler(client) {
         if (fs.existsSync(STATE_PATH)) {
             const saved = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
             if (saved && typeof saved === 'object' && !Array.isArray(saved))
-                scheduleState = { weekKey: saved.weekKey || '', order: saved.order || [], started: saved.started || {}, daily: saved.daily || {} };
+                scheduleState = { weekKey: saved.weekKey || '', order: saved.order || [], started: saved.started || {}, daily: saved.daily || {}, notificationPrefs: saved.notificationPrefs || {} };
         }
         ensureScheduleWeek(localDateKey(localParisParts()));
     } catch (error) {
         console.error('[PLAY] Lecture du calendrier :', error);
-        scheduleState = { weekKey: '', order: [], started: {}, daily: {} };
+        scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
         ensureScheduleWeek(localDateKey(localParisParts()));
     }
     playReady = true;
@@ -627,7 +635,7 @@ async function handlePlayMessage(message) {
         }
         const session = await makeSession(message.channel, { host: message.author.id, game });
         await openLobby(session);
-        await message.reply(silent({ content: '🧪 Session publique forcée : **' + GUIDES[game][0] + '**. Inscription ouverte pendant 30 secondes.' }));
+        await message.reply(silent({ content: '🧪 Session de test forcée : **' + GUIDES[game][0] + '**.' }));
         return true;
     }
 
@@ -647,6 +655,63 @@ function readPlayer(interaction) {
         name: interaction.member?.displayName || interaction.user.globalName || interaction.user.username,
         avatar: interaction.user.displayAvatarURL({ extension: 'png', size: 128 })
     };
+}
+
+function playNotificationPanel(userId) {
+    const current = scheduleState.notificationPrefs?.[userId];
+    const currentLabel = current === 'channel' ? 'dans le salon des mini-jeux' : current === 'dm' ? 'par message privé' : 'désactivées';
+    return {
+        embeds: [embed('🔔 Notifications RegaDex Arcade', 0x5865f2)
+            .setDescription('Choisis comment recevoir une alerte quand un nouveau lobby public ouvre.\n\n**Réglage actuel :** ' + currentLabel + '\n\nTu pourras modifier ce choix depuis le dernier message de fin de session.')],
+        components: [row(
+            button(idFor('notify', 'channel'), 'Dans le salon', ButtonStyle.Primary, '📣'),
+            button(idFor('notify', 'dm'), 'Par message privé', ButtonStyle.Primary, '✉️'),
+            button(idFor('notify', 'off'), 'Désactiver', ButtonStyle.Secondary, '🔕')
+        )]
+    };
+}
+
+async function handlePlayNotification(interaction, choice) {
+    const userId = interaction.user.id;
+    if (choice === 'open') return interaction.reply({ ...playNotificationPanel(userId), flags: MessageFlags.Ephemeral });
+    if (!['channel', 'dm', 'off'].includes(choice)) return privateResponse(interaction, 'Ce réglage de notification n’est pas reconnu.');
+    scheduleState.notificationPrefs ||= {};
+    if (choice === 'off') delete scheduleState.notificationPrefs[userId];
+    else scheduleState.notificationPrefs[userId] = choice;
+    saveScheduleState();
+    const confirmation = choice === 'off' ? '🔕 Notifications désactivées.' :
+        choice === 'channel' ? '📣 Tu seras mentionné·e dans le salon des mini-jeux à l’ouverture des prochains lobbys publics.' :
+            '✉️ Tu recevras un message privé à l’ouverture des prochains lobbys publics.';
+    return interaction.update({ content: confirmation, embeds: [], components: [] });
+}
+
+async function notifyPlaySubscribers(session) {
+    if (!session || session.test || session.invited) return;
+    const prefs = scheduleState.notificationPrefs || {};
+    const channelUsers = Object.entries(prefs).filter(([, route]) => route === 'channel').map(([id]) => id);
+    const dmUsers = Object.entries(prefs).filter(([, route]) => route === 'dm').map(([id]) => id);
+    for (let i = 0; i < channelUsers.length; i += 50) {
+        const users = channelUsers.slice(i, i + 50);
+        const content = '🔔 Nouveau lobby public : **' + GUIDES[session.game][0] + '**. Les inscriptions sont ouvertes. ' +
+            users.map(id => '<@' + id + '>').join(' ');
+        await session.channel.send({ content, allowedMentions: { parse: [], users } })
+            .catch(error => console.warn('[PLAY] Notification salon échouée :', error?.message || error));
+    }
+    for (let i = 0; i < dmUsers.length; i += 5) {
+        await Promise.allSettled(dmUsers.slice(i, i + 5).map(async userId => {
+            try {
+                const user = await session.channel.client.users.fetch(userId);
+                await user.send({
+                    embeds: [embed('🔔 Nouveau lobby RegaDex Arcade', gameColor(session.game))
+                        .setDescription('**' + GUIDES[session.game][0] + '** ouvre ses inscriptions. Tu peux rejoindre le lobby dans <#' + session.channel.id + '>.')
+                        .setFooter({ text: 'Les notifications se règlent depuis le dernier message de fin de session.' })],
+                    allowedMentions: { parse: [] }
+                });
+            } catch (error) {
+                console.warn('[PLAY] Notification privée échouée pour ' + userId + ':', error?.message || error);
+            }
+        }));
+    }
 }
 
 async function startTestSundayVote(session) {
@@ -698,7 +763,8 @@ async function createSession(interaction, menu, invited = null, botCount = 0, st
                 .setDescription(summary + '\n' + SEP + '\n' +
                     (session.test
                         ? '🧪 Test lancé dans ce salon avec **' + session.bots.size + ' bot(s)**, au départ de la manche **' + session.startRound + '/' + ((session.game === 'vitrine' || session.game === 'cavale') ? gameRoundCount(session.game) : 1) + '**.\n**!playx next** avance le chrono ; **!playx stop** ferme le test.'
-                        : '🎮 Le jeu se déroule directement dans ce salon. L’inscription est ouverte pendant 30 secondes, puis les inscrit·es reçoivent 15 secondes avant le début.')
+                        : '🎮 Les inscriptions restent ouvertes jusqu’à 10 minutes. Dès que le minimum est atteint, le départ est annoncé 5 minutes à l’avance; le lobby ferme au plus tard après 20 minutes.')
+
                 )],
             components: []
         });
@@ -750,7 +816,6 @@ function withLateJoin(session, rows = []) {
 
 function sessionButtons(session, joinLabel = 'Rejoindre') {
     if (session.phase === 'lobby') {
-        const minRequired = MIN_PLAYERS[session.game] || 1;
         if (session.scheduled) return [row(
             button(controlId(session, 'join', session.lobbyId), joinLabel, ButtonStyle.Success, '🙋'),
             button(controlId(session, 'quit', session.lobbyId), 'Me retirer', ButtonStyle.Secondary, '🚪')
@@ -758,8 +823,7 @@ function sessionButtons(session, joinLabel = 'Rejoindre') {
         return [
             row(
                 button(controlId(session, 'join', session.lobbyId), joinLabel, ButtonStyle.Success, '🙋').setDisabled(session.test),
-                button(controlId(session, 'quit', session.lobbyId), 'Quitter', ButtonStyle.Secondary, '🚪').setDisabled(session.test),
-                button(controlId(session, 'startnow', session.lobbyId), 'Démarrer', ButtonStyle.Primary, '▶️').setDisabled(session.players.size < minRequired)
+                button(controlId(session, 'quit', session.lobbyId), 'Quitter', ButtonStyle.Secondary, '🚪').setDisabled(session.test)
             ),
             row(
                 button(controlId(session, 'late', session.lobbyId), 'Arrivées : ' + (session.allowLate ? 'ON' : 'OFF'), ButtonStyle.Secondary, '🔓').setDisabled(session.test),
@@ -784,9 +848,13 @@ function lobbyPayload(session, joined = []) {
     const chosenRound = Math.min(totalRounds, Math.max(1, session.startRound || 1));
     const hostPlayer = session.people.get(session.host);
     const list = [...session.players.values()].map(player => '• **' + escapeText(player.name) + '**' + (player.id === session.host ? ' 👑' : '')).join('\n') || '*Aucun·e inscrit·e*';
-    const timing = session.scheduled
-        ? '⏱️ **Inscriptions :** 30 secondes, puis 15 secondes de préparation avant le lancement automatique.'
-        : '⏱️ **Lancement automatique :** ' + expiry(session.deadline) + (session.test ? '' : ' *(ou dès que l’hôte clique sur **▶️ Démarrer**)*');
+    const timing = session.test
+        ? '⏱️ **Lancement du test :** ' + expiry(session.deadline)
+        : session.lobbyCountdownStarted
+            ? '⏳ **Départ automatique :** ' + expiry(session.deadline) + ' • Les inscriptions restent ouvertes jusque-là.'
+            : Date.now() < session.signupDeadline
+                ? '📝 **Inscriptions ouvertes :** jusqu’à ' + expiry(session.signupDeadline) + '. Si le minimum n’est pas atteint, elles restent ouvertes jusqu’à ' + expiry(session.lobbyHardDeadline) + '.'
+                : '📝 **Minimum pas encore atteint :** les inscriptions sont prolongées jusqu’à ' + expiry(session.lobbyHardDeadline) + '.';
     const page = embed(icon + ' ' + name + ' • Inscriptions', gameColor(session.game))
         .setAuthor({
             name: session.scheduled ? 'RegaDex Arcade • Session publique quotidienne' :
@@ -807,7 +875,7 @@ function lobbyPayload(session, joined = []) {
             },
             { name: '📘 Comment jouer', value: cut(guide, 1024), inline: false }
         )
-        .setFooter({ text: 'RegaDex Arcade • Inscriptions 30 s • Préparation 15 s' });
+        .setFooter({ text: 'RegaDex Arcade • Inscriptions 10 min • départ 5 min après le minimum • lobby fermé au plus tard après 20 min' });
     const realJoined = joined.filter(id => !session.bots.has(id));
     if (realJoined.length && !session.test) {
         return {
@@ -830,28 +898,70 @@ async function openLobby(session) {
     session.lobbyId = (session.lobbyId || 0) + 1; session.round = 0;
     session.scores = new Map(); session.loveUsed = new Set(); session.best = [];
     session.prompts = shuffled(PROMPTS); session.usedPrompts = new Set();
-    session.deadline = Date.now() + (session.test ? 1_000 : JOIN_MS);
+    const openedAt = Date.now();
+    session.lobbyOpenedAt = openedAt;
+    session.signupDeadline = openedAt + JOIN_MS;
+    session.lobbyHardDeadline = openedAt + LOBBY_MAX_MS;
+    session.lobbyCountdownStarted = false;
+    session.deadline = openedAt + (session.test ? 1_000 : JOIN_MS);
     if (session.scheduled && session.sunday && !session.test) {
         const day = session.scheduleDate || localDateKey(localParisParts());
         const daily = scheduleState.daily[day] || { sessions: 0, game: session.game };
         daily.sessions++; daily.game = session.game; scheduleState.daily[day] = daily; saveScheduleState();
     }
     session.lobby = await session.channel.send(lobbyPayload(session, joined));
-    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => prepareGameStart(session));
+    void notifyPlaySubscribers(session);
+    if (session.test) {
+        phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => startSelectedGame(session));
+        return;
+    }
+    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => checkLobbyDeadline(session));
+    await maybeStartLobbyCountdown(session);
 }
+async function maybeStartLobbyCountdown(session) {
+    if (session.phase !== 'lobby') return;
+    if (session.test) return;
+    const enoughPlayers = session.players.size >= MIN_PLAYERS[session.game];
+    if (session.lobbyCountdownStarted && !enoughPlayers) {
+        session.lobbyCountdownStarted = false;
+        const nextDeadline = Date.now() < session.signupDeadline ? session.signupDeadline : session.lobbyHardDeadline;
+        clearTimeout(session.timer);
+        session.timerRevision++;
+        session.deadline = nextDeadline;
+        await updateLobby(session);
+        phaseTimer(session, Math.max(1, nextDeadline - Date.now()), () => checkLobbyDeadline(session));
+        return;
+    }
+    if (session.lobbyCountdownStarted || !enoughPlayers) return;
+    session.lobbyCountdownStarted = true;
+    session.deadline = Date.now() + LOBBY_START_COUNTDOWN_MS;
+    phaseTimer(session, LOBBY_START_COUNTDOWN_MS, () => prepareGameStart(session));
+    await updateLobby(session);
+    await session.channel.send(silent({ content: '⏳ Le minimum de participant·es est atteint. **Départ dans 5 minutes** ; les inscriptions restent ouvertes jusque-là.' })).catch(() => {});
+}
+
+async function checkLobbyDeadline(session) {
+    if (session.phase !== 'lobby') return;
+    if (session.players.size >= MIN_PLAYERS[session.game]) return maybeStartLobbyCountdown(session);
+    if (Date.now() >= session.lobbyHardDeadline) {
+        return closeSession(session, 'Le lobby est fermé : le nombre minimum de participant·es n’a pas été atteint en 20 minutes.');
+    }
+    session.deadline = session.lobbyHardDeadline;
+    await updateLobby(session);
+    phaseTimer(session, Math.max(1, session.lobbyHardDeadline - Date.now()), () => checkLobbyDeadline(session));
+}
+
 async function prepareGameStart(session) {
     if (session.phase !== 'lobby') return;
+    if (session.players.size < MIN_PLAYERS[session.game]) return maybeStartLobbyCountdown(session);
     await editPlayMessage(session, session.lobby, { components: [] });
-    if (!session.test) {
-        const ids = [...session.players.keys()].filter(id => !session.bots.has(id));
-        const mentions = ids.map(id => '<@' + id + '>').join(' ');
+    const ids = session.test ? [] : [...session.players.keys()].filter(id => !session.bots.has(id));
+    for (let i = 0; i < ids.length; i += 50) {
+        const mentions = ids.slice(i, i + 50);
         await session.channel.send({
-            ...silent({ content: (mentions ? mentions + '\n' : '') + '⏳ **Les inscriptions sont closes.** La partie commence dans 15 secondes. Préparez-vous !' }, ids),
-            allowedMentions: { parse: [], users: ids }
+            content: '🎮 La session commence maintenant. ' + mentions.map(id => '<@' + id + '>').join(' '),
+            allowedMentions: { parse: [], users: mentions }
         });
-        session.deadline = Date.now() + READY_MS;
-        phaseTimer(session, READY_MS, () => startSelectedGame(session));
-        return;
     }
     await startSelectedGame(session);
 }
@@ -1498,9 +1608,9 @@ async function finishContinue(session) {
     scheduleState.daily[day] = daily;
     saveScheduleState();
     await session.channel.send(silent({ embeds: [embed('🔁 Même mini-jeu, nouvelle session', gameColor(session.game))
-        .setDescription('Vous avez choisi de continuer. **' + GUIDES[session.game][0] + '** recommence dans 30 secondes, avec ' +
+        .setDescription('Vous avez choisi de continuer. **' + GUIDES[session.game][0] + '** ouvre un nouveau lobby, avec ' +
             (WEEKDAY_SESSION_LIMIT - daily.sessions + 1) + ' session(s) restante(s) aujourd’hui.')
-        .setFooter({ text: 'Les inscriptions ferment dans 30 secondes, puis 15 secondes de préparation' })] }));
+        .setFooter({ text: 'Inscriptions jusqu’à 10 min • départ 5 min après le minimum • lobby fermé au plus tard après 20 min' })] }));
     await openLobby(session);
 }
 
@@ -1517,7 +1627,10 @@ async function closeSession(session, reason) {
     await Promise.allSettled(messages.map(message => editPlayMessage(session, message, { components: [] })));
     const page = embed('🏁 Session terminée', 0x95a5a6).setDescription(reason)
         .setFooter({ text: 'Merci d’avoir joué à RegaDex Arcade !' });
-    await session.channel.send(silent({ embeds: [page] })).catch(error => console.warn('[PLAY] Clôture :', error));
+    await session.channel.send(silent({
+        embeds: [page],
+        components: [row(button(idFor('notify', 'open'), 'Me prévenir des prochaines parties', ButtonStyle.Primary, '🔔'))]
+    })).catch(error => console.warn('[PLAY] Clôture :', error));
     if (session.scheduled && !session.test) await announceTomorrow(session.channel);
 }
 
@@ -2734,7 +2847,7 @@ async function sessionInteraction(interaction, session, action, parts) {
     }
     if (action === 'rankvote') return rankVoteInteraction(interaction, session, parts);
     if (action === 'gameaction') return gameInteraction(interaction, session, parts);
-    if (['join', 'late', 'cancel', 'startnow', 'quit', 'settings', 'settingsLate', 'settingsInvite', 'settingsUsers', 'skipClock'].includes(action) && Number(parts[0]) !== session.lobbyId)
+    if (['join', 'late', 'cancel', 'quit', 'settings', 'settingsLate', 'settingsInvite', 'settingsUsers', 'skipClock'].includes(action) && Number(parts[0]) !== session.lobbyId)
         return privateResponse(interaction, 'Ce menu d’inscription a expiré.');
     if (['settings', 'settingsLate', 'settingsInvite', 'settingsUsers', 'skipClock'].includes(action))
         return sessionSettings(interaction, session, action, parts);
@@ -2753,6 +2866,7 @@ async function sessionInteraction(interaction, session, action, parts) {
         if (session.phase === 'lobby') {
             await privateResponse(interaction, '✅ Tu es inscrit·e !');
             await updateLobby(session);
+            await maybeStartLobbyCountdown(session);
             return;
         }
         if (session.phase === 'ballot' && session.ballot?.allowPendingVoter && Date.now() < session.deadline) {
@@ -2787,21 +2901,12 @@ async function sessionInteraction(interaction, session, action, parts) {
             }
             await privateResponse(interaction, '🚪 Tu as quitté les inscriptions.');
             await updateLobby(session);
+            await maybeStartLobbyCountdown(session);
             return;
         }
         await privateResponse(interaction, '🚪 Tu as quitté la partie.');
         
         if (!session.players.size && !session.pending.size) await closeSession(session, 'Tous les participant·es ont quitté la partie.');
-        return;
-    }
-    if (action === 'startnow') {
-        if (session.host !== user) return privateResponse(interaction, 'Cette commande est réservée à l’hôte.');
-        if (session.phase !== 'lobby') return privateResponse(interaction, 'La partie a déjà commencé.');
-        if (session.players.size + session.pending.size < MIN_PLAYERS[session.game]) {
-            return privateResponse(interaction, 'Il faut au moins **' + MIN_PLAYERS[session.game] + '** participant·es pour démarrer.');
-        }
-                await interaction.deferUpdate();
-        await startSelectedGame(session);
         return;
     }
     if (action === 'late' || action === 'cancel') {
@@ -2834,6 +2939,16 @@ async function sessionInteraction(interaction, session, action, parts) {
 async function handlePlayInteraction(interaction) {
     if (!interaction.customId?.startsWith('play:')) return false;
     const [, action, id, ...parts] = interaction.customId.split(':');
+    if (action === 'notify') {
+        try {
+            await handlePlayNotification(interaction, id);
+        } catch (error) {
+            console.error('[PLAY] Réglage des notifications :', error);
+            if (!interaction.deferred && !interaction.replied) await privateResponse(interaction, 'Impossible d’enregistrer ce réglage pour le moment.').catch(() => {});
+            else await interaction.followUp({ content: 'Impossible d’enregistrer ce réglage pour le moment.', flags: MessageFlags.Ephemeral }).catch(() => {});
+        }
+        return true;
+    }
     const menu = menus.get(id);
     const session = sessions.get(id);
     try {
@@ -2853,7 +2968,7 @@ async function handlePlayInteraction(interaction) {
         console.error('[PLAY] Interaction :', error);
         if (!interaction.deferred && !interaction.replied) await privateResponse(interaction, 'Le mini-jeu a rencontré une erreur.').catch(() => {});
         else await interaction.followUp({ content: 'Le mini-jeu a rencontré une erreur.', flags: MessageFlags.Ephemeral }).catch(() => {});
-        if (session && ['lock', 'join', 'late', 'cancel', 'startnow', 'quit', 'yes', 'leave', 'gameaction', 'ballot', 'skipClock'].includes(action))
+        if (session && ['lock', 'join', 'late', 'cancel', 'quit', 'yes', 'leave', 'gameaction', 'ballot', 'skipClock'].includes(action))
             await recoverSession(session, error);
     }
     return true;
@@ -3559,9 +3674,9 @@ async function startDevine(session) {
     const state = session.state;
     state.volunteers = new Set();
     gameStep(session, 'volunteer');
-    session.deadline = Date.now() + JOIN_MS;
+    session.deadline = Date.now() + DEVINE_VOLUNTEER_MS;
     await renderDevineVolunteers(session);
-    phaseTimer(session, JOIN_MS, () => setupDevine(session));
+    phaseTimer(session, DEVINE_VOLUNTEER_MS, () => setupDevine(session));
 }
 
 async function setupDevine(session) {
@@ -4017,7 +4132,10 @@ async function startUndercover(session) {
     state.rotationPointer = randomInt(ids.length);
     state.finalTieRound = 0;
 
-    return startUndercoverRound(session);
+    const roundStart = startUndercoverRound(session);
+    void sendUndercoverPrivateCards(session, ids);
+    return roundStart;
+
 }
 
 async function undercoverCanvas(session, headline, detail = '') {
@@ -4096,6 +4214,65 @@ async function undercoverBoard(session, text, components = [], mentions = [], ti
     return gameBoard(session, text, components, attachment, mentions, title, fields, { inPlace: !newRound, noLateJoin: true });
 }
 
+async function undercoverPrivateCardCanvas(session, userId) {
+    const card = session.state.cards.get(userId);
+    if (!card) return null;
+    const width = 900;
+    const height = 1180;
+    const canvas = createCanvas(width, height);
+    const ctx = canvas.getContext('2d');
+    await stage(ctx, width, height, { accent: '#a78bfa', noCornerStars: true });
+    drawGlassCard(ctx, 42, 30, width - 84, 92, { radius: 22, fill: 'rgba(12, 10, 25, 0.9)', border: 'rgba(167, 139, 250, 0.75)', lineWidth: 2.5, glow: 'rgba(124, 58, 237, 0.28)', glowBlur: 22 });
+    drawFivePointStar(ctx, 92, 76, 14, 6, '#c4b5fd', '#a78bfa');
+    drawFivePointStar(ctx, width - 92, 76, 14, 6, '#c4b5fd', '#a78bfa');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f5f3ff';
+    ctx.font = 'bold 30px "LemonMilk", "Sans"';
+    ctx.fillText('TA CARTE  •  UNDERCOVER', width / 2, 76, width - 250);
+
+    drawGlassCard(ctx, 82, 154, width - 164, 898, { radius: 24, fill: 'rgba(15, 12, 30, 0.88)', border: 'rgba(196, 181, 253, 0.42)', lineWidth: 2 });
+    await drawCard(ctx, card, 251, 204, 398, 558, { glow: 'rgba(167, 139, 250, 0.6)', border: '#c4b5fd', radius: 16 });
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 27px "LemonMilk", "Sans"';
+    ctx.fillText(cleanCanvasText(card.name), width / 2, 812, width - 220);
+    ctx.fillStyle = '#c4b5fd';
+    ctx.font = '20px "Sans"';
+    ctx.fillText(cleanCanvasText(cardNumberLabel(card) + '  •  ' + card.rarity + '  •  ' + cardSetLabel(card)), width / 2, 852, width - 220);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 21px "Sans"';
+    ctx.fillText('Garde cette carte pour toi.', width / 2, 936, width - 180);
+    ctx.fillStyle = '#a5b4fc';
+    ctx.font = '17px "Sans"';
+    ctx.fillText('Aucun rôle ne t’est révélé.', width / 2, 978, width - 180);
+    return exportPng(canvas);
+}
+
+async function sendUndercoverPrivateCards(session, ids) {
+    const recipients = ids.filter(id => !session.bots.has(id));
+    for (let i = 0; i < recipients.length; i += 5) {
+        const batch = recipients.slice(i, i + 5);
+        await Promise.allSettled(batch.map(async userId => {
+            try {
+                const user = await session.channel.client.users.fetch(userId);
+                const png = await undercoverPrivateCardCanvas(session, userId);
+                if (!png) return;
+                const page = embed('🃏 Ta carte · Undercover', gameColor('undercover'))
+                    .setDescription('Voici ta carte pour la partie. Le rôle n’est pas indiqué : garde-la secrète et déduis ton rôle grâce aux mots des autres.')
+                    .setImage('attachment://carte-undercover.png')
+                    .setFooter({ text: 'Tu peux la revoir depuis le bouton privé de l’embed de jeu.' });
+                await user.send({
+                    embeds: [page],
+                    files: [new AttachmentBuilder(png, { name: 'carte-undercover.png' })],
+                    allowedMentions: { parse: [] }
+                });
+            } catch (error) {
+                console.warn('[PLAY] Carte Undercover non envoyée en privé pour ' + userId + ':', error?.message || error);
+            }
+        }));
+    }
+}
+
 function undercoverVoteComponents(session) {
     return [
         row(gameButton(session, 'undercoverContinue', 'Continuer', ButtonStyle.Secondary, '', '⏭️')),
@@ -4165,6 +4342,7 @@ async function startUndercoverRound(session) {
 async function undercoverNextWord(session) {
     const state = session.state;
     if (await checkUndercoverEnd(session)) return;
+
     if (state.wordIndex >= state.order.length) return startUndercoverVote(session);
     const current = state.order[state.wordIndex];
     gameStep(session, 'undercoverWords');
@@ -4356,13 +4534,18 @@ async function undercoverAction(interaction, session, op, argument) {
     const state = session.state;
     const user = interaction.user.id;
     if (op === 'undercoverCard') {
-        const card = state.cards.get(user);
-        if (!card) return privateResponse(interaction, 'Aucune carte ne t’a été attribuée dans cette partie.');
+        const png = await undercoverPrivateCardCanvas(session, user);
+        if (!png) return privateResponse(interaction, 'Aucune carte ne t’a été attribuée dans cette partie.');
         const page = embed('🃏 Ta carte · Undercover', gameColor('undercover'))
-            .setDescription('**' + escapeText(card.name) + '**\n' + cardNumberLabel(card) + ' · ' + escapeText(cardSetLabel(card)) +
-                '\n\nAucun rôle n’est indiqué. Garde cette carte secrète.')
-            .setImage('attachment://carte.png');
-        return interaction.reply({ embeds: [page], files: [cardFile(card)], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+            .setDescription('Voici ta carte pour la partie. Aucun rôle n’est indiqué : garde-la secrète et déduis ton rôle grâce aux mots des autres.')
+            .setImage('attachment://carte-undercover.png');
+        return interaction.reply({
+            embeds: [page],
+            files: [new AttachmentBuilder(png, { name: 'carte-undercover.png' })],
+            flags: MessageFlags.Ephemeral,
+            allowedMentions: { parse: [] }
+        });
+
     }
     if (op === 'undercoverWord') {
         const final = state.step === 'undercoverFinalWord';
@@ -5414,7 +5597,7 @@ function playerRef(session, id) {
 }
 
 function playCatalog(session, allowFullArt = false) {
-    return getPlayCatalog(Boolean(session?.test), allowFullArt).map(card => ({ ...card, setLabel: cardSetLabel(card) }));
+    return getPlayCatalog(allowFullArt).map(card => ({ ...card, setLabel: cardSetLabel(card) }));
 }
 
 function playCardsFor(session, id) {
