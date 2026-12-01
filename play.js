@@ -4352,7 +4352,7 @@ async function undercoverPrivateCardCanvas(session, userId) {
     ctx.fillText('TA CARTE', width / 2, 76, width - 250);
 
     drawGlassCard(ctx, 70, 142, width - 140, 970, { radius: 24, fill: 'rgba(15, 12, 30, 0.88)', border: 'rgba(196, 181, 253, 0.42)', lineWidth: 2 });
-    await drawCard(ctx, card, 170, 170, 560, 784, { glow: 'rgba(167, 139, 250, 0.6)', border: '#c4b5fd', radius: 16 });
+    await drawCard(ctx, card, 170, 170, 560, 784, { glow: 'rgba(167, 139, 250, 0.6)', border: '#c4b5fd', radius: 50 });
     ctx.fillStyle = '#e2e8f0';
     ctx.font = 'bold 21px "Sans"';
     ctx.fillText('Garde cette carte pour toi.', width / 2, 1018, width - 180);
