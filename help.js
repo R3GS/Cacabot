@@ -170,6 +170,7 @@ function buildHelpxCategoryEmbed(category, user, botAvatarUrl = null) {
                 `\`!rgdxcooldown reset [@membre/ID]\` *(ou \`!tcgcooldown\` / \`!regadexcooldown\`)* • Remet le stock gratuit à 2/2\n\n` +
                 `### 🪙 Points & Cartes\n` +
                 `\`!rgdxpts give [@membre/ID] [nb]\` / \`set\` *(ou \`!tcgpts\` / \`!regadexpts\`)* • Gérer les points\n` +
+                `\`!tcggivepts [@membre/@rôle/ID/nom] [nb]\` • Donner des points à un·e membre ou à chaque membre humain d'un rôle *(Epsys-only)*\n` +
                 `\`!rgdxcard give [@membre/ID] [carte]\` / \`remove\` *(ou \`!tcgcard\` / \`!regadexcard\`)* • Gérer les cartes *(compatible \`Spé-01\`)*\n` +
                 `\`!tcgperso\` *(ou \`!rgdxperso\` / \`!cartesperso\`)* • Visualiser toutes les Cartes Perso (\`TCG/Cartes Perso\`) & leurs propriétaires\n` +
                 `\`!tcgpunition [@membre/ID/pseudo]\` • Réduire ou bloquer les pulls Épiques / Légendaires / Full Art / Négatives d'un·e membre\n\n` +
