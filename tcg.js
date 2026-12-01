@@ -7211,23 +7211,37 @@ async function startBoosterOpening(
 
         let sentMsg;
 
-        const isFocusChoiceButton = Boolean(
+        const openingButtonPrefixes = [
+            'tcg:focuspick:',
+            'tcg:halfcdpick:',
+            'tcg:setpick:',
+            'tcg:open:',
+            'tcg:open5:',
+            'tcg:use:'
+        ];
+        const isBoosterOpeningButton = Boolean(
             targetResponder.isButton?.() &&
-            (
-                targetResponder.customId?.startsWith('tcg:focuspick:') ||
-                targetResponder.customId?.startsWith('tcg:halfcdpick:')
+            openingButtonPrefixes.some(prefix => targetResponder.customId?.startsWith(prefix))
+        );
+        const isExistingRecap = Boolean(
+            targetResponder.message?.id && (
+                boosterSessions.has(targetResponder.message.id) ||
+                targetResponder.message.embeds?.some(e =>
+                    (typeof e?.title === 'string' && e.title.startsWith('📊 Récapitulatif du Booster')) ||
+                    (typeof e?.title === 'string' && e.title.includes('RÉCAPITULATIF') && e.title.includes('GOD PACK'))
+                )
             )
         );
 
-        if (isFocusChoiceButton) {
-            // L'interaction a déjà été acquittée au début de l'ouverture.
+        if (isBoosterOpeningButton) {
             if (!targetResponder.channel) {
                 throw new Error(
-                    'Impossible de trouver le salon pour publier le booster Focus.'
+                    'Impossible de trouver le salon pour publier le booster.'
                 );
             }
 
-            // Publier le booster avant d'annoncer sa réussite.
+            // L'animation et le récap doivent rester dans le salon,
+            // jamais dans la réponse éphémère du menu de choix.
             sentMsg = await sendSilent(
                 targetResponder.channel,
                 {
@@ -7238,38 +7252,31 @@ async function startBoosterOpening(
 
             if (!sentMsg?.id) {
                 throw new Error(
-                    'Impossible de confirmer la publication du booster Focus.'
+                    'Impossible de confirmer la publication du booster.'
                 );
             }
 
-            // Le message public existe.
-            // Un échec de modification du menu éphémère ne doit
-            // pas annuler une ouverture déjà publiée.
-            try {
-                await targetResponder.editReply({
-                    content: '✅ Booster publié dans le salon !',
-                    embeds: [],
-                    components: [],
-                    attachments: []
-                });
-            } catch (focusMenuError) {
-                console.warn(
-                    `[RegaDex] Menu Focus non actualisé pour ${userId} :`,
-                    focusMenuError
-                );
+            if (isExistingRecap && !targetResponder.message?.flags?.has?.(MessageFlags.Ephemeral)) {
+                disableBoosterOpenButtonOnMessage(targetResponder.message).catch(() => {});
+            } else {
+                // Le tirage est publié : l'échec de fermeture du menu ne doit
+                // ni annuler l'ouverture, ni restaurer les ressources consommées.
+                try {
+                    await targetResponder.editReply({
+                        content: '✅ Booster publié dans le salon !',
+                        embeds: [],
+                        components: [],
+                        attachments: []
+                    });
+                } catch (openingMenuError) {
+                    console.warn(
+                        `[RegaDex] Menu d'ouverture non actualisé pour ${userId} :`,
+                        openingMenuError
+                    );
+                }
             }
 
         } else if (targetResponder.isButton?.()) {
-            const isExistingRecap = Boolean(
-                targetResponder.message?.id && (
-                    boosterSessions.has(targetResponder.message.id) ||
-                    targetResponder.message.embeds?.some(e =>
-                        (typeof e?.title === 'string' && e.title.startsWith('📊 Récapitulatif du Booster')) ||
-                        (typeof e?.title === 'string' && e.title.includes('RÉCAPITULATIF') && e.title.includes('GOD PACK'))
-                    )
-                )
-            );
-
             if (!isExistingRecap) {
                 sentMsg = await targetResponder.editReply({
                     content: null,
