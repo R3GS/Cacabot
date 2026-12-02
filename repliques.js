@@ -25,13 +25,8 @@ async function getResponse(raw) {
     const reply = (normal, upper = normal.toUpperCase()) =>
         isUpper ? upper : normal;
 
-    // Les répliques Feur ne doivent pas couper une phrase longue ou sérieuse.
-    const contexteSensibleFeur = /\b(suicid\w*|automutil\w*|depress\w*|anxiet\w*|harcel\w*|viol\w*|abus\w*|mourir|meurs|mort|bless\w*|urgence|aide)\b/.test(cleaned);
-    const estAmorceFeurCourte = (pattern) =>
-        !contexteSensibleFeur &&
-        cleaned.length <= 36 &&
-        cleaned.split(/\s+/).length <= 5 &&
-        pattern.test(cleaned);
+    // Les déclencheurs Feur exigent des mots entiers en fin de message.
+    const finitParExpression = (pattern) => pattern.test(cleaned);
 
     if (command === "!choix") {
         return { needsChoix: true };
@@ -238,8 +233,8 @@ async function getResponse(raw) {
         ];
         return Math.random() < 0.5 ? videos[0] : videos[1];
     }
-    if (estAmorceFeurCourte(/(?:^|\s)ou quoi$/)) return reply("Ou feur");
-    if (estAmorceFeurCourte(/(?:^|\s)avec quoi$/)) return reply("Avec feur");
+    if (finitParExpression(/(?:^|\s)ou quoi$/)) return reply("Ou feur");
+    if (finitParExpression(/(?:^|\s)avec quoi$/)) return reply("Avec feur");
 
     const motsOui = cleaned.replace(/!/g, '').trim().split(/\s+/);
     if (motsOui.length > 0 && motsOui.every(m => m === 'oui')) {
@@ -268,12 +263,12 @@ async function getResponse(raw) {
     }
     if (cleaned.includes("lexys")) return "https://cdn.discordapp.com/attachments/720057528867618909/1498102442200404120/bac_blanc.gif";
     if (cleaned.includes("pas le prouver")) return "https://tenor.com/rkdM8FYGZO4.gif";
-    if (/\bavec qui\b/.test(cleaned)) return reply("Avec quette");
-    if (estAmorceFeurCourte(/(?:^|\s)pour quoi faire$/)) return reply("Pour faire feur");
-    if (estAmorceFeurCourte(/(?:^|\s)pour quoi$/)) return reply("Pour feur");
-    if (estAmorceFeurCourte(/(?:^|\s)pourquoi$/)) return reply("Pourfeur");
-    if (estAmorceFeurCourte(/(?:^|\s)c(?: est|est) a quoi$/)) return reply("C'est à feur");
-    if (/\bc est a qui\b/.test(cleaned)) return reply("C'est à quette");
+    if (/(?:^|\s)avec qui$/.test(cleaned)) return reply("Avec quette");
+    if (finitParExpression(/(?:^|\s)pour quoi faire$/)) return reply("Pour faire feur");
+    if (finitParExpression(/(?:^|\s)pour quoi$/)) return reply("Pour feur");
+    if (finitParExpression(/(?:^|\s)pourquoi$/)) return reply("Pourfeur");
+    if (finitParExpression(/(?:^|\s)c(?: est|est) a quoi$/)) return reply("C'est à feur");
+    if (/(?:^|\s)c(?: est|est) a qui$/.test(cleaned)) return reply("C'est à quette");
     if (
         cleaned === "67" ||
         cleaned.includes(" 67 ") ||
@@ -294,10 +289,10 @@ async function getResponse(raw) {
     }
     if (cleaned.endsWith("non")) return reply("Bril");
     if (cleaned.endsWith("bite")) return reply("Quoicoubite");
-    if (estAmorceFeurCourte(/(?:^|\s)cest quoi$/)) return reply("C'est feur");
-    if (estAmorceFeurCourte(/(?:^|\s)de quoi$/)) return reply("De feur");
+    if (finitParExpression(/(?:^|\s)cest quoi$/)) return reply("C'est feur");
+    if (finitParExpression(/(?:^|\s)de quoi$/)) return reply("De feur");
     if (cleaned === "de qui") return reply("De quette");
-    if (estAmorceFeurCourte(/(?:^|\s)quoi$/)) return reply("Feur");
+    if (cleaned === "quoi") return reply("Feur");
     const voleurMots = ['feur', 'quette', 'stiti', 'pfeur', 'stitient', 'feurent', 'bril'];
     for (const mot of voleurMots) {
         if (cleaned.includes(' ' + mot + ' ') || cleaned === mot || cleaned.startsWith(mot + ' ') || cleaned.endsWith(' ' + mot)) {
