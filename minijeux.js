@@ -348,7 +348,7 @@ function buildMotusGuideEmbed() {
             `• 🟩 **Vert :** Lettre bien placée • 🟨 **Jaune :** Présente mais mal placée • ⬛ **Noir :** Absente.\n\n` +
             `### 🏆 Récompenses\n` +
             `• **+3 points** par manche au classement hebdomadaire (\`!pendutop\`).\n` +
-            `• **+2 points RegaDex** instantanés par manche gagnée *(rôle Collectionneur.euse requis)*.`
+            `• **+6 points RegaDex** instantanés par manche gagnée *(rôle Collectionneur.euse requis)*.`
         )
         .setFooter({ text: 'Tape !motus pour voir le statut ou remettre l\'énoncé en bas du salon' });
 }
@@ -793,13 +793,13 @@ async function handleMotusMessage(message, response, client, helpers) {
                     const rewardKeyM1 = `motus:${motusData.dateKey}:${motusData.heureSession}:${mancheActuelle}`;
                     const tcgRewardM1 = await minijeuxBridge.grantTcgPoints?.(
                         [message.author.id],
-                        2,
+                        6,
                         rewardKeyM1
                     ) || [];
                     const soldeTcgM1 = tcgRewardM1.balances?.[message.author.id];
 
                     const ligneTcgM1 = tcgRewardM1.includes(message.author.id)
-                        ? `\n🃏 **Bonus RegaDex :** **+2 points RegaDex** pour <@${message.author.id}> !` +
+                        ? `\n🃏 **Bonus RegaDex :** **+6 points RegaDex** pour <@${message.author.id}> !` +
                           (Number.isFinite(soldeTcgM1)
                               ? `\n💰 **Nouveau solde : ${soldeTcgM1} points RegaDex**\n`
                               : '\n')
@@ -891,13 +891,13 @@ async function handleMotusMessage(message, response, client, helpers) {
                 const rewardKeyM2 = `motus:${motusData.dateKey}:${motusData.heureSession}:${motusData.manche || 1}`;
                 const tcgRewardM2 = await minijeuxBridge.grantTcgPoints?.(
                     [message.author.id],
-                    2,
+                    6,
                     rewardKeyM2
                 ) || [];
                 const soldeTcgM2 = tcgRewardM2.balances?.[message.author.id];
 
                 const ligneTcgM2 = tcgRewardM2.includes(message.author.id)
-                    ? `\n🃏 **Bonus RegaDex :** **+2 points RegaDex** pour <@${message.author.id}> !` +
+                    ? `\n🃏 **Bonus RegaDex :** **+6 points RegaDex** pour <@${message.author.id}> !` +
                       (Number.isFinite(soldeTcgM2)
                           ? `\n💰 **Nouveau solde : ${soldeTcgM2} points RegaDex**`
                           : '')
@@ -1505,7 +1505,7 @@ function buildRebusGuideEmbed() {
             `• Si personne ne joue sur une manche, la partie se met en **pause** pour ne pas tourner dans le vide.\n\n` +
             `### 🏆 Récompenses\n` +
             `• **+1 point** par manche remportée au classement (\`!rebustop\` & \`!pendutop\`).\n` +
-            `• **+2 points RegaDex** instantanés pour le/la/les vainqueur·es du podium final *(rôle Collectionneur.euse requis)*.`
+            `• **+6 points RegaDex** instantanés pour le/la/les vainqueur·es du podium final *(rôle Collectionneur.euse requis)*.`
         )
         .setFooter({ text: 'Tape !rebus pour connaître l\'heure de la prochaine session' });
 }
@@ -2096,7 +2096,7 @@ async function terminerSessionRebus(channel) {
 
     const tcgRewardRebus = await minijeuxBridge.grantTcgPoints?.(
         vainqueursIds,
-        2,
+        6,
         rewardKey
     ) || [];
 
@@ -2109,14 +2109,14 @@ async function terminerSessionRebus(channel) {
         ? `🤝 **ÉGALITÉ AU SOMMET !** Victoire partagée entre ${vainqueurs.join(' et ')} (**${maxScore} pts**) !`
         : `Félicitations à ${vainqueurs[0]} pour cette victoire (**${maxScore} pts**) !`;
     if (tcgRewardRebus.length > 0) {
-        texteVictoire += `\n\n🃏 **Bonus RegaDex :** **+2 points RegaDex** par gagnant !`;
+        texteVictoire += `\n\n🃏 **Bonus RegaDex :** **+6 points RegaDex** par gagnant !`;
 
         for (const uid of tcgRewardRebus) {
             const soldeRebus = tcgRewardRebus.balances?.[uid];
 
             texteVictoire += Number.isFinite(soldeRebus)
                 ? `\n• <@${uid}> — 💰 **Nouveau solde : ${soldeRebus} points RegaDex**`
-                : `\n• <@${uid}> — 🃏 **+2 points RegaDex attribués**`;
+                : `\n• <@${uid}> — 🃏 **+6 points RegaDex attribués**`;
         }
     }
 

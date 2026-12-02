@@ -638,7 +638,7 @@ function buildPenduGuideEmbed() {
             `### 🏆 Récompenses\n` +
             `• Le/la/les joueurs ayant trouvé le plus de bonnes lettres remportent la manche (**+3 pts** au classement hebdo \`!pendutop\`).\n` +
             `• **Prime Coup de Poker :** **+2 pts bonus** si tu trouves le mot entier alors qu'il reste au moins 3 lettres cachées !\n` +
-            `• **+2 points RegaDex** instantanés pour le/la/les vainqueur·es *(rôle Collectionneur.euse requis)*.`
+            `• **+6 points RegaDex** instantanés pour le/la/les vainqueur·es *(rôle Collectionneur.euse requis)*.`
         )
         .setFooter({ text: 'Tape !pendu pour voir l\'état de la partie ou remettre l\'embed en bas' });
 }
@@ -1525,14 +1525,14 @@ async function handlePenduMessage(message, response, client, helpers) {
                         : `🏆 **Vainqueur de la manche :** <@${vainqueurs[0]}> (avec **${maxBonnes}** bonne(s) lettre(s)) !\n⭐ **Récompense :** +3 points au classement hebdomadaire !`;
 
                     if (tcgRewardPendu.length > 0) {
-                        texteAnnonceVictoire += `\n\n🃏 **Bonus RegaDex :** **+2 points RegaDex** par gagnant.e !`;
+                        texteAnnonceVictoire += `\n\n🃏 **Bonus RegaDex :** **+6 points RegaDex** par gagnant.e !`;
 
                         for (const uid of tcgRewardPendu) {
                             const soldePendu = tcgRewardPendu.balances?.[uid];
 
                             texteAnnonceVictoire += Number.isFinite(soldePendu)
                                 ? `\n• <@${uid}> — 💰 **Nouveau solde : ${soldePendu} points RegaDex**`
-                                : `\n• <@${uid}> — 🃏 **+2 points RegaDex attribués**`;
+                                : `\n• <@${uid}> — 🃏 **+6 points RegaDex attribués**`;
                         }
                     }
 
@@ -2204,7 +2204,7 @@ async function attribuerRecompensesRevelationPendu(
         // l'attribution comme terminée.
         const attribution = await penduBridge.grantTcgPoints(
             gagnantsPersistes,
-            2,
+            6,
             clePersistante
         );
 
