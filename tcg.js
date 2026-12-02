@@ -5296,13 +5296,24 @@ function buildCreditsPayload(userId, fromHub = true) {
 
 async function buildSetSelectionPayload(member, boosterType = 'normal', fromHub = false) {
     const sets = getPlayableSets(isSandboxId(member.id));
+    const u = getOrCreateTcgUser(member.id);
+    const totalAvailable = getTotalAvailableBoosters(u);
+    const fiveCardCount = u.inventory?.fiveCardBooster || 0;
+    const nextTs = getNextBoosterTimestamp(u);
+    const maxFree = getMaxFreeBoosters(u);
+    const hasNotif = Boolean(getStoreData().notifs?.[member.id]);
     const selectionToken = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     pendingSetSelections.set(member.id, {
         token: selectionToken,
         expiresAt: Date.now() + FOCUS_CHOICE_TIMEOUT_MS
     });
-    const width = 560;
-    const height = 500;
+
+    // Bandeau compact et transparent : les boosters restent lisibles sans
+    // pousser les informations utiles trop bas dans l'embed.
+    const width = 760;
+    const height = 340;
+    const previewHeight = 300;
+    const gap = 26;
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
     const previews = [];
@@ -5312,72 +5323,93 @@ async function buildSetSelectionPayload(member, boosterType = 'normal', fromHub 
         if (!imagePath || !fs.existsSync(imagePath)) continue;
         try {
             const image = await loadImage(imagePath);
-            const scale = Math.min(580 / image.height, 410 / image.width) * 0.67;
-            previews.push({
-                setCfg,
-                image,
-                drawWidth: image.width * scale,
-                drawHeight: image.height * scale
-            });
+            previews.push({ setCfg, image });
         } catch (error) {
             console.warn('[TCG] Aperçu du booster impossible :', setCfg.number, error?.message || error);
         }
     }
 
-    const twoSetLayout = previews.length === 2;
-    const positions = twoSetLayout
-        ? [
-            { x: width * 0.44 - 88, y: height / 2 + 5, angle: -0.075, glow: 'rgba(88, 151, 255, 0.72)' },
-            { x: width * 0.44 + 88, y: height / 2 - 2, angle: 0.065, glow: 'rgba(191, 157, 255, 0.72)' }
-        ]
-        : previews.map((_, index) => ({
-            x: width * (index + 1) / (previews.length + 1),
-            y: height / 2,
-            angle: 0,
-            glow: 'rgba(167, 139, 250, 0.6)'
-        }));
+    const previewWidth = previews.length > 1
+        ? Math.min(250, (width - 100 - gap * (previews.length - 1)) / previews.length)
+        : 250;
+    const totalWidth = previews.length * previewWidth + Math.max(0, previews.length - 1) * gap;
+    const startX = (width - totalWidth) / 2;
 
-    previews.forEach((preview, index) => {
-        const pos = positions[index];
+    previews.forEach(({ setCfg, image }, index) => {
+        const scale = Math.min(previewWidth / image.width, previewHeight / image.height);
+        const drawWidth = image.width * scale;
+        const drawHeight = image.height * scale;
+        const x = startX + index * (previewWidth + gap) + (previewWidth - drawWidth) / 2;
+        const y = (height - drawHeight) / 2;
+        const glow = ctx.createRadialGradient(
+            x + drawWidth / 2, y + drawHeight / 2, drawWidth * 0.12,
+            x + drawWidth / 2, y + drawHeight / 2, Math.max(drawWidth, drawHeight) * 0.68
+        );
+        glow.addColorStop(0, setCfg.number === 1 ? 'rgba(63, 139, 255, 0.14)' : 'rgba(178, 91, 255, 0.16)');
+        glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(x - 24, y - 18, drawWidth + 48, drawHeight + 36);
         ctx.save();
-        ctx.translate(pos.x, pos.y);
-        ctx.rotate(pos.angle);
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
-        ctx.shadowBlur = 24;
-        ctx.shadowOffsetY = 14;
-        ctx.drawImage(preview.image, -preview.drawWidth / 2, -preview.drawHeight / 2, preview.drawWidth, preview.drawHeight);
-        ctx.restore();
-
-        ctx.save();
-        ctx.translate(pos.x, pos.y);
-        ctx.rotate(pos.angle);
-        ctx.shadowColor = pos.glow;
-        ctx.shadowBlur = 30;
-        ctx.drawImage(preview.image, -preview.drawWidth / 2, -preview.drawHeight / 2, preview.drawWidth, preview.drawHeight);
+        ctx.shadowColor = setCfg.number === 1 ? 'rgba(72, 152, 255, 0.32)' : 'rgba(188, 105, 255, 0.32)';
+        ctx.shadowBlur = 18;
+        ctx.drawImage(image, x, y, drawWidth, drawHeight);
         ctx.restore();
     });
 
     const isTest = isSandboxId(member.id);
+    const stockBreakdown = [
+        u.freeBoosters > 0 ? `Gratuits **${u.freeBoosters}/${maxFree}**` : null,
+        u.inventory?.weeklyBooster > 0 ? `Hebdos **${u.inventory.weeklyBooster}**` : null,
+        u.inventory?.communityBooster > 0 ? `Communautaires **${u.inventory.communityBooster}**` : null,
+        u.inventory?.masterBooster > 0 ? `de Maître **${u.inventory.masterBooster}**` : null,
+        u.inventory?.booster > 0 ? `Bonus / achetés **${u.inventory.booster}**` : null
+    ].filter(Boolean).join(' · ');
     const embed = new EmbedBuilder()
         .setColor(0x2c3e50)
         .setAuthor({ name: `Boosters de ${member.displayName}`, iconURL: member.displayAvatarURL({ dynamic: true }) })
-        .setTitle('🃏 Choisis ton booster')
+        .setTitle(boosterType === 'five' ? '🎴 Choisis ton booster 5 cartes' : '🃏 Choisis ton booster')
         .setDescription(isTest
-            ? 'Choisis le Set 1 ou le Set 2 pour ce tirage de test.'
-            : 'Choisis le booster à ouvrir.');
+            ? 'Sélectionne un set pour ton tirage de test.'
+            : 'Sélectionne le set que tu veux ouvrir.')
+        .addFields(
+            {
+                name: '🎁 Disponibles maintenant',
+                value: `Boosters classiques : **${totalAvailable}**\\nBoosters 5 cartes : **${fiveCardCount}**${stockBreakdown ? `\\n${stockBreakdown}` : ''}`,
+                inline: true
+            },
+            {
+                name: '⏱️ Prochaine recharge gratuite',
+                value: nextTs
+                    ? `<t:${Math.floor(nextTs / 1000)}:R>\\nRéserve : **${u.freeBoosters}/${maxFree}**`
+                    : `✅ Réserve pleine\\n**${u.freeBoosters}/${maxFree}** boosters gratuits`,
+                inline: true
+            }
+        );
     const hubSuffix = fromHub ? ':1' : '';
+    const canOpenSelectedType = boosterType === 'five' ? fiveCardCount > 0 : totalAvailable > 0;
     const row = new ActionRowBuilder();
     for (const setCfg of sets) {
         row.addComponents(new ButtonBuilder()
             .setCustomId(`tcg:setpick:${member.id}:${setCfg.number}:${boosterType}${hubSuffix}:${selectionToken}`)
             .setLabel(setCfg.number === 1 ? 'Vestiges Regaïens' : 'Terreurs Obscures')
             .setEmoji(setCfg.number === 1 ? '📺' : '💀')
-            .setStyle(setCfg.number === 1 ? ButtonStyle.Primary : ButtonStyle.Danger));
+            .setStyle(setCfg.number === 1 ? ButtonStyle.Primary : ButtonStyle.Danger)
+            .setDisabled(!canOpenSelectedType));
     }
+    const utilityRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId(`tcg:notif:menu:${member.id}:ephem`)
+            .setLabel(hasNotif ? 'Notifications ✓' : 'Notifications')
+            .setEmoji('🔔')
+            .setStyle(hasNotif ? ButtonStyle.Primary : ButtonStyle.Secondary),
+        buildAccueilButton(member.id),
+        buildCloseButton(member.id)
+    );
+
     return {
-        embeds: [embed],
+        embeds: [embed.setImage('attachment://choix_boosters.png')],
         files: [new AttachmentBuilder(canvas.toBuffer('image/png'), { name: 'choix_boosters.png' })],
-        components: [row]
+        components: [row, utilityRow]
     };
 }
 
