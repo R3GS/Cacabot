@@ -985,20 +985,29 @@ function buildRecycleHub(userId) {
 
     const embed = new EmbedBuilder()
         .setColor(0x55aaff)
-        .setTitle('💎 RegaDex · Recyclage & conversions')
-        .setDescription(
-            `━━━━━━━━━━━━━━━━━━━━\n` +
-            `💱 **CONVERTIR MES MONNAIES**\n` +
-            `**5 pts RegaDex ⇄ 1 💎**\n` +
-            `Points : montants multiples de **5** · Gemmes : montants entiers\n\n` +
-            `━━━━━━━━━━━━━━━━━━━━\n` +
-            `♻️ **RECYCLER MES DOUBLONS**\n` +
-            `⚪ Commune · **3 💎**\n🔵 Rare · **5 💎**\n🟣 Épique · **10 💎**\n` +
-            `🟡 Légendaire · **20 💎**\n🌈 Full Art · **50 💎**\n🕳️ Négative · **100 💎**\n✨ Secrète · **1 000 💎**\n\n` +
-            `━━━━━━━━━━━━━━━━━━━━\n` +
-            `🛡️ **TA COLLECTION RESTE PROTÉGÉE**\n` +
-            `Seuls les doublons sont recyclables : **la dernière copie de chaque carte est toujours conservée**.\n` +
-            `Tu as actuellement **${duplicates} carte(s)** avec des doublons recyclables. Chaque conversion demande confirmation.`
+        .setTitle('💎 RegaDex · Centre de recyclage')
+        .setDescription('Tes soldes sont affichés dans le canvas. Choisis ensuite l’action voulue avec les boutons.')
+        .addFields(
+            {
+                name: '💱 CONVERTIR',
+                value: '**5 pts RegaDex ⇄ 1 💎**\nLes points doivent être un multiple de 5. Les gemmes se convertissent au taux inverse.',
+                inline: true
+            },
+            {
+                name: '🛡️ PROTECTION',
+                value: '**Seuls les doublons sont recyclables.**\nLa dernière copie de chaque carte est toujours conservée. Chaque conversion demande confirmation.',
+                inline: true
+            },
+            {
+                name: '♻️ VALEUR DES DOUBLONS',
+                value: '⚪ Commune　**3 💎**\n🔵 Rare　**5 💎**\n🟣 Épique　**10 💎**\n🟡 Légendaire　**20 💎**\n🌈 Full Art　**50 💎**\n🕳️ Négative　**100 💎**\n✨ Secrète　**1 000 💎**',
+                inline: true
+            },
+            {
+                name: '📦 TON STOCK RECYCLABLE',
+                value: `Tu as **${duplicates} carte(s)** avec des doublons. Utilise le menu pour choisir une rareté, ou le bouton rouge pour recycler tous tes doublons après confirmation.`,
+                inline: true
+            }
         )
         .setFooter({ text: 'Les cartes secrètes peuvent être recyclées, mais ne sont pas vendues au marché.' });
     embed.setImage('attachment://regadex_recycle.png');
