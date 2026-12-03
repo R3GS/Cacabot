@@ -11870,11 +11870,11 @@ async function handleTcgMessage(message) {
     if (/^!(?:(?:tcg|regadex|rgdx)\s*)?market(?:\s|$)/i.test(raw)) {
         const u = getOrCreateTcgUser(message.author.id);
         const payload = await buildMarketPayload(message.author.id, 0, 'Toutes');
-        await sendSilent(message.channel, payload);
+        await replyPanelSilent(message, payload, message.author.id);
         return true;
     }
     if (/^!(?:(?:tcg|regadex|rgdx)\s*)?(?:recycle|recycler|rec)(?:\s|$)/i.test(raw)) {
-        await sendSilent(message.channel, buildRecycleHub(message.author.id));
+        await replyPanelSilent(message, buildRecycleHub(message.author.id), message.author.id);
         return true;
     }
 
