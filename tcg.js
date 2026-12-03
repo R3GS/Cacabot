@@ -1006,7 +1006,11 @@ function buildRecycleHub(userId) {
     );
     return {
         embeds: [embed],
-        components: [new ActionRowBuilder().addComponents(rarity), conversionButtons],
+        components: [
+            new ActionRowBuilder().addComponents(rarity),
+            conversionButtons,
+            new ActionRowBuilder().addComponents(buildAccueilButton(userId), buildCloseButton(userId))
+        ],
         files: [new AttachmentBuilder(banner, { name: 'regadex_recycle.png' })]
     };
 }
@@ -5923,18 +5927,24 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
 
 async function showSetSelectionPublic(interaction, member, boosterType) {
     const payload = await buildSetSelectionPayload(member, boosterType);
-    if (interaction.message?.ephemeral === true) {
-        await interaction.deferUpdate();
-        const sent = await sendSilent(interaction.channel, payload).catch(() => null);
-        await interaction.editReply({
-            content: sent?.id
-                ? '✅ Le choix du Set a été publié dans le salon.'
-                : '❌ Impossible de publier le choix du Set dans le salon. Aucun booster n’a été consommé.',
-            embeds: [], components: [], attachments: []
-        });
+    const wasEphemeral = interaction.message?.ephemeral === true;
+    await interaction.deferUpdate();
+    const sent = await sendSilent(interaction.channel, payload).catch(() => null);
+    if (!sent?.id) {
+        const error = '❌ Impossible de publier le choix du Set dans le salon. Aucun booster n’a été consommé.';
+        if (wasEphemeral) {
+            await interaction.editReply({ content: error, embeds: [], components: [], attachments: [] });
+        } else {
+            await interaction.followUp({ content: error, flags: MessageFlags.Ephemeral });
+        }
         return;
     }
-    await interaction.update({ content: null, ...payload, attachments: [] });
+    if (wasEphemeral) {
+        await interaction.editReply({
+            content: '✅ Le choix du Set a été publié dans le salon.',
+            embeds: [], components: [], attachments: []
+        });
+    }
 }
 
 function buildOpenPromptPayload(member, u, fromHub = false) {
@@ -6767,7 +6777,7 @@ async function buildBoosterRecapPayload(member, session) {
         row1.addComponents(
             new ButtonBuilder()
                 .setCustomId(`tcg:open:${session.userId}${hubSuffix}:another`)
-                .setLabel(`Ouvrir un autre (${totalAvail})`)
+                .setLabel('Ouvrir un autre booster')
                 .setEmoji('🎁')
                 .setStyle(ButtonStyle.Success)
         );
