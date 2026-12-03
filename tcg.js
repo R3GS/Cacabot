@@ -12336,7 +12336,7 @@ async function handleTcgInteraction(interaction) {
     const action = parts[1];
     const client = interaction.client;
 
-    if (action.startsWith('market') || action.startsWith('recycle') || action.startsWith('convert')) {
+    if (action.startsWith('market') || action.startsWith('recycle') || action.startsWith('convert') || action === 'gemconvertyes') {
         const ownerId = parts[2];
         if (ownerId && !canControlTcgOwner(interaction.user.id, ownerId)) {
             if ((action === 'market' || action === 'marketview') && interaction.isButton()) {
