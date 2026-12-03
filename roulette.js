@@ -278,7 +278,7 @@ const ROULETTE_HOS_MALUS_IDS = new Set([
     'malus-pseudo-lock-mois',
     'malus-exclu-jour',
     'malus-exclu-semaine',
-    'malus-ban'
+    'malus-purgatoire'
 ]);
 const ROULETTE_MUTE_MALUS_IDS = new Set([
     'malus-timeout-3min',
@@ -334,7 +334,7 @@ function getRouletteGifForOutcome(outcomeId, texte = '', gifOptions = {}) {
     if (entry && entry.type === 'bonus' && probaReelle(entry) < ROULETTE_HOF_SEUIL) {
         return { file: '777.gif', name: 'rlt_777.gif' };
     }
-    if (outcomeId === 'malus-ban') return { file: 'Ban.gif', name: 'rlt_ban.gif' };
+    if (outcomeId === 'malus-purgatoire') return { file: 'Ban.gif', name: 'rlt_purgatoire.gif' };
     if (outcomeId === 'malus-prime') return { file: 'Explosion.gif', name: 'rlt_explosion.gif' };
     if (outcomeId === 'special-tournee-generale') return { file: 'Tournée.gif', name: 'rlt_tournee.gif' };
     if (outcomeId === 'malus-chat-noir') return { file: 'Chat noir.gif', name: 'rlt_chat_noir.gif' };
@@ -591,7 +591,7 @@ const ROULETTE_SECRET_ACHIEVEMENTS = [
 const ROULETTE_NOMS_COMMANDES = {
     timeout3: 'malus-timeout-3min', timeout5: 'malus-timeout-5min', timeout20: 'malus-timeout-20min',
     exclu1h: 'malus-exclu-heure', exclu1j: 'malus-exclu-jour', exclu1semaine: 'malus-exclu-semaine',
-    pseudo1semaine: 'malus-pseudo-lock-semaine', pseudo1mois: 'malus-pseudo-lock-mois', ban: 'malus-ban',
+    pseudo1semaine: 'malus-pseudo-lock-semaine', pseudo1mois: 'malus-pseudo-lock-mois', ban: 'malus-purgatoire', purgatoire: 'malus-purgatoire',
     papayou: 'bonus-gif-ou-audio', antifeur: 'bonus-anti-feur', couptriple: 'bonus-coup-triple', cooldowncourt: 'bonus-cooldown-court',
     jackpotboost: 'bonus-jackpot-boost', superbouclier: 'bonus-super-bouclier',
     couronne: 'bonus-couronne', redirect: 'bonus-redirect-malus', rolesup: 'bonus-role-superieur',
@@ -693,7 +693,7 @@ const ROULETTE_TABLE = [
     { id: 'malus-pseudo-lock-mois', type: 'malus', poids: 1/900, nom: 'Pseudo horrible verrouillé pendant 1 mois', desc: 'Pseudo horrible verrouillé pendant 1 mois' },
     { id: 'malus-exclu-jour', type: 'malus', poids: 1/1000, nom: 'Exclusion de 1 jour', desc: 'Exclusion de 1 jour' },
     { id: 'malus-exclu-semaine', type: 'malus', poids: 1/1200, nom: 'Exclusion de 1 semaine', desc: 'Exclusion de 1 semaine' },
-    { id: 'malus-ban', type: 'malus', poids: 1/15000, nom: 'Ban définitif', desc: 'Ban définitif' },
+    { id: 'malus-purgatoire', type: 'malus', poids: 1/15000, nom: 'Purgatoire pendant 30 jours', desc: 'Accès limité au salon du purgatoire pendant 30 jours, avec possibilité d’appel hebdomadaire' },
     { id: 'special-vote-immunite-exclusion', type: 'special', poids: 1/125, nom: 'Vote public', desc: 'Vote public : tirage à volonté pendant 1min ou exclusion 1 jour' },
     { id: 'special-tournee-generale', type: 'special', poids: 1/600, nom: 'Tournée générale', desc: 'Tournée générale ! Happy Hour de 30 minutes pour tout le monde (5 min de cooldown)' },
     { id: 'bonus-tcg-15pts', type: 'bonus', tcgOnly: true, poids: 1/27, nom: '+15 pts RegaDex', desc: '+15 points RegaDex ajoutés à ton solde' },
@@ -709,7 +709,7 @@ const ROULETTE_ID_VERS_SLUG = Object.fromEntries(Object.entries(ROULETTE_NOMS_CO
 const ROULETTE_EMOJIS_PAR_ID = {
     'bonus-epsys-petitdej': '🍳', 'bonus-epsys-goodies': '🎁', 'bonus-youtube-credit': '📹',
     'bonus-elu-roulette': '🎖️', 'bonus-epsys-photo': '📸', 'bonus-epsys-5e': '💶',
-    'malus-ban': '☠️', 'bonus-commande-perso': '🛠️', 'bonus-twitch-jeu': '🎮', 'bonus-regadex-perso': '🃏',
+    'malus-purgatoire': '⛓️', 'bonus-commande-perso': '🛠️', 'bonus-twitch-jeu': '🎮', 'bonus-regadex-perso': '🃏',
     'malus-pseudo-lock-mois': '🔒', 'bonus-legendaire': '👑', 'malus-exclu-semaine': '🚫',
     'bonus-role-superieur': '🏆', 'malus-pseudo-lock-semaine': '🔐', 'special-vote-immunite-exclusion': '🗳️',
     'bonus-redirect-malus': '😈', 'malus-exclu-jour': '🚫', 'malus-lettre-interdite': '🔤',
@@ -2033,19 +2033,13 @@ function planifierMalusDiffere(msg, differeObj, onAfterExecute = null, fallbackC
 }
 
 function planifierMalusDiffereTransfert(cibleMember, outcomeId, titre, dureeMs, isBan, channel) {
-    const labelDuree = outcomeId === 'malus-timeout-3min' ? '3 minutes'
-        : outcomeId === 'malus-timeout-5min' ? '5 minutes'
-        : outcomeId === 'malus-timeout-20min' ? '20 minutes'
-        : outcomeId === 'malus-exclu-heure' ? '1 heure'
+    const labelDuree = outcomeId === 'malus-exclu-heure' ? '1 heure'
         : outcomeId === 'malus-exclu-jour' ? '1 jour'
         : outcomeId === 'malus-exclu-semaine' ? '1 semaine'
         : '';
-    const estMute = outcomeId.startsWith('malus-timeout-');
     const texteFinal = isBan
         ? `💀 **${cibleMember.displayName}** a été banni.e du serveur.`
-        : estMute
-            ? `🔇 **${cibleMember.displayName}** a été mute pendant **${labelDuree}**.`
-            : `💀 **${cibleMember.displayName}** a été exclu.e pendant **${labelDuree}**.`;
+        : `💀 **${cibleMember.displayName}** a été exclu.e pendant **${labelDuree}**.`;
 
     planifierMalusDiffere(null, {
         userId: cibleMember.id,
@@ -2067,6 +2061,7 @@ function planifierMalusDiffereTransfert(cibleMember, outcomeId, titre, dureeMs, 
         }
     }, null, channel);
 }
+
 function appliquerBonusMiracle(member, auteurNom, libelleMalus) {
     const curJ = rouletteJackpotBonus.get(member.id) || 0;
     rouletteJackpotBonus.set(member.id, Math.min(ROULETTE_JACKPOT_MAX, Number((curJ + 0.05).toFixed(4))));
@@ -2218,28 +2213,18 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et évite le mute de 3 minutes !`;
             if (estModoUser) return `🛡️ **${auteurNom}** est Modo : le mute de 3 minutes est annulé !`;
             annulerTiragesAGogo(member.id);
-            return malusDiffere(message, auteurNom, 'Mute de 3 minutes', 'mute pendant **3 minutes**', 'a été mute pendant **3 minutes**',
-                async () => {
-                    const ok = await member.timeout(3 * 60 * 1000, 'Roulette').then(() => true).catch(err => {
-                        console.error('[ROULETTE] Timeout 3 min échoué :', member.id, err);
-                        return false;
-                    });
-                    if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 3 * 60 * 1000);
-                },
-                { outcomeId: 'malus-timeout-3min', dureeMs: 3 * 60 * 1000 });
+            return malusDiffere(message, auteurNom, 'Mute de 3 minutes', 'mute pendant **3 minutes**', 'a été mute pendant **3 minutes**', async () => {
+                const ok = await member.timeout(3 * 60 * 1000, 'Roulette').then(() => true).catch(e => { console.error('[ROULETTE] Timeout 3 min échoué :', member.id, e); return false; });
+                if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 3 * 60 * 1000);
+            }, { outcomeId: 'malus-timeout-3min', dureeMs: 3 * 60 * 1000 });
         case 'malus-timeout-5min':
             if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et évite le mute de 5 minutes !`;
             if (estModoUser) return `🛡️ **${auteurNom}** est Modo : le mute de 5 minutes est annulé !`;
             annulerTiragesAGogo(member.id);
-            return malusDiffere(message, auteurNom, 'Mute de 5 minutes', 'mute pendant **5 minutes**', 'a été mute pendant **5 minutes**',
-                async () => {
-                    const ok = await member.timeout(5 * 60 * 1000, 'Roulette').then(() => true).catch(err => {
-                        console.error('[ROULETTE] Timeout 5 min échoué :', member.id, err);
-                        return false;
-                    });
-                    if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 5 * 60 * 1000);
-                },
-                { outcomeId: 'malus-timeout-5min', dureeMs: 5 * 60 * 1000 });
+            return malusDiffere(message, auteurNom, 'Mute de 5 minutes', 'mute pendant **5 minutes**', 'a été mute pendant **5 minutes**', async () => {
+                const ok = await member.timeout(5 * 60 * 1000, 'Roulette').then(() => true).catch(e => { console.error('[ROULETTE] Timeout 5 min échoué :', member.id, e); return false; });
+                if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 5 * 60 * 1000);
+            }, { outcomeId: 'malus-timeout-5min', dureeMs: 5 * 60 * 1000 });
         case 'malus-timeout-20min':
             if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et évite le mute de 20 minutes !`;
             annulerTiragesAGogo(member.id);
@@ -2247,15 +2232,10 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
                 rouletteCooldowns.set(member.id, Date.now() + 20 * 60 * 1000);
                 return `🛡️ **${auteurNom}** est Modo : le mute de 20 minutes est remplacé par un cooldown de **20 minutes**.`;
             }
-            return malusDiffere(message, auteurNom, 'Mute de 20 minutes', 'mute pendant **20 minutes**', 'a été mute pendant **20 minutes**',
-                async () => {
-                    const ok = await member.timeout(20 * 60 * 1000, 'Roulette').then(() => true).catch(err => {
-                        console.error('[ROULETTE] Timeout 20 min échoué :', member.id, err);
-                        return false;
-                    });
-                    if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 20 * 60 * 1000);
-                },
-                { outcomeId: 'malus-timeout-20min', dureeMs: 20 * 60 * 1000 });
+            return malusDiffere(message, auteurNom, 'Mute de 20 minutes', 'mute pendant **20 minutes**', 'a été mute pendant **20 minutes**', async () => {
+                const ok = await member.timeout(20 * 60 * 1000, 'Roulette').then(() => true).catch(e => { console.error('[ROULETTE] Timeout 20 min échoué :', member.id, e); return false; });
+                if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 20 * 60 * 1000);
+            }, { outcomeId: 'malus-timeout-20min', dureeMs: 20 * 60 * 1000 });
         case 'malus-exclu-heure':
             if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et évite l'exclusion de 1 heure !`;
             annulerTiragesAGogo(member.id);
@@ -2421,22 +2401,17 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             if (total >= 10) deverrouillerSucces(member.id, 'forteresse', message.channel);
             return `🔰 **${auteurNom}** décroche le **SUPER BOUCLIER** ! **+3 charges de bouclier** ajoutées (${total} en réserve) !`;
         }
-        case 'malus-ban':
-            deverrouillerSucces(member.id, 'survivant-enfer', message.channel);
-            if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et évite le ban définitif !`;
+        case 'malus-purgatoire':
+            if (estImmuniseRoulette(member.id)) return `🛡️ **${auteurNom}** est immunisé·e et échappe au purgatoire !`;
             annulerTiragesAGogo(member.id);
-            if (estModoUser) {
-                rouletteCooldowns.set(member.id, Date.now() + 7 * 24 * 60 * 60 * 1000);
-                return `🛡️ **${auteurNom}** est Modo : le ban est remplacé par un cooldown de **1 semaine**.`;
-            }
             return malusDiffere(
                 message,
                 auteurNom,
-                'Ban définitif',
-                'banni.e du serveur',
-                'a été banni.e du serveur',
-                () => member.ban({ reason: 'Roulette' }).catch(err => console.error('[ROULETTE] Bannissement échoué :', err)),
-                { outcomeId: 'malus-ban', isBan: true }
+                'Purgatoire pendant 30 jours',
+                'envoyé.e au purgatoire pour **30 jours**',
+                'a été envoyé.e au purgatoire pour **30 jours**',
+                () => bridge.appliquerPurgatoire?.(member).catch(err => console.error('[ROULETTE] Envoi au purgatoire échoué :', err)),
+                { outcomeId: 'malus-purgatoire' }
             );
         case 'bonus-couronne':
             deverrouillerSucces(member.id, 'laristocrate', message.channel);
@@ -5937,7 +5912,7 @@ async function tirerEtConstruireResultatRoulette(authorId, guild, channel, clien
             bridge.trackBattlePassProgress(authorId, 'malus_pare', 1);
         }
 
-        if (['malus-timeout-20min', 'malus-exclu-heure', 'malus-exclu-jour', 'malus-exclu-semaine', 'malus-ban'].includes(outcomeId)) {
+        if (['malus-timeout-20min', 'malus-exclu-heure', 'malus-exclu-jour', 'malus-exclu-semaine', 'malus-purgatoire'].includes(outcomeId)) {
             deverrouillerSucces(authorId, 'pare-balles', channel);
         }
         const msgRestantes = restantes > 0 ? ` (${restantes} charge${restantes > 1 ? 's' : ''} restante${restantes > 1 ? 's' : ''})` : '';
@@ -8404,12 +8379,6 @@ async function handleRouletteSlash(interaction, client) {
 }
 
 function annulerMalusSurMembre(userId, outcomeId, member) {
-    const malusDiffere = rouletteMalusDifferesEnCours.get(userId);
-    if (malusDiffere?.outcomeId === outcomeId) {
-        if (malusDiffere.timer) clearTimeout(malusDiffere.timer);
-        rouletteMalusDifferesEnCours.delete(userId);
-    }
-
     if (outcomeId.startsWith('malus-timeout-')) {
         rouletteTimeoutUntil.delete(userId);
         member?.timeout(null).catch(() => {});
@@ -10036,7 +10005,7 @@ async function handleRouletteButton(interaction, client) {
                 reprogrammerMalusDiffere30s(targetUserId);
                 bridge.demanderSauvegarde();
                 return interaction.reply({
-                    content: `🛡️ Impossible de transférer un mute, une exclusion ou un ban vers ${mentionRoleModoRoulette()} ! Ton **Échangeur de poison** est conservé et ton compte à rebours de 30s repart à zéro.`,
+                    content: `🛡️ Impossible de transférer une exclusion ou un ban vers ${mentionRoleModoRoulette()} ! Ton **Échangeur de poison** est conservé et ton compte à rebours de 30s repart à zéro.`,
                     flags: 64
                 });
             }

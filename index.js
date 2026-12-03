@@ -10,7 +10,6 @@ let monthlyData = {};
 let youtubeWatchData = {};
 let reactionRolesData = {}; // messageId -> { channelId, roles: { emojiKey: roleId } }
 let motusData = { dateKey: 0, mot: '', termine: false, vainqueurId: null, tentatives: {}, messageId: null };
-let playScheduleData = {};
 let motusStats = {}; // userId -> { victoires: number, parties: number }
 let rebusStats = {};
 let rebusLastDateKey = 0;
@@ -183,7 +182,6 @@ async function loadAll() {
         rebusStats = jsonRecord.rebusStats ?? {};
         rebusLastDateKey = jsonRecord.rebusLastDateKey ?? 0;
         rebusSessionData = jsonRecord.rebusSessionData ?? null;
-        playScheduleData = jsonRecord.playScheduleData ?? {};
         penduData = jsonRecord.penduData ?? { dateKey: 0, mot: '', lettresTrouvees: [], lettresFausses: [], erreursCollectives: 0, expireAt: 0, termine: false, vainqueurId: null, tentativesJoueurs: {}, compteurMessages: 0, messageId: null };
         penduStats = jsonRecord.penduStats ?? {};
 
@@ -287,7 +285,6 @@ function saveAll() {
             youtubeWatch: youtubeWatchData,
             reactionRoles: reactionRolesData,
             motusData: motusData,
-            playScheduleData: playScheduleData,
             motusStats: motusStats,
             rebusStats: rebusStats,
             rebusLastDateKey: rebusLastDateKey,
@@ -388,6 +385,60 @@ let arretEnCours = false;
 // Structure : { [channelId]: messageId }
 let avertissementsRedemarrageMinijeux = {};
 
+async function envoyerAvertissementsRedemarrageMinijeux() {
+    const maintenant = Date.now();
+
+    const salonsActifs = [
+        {
+            channelId: MOTUS_CHANNEL_ID,
+            actif: Boolean(
+                motusData?.mot &&
+                !motusData.termine &&
+                motusData.expireAt > maintenant
+            )
+        },
+        {
+            channelId: PENDU_CHANNEL_ID,
+            actif: Boolean(
+                penduData?.mot &&
+                !penduData.termine &&
+                penduData.expireAt > maintenant
+            )
+        },
+        {
+            channelId: REBUS_CHANNEL_ID,
+            actif: Boolean(
+                rebusSessionData?.active &&
+                rebusSessionData.limite16hTimestamp > maintenant
+            )
+        }
+    ];
+
+    for (const { channelId, actif } of salonsActifs) {
+        if (!actif) continue;
+
+        try {
+            const salon = await client.channels.fetch(channelId);
+
+            if (!salon?.isTextBased()) continue;
+
+            const avertissement = await salon.send({
+                content:
+                    '🔄 **Redémarrage imminent de Cacabot !** ' +
+                    'Veuillez patienter quelques secondes avant de reprendre la partie.',
+                allowedMentions: { parse: [] }
+            });
+
+            avertissementsRedemarrageMinijeux[channelId] = avertissement.id;
+        } catch (error) {
+            console.error(
+                `[MINI-JEUX] Impossible de prévenir le salon ${channelId} :`,
+                error
+            );
+        }
+    }
+}
+
 async function restaurerAvertissementsRedemarrageMinijeux() {
     const avertissements = {
         ...avertissementsRedemarrageMinijeux
@@ -460,6 +511,9 @@ async function arreterAvecSauvegarde(signal) {
 
     console.log(`🛑 ${signal} reçu, sauvegarde avant arrêt...`);
 
+    if (donneesChargees && client.isReady()) {
+        await envoyerAvertissementsRedemarrageMinijeux();
+    }
 
     if (saveEnAttente) {
         clearTimeout(saveEnAttente);
@@ -574,7 +628,7 @@ const { handleInteractionMessage, handleInteractionButton, handleInteractionSlas
 
 ///help.js
 const { getHelpResponse, handleHelpMessage, handleHelpInteraction } = require('./help.js');
-const { handlePlayMessage, handlePlayInteraction, startPlayScheduler, initPlayState } = require('./play.js');
+const { handlePlayMessage, handlePlayInteraction, startPlayScheduler } = require('./play.js');
 
 ///minijeux.js
 const {
@@ -811,12 +865,6 @@ initMinijeuxState({
         grantMinigameTcgPoints(client, uids, pts, rewardKey)
 });
 
-initPlayState({
-    getScheduleState: () => playScheduleData,
-    setScheduleState: state => { playScheduleData = state || {}; },
-    saveNow: () => saveAll()
-});
-
 ///tcg.js
 const {
     AFK_VOCAL_CHANNEL_ID,
@@ -857,7 +905,8 @@ initRouletteBridge({
     hasTcgCollectorRole: (member) => hasTcgRole(member),
     addTcgPoints: (uid, pts, member) => addTcgPointsFromRoulette(uid, pts, member),
     addTcgBoosters: (uid, qty, member) => addTcgBoostersFromRoulette(uid, qty, member),
-    reduceTcgBoosterCooldown: (uid, ms, member) => reduceTcgBoosterCooldown(uid, ms, member)
+    reduceTcgBoosterCooldown: (uid, ms, member) => reduceTcgBoosterCooldown(uid, ms, member),
+    appliquerPurgatoire: (member) => appliquerPurgatoire(member)
 });
 
 
@@ -1117,6 +1166,9 @@ initTcgState({
     declencherHappyHourRoulette: (duree, raison, cl) => declencherHappyHourRoulette(duree, raison, cl || client)
 });
 
+const { initPurgatory, startPurgatory, appliquerPurgatoire, handleMessage: handlePurgatoryMessage, handleInteraction: handlePurgatoryInteraction } = require('./purgatoire.js');
+initPurgatory({ client, getData: () => tcgData, save: () => demanderSauvegarde() });
+
 ///watcher.js
 const {
     verifierTwitchLive,
@@ -1304,6 +1356,8 @@ async function disableButtons(interaction) {
         }
 
         if (await handlePlayMessage(message)) return;
+
+        if (await handlePurgatoryMessage(message)) return;
 
         // Surveillance des threads d'échange RegaDex (activité 24h & blocage des tiers)
         if (await runMessageCommandWithLoading(message, () => handleTcgTradeThreadMessage(message))) return;
@@ -2113,6 +2167,8 @@ try {
 
     if (await handlePlayInteraction(interaction)) return;
 
+    if (await handlePurgatoryInteraction(interaction)) return;
+
     // Interactions RegaDex TCG (boutons, menus, modals)
     if (await handleTcgInteraction(interaction)) return;
 
@@ -2521,6 +2577,7 @@ client.once('clientReady', async () => {
 
     // Scan du Set 1 RegaDex + alerte intégrité si carte/asset manquant
     await scanSet1Cards(client);
+    startPurgatory();
     await backfillRecentOpeningsTcg(client);
     restaurerNotifsTcg(client);
     scheduleNonOverlappingCheck('inactivité des échanges TCG', () => verifierInactiviteTradesTcg(client), 10 * 60 * 1000);

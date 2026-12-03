@@ -103,7 +103,6 @@ function buildHelpxCategoryEmbed(category, user, botAvatarUrl = null) {
                 `\`!play\` dans <#1575601558458994758> • Calendrier des mini-jeux publics de 17 h, lobbys plus longs et notifications depuis la fin de session.\n` +
                 `\`!playx\` dans <#1480756332373213275> • Choisir un jeu et 1 à 3 bots (Epsys uniquement). Le bouton **Tester le dimanche** simule les votes aléatoires.\n\`!playx next\` avance le chrono, \`!playx stop\` arrête le test.\n` +
                 `\`!tcgforce [undercover|blanc|zoom|devine|classement|fmk]\` • Forcer un jeu public dans le salon dédié (Epsys uniquement, lobby jusqu’à 20 min).\n\n` +
-
                 `\`!motustest [6/7]\` • \`!rebustest\` • \`!pendutest\` • Parties de test dans le salon actuel`
             );
     }
@@ -135,6 +134,7 @@ function buildHelpxCategoryEmbed(category, user, botAvatarUrl = null) {
                 `\`!removestate [@membre] [nom]\` • Retire un seul effet actif *(pseudo, mute, transfo...)*\n` +
                 `\`!rltgiveitem [id item] [@membre]\` • Donne un item du Battle Pass à un.e membre\n` +
                 `\`!itemid\` • Consulter l'id des items du Battle Pass\n` +
+                `\`!purgatoire\` *(Epsys uniquement)* • Voir les peines actives et programmer un retour anticipé sous 24 h\n` +
                 `\`!resetrlt [@membre]\` *(ou \`!resetroulettestate\`)* • Remise à zéro de tout l'état actif`
             );
     }
@@ -170,7 +170,7 @@ function buildHelpxCategoryEmbed(category, user, botAvatarUrl = null) {
                 `\`!rgdxcooldown reset [@membre/ID]\` *(ou \`!tcgcooldown\` / \`!regadexcooldown\`)* • Remet le stock gratuit à 2/2\n\n` +
                 `### 🪙 Points & Cartes\n` +
                 `\`!rgdxpts give [@membre/ID] [nb]\` / \`set\` *(ou \`!tcgpts\` / \`!regadexpts\`)* • Gérer les points\n` +
-                `\`!tcggivepts [@membre/@rôle/ID/nom] [nb]\` • Donner des points à un·e membre ou à chaque membre humain d'un rôle *(Epsys-only)*\n` +
+                `\`!tcggivepts @rôle/@membre/ID/Nom [montant]\` • Donner des points à chaque membre d’un rôle ou à une personne *(Epsys uniquement)*\n` +
                 `\`!rgdxcard give [@membre/ID] [carte]\` / \`remove\` *(ou \`!tcgcard\` / \`!regadexcard\`)* • Gérer les cartes *(compatible \`Spé-01\`)*\n` +
                 `\`!tcgperso\` *(ou \`!rgdxperso\` / \`!cartesperso\`)* • Visualiser toutes les Cartes Perso (\`TCG/Cartes Perso\`) & leurs propriétaires\n` +
                 `\`!tcgpunition [@membre/ID/pseudo]\` • Réduire ou bloquer les pulls Épiques / Légendaires / Full Art / Négatives d'un·e membre\n\n` +
@@ -542,12 +542,14 @@ function buildHelpCategoryEmbed(category, user, botAvatarUrl = null) {
             .setColor(0xf1c40f)
             .setTitle('🃏 RegaDex — Jeu de Cartes (TCG)')
             .setDescription(
-                `Collectionne les **109 cartes** du **Set 1 - Vestiges Regaïens** dans <#1572007962199851059> !\n` +
+                `Collectionne les cartes des Sets publics du RegaDex dans <#1572007962199851059> !\n` +
                 `-# 🔒 Accès : Nécessite le rôle <@&1572007430152261672> *(toutes les commandes existent aussi sous \`/regadex\`)*. \n\n` +
                 `### 🎁 Boosters, Store & Inventaire\n` +
                 `\`!regadex\` *(ou \`!rgdx\` / \`!tcg\`)* • Hub principal RegaDex *(toutes les commandes marchent avec ou sans espace)*\n` +
                 `\`!regadex open\` *(ou \`!tcggo\` / \`!tcgbooster\` / \`!open\`)* • Ouvrir un booster *(1/6h max 2 + 1/lundi 8h)*\n` +
                 `\`!regadex store\` • Acheter boosters et bonus avec tes points RegaDex\n` +
+                `\`!market\` *(ou \`!tcg market\`, \`!regadex market\`, \`!rgdx market\`)* • Acheter des cartes avec des gemmes RegaDex\n` +
+                `\`!recycle\` *(ou \`!tcg recycle\`, \`!regadex recycle\`, \`!rgdx recycle\`)* • Recycler des doublons ou convertir des points (5 pts = 1 💎)\n` +
                 `\`!tcgclaim\` *(ou \`!regadex claim\`)* • Inventaire, achats & boosters du vendredi 8h *(max 2/2)*\n` +
                 `\`!regadex notif\` • Configurer tes notifications de boosters *(choix permanent)*\n\n` +
                 `### 📖 Collection, Wishlist, Échanges & Flex\n` +
@@ -555,6 +557,7 @@ function buildHelpCategoryEmbed(category, user, botAvatarUrl = null) {
                 `\`!carte [N° ou nom]\` • Inspecter une carte & voir **qui l'a en doublon**\n` +
                 `\`!wishlist\` *(\`!tcgwishlist\`)* • Gérer tes **5 cartes recherchées** *(prioritaires en \`!trade\`)*\n` +
                 `\`!trade [@membre]\` *(ou Clic droit → Applications)* • Échanger cartes (max 3) et/ou points RegaDex\n` +
+                `Dans un fil de trade : \`!up\` ou \`!trade\` remonte le menu ; il réapparaît aussi tous les 15 messages.\n` +
                 `\`!regadex top\` • Classements Total de cartes & Complétion Set 1 - Vestiges Regaïens\n` +
                 `\`!tcg flex [@membre]\` *(<#1572007962199851059> & <#720079691041472572>)* • Montrer sa carte préférée`
             );

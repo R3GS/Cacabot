@@ -37,7 +37,7 @@ const AFK_VOCAL_CHANNEL_ID = '1542345102930874449';
 
 // ==========================================
 //   [SET 2] CONFIGURATION MULTI-SETS REGADEX
-//   Le Set 2 est désormais accessible au public.
+//   Les deux sets publics sont inclus dans le marché RegaDex.
 // ==========================================
 const DEFAULT_SET_NUMBER = 1;
 const SETS_CONFIG = {
@@ -95,11 +95,10 @@ const COMPLETION_MILESTONES = [
     { pct: 100, reward: 25 }
 ];
 const BOOSTER_GIF_DELAY_MS = 3000; // 3 secondes
-const BOOSTER_FIRST_CARD_TIMEOUT_MS = 30 * 1000;
 const CARD_3_AUTO_RECAP_MS = 10 * 1000; // 10 secondes sur la carte 3 avant récap auto
 const TRADE_INACTIVITY_MS = 24 * 60 * 60 * 1000; // 24h
 const GOD_PACK_BASE_CHANCE = 0.001; // 0,1% de base
-const GOD_PACK_BOOST_MULT = 10; // x10 pendant 5 jours (1%)
+const GOD_PACK_BOOST_MULT = 10; // x10 pendant 5 jours (0,1% -> 1%)
 const GOD_PACK_BOOST_DURATION_MS = 5 * 24 * 60 * 60 * 1000;
 const EPSYS_FULL_ART_CARD_ID = '1-84';
 
@@ -472,6 +471,9 @@ function getStoreData() {
     if (!data.users) data.users = {};
     if (!data.notifs) data.notifs = {};
     if (!data.activeTrades) data.activeTrades = {};
+    if (!data.market || typeof data.market !== 'object') data.market = { cards: {}, showcase: null, gems: {} };
+    if (!data.market.cards || typeof data.market.cards !== 'object') data.market.cards = {};
+    if (!data.market.gems || typeof data.market.gems !== 'object') data.market.gems = {};
     if (!data.pullBoosts) data.pullBoosts = {};
     if (!data.pullPunishments) data.pullPunishments = {};
     if (!data.firstDiscoveryRegistry || typeof data.firstDiscoveryRegistry !== 'object' || Array.isArray(data.firstDiscoveryRegistry)) data.firstDiscoveryRegistry = {};
@@ -479,6 +481,171 @@ function getStoreData() {
     if (!data.communityQuest) data.communityQuest = null;
     if (!Array.isArray(data.recentOpenings)) data.recentOpenings = [];
     return data;
+}
+
+const MARKET_BASE_PRICES = { 'Commune': 10, 'Rare': 20, 'Épique': 30, 'Légendaire': 40, 'Full Art': 75, 'Négative': 200 };
+const MARKET_RECYCLE_GEMS = { 'Commune': 3, 'Rare': 5, 'Épique': 10, 'Légendaire': 20, 'Full Art': 50, 'Négative': 100, 'Secrète': 1000 };
+const MARKET_PAGE_SIZE = 36;
+const MARKET_RARITIES = ['Toutes', 'Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative'];
+const MARKET_SET_CHOICES = [{ label: 'Set 1 • Vestiges Regaïens', value: '1' }, { label: 'Set 2 • Terreurs Obscures', value: '2' }];
+
+function parisDateKey(date = new Date()) {
+    return new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+function marketRestockAt(date = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).formatToParts(date);
+    const year = Number(parts.find(p => p.type === 'year')?.value);
+    const month = Number(parts.find(p => p.type === 'month')?.value);
+    const targetUtc = Date.UTC(month === 12 ? year + 1 : year, month === 12 ? 0 : month, 1);
+    const parisAtTarget = new Date(new Date(targetUtc).toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
+    return targetUtc - (parisAtTarget.getTime() - targetUtc);
+}
+function getMarketEntry(card) {
+    const market = getStoreData().market;
+    if (!market.cards[card.id]) market.cards[card.id] = { pulls: 0, stock: 5, soldOutUntil: 0 };
+    const e = market.cards[card.id];
+    if (e.stock <= 0 && e.soldOutUntil && Date.now() >= e.soldOutUntil) {
+        e.stock = 5; e.pulls = 0; e.soldOutUntil = 0;
+    }
+    const base = MARKET_BASE_PRICES[card.rarity] || 0;
+    const recycle = MARKET_RECYCLE_GEMS[card.rarity] || 0;
+    // Les cartes soldées (Épiques, Légendaires, Full Art) ont un plancher calculé
+    // pour que -25 % tombe exactement sur leur valeur de recyclage.
+    const floor = ['Épique', 'Légendaire', 'Full Art'].includes(card.rarity)
+        ? Math.ceil((recycle - 0.5) / 0.75) : recycle;
+    const marketPrice = Math.max(floor, Math.round(base * Math.pow(0.99, Math.max(0, e.pulls || 0))));
+    return { entry: e, price: marketPrice, floor, recycle, base };
+}
+function marketCards(setNumber, rarity = 'Toutes') {
+    return cardCatalog.filter(c => !c.isPerso && !c.isSecret && Number(c.setNumber) === Number(setNumber) && MARKET_BASE_PRICES[c.rarity] && (rarity === 'Toutes' || c.rarity === rarity)).sort((a,b) => a.sortIndex-b.sortIndex);
+}
+function getMarketShowcase() {
+    const data = getStoreData().market;
+    const today = parisDateKey();
+    if (data.showcase?.date === today) return data.showcase;
+    const weekend = [0, 6].includes(new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Paris' })).getDay());
+    const chosen = [];
+    // À partir de trois sets, répartir les six emplacements entre eux (à revoir à l'ajout du Set 3).
+    for (const set of getPublicSets()) {
+        const categories = weekend ? ['Épique', 'Légendaire', 'Full Art'] : ['Épique', 'Légendaire'];
+        const pools = weekend ? categories.map(r => marketCards(set.number, r)) : [categories.flatMap(r => marketCards(set.number, r))];
+        const slots = weekend ? pools : [0, 1, 2].map(() => pools[0]);
+        for (const poolSource of slots) {
+            const pool = poolSource.filter(c => !chosen.includes(c.id) && getMarketEntry(c).entry.stock > 0);
+            if (pool.length) chosen.push(pool[Math.floor(Math.random() * pool.length)].id);
+        }
+    }
+    data.showcase = { date: today, ids: chosen };
+    tcgBridge.demanderSauvegarde?.();
+    return data.showcase;
+}
+async function renderMarketCanvas(setNumber, rarity, page, theme = 'B') {
+    const W = 1600, H = 900, canvas = createCanvas(W, H), ctx = canvas.getContext('2d');
+    const light = theme === 'W', all = marketCards(setNumber, rarity), pages = Math.max(1, Math.ceil(all.length / MARKET_PAGE_SIZE));
+    const safePage = Math.max(0, Math.min(Number(page) || 0, pages - 1));
+    const slice = all.slice(safePage * MARKET_PAGE_SIZE, (safePage + 1) * MARKET_PAGE_SIZE);
+    drawBackground(ctx, light ? 'W' : 'B', W, H);
+    ctx.fillStyle = light ? 'rgba(255,255,255,.82)' : 'rgba(12,14,20,.82)'; drawRoundRect(ctx, 32, 18, W - 64, 62, 14); ctx.fill();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = light ? '#17151f' : '#fff'; ctx.font = 'bold 25px "LemonMilk", "Sans"';
+    ctx.fillText(`MARCHÉ REGADEX • ${getSetConfig(setNumber).shortName} • ${rarity.toUpperCase()} • PAGE ${safePage + 1}/${pages}`, W/2, 49, W-100);
+    const grid = getBinderGridConfig('36', 36), dims = computeBinderCardDims(W, H, grid);
+    for (let idx=0; idx<slice.length; idx++) {
+        const c = slice[idx], col=idx%grid.cols, row=Math.floor(idx/grid.cols), cx=dims.padX+col*dims.cellW+dims.cellW/2;
+        const y=dims.startY+row*dims.cellH+Math.max(1,(dims.cellH-dims.cardH-dims.labelH)/2), x=Math.round(cx-dims.cardW/2), q=quoteMarketCard(c);
+        const proxy=await loadCardProxy(c,dims.cardW,dims.cardH,{glow:true});
+        if(proxy?.img) ctx.drawImage(proxy.img,x-proxy.pad,y-proxy.pad); else {ctx.fillStyle=RARITY_META[c.rarity]?.hex||'#777';drawRoundRect(ctx,x,y,dims.cardW,dims.cardH,12);ctx.fill();}
+        if(q.entry.stock<=0){ctx.save();ctx.fillStyle='rgba(20,18,24,.76)';drawRoundRect(ctx,x,y,dims.cardW,dims.cardH,12);ctx.fill();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 15px "LemonMilk", "Sans"';ctx.fillText('Rupture de stock',cx,y+dims.cardH/2,dims.cardW-6);ctx.restore();}
+        ctx.fillStyle=light?'#17151f':'#fff';ctx.textAlign='center';ctx.textBaseline='top';ctx.font=`bold ${Math.max(14,dims.fontSize)}px "LemonMilk", "Sans"`;
+        ctx.fillText(`${c.id} • ${q.price} 💎`,cx,y+dims.cardH+3,dims.cellW-6);
+    }
+    const buffer=await new Promise((resolve,reject)=>canvas.toBuffer((e,b)=>e?reject(e):resolve(b),'image/jpeg',{quality:.88}));
+    canvas.width=canvas.height=0;
+    return {buffer,pages,safePage};
+}
+
+async function buildMarketPayload(userId, setNumber = 1, rarity = 'Toutes', page = 0) {
+    const u = getOrCreateTcgUser(userId);
+    const all = marketCards(setNumber, rarity);
+    const pages = Math.max(1, Math.ceil(all.length / MARKET_PAGE_SIZE));
+    page = Math.max(0, Math.min(Number(page) || 0, pages - 1));
+    const subset = all.slice(page * MARKET_PAGE_SIZE, (page + 1) * MARKET_PAGE_SIZE);
+    const lines = subset.map((c, i) => {
+        const { entry, price, discounted } = quoteMarketCard(c);
+        return `**${page * MARKET_PAGE_SIZE + i + 1}.** ${c.isNegative ? '🕳️' : (RARITY_META[c.rarity]?.emoji || '🃏')} **${c.name}** · \`${c.id}\` · **${price} 💎**${discounted ? ' 🏷️' : ''} · ${entry.stock > 0 ? `Stock ${entry.stock}/5` : 'Rupture de stock'}`;
+    });
+    const showcase = getMarketShowcase();
+    const offerLines = showcase.ids.map(id => {
+        const c = cardById.get(id); if (!c) return null;
+        const { entry, price } = getMarketEntry(c);
+        const sale = ['Épique', 'Légendaire', 'Full Art'].includes(c.rarity);
+        const salePrice = Math.max(MARKET_RECYCLE_GEMS[c.rarity], Math.round(price * (sale ? .75 : 1)));
+        return `• ${c.name} — ${entry.stock > 0 ? `~~${price}~~ **${salePrice} 💎** *(−25 %)*` : '**Rupture de stock**'}`;
+    }).filter(Boolean).join('\n') || 'Aucune offre disponible aujourd’hui.';
+    const rendered = await renderMarketCanvas(setNumber, rarity, page, u.theme);
+    const embed = new EmbedBuilder().setColor(0x9b59b6).setTitle('💎 Marché RegaDex')
+        .setDescription(`Solde : **${u.gems || 0} 💎**\n**Vitrine du jour**\n${offerLines}\n\n**${getSetConfig(setNumber).name} · ${rarity}** · Page ${page + 1}/${pages}\n${lines.slice(0, 7).join('\n') || 'Aucune carte dans ce filtre.'}${lines.length > 7 ? `\n-# ${lines.length - 7} autres cartes dans la grille.` : ''}`)
+        .setImage('attachment://regadex_market.jpg')
+        .setFooter({ text: 'Les prix baissent à chaque tirage public. Stock partagé : 5 exemplaires par carte.' });
+    const setMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketset:${userId}:${rarity}:${page}`).setPlaceholder('Choisir un Set').addOptions(MARKET_SET_CHOICES.map(o => ({ ...o, default: Number(o.value) === Number(setNumber) })));
+    const rarityButton = new ButtonBuilder().setCustomId(`tcg:marketcycle:${userId}:${setNumber}:${rarity}:${page}`).setLabel(`Rareté : ${rarity}`).setEmoji('🔎').setStyle(ButtonStyle.Secondary);
+    const cardMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketcard:${userId}:${setNumber}:${rarity}:${page}`).setPlaceholder('Choisir une carte à acheter').addOptions(subset.slice(0,25).map(c => {
+        const { entry, price } = getMarketEntry(c);
+        return { label: `${c.name} · ${price} 💎`, value: c.id, description: entry.stock > 0 ? `Stock ${entry.stock}/5 · ${c.rarity}` : 'Rupture de stock' };
+    }));
+    const componentRows = [new ActionRowBuilder().addComponents(setMenu), new ActionRowBuilder().addComponents(rarityButton), new ActionRowBuilder().addComponents(cardMenu)];
+    if (subset.length > 25) {
+        const secondCardMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketcard:${userId}:${setNumber}:${rarity}:${page}`).setPlaceholder('Autres cartes de cette page').addOptions(subset.slice(25).map(c => {
+            const { entry, price } = getMarketEntry(c);
+            return { label: `${c.name} · ${price} 💎`, value: c.id, description: entry.stock > 0 ? `Stock ${entry.stock}/5 · ${c.rarity}` : 'Rupture de stock' };
+        }));
+        componentRows.push(new ActionRowBuilder().addComponents(secondCardMenu));
+    }
+    const nav = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`tcg:marketpage:${userId}:${setNumber}:${rarity}:${page - 1}`).setLabel('◀').setStyle(ButtonStyle.Secondary).setDisabled(page <= 0),
+        new ButtonBuilder().setCustomId(`tcg:marketpage:${userId}:${setNumber}:${rarity}:${page + 1}`).setLabel('▶').setStyle(ButtonStyle.Secondary).setDisabled(page >= pages - 1),
+        new ButtonBuilder().setCustomId(`tcg:recyclehub:${userId}`).setLabel('Recycler / convertir').setEmoji('♻️').setStyle(ButtonStyle.Success)
+    );
+    componentRows.push(nav);
+    return { embeds: [embed], files: [new AttachmentBuilder(rendered.buffer, { name: 'regadex_market.jpg' })], components: componentRows };
+}
+
+function quoteMarketCard(card) {
+    const { entry, price } = getMarketEntry(card);
+    const discounted = getMarketShowcase().ids.includes(card.id) && ['Épique', 'Légendaire', 'Full Art'].includes(card.rarity);
+    return { entry, price: discounted ? Math.max(MARKET_RECYCLE_GEMS[card.rarity], Math.round(price * .75)) : price, discounted };
+}
+function buildMarketPurchasePayload(card, userId) {
+    const quote = quoteMarketCard(card);
+    const embed = new EmbedBuilder().setColor((RARITY_META[card.rarity] || RARITY_META.Commune).color).setTitle(`💎 Acheter ${card.name}`)
+        .setDescription(`Carte **${card.id}** · ${card.rarity}\nPrix : **${quote.price} 💎**${quote.discounted ? ' *(−25 % vitrine)*' : ''}\nTon solde : **${getOrCreateTcgUser(userId).gems || 0} 💎**\nStock : **${quote.entry.stock}/5**`)
+        .setImage('attachment://market_card.png');
+    const files = card.filePath && fs.existsSync(card.filePath) ? [new AttachmentBuilder(card.filePath, { name: 'market_card.png' })] : [];
+    const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`tcg:marketbuy:${userId}:${card.id}`).setLabel('Confirmer l’achat').setEmoji('💎').setStyle(ButtonStyle.Success).setDisabled(quote.entry.stock <= 0),
+        new ButtonBuilder().setCustomId(`tcg:market:${userId}:1:Toutes:0`).setLabel('Retour au marché').setStyle(ButtonStyle.Secondary)
+    );
+    return { embeds: [embed], files, components: [row], ephemeral: true };
+}
+function buildRecycleHub(userId) {
+    const u = getOrCreateTcgUser(userId);
+    const duplicates = cardCatalog.filter(c => (u.cards?.[c.id] || 0) > 1).length;
+    const canvas = createCanvas(1200, 360), ctx = canvas.getContext('2d');
+    drawBackground(ctx, u.theme === 'W' ? 'W' : 'B', 1200, 360);
+    ctx.fillStyle = u.theme === 'W' ? 'rgba(255,255,255,.82)' : 'rgba(14,12,24,.82)'; drawRoundRect(ctx, 22, 18, 1156, 324, 24); ctx.fill();
+    ctx.strokeStyle = '#42d6ae'; ctx.lineWidth = 4; drawRoundRect(ctx, 22, 18, 1156, 324, 24); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = u.theme === 'W' ? '#241e34' : '#fff';
+    ctx.font = 'bold 42px "LemonMilk", "Sans"'; ctx.fillText('REGADEX • RECYCLAGE', 600, 105);
+    ctx.font = 'bold 34px "LemonMilk", "Sans"'; ctx.fillStyle = '#42d6ae'; ctx.fillText('DOUBLONS  ↔  GEMMES', 600, 184);
+    ctx.font = 'bold 25px "LemonMilk", "Sans"'; ctx.fillStyle = u.theme === 'W' ? '#493e5f' : '#d8d1ee'; ctx.fillText('5 POINTS = 1 💎  •  DERNIÈRE COPIE PROTÉGÉE', 600, 260);
+    const banner = canvas.toBuffer('image/png'); canvas.width = canvas.height = 0;
+    const embed = new EmbedBuilder().setColor(0x2ecc71).setTitle('♻️ Recyclage & conversion RegaDex')
+        .setDescription(`Tu possèdes **${duplicates} cartes en doublon recyclables**. La dernière copie de chaque carte est toujours protégée.\n\n**Conversion des points**\n5 pts = 1 💎 · 25 pts = 5 💎 · 100 pts = 20 💎\nSolde : **${u.points || 0} pts** et **${u.gems || 0} 💎**\n\n**Récompenses de recyclage**\nCommune 3 · Rare 5 · Épique 10 · Légendaire 20 · Full Art 50 · Négative 100 · Secrète 1 000 💎`);
+    embed.setImage('attachment://regadex_recycle.png');
+    const rarity = new StringSelectMenuBuilder().setCustomId(`tcg:recyclerarity:${userId}`).setPlaceholder('Recyclage par rareté').addOptions(['Commune','Rare','Épique','Légendaire','Full Art','Négative','Secrète'].map(v => ({ label: v, value: v })));
+    return { embeds: [embed], components: [new ActionRowBuilder().addComponents(rarity), new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`tcg:convertstart:${userId}`).setLabel('Convertir des points').setEmoji('💱').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`tcg:recycleallask:${userId}`).setLabel('Recycler tous les doublons').setEmoji('♻️').setStyle(ButtonStyle.Danger)
+    )], files: [new AttachmentBuilder(banner, { name: 'regadex_recycle.png' })] };
 }
 
 // ==========================================
@@ -530,7 +697,6 @@ const hotBuffers = new Map();     // buffers des pièces jointes les plus envoy�
 const boostersEnCours = new Set();
 const boosterSessions = new Map(); // messageId -> session
 const pendingFocusChoices = new Map(); // userId -> sélection Focus en attente
-const pendingSetSelections = new Map(); // userId -> token du dernier menu Set valide
 const focusConfirmationsEnCours = new Set();
 const FOCUS_CHOICE_TIMEOUT_MS = 60 * 1000;
 
@@ -1505,6 +1671,7 @@ function getOrCreateTcgUser(userId) {
     if (!data.users[userId]) {
         data.users[userId] = {
             points: 0,
+            gems: 0,
             msgProgress: 0,
             vocalMinutes: 0,
             cards: {},
@@ -1546,6 +1713,7 @@ function getOrCreateTcgUser(userId) {
             }
         };
     }
+    if (!Number.isFinite(Number(data.users[userId].gems))) data.users[userId].gems = 0;
 
     const u = data.users[userId];
     if (typeof u.points !== 'number') u.points = 0;
@@ -4443,18 +4611,14 @@ function buildProgressBar(current, total, length = 14) {
 }
 
 function buildHubEmbed(member, u) {
-    const isTest = isSandboxId(member.id);
-    const setNumber = isTest ? 2 : DEFAULT_SET_NUMBER;
+    const setNumber = isSandboxId(member.id) ? 2 : DEFAULT_SET_NUMBER;
     const setCfg = getSetConfig(setNumber);
-    const progressSets = isTest ? [setCfg] : getPublicSets();
-    const progressLines = progressSets.map(progressSet => {
-        const progress = getUserCompletionStats(u, progressSet.number, isTest);
-        const percent = progress.totalSet > 0 ? Math.round((progress.uniqueCount / progress.totalSet) * 100) : 0;
-        const progressBar = buildProgressBar(progress.uniqueCount, progress.totalSet, 16);
-        return `**${progressSet.name}** · \`${progressBar}\` **${percent}%** — ${progress.uniqueCount}/${progress.totalSet}`;
-    }).join('\n');
+    const comp = getUserCompletionStats(u, setNumber, isSandboxId(member.id));
     const nextTs = getNextBoosterTimestamp(u);
     const totalAvail = getTotalAvailableBoosters(u);
+    const pct = comp.totalSet > 0 ? Math.round((comp.uniqueCount / comp.totalSet) * 100) : 0;
+    const bar = buildProgressBar(comp.uniqueCount, comp.totalSet, 16);
+
     const timerLine = u.freeBoosters >= getMaxFreeBoosters(u)
         ? `• Recharge : **Stock max (\`${u.freeBoosters}/${getMaxFreeBoosters(u)}\`)**`
         : `• Prochain : <t:${Math.floor(nextTs / 1000)}:R>`;
@@ -4499,12 +4663,15 @@ function buildHubEmbed(member, u) {
             name: `${member.displayName} • RegaDex TCG`,
             iconURL: member.displayAvatarURL({ dynamic: true })
         })
-        .setTitle(`🃏 Tableau de bord — ${isTest ? setCfg.name : 'RegaDex'}`)
+        .setTitle(`🃏 Tableau de bord — ${setCfg.name}`)
         .setDescription(
             `Bienvenue dans ton espace **RegaDex** !\n` +
             `Ouvre tes boosters, remplis ton classeur et échange tes cartes.\n\n` +
-            `### 📚 Progression des collections\n` +
-            `${progressLines}\n` +
+            `### 📚 Progression ${setCfg.name}\n` +
+            `\`${bar}\` **${pct}%** — **${comp.uniqueCount}/${comp.totalSet}** découvertes *(${comp.totalCopies} au total)*\n\n` +
+            `🧰 **Items :** \`${comp.byCategory['Items'].owned}/${comp.byCategory['Items'].total}\`  •  ` +
+            `🧑 **Persos :** \`${comp.byCategory['Personnages'].owned}/${comp.byCategory['Personnages'].total}\`  •  ` +
+            `🎬 **Réfs :** \`${comp.byCategory['Références'].owned}/${comp.byCategory['Références'].total}\`\n` +
             `────────────────────────────────────────`
         )
         .addFields(
@@ -4522,7 +4689,7 @@ function buildHubEmbed(member, u) {
                 inline: true
             }
         )
-        .setFooter({ text: `RegaDex TCG • ${isTest ? setCfg.name : 'Collections'} — Clique sur 📘 Guide si tu débutes` });
+        .setFooter({ text: `RegaDex TCG • ${setCfg.name} — Clique sur 📘 Guide si tu débutes` });
 
     if (activeEffects.length > 0) {
         embed.addFields({
@@ -4557,10 +4724,8 @@ function buildHubEmbed(member, u) {
         inline: false
     });
 
-    const set2BannerPath = setAssets[2]?.eventBanner;
-    const useSet2Banner = Boolean(set2BannerPath && fs.existsSync(set2BannerPath));
-    const bannerPath = useSet2Banner ? set2BannerPath : assetPaths.eventBanner;
-    const bannerName = useSet2Banner ? 'event_banner_set2.png' : 'event_banner_set1.png';
+    const bannerPath = isSandboxId(member.id) ? setAssets[2]?.eventBanner : assetPaths.eventBanner;
+    const bannerName = isSandboxId(member.id) ? 'event_banner_set2.png' : 'event_banner_set1.png';
     if (bannerPath && fs.existsSync(bannerPath)) {
         embed.setImage(`attachment://${bannerName}`);
     }
@@ -5236,10 +5401,8 @@ function buildHubPayload(member, u) {
     const embed = buildHubEmbed(member, u);
     const components = buildHubComponents(member.id, u);
     const files = [];
-    const set2BannerPath = setAssets[2]?.eventBanner;
-    const useSet2Banner = Boolean(set2BannerPath && fs.existsSync(set2BannerPath));
-    const bannerPath = useSet2Banner ? set2BannerPath : assetPaths.eventBanner;
-    const bannerName = useSet2Banner ? 'event_banner_set2.png' : 'event_banner_set1.png';
+    const bannerPath = isSandboxId(member.id) ? setAssets[2]?.eventBanner : assetPaths.eventBanner;
+    const bannerName = isSandboxId(member.id) ? 'event_banner_set2.png' : 'event_banner_set1.png';
     if (bannerPath && fs.existsSync(bannerPath)) {
         files.push(new AttachmentBuilder(bannerPath, { name: bannerName }));
     }
@@ -5294,7 +5457,7 @@ function buildCreditsPayload(userId, fromHub = true) {
     return { embeds: [embed], components };
 }
 
-async function buildSetSelectionPayload(member, boosterType = 'normal', fromHub = false) {
+async function buildSetSelectionPayload(member, boosterType = 'normal') {
     const sets = getPlayableSets(isSandboxId(member.id));
     const u = getOrCreateTcgUser(member.id);
     const totalAvailable = getTotalAvailableBoosters(u);
@@ -5302,68 +5465,48 @@ async function buildSetSelectionPayload(member, boosterType = 'normal', fromHub 
     const nextTs = getNextBoosterTimestamp(u);
     const maxFree = getMaxFreeBoosters(u);
     const hasNotif = Boolean(getStoreData().notifs?.[member.id]);
-    const selectionToken = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-    pendingSetSelections.set(member.id, {
-        token: selectionToken,
-        expiresAt: Date.now() + FOCUS_CHOICE_TIMEOUT_MS
-    });
 
-    const width = 560;
-    const height = 500;
+    // Bandeau compact et transparent : les visuels restent en bas de l'embed
+    // et les deux boosters gardent une taille lisible sur Discord mobile.
+    const width = 760;
+    const height = 340;
+    const previewHeight = 300;
+    const gap = 26;
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
-    const previews = [];
-
+    const loadedSets = [];
     for (const setCfg of sets) {
         const imagePath = setAssets[setCfg.number]?.boosterPng;
         if (!imagePath || !fs.existsSync(imagePath)) continue;
-        try {
-            const image = await loadImage(imagePath);
-            const scale = Math.min(580 / image.height, 410 / image.width) * 0.67;
-            previews.push({
-                setCfg,
-                image,
-                drawWidth: image.width * scale,
-                drawHeight: image.height * scale
-            });
-        } catch (error) {
-            console.warn('[TCG] Aperçu du booster impossible :', setCfg.number, error?.message || error);
-        }
+        loadedSets.push({ setCfg, image: await loadImage(imagePath) });
     }
+    const previewWidth = loadedSets.length > 1
+        ? Math.min(250, (width - 100 - gap * (loadedSets.length - 1)) / loadedSets.length)
+        : 250;
+    const totalWidth = loadedSets.length * previewWidth + Math.max(0, loadedSets.length - 1) * gap;
+    const startX = (width - totalWidth) / 2;
+    for (let index = 0; index < loadedSets.length; index++) {
+        const { setCfg, image } = loadedSets[index];
+        const scale = Math.min(previewWidth / image.width, previewHeight / image.height);
+        const drawWidth = image.width * scale;
+        const drawHeight = image.height * scale;
+        const x = startX + index * (previewWidth + gap) + (previewWidth - drawWidth) / 2;
+        const y = (height - drawHeight) / 2;
 
-    const twoSetLayout = previews.length === 2;
-    const positions = twoSetLayout
-        ? [
-            { x: width * 0.44 - 88, y: height / 2 + 5, angle: -0.075, glow: 'rgba(88, 151, 255, 0.72)' },
-            { x: width * 0.44 + 88, y: height / 2 - 2, angle: 0.065, glow: 'rgba(191, 157, 255, 0.72)' }
-        ]
-        : previews.map((_, index) => ({
-            x: width * (index + 1) / (previews.length + 1),
-            y: height / 2,
-            angle: 0,
-            glow: 'rgba(167, 139, 250, 0.6)'
-        }));
-
-    previews.forEach((preview, index) => {
-        const pos = positions[index];
+        const glow = ctx.createRadialGradient(
+            x + drawWidth / 2, y + drawHeight / 2, drawWidth * 0.12,
+            x + drawWidth / 2, y + drawHeight / 2, Math.max(drawWidth, drawHeight) * 0.68
+        );
+        glow.addColorStop(0, setCfg.number === 1 ? 'rgba(63, 139, 255, 0.14)' : 'rgba(178, 91, 255, 0.16)');
+        glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(x - 24, y - 18, drawWidth + 48, drawHeight + 36);
         ctx.save();
-        ctx.translate(pos.x, pos.y);
-        ctx.rotate(pos.angle);
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
-        ctx.shadowBlur = 24;
-        ctx.shadowOffsetY = 14;
-        ctx.drawImage(preview.image, -preview.drawWidth / 2, -preview.drawHeight / 2, preview.drawWidth, preview.drawHeight);
+        ctx.shadowColor = setCfg.number === 1 ? 'rgba(72, 152, 255, 0.32)' : 'rgba(188, 105, 255, 0.32)';
+        ctx.shadowBlur = 18;
+        ctx.drawImage(image, x, y, drawWidth, drawHeight);
         ctx.restore();
-
-        ctx.save();
-        ctx.translate(pos.x, pos.y);
-        ctx.rotate(pos.angle);
-        ctx.shadowColor = pos.glow;
-        ctx.shadowBlur = 30;
-        ctx.drawImage(preview.image, -preview.drawWidth / 2, -preview.drawHeight / 2, preview.drawWidth, preview.drawHeight);
-        ctx.restore();
-    });
-
+    }
     const isTest = isSandboxId(member.id);
     const stockBreakdown = [
         u.freeBoosters > 0 ? `Gratuits **${u.freeBoosters}/${maxFree}**` : null,
@@ -5393,12 +5536,11 @@ async function buildSetSelectionPayload(member, boosterType = 'normal', fromHub 
                 inline: true
             }
         );
-    const hubSuffix = fromHub ? ':1' : '';
-    const canOpenSelectedType = boosterType === 'five' ? fiveCardCount > 0 : totalAvailable > 0;
     const row = new ActionRowBuilder();
+    const canOpenSelectedType = boosterType === 'five' ? fiveCardCount > 0 : totalAvailable > 0;
     for (const setCfg of sets) {
         row.addComponents(new ButtonBuilder()
-            .setCustomId(`tcg:setpick:${member.id}:${setCfg.number}:${boosterType}${hubSuffix}:${selectionToken}`)
+            .setCustomId(`tcg:setpick:${member.id}:${setCfg.number}:${boosterType}`)
             .setLabel(setCfg.number === 1 ? 'Vestiges Regaïens' : 'Terreurs Obscures')
             .setEmoji(setCfg.number === 1 ? '📺' : '💀')
             .setStyle(setCfg.number === 1 ? ButtonStyle.Primary : ButtonStyle.Danger)
@@ -5413,23 +5555,12 @@ async function buildSetSelectionPayload(member, boosterType = 'normal', fromHub 
         buildAccueilButton(member.id),
         buildCloseButton(member.id)
     );
-
     return {
-        embeds: [embed.setImage('attachment://choix_boosters.png')],
         files: [new AttachmentBuilder(canvas.toBuffer('image/png'), { name: 'choix_boosters.png' })],
+        // Pas de miniature en haut à droite : les boosters sont le visuel bas de l'embed.
+        embeds: [embed.setImage('attachment://choix_boosters.png')],
         components: [row, utilityRow]
     };
-}
-
-async function showBoosterSetPicker(interaction, member, fromHub = false, boosterType = 'normal') {
-    if (isSandboxId(member.id) || getPublicSets().length > 1) {
-        await interaction.reply({
-            ...await buildSetSelectionPayload(member, boosterType, fromHub),
-            flags: MessageFlags.Ephemeral
-        });
-        return;
-    }
-    await showFocusChoice(interaction, member, fromHub, boosterType);
 }
 
 function buildOpenPromptPayload(member, u, fromHub = false) {
@@ -5643,7 +5774,7 @@ function buildStorePayload(member, u, fromHub = false) {
             `🎁 **Booster ${SET1_NAME}** — \`${STORE_PRICES.booster} pts\`\n` +
             `-# Un booster de 3 cartes ${SET1_NAME} à ouvrir quand tu veux.\n\n` +
             `🌟 **Taux de God Pack ×10 (5j)** — \`${STORE_PRICES.godPackBoost} pts\`\n` +
-            `-# Passe tes chances d'obtenir un **God Pack** de **0,1% à 1%** pendant **5 jours** *(bonus personnel)*.\n\n` +
+            `-# Passe tes chances d'obtenir un **God Pack** de **0,1% à 1 %** pendant **5 jours** *(bonus personnel)*.\n\n` +
             `🎴 **Booster 5 cartes (${SET1_NAME})** — \`${STORE_PRICES.fiveCardBooster} pts\`\n` +
             `-# Un gros booster contenant **5 cartes** (sans doublon dans le même pack) !\n\n` +
             `🕳️ **Transformer une Full Art en Négative** — \`${STORE_PRICES.negativeTransform} pts\`\n` +
@@ -5776,7 +5907,7 @@ function buildClaimPayload(member, u, fromHub = false) {
             `🕳️ **Transformation Full Art → Négative :** \`${inv.negativeTransform || 0}\`\n` +
             `⚡ **Demi-cooldown (3h) :** \`${inv.halfCooldown || 0}\` ${u.activeBonuses?.halfCooldown ? '*(Déjà armé sur le prochain booster compatible !)*' : (inv.halfCooldown || 0) > 0 ? '*(Proposé avant chaque ouverture compatible)*' : ''}\n` +
             `🔄 **Seconde Chance :** \`${inv.secondChance || 0}\` ${u.activeBonuses?.secondChance ? '*(Armée pour le prochain booster)*' : ''}\n` +
-            `🌟 **Taux God Pack ×10 (5j) :** \`${inv.godPackBoost || 0}\` ${godBoostActive ? `*(Actif pour toi : **1%** au lieu de 0,1% jusqu'au <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:F>)*` : '*(0,1% → 1%, personnel)*'}`
+            `🌟 **Taux God Pack ×10 (5j) :** \`${inv.godPackBoost || 0}\` ${godBoostActive ? `*(Actif pour toi : **1 %** au lieu de 0,1% jusqu'au <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:F>)*` : '*(0,1% → 1 %, personnel)*'}`
         );
 
     const row = new ActionRowBuilder().addComponents(
@@ -6454,7 +6585,7 @@ async function buildGodPackPantheonPayload(member, cards, isNewFlags, theme = 'B
         )
         .addFields(
             { name: '👤 Collectionneur·euse', value: `<@${member.id}>`, inline: true },
-            { name: '🎲 Taux du God Pack', value: godBoostUsed ? '**1%** *(×10 actif)*' : '**0,1%** *(Base)*', inline: true },
+            { name: '🎲 Taux du God Pack', value: godBoostUsed ? '**1 %** *(×10 actif)*' : '**0,1%** *(Base)*', inline: true },
             { name: '📅 Date du tirage', value: `<t:${Math.floor(Date.now() / 1000)}:F>`, inline: false }
         )
         .setImage('attachment://godpack_pantheon.jpg')
@@ -7013,15 +7144,12 @@ async function startBoosterOpening(
             }
         }
 
-        let consumedBoosterSource;
         if (isFiveCard) {
             u.inventory.fiveCardBooster -= 1;
-            consumedBoosterSource = { type: 'inventory', key: 'fiveCardBooster' };
         } else {
             // Ordre de consommation : gratuit -> hebdo -> communautaire -> maître -> inventaire
             if (u.freeBoosters > 0) {
                 const wasFull = u.freeBoosters >= getMaxFreeBoosters(u);
-                consumedBoosterSource = { type: 'free', wasFull };
                 u.freeBoosters -= 1;
                 if (wasFull) {
                     u.lastFreeRechargeAt = Date.now();
@@ -7029,16 +7157,12 @@ async function startBoosterOpening(
                 }
             } else if ((u.inventory.weeklyBooster || 0) > 0) {
                 u.inventory.weeklyBooster -= 1;
-                consumedBoosterSource = { type: 'inventory', key: 'weeklyBooster' };
             } else if ((u.inventory.communityBooster || 0) > 0) {
                 u.inventory.communityBooster -= 1;
-                consumedBoosterSource = { type: 'inventory', key: 'communityBooster' };
             } else if ((u.inventory.masterBooster || 0) > 0) {
                 u.inventory.masterBooster -= 1;
-                consumedBoosterSource = { type: 'inventory', key: 'masterBooster' };
             } else {
                 u.inventory.booster -= 1;
-                consumedBoosterSource = { type: 'inventory', key: 'booster' };
             }
         }
 
@@ -7265,37 +7389,23 @@ async function startBoosterOpening(
 
         let sentMsg;
 
-        const openingButtonPrefixes = [
-            'tcg:focuspick:',
-            'tcg:halfcdpick:',
-            'tcg:setpick:',
-            'tcg:open:',
-            'tcg:open5:',
-            'tcg:use:'
-        ];
-        const isBoosterOpeningButton = Boolean(
+        const isFocusChoiceButton = Boolean(
             targetResponder.isButton?.() &&
-            openingButtonPrefixes.some(prefix => targetResponder.customId?.startsWith(prefix))
-        );
-        const isExistingRecap = Boolean(
-            targetResponder.message?.id && (
-                boosterSessions.has(targetResponder.message.id) ||
-                targetResponder.message.embeds?.some(e =>
-                    (typeof e?.title === 'string' && e.title.startsWith('📊 Récapitulatif du Booster')) ||
-                    (typeof e?.title === 'string' && e.title.includes('RÉCAPITULATIF') && e.title.includes('GOD PACK'))
-                )
+            (
+                targetResponder.customId?.startsWith('tcg:focuspick:') ||
+                targetResponder.customId?.startsWith('tcg:halfcdpick:')
             )
         );
 
-        if (isBoosterOpeningButton) {
+        if (isFocusChoiceButton) {
+            // L'interaction a déjà été acquittée au début de l'ouverture.
             if (!targetResponder.channel) {
                 throw new Error(
-                    'Impossible de trouver le salon pour publier le booster.'
+                    'Impossible de trouver le salon pour publier le booster Focus.'
                 );
             }
 
-            // L'animation et le récap doivent rester dans le salon,
-            // jamais dans la réponse éphémère du menu de choix.
+            // Publier le booster avant d'annoncer sa réussite.
             sentMsg = await sendSilent(
                 targetResponder.channel,
                 {
@@ -7306,32 +7416,38 @@ async function startBoosterOpening(
 
             if (!sentMsg?.id) {
                 throw new Error(
-                    'Impossible de confirmer la publication du booster.'
+                    'Impossible de confirmer la publication du booster Focus.'
                 );
             }
 
-            if (isExistingRecap) {
-                disableBoosterOpenButtonOnMessage(targetResponder.message).catch(() => {});
-            }
-            if (!isExistingRecap || targetResponder.message?.flags?.has?.(MessageFlags.Ephemeral)) {
-                // Le tirage est publié : l'échec de fermeture du menu ne doit
-                // ni annuler l'ouverture, ni restaurer les ressources consommées.
-                try {
-                    await targetResponder.editReply({
-                        content: '✅ Booster publié dans le salon !',
-                        embeds: [],
-                        components: [],
-                        attachments: []
-                    });
-                } catch (openingMenuError) {
-                    console.warn(
-                        `[RegaDex] Menu d'ouverture non actualisé pour ${userId} :`,
-                        openingMenuError
-                    );
-                }
+            // Le message public existe.
+            // Un échec de modification du menu éphémère ne doit
+            // pas annuler une ouverture déjà publiée.
+            try {
+                await targetResponder.editReply({
+                    content: '✅ Booster publié dans le salon !',
+                    embeds: [],
+                    components: [],
+                    attachments: []
+                });
+            } catch (focusMenuError) {
+                console.warn(
+                    `[RegaDex] Menu Focus non actualisé pour ${userId} :`,
+                    focusMenuError
+                );
             }
 
         } else if (targetResponder.isButton?.()) {
+            const isExistingRecap = Boolean(
+                targetResponder.message?.id && (
+                    boosterSessions.has(targetResponder.message.id) ||
+                    targetResponder.message.embeds?.some(e =>
+                        (typeof e?.title === 'string' && e.title.startsWith('📊 Récapitulatif du Booster')) ||
+                        (typeof e?.title === 'string' && e.title.includes('RÉCAPITULATIF') && e.title.includes('GOD PACK'))
+                    )
+                )
+            );
+
             if (!isExistingRecap) {
                 sentMsg = await targetResponder.editReply({
                     content: null,
@@ -7390,6 +7506,15 @@ async function startBoosterOpening(
         // d'ouverture : on ne restaure plus automatiquement
         // les ressources du joueur.
         boosterPublished = true;
+        // La bourse ne bouge qu'après un vrai tirage public, jamais lors des tests !tcgx.
+        if (!isSandboxId(userId)) {
+            for (const card of draw.cards) {
+                if (!card.isSecret && !card.isPerso) {
+                    const marketState = getMarketEntry(card).entry;
+                    marketState.pulls = (marketState.pulls || 0) + 1;
+                }
+            }
+        }
         // Le bonus ×10 est consommé par le premier God Pack obtenu,
         // mais uniquement après confirmation de sa publication.
         if (draw.isGodPack && draw.godBoostUsed && !isSandboxId(userId)) {
@@ -7492,11 +7617,7 @@ async function startBoosterOpening(
             inspectTimeout: null,
             card3AutoRecapTimer: null,
             gifTimeout: null,
-            message: sentMsg,
-            refundSource: consumedBoosterSource,
-            firstCardShown: false,
-            boosterRefunded: false,
-            firstCardWatchdog: null
+            message: sentMsg
         };
         cancelPanelAutoDelete(sentMsg.id);
         boosterSessions.set(sentMsg.id, session);
@@ -7650,60 +7771,14 @@ async function startBoosterOpening(
         }, 2 * 60 * 60 * 1000);
         sessionExpireTimer.unref?.();
 
-        session.firstCardWatchdog = setTimeout(async () => {
-            session.firstCardWatchdog = null;
-            if (session.firstCardShown || session.boosterRefunded) return;
-
-            session.boosterRefunded = true;
-            const source = session.refundSource;
-            if (source?.type === 'free') {
-                u.freeBoosters = Math.min(getMaxFreeBoosters(u), (u.freeBoosters || 0) + 1);
-                if (source.wasFull) {
-                    u.lastFreeRechargeAt = openingSnapshot.lastFreeRechargeAt;
-                    u.currentRechargeMs = openingSnapshot.currentRechargeMs;
-                }
-            } else if (source?.type === 'inventory' && source.key) {
-                u.inventory[source.key] = (Number(u.inventory[source.key]) || 0) + 1;
-            }
-            if (session.gifTimeout) {
-                clearTimeout(session.gifTimeout);
-                session.gifTimeout = null;
-            }
-            boostersEnCours.delete(userId);
-            clearBoosterInspectTimeout(session);
-            clearCard3AutoRecapTimer(session);
-            if (session.milestoneTimer) clearTimeout(session.milestoneTimer);
-            boosterSessions.delete(sentMsg.id);
-
-            if (!isSandboxId(userId)) {
-                try { tcgBridge.demanderSauvegarde(); } catch (saveError) {
-                    console.error(`[RegaDex] Erreur de sauvegarde après remboursement du booster pour ${userId} :`, saveError);
-                }
-            }
-
-            await sentMsg.edit({
-                content: `⚠️ <@${userId}>, la première carte n'a pas pu s'afficher. Le booster consommé t'a été remboursé ; tu peux réessayer.`,
-                embeds: [],
-                components: [],
-                files: [],
-                attachments: []
-            }).catch(err => console.warn('[TCG] Impossible d’afficher le remboursement du booster :', err));
-        }, BOOSTER_FIRST_CARD_TIMEOUT_MS);
-        session.firstCardWatchdog.unref?.();
-
         session.gifTimeout = setTimeout(async () => {
             session.gifTimeout = null;
-            if (!session.skipUsed && !session.boosterRefunded) {
+            boostersEnCours.delete(userId);
+            if (!session.skipUsed) {
                 try {
                     const firstPayload = buildBoosterCardEmbed(member, session, 0);
-                    if (!session.skipUsed && !session.boosterRefunded) {
+                    if (!session.skipUsed) {
                         await sentMsg.edit({ ...firstPayload, attachments: [] });
-                        session.firstCardShown = true;
-                        boostersEnCours.delete(userId);
-                        if (session.firstCardWatchdog) {
-                            clearTimeout(session.firstCardWatchdog);
-                            session.firstCardWatchdog = null;
-                        }
                         scheduleBoosterInspectTimeout(member, session);
                     }
                 } catch (err) { if (err?.code !== 10008) console.warn('[TCG] Animation du booster échouée :', err); }
@@ -7824,6 +7899,7 @@ async function startBoosterOpening(
             );
         }
     }
+
 }
 
 // ==========================================
@@ -7962,6 +8038,11 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
             .setEmoji('🔎')
             .setStyle(ButtonStyle.Secondary)
             .setDisabled(!canInspect),
+        new ButtonBuilder()
+            .setCustomId(`tcg:recyclehub:${viewerId}`)
+            .setLabel('Recycler / gemmes')
+            .setEmoji('♻️')
+            .setStyle(ButtonStyle.Success),
         buildAccueilButton(viewerId),
         buildCloseButton(viewerId)
     );
@@ -7977,8 +8058,6 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
 async function buildBinderReplyPayload(ownerMember, viewerId, options = {}) {
     const ownerUser = ownerMember.user || ownerMember;
     const u = getOrCreateTcgUser(ownerMember.id);
-    const rememberedSetNumber = Number(u.binderSetNumber);
-    const defaultBinderSet = isSetAccessible(rememberedSetNumber) ? rememberedSetNumber : DEFAULT_SET_NUMBER;
     const rawPerPage = options.perPageMode || '18';
     const isPersoCat = options.category === 'perso';
     const requestedRarity = isPersoCat ? 'all' : (BINDER_RARITY_CODES[options.rarityFilter] !== undefined ? options.rarityFilter : 'all');
@@ -7987,7 +8066,7 @@ async function buildBinderReplyPayload(ownerMember, viewerId, options = {}) {
     const rawSort = options.sortMode || 'number';
     const ownedMode = isPersoCat ? '0' : normalizeBinderOwnedMode(options.ownedMode ?? options.ownedOnly);
     const opts = {
-        setNumber: options.setNumber || (isSandboxId(ownerMember.id) ? tcgxBinderSetNumber : defaultBinderSet), // [SET 2]
+        setNumber: options.setNumber || (isSandboxId(ownerMember.id) ? tcgxBinderSetNumber : DEFAULT_SET_NUMBER), // [SET 2]
         category: options.category || 'complet',
         perPageMode: rawPerPage === '9' ? '4' : rawPerPage,
         page: options.page || 0,
@@ -8051,6 +8130,7 @@ function buildBinderInspectPayload(card, ownerId, viewerId, binderMsgId) {
             `📁 **Catégorie :** ${card.category}\n` +
             `${rarityDesc}\n` +
             `📦 **Dans ton RegaDex :** \`x${qty}\`` +
+            (!card.isPerso && !card.isSecret && MARKET_BASE_PRICES[card.rarity] ? `\n💎 **Marché :** ${quoteMarketCard(card).entry.stock > 0 ? `${quoteMarketCard(card).price} gemmes · stock ${quoteMarketCard(card).entry.stock}/5` : 'Rupture de stock'}` : '') +
             extraLines
         )
         .setImage('attachment://carte_regadex.png')
@@ -8164,6 +8244,7 @@ function buildSingleCardPayload(card, viewerId, options = {}) {
             `📁 **Catégorie :** ${card.category}\n` +
             `${rarityDesc}\n` +
             `📦 **Dans ton RegaDex :** \`x${qty}\`` +
+            (!isPersoCard && !card.isSecret && MARKET_BASE_PRICES[card.rarity] ? `\n💎 **Prix du marché :** ${quoteMarketCard(card).entry.stock > 0 ? `${quoteMarketCard(card).price} gemmes` : 'Rupture de stock'}` : '') +
             extraLines
         )
         .setImage('attachment://carte_regadex.png')
@@ -8311,6 +8392,12 @@ function buildSingleCardPayload(card, viewerId, options = {}) {
     );
 
     components.push(row1, row2);
+    if (!card.isPerso && !card.isSecret && MARKET_BASE_PRICES[card.rarity]) {
+        const q = quoteMarketCard(card);
+        components.push(new ActionRowBuilder().addComponents(new ButtonBuilder()
+            .setCustomId(`tcg:marketquote:${viewerId}:${card.id}`).setLabel(q.entry.stock > 0 ? `Acheter · ${q.price} 💎` : 'Rupture de stock')
+            .setEmoji('💎').setStyle(ButtonStyle.Success).setDisabled(q.entry.stock <= 0)));
+    }
     return { embeds: [embed], files, components };
 }
 
@@ -8360,6 +8447,7 @@ function buildUnownedCardPayload(card, viewerId) {
             `💎 **Rareté :** ${card.rarity}\n` +
             `📂 **Catégorie :** ${card.category}\n` +
             `📚 **Collection :** ${getSetConfig(card.setNumber || DEFAULT_SET_NUMBER).name}\n\n` +
+            (MARKET_BASE_PRICES[card.rarity] ? `💎 **Marché :** ${quoteMarketCard(card).entry.stock > 0 ? `${quoteMarketCard(card).price} gemmes · stock ${quoteMarketCard(card).entry.stock}/5` : 'Rupture de stock'}\n\n` : '') +
             `🔒 Tu ne possèdes pas encore cette carte.\n` +
             `Tu peux rechercher ses doublons ou l'ajouter à ta Wishlist !`
         )
@@ -8368,7 +8456,7 @@ function buildUnownedCardPayload(card, viewerId) {
     return {
         content: null,
         embeds: [embed],
-        components: [row]
+        components: [row, ...(MARKET_BASE_PRICES[card.rarity] ? [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:marketquote:${viewerId}:${card.id}`).setLabel('Acheter sur le marché').setEmoji('💎').setStyle(ButtonStyle.Success).setDisabled(quoteMarketCard(card).entry.stock <= 0))] : [])]
     };
 }
 
@@ -9911,6 +9999,7 @@ async function handleTcgTradeThreadMessage(message) {
 
     trade.lastActivityAt = Date.now();
 
+    const command = String(message.content || '').trim().toLowerCase();
     if (!trade.isPublic || !trade.canEveryoneTalk) {
         const uid = message.author.id;
         const isTrader = uid === trade.initiatorId || uid === trade.targetId;
@@ -9918,6 +10007,24 @@ async function handleTcgTradeThreadMessage(message) {
         if (!isTrader && !isStaff) {
             await message.delete().catch(() => {});
             return true;
+        }
+    }
+    const isMenuRefresh = /^!(?:up|trade)$/.test(command);
+    if (isMenuRefresh) {
+        const old = trade.statusMessageId ? await message.channel.messages.fetch(trade.statusMessageId).catch(() => null) : null;
+        if (old) await old.edit({ components: [] }).catch(() => {});
+        const panel = await sendSilent(message.channel, buildTradeThreadPayload(trade)).catch(() => null);
+        if (panel) { trade.statusMessageId = panel.id; trade.menuMessageIds = [panel.id]; trade.messagesSinceMenu = 0; tcgBridge.demanderSauvegarde?.(); }
+        await message.delete().catch(() => {});
+        return true;
+    }
+    if (!message.author.bot && !command.startsWith('!')) {
+        trade.messagesSinceMenu = (trade.messagesSinceMenu || 0) + 1;
+        if (trade.messagesSinceMenu >= 15) {
+            const old = trade.statusMessageId ? await message.channel.messages.fetch(trade.statusMessageId).catch(() => null) : null;
+            if (old) await old.edit({ components: [] }).catch(() => {});
+            const panel = await sendSilent(message.channel, buildTradeThreadPayload(trade)).catch(() => null);
+            if (panel) { trade.statusMessageId = panel.id; trade.menuMessageIds = [panel.id]; trade.messagesSinceMenu = 0; tcgBridge.demanderSauvegarde?.(); }
         }
     }
     return false;
@@ -10860,86 +10967,30 @@ async function handleAdminTcgCommand(message, lowerContent) {
         return true;
     }
 
-    // !tcggivepts [@membre/@rôle/ID/nom] [montant] (Epsys-only)
-    m = lowerContent.match(/^!tcggivepts(?:\s+(.*))?$/i);
+    // 3. !rgdxpts give/set | !tcgpts give/set | !regadexpts give/set
+    m = lowerContent.match(/^!(?:rgdx|tcg|regadex)\s*givepts(?:\s+(.*))?$/i);
     if (m) {
         if (message.author.id !== EPSYS_ID) return true;
-
-        const rawArgs = message.content.trim().replace(/^!tcggivepts\s*/i, '').trim();
-        const tokens = rawArgs.split(/\s+/).filter(Boolean);
-        const amountStr = tokens.pop();
-        const amount = /^\d+$/.test(amountStr || '') ? Number(amountStr) : NaN;
-        const targetQuery = tokens.join(' ').trim();
-
-        if (!Number.isSafeInteger(amount) || amount <= 0 || !targetQuery) {
-            await replySilent(message, 'Usage : `!tcggivepts [@membre/@rôle/ID/nom] [montant positif]`.');
-            return true;
-        }
-
-        let role = message.mentions?.roles?.first() || null;
-        const roleIdMatch = targetQuery.match(/^(?:<@&)?(\d{17,20})>?$/);
-        if (!role && roleIdMatch) {
-            role = message.guild.roles.cache.get(roleIdMatch[1])
-                || await message.guild.roles.fetch(roleIdMatch[1]).catch(() => null);
-        }
-        if (!role && !roleIdMatch) {
-            const roleName = targetQuery.replace(/^@/, '').trim();
-            const normalizedRoleName = normalizeText(roleName);
-            role = message.guild.roles.cache.find(r => normalizeText(r.name) === normalizedRoleName) || null;
-        }
-
+        const tokens = (m[1] || '').trim().split(/\s+/).filter(Boolean);
+        const amount = Number(tokens.pop()); const query = tokens.join(' ').trim();
+        if (!Number.isInteger(amount) || amount <= 0 || !query) { await replySilent(message, 'Usage : `!tcggivepts @rôle/@membre/ID/Nom [montant]`'); return true; }
+        const role = message.mentions.roles.first() || message.guild.roles.cache.get(query.replace(/[<@&>]/g, '')) || message.guild.roles.cache.find(r => normalizeText(r.name) === normalizeText(query));
         if (role) {
-            await message.guild.members.fetch().catch(() => {});
-            const targets = [...role.members.values()].filter(member => !member.user.bot);
-            if (targets.length === 0) {
-                await replySilent(message, `❌ Aucun membre humain ne possède le rôle **${role.name}**.`);
-                return true;
-            }
-            if (!Number.isSafeInteger(amount * targets.length)) {
-                await replySilent(message, '❌ Le total distribué dépasserait la limite de points prise en charge.');
-                return true;
-            }
-
-            const userBalances = targets.map(target => ({
-                target,
-                userData: getOrCreateTcgUser(target.id)
-            }));
-            if (userBalances.some(({ userData }) => !Number.isSafeInteger((Number(userData.points) || 0) + amount))) {
-                await replySilent(message, '❌ Le montant ferait dépasser la limite de points prise en charge.');
-                return true;
-            }
-            for (const { userData } of userBalances) {
-                userData.points = Math.max(0, (Number(userData.points) || 0) + amount);
-            }
+            await message.guild.members.fetch().catch(() => null);
+            let count = 0;
+            for (const member of role.members.values()) { const u = getOrCreateTcgUser(member.id); u.points += amount; count++; }
             tcgBridge.demanderSauvegarde();
-            const totalGiven = amount * targets.length;
-            await replySilent(
-                message,
-                `🪙 **${amount} pts** attribués à chacun des **${targets.length} membres** du rôle **${role.name}** *(total distribué : **${totalGiven} pts**).* `
-            );
+            await replySilent(message, `🪙 **${amount} pts** RegaDex attribués individuellement aux **${count} membres** du rôle ${role}.`);
             return true;
         }
-
-        await resolveMemberArg(message, targetQuery, async (target) => {
+        await resolveMemberArg(message, query, async (target) => {
             if (!target) return;
-            if (target.user?.bot || target.bot) {
-                await replySilent(message, '❌ Impossible de donner des points à un bot.');
-                return;
-            }
-            const userData = getOrCreateTcgUser(target.id);
-            const newBalance = (Number(userData.points) || 0) + amount;
-            if (!Number.isSafeInteger(newBalance)) {
-                await replySilent(message, '❌ Le montant ferait dépasser la limite de points prise en charge.');
-                return;
-            }
-            userData.points = Math.max(0, newBalance);
-            tcgBridge.demanderSauvegarde();
-            await replySilent(message, `🪙 **+${amount} pts** attribués à <@${target.id}> *(nouveau solde : **${userData.points} pts**).* `);
+            const u = getOrCreateTcgUser(target.id); u.points += amount; tcgBridge.demanderSauvegarde();
+            await replySilent(message, `🪙 **${amount} pts** RegaDex attribués à <@${target.id}> *(nouveau solde : ${u.points} pts)*.`);
         });
         return true;
     }
 
-    // 3. !rgdxpts give/set | !tcgpts give/set | !regadexpts give/set
     m = lowerContent.match(/^!(?:rgdx|tcg|regadex)\s*pts\s*(give|set)(?:\s+(.*))?$/i);
     if (m) {
         if (message.author.id !== EPSYS_ID) return true;
@@ -11385,6 +11436,17 @@ async function handleTcgMessage(message) {
     if (!raw.startsWith('!')) return false;
 
     if (await handleAdminTcgCommand(message, raw.toLowerCase())) return true;
+
+    if (/^!(?:(?:tcg|regadex|rgdx)\s*)?market(?:\s|$)/i.test(raw)) {
+        const u = getOrCreateTcgUser(message.author.id);
+        const payload = await buildMarketPayload(message.author.id, 1, 'Toutes', 0);
+        await sendSilent(message.channel, payload);
+        return true;
+    }
+    if (/^!(?:(?:tcg|regadex|rgdx)\s*)?(?:recycle|recycler|rec)(?:\s|$)/i.test(raw)) {
+        await sendSilent(message.channel, buildRecycleHub(message.author.id));
+        return true;
+    }
 
     if (/^!tcgtradeopen5min(?:\s|$)/i.test(raw)) {
         if (message.author.id !== EPSYS_ID) return true;
@@ -11846,6 +11908,104 @@ async function handleTcgInteraction(interaction) {
     const action = parts[1];
     const client = interaction.client;
 
+    if (action.startsWith('market') || action.startsWith('recycle') || action.startsWith('convert')) {
+        const ownerId = parts[2];
+        if (ownerId && ownerId !== interaction.user.id) {
+            await interaction.reply({ content: 'Ce menu appartient à une autre personne.', flags: 64 });
+            return true;
+        }
+        if (action === 'market' && interaction.isButton()) {
+            await interaction.update(await buildMarketPayload(interaction.user.id, Number(parts[3]), parts[4], Number(parts[5]))); return true;
+        }
+        if (action === 'marketpage' && interaction.isButton()) {
+            await interaction.update(await buildMarketPayload(interaction.user.id, Number(parts[3]), parts[4], Number(parts[5]))); return true;
+        }
+        if (action === 'marketcycle' && interaction.isButton()) {
+            const current = Math.max(0, MARKET_RARITIES.indexOf(parts[4]));
+            const next = MARKET_RARITIES[(current + 1) % MARKET_RARITIES.length];
+            await interaction.update(await buildMarketPayload(interaction.user.id, Number(parts[3]), next, 0)); return true;
+        }
+        if (action === 'marketset' && interaction.isStringSelectMenu()) {
+            await interaction.update(await buildMarketPayload(interaction.user.id, Number(interaction.values[0]), parts[3], 0)); return true;
+        }
+        if (action === 'marketrarity' && interaction.isStringSelectMenu()) {
+            await interaction.update(await buildMarketPayload(interaction.user.id, Number(parts[3]), interaction.values[0], 0)); return true;
+        }
+        if (action === 'marketcard' && interaction.isStringSelectMenu()) {
+            const card = cardById.get(interaction.values[0]);
+            if (!card || card.isSecret || card.isPerso) { await interaction.reply({ content: 'Cette carte n’est pas vendue au marché.', flags: 64 }); return true; }
+            const quote = quoteMarketCard(card);
+            if (quote.entry.stock <= 0) { await interaction.reply({ content: `⛔ **${card.name}** est en rupture de stock jusqu’au prochain réassort mensuel.`, flags: 64 }); return true; }
+            await interaction.reply(buildMarketPurchasePayload(card, interaction.user.id)); return true;
+        }
+        if (action === 'marketquote' && interaction.isButton()) {
+            const card = cardById.get(parts.slice(3).join(':'));
+            if (!card || card.isSecret || card.isPerso) { await interaction.reply({ content: 'Cette carte n’est pas achetable.', flags: 64 }); return true; }
+            await interaction.reply(buildMarketPurchasePayload(card, interaction.user.id)); return true;
+        }
+        if (action === 'marketbuy' && interaction.isButton()) {
+            const card = cardById.get(parts.slice(3).join(':'));
+            if (!card || card.isSecret || card.isPerso) { await interaction.reply({ content: 'Achat invalide.', flags: 64 }); return true; }
+            const quote = quoteMarketCard(card); const u = getOrCreateTcgUser(interaction.user.id);
+            if (quote.entry.stock <= 0) { await interaction.reply({ content: '⛔ Cette carte vient d’être épuisée.', flags: 64 }); return true; }
+            if ((u.gems || 0) < quote.price) { await interaction.reply({ content: `Il te manque **${quote.price - (u.gems || 0)} 💎**.`, flags: 64 }); return true; }
+            u.gems -= quote.price; u.cards[card.id] = (u.cards[card.id] || 0) + 1; quote.entry.stock -= 1;
+            if (quote.entry.stock <= 0) quote.entry.soldOutUntil = marketRestockAt();
+            tcgBridge.demanderSauvegarde?.();
+            await interaction.update({ embeds: [new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Achat effectué').setDescription(`Tu as acheté **${card.name}** pour **${quote.price} 💎**.\nSolde : **${u.gems} 💎** · Stock restant : **${Math.max(0, quote.entry.stock)}/5**.`)], components: [], files: [] }); return true;
+        }
+        if (action === 'recyclehub' && interaction.isButton()) { await interaction.reply({ ...buildRecycleHub(interaction.user.id), flags: 64 }); return true; }
+        if (action === 'convertstart' && interaction.isButton()) {
+            const modal = new ModalBuilder().setCustomId(`tcg:convertmodal:${interaction.user.id}`).setTitle('Convertir des points en gemmes');
+            modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('points').setLabel('Nombre de points (multiple de 5)').setPlaceholder('Ex. 100').setRequired(true).setStyle(TextInputStyle.Short)));
+            await interaction.showModal(modal); return true;
+        }
+        if (action === 'convertmodal' && interaction.isModalSubmit()) {
+            const points = Number(interaction.fields.getTextInputValue('points'));
+            const u = getOrCreateTcgUser(interaction.user.id);
+            if (!Number.isInteger(points) || points <= 0 || points % 5 || points > u.points) { await interaction.reply({ content: `Entre un multiple positif de 5 ne dépassant pas ton solde de **${u.points} pts**.`, flags: 64 }); return true; }
+            const gems = points / 5;
+            const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:convertyes:${interaction.user.id}:${points}`).setLabel('Oui, convertir').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${interaction.user.id}`).setLabel('Non, revenir au menu').setStyle(ButtonStyle.Secondary));
+            await interaction.reply({ content: `Cela te fera rapporter **${gems} 💎**. Es-tu sûr.e de procéder à cette conversion ?`, components: [row], flags: 64 }); return true;
+        }
+        if (action === 'convertyes' && interaction.isButton()) {
+            const points = Number(parts[3]); const u = getOrCreateTcgUser(interaction.user.id);
+            if (!Number.isInteger(points) || points <= 0 || points % 5 || points > u.points) { await interaction.reply({ content: 'Solde modifié ou conversion invalide. Rouvre le menu.', flags: 64 }); return true; }
+            u.points -= points; u.gems = (u.gems || 0) + points / 5; tcgBridge.demanderSauvegarde?.();
+            await interaction.update({ content: `✅ Conversion effectuée : **${points} pts → ${points / 5} 💎**.`, components: [] }); return true;
+        }
+        if (action === 'recyclerarity' && interaction.isStringSelectMenu()) {
+            const rarity = interaction.values[0]; const u = getOrCreateTcgUser(interaction.user.id);
+            const cards = cardCatalog.filter(c => c.rarity === rarity && (u.cards?.[c.id] || 0) > 1);
+            const copies = cards.reduce((n,c) => n + (u.cards[c.id] - 1), 0);
+            const payout = copies * (MARKET_RECYCLE_GEMS[rarity] || 0);
+            if (!copies) { await interaction.reply({ content: `Aucun doublon ${rarity} à recycler.`, flags: 64 }); return true; }
+            const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleconfirm:${interaction.user.id}:${encodeURIComponent(rarity)}`).setLabel(`Recycler ${copies} carte${copies === 1 ? '' : 's'} · ${payout} 💎`).setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${interaction.user.id}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
+            await interaction.reply({ content: `Recycler **${copies} doublon(s) ${rarity}** contre **${payout} 💎** ? Une copie de chaque carte sera conservée.`, components: [row], flags: 64 }); return true;
+        }
+        if ((action === 'recycleconfirm' || action === 'recycleallask') && interaction.isButton()) {
+            const all = action === 'recycleallask'; const rarity = all ? null : decodeURIComponent(parts[3]); const u = getOrCreateTcgUser(interaction.user.id);
+            const cards = cardCatalog.filter(c => (!rarity || c.rarity === rarity) && (u.cards?.[c.id] || 0) > 1);
+            const copies = cards.reduce((n,c) => n + (u.cards[c.id] - 1), 0);
+            const payout = cards.reduce((n,c) => n + (u.cards[c.id] - 1) * (MARKET_RECYCLE_GEMS[c.rarity] || 0), 0);
+            if (!copies) { await interaction.reply({ content: 'Aucun doublon à recycler.', flags: 64 }); return true; }
+            if (all) {
+                const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleallconfirm:${interaction.user.id}`).setLabel(`Confirmer · ${copies} cartes / ${payout} 💎`).setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId(`tcg:recyclehub:${interaction.user.id}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
+                await interaction.reply({ content: `⚠️ Tu vas recycler **tous tes doublons** : ${copies} carte(s), contre **${payout} 💎**. La dernière copie de chaque carte sera conservée. Cette action est irréversible.`, components: [row], flags: 64 }); return true;
+            }
+            for (const c of cards) u.cards[c.id] -= (u.cards[c.id] - 1);
+            u.gems = (u.gems || 0) + payout; tcgBridge.demanderSauvegarde?.();
+            await interaction.update({ content: `✅ ${copies} doublon(s) ${rarity} recyclé(s) contre **${payout} 💎**.`, components: [] }); return true;
+        }
+        if (action === 'recycleallconfirm' && interaction.isButton()) {
+            const u = getOrCreateTcgUser(interaction.user.id); let copies = 0, payout = 0;
+            for (const c of cardCatalog) { const extra = Math.max(0, (u.cards?.[c.id] || 0) - 1); if (!extra) continue; copies += extra; payout += extra * (MARKET_RECYCLE_GEMS[c.rarity] || 0); u.cards[c.id] = 1; }
+            u.gems = (u.gems || 0) + payout; tcgBridge.demanderSauvegarde?.();
+            await interaction.update({ content: `✅ ${copies} doublon(s) recyclé(s) contre **${payout} 💎**.`, components: [] }); return true;
+        }
+        return false;
+    }
+
     // Les actions personnelles depuis le hub d'un autre membre s'ouvrent
     // dans un panneau éphémère propre au membre qui clique.
     if (interaction.isButton() && parts[0] === 'tcg') {
@@ -11867,7 +12027,7 @@ async function handleTcgInteraction(interaction) {
             const viewerProxy = buildTcgMemberProxy(viewerMember, viewerId);
 
             if (action === 'open' || action === 'open5') {
-                await showBoosterSetPicker(
+                await showFocusChoice(
                     interaction,
                     viewerProxy,
                     false,
@@ -12124,26 +12284,17 @@ async function handleTcgInteraction(interaction) {
         const ownerId = parts[2];
         const setNumber = Number(parts[3]);
         const boosterType = parts[4] === 'five' ? 'five' : 'normal';
-        const fromHub = parts[5] === '1';
-        const selectionToken = parts[5] === '1' ? parts[6] : parts[5];
         if (!canControlTcgOwner(interaction.user.id, ownerId)) {
             await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 });
             return true;
         }
-        const pendingSetSelection = pendingSetSelections.get(ownerId);
-        if (!pendingSetSelection || pendingSetSelection.token !== selectionToken || Date.now() >= pendingSetSelection.expiresAt) {
-            if (pendingSetSelection?.token === selectionToken) pendingSetSelections.delete(ownerId);
-            await interaction.reply({ content: '⏳ Ce menu a déjà été utilisé ou a expiré. Relance l’ouverture du booster.', flags: 64 });
-            return true;
-        }
-        pendingSetSelections.delete(ownerId);
         const includePrivate = isSandboxId(ownerId) && interaction.user.id === EPSYS_ID;
         if (!isSetAccessible(setNumber, includePrivate)) {
             await interaction.reply({ content: '❌ Ce set est réservé aux tests `!tcgx`.', flags: 64 });
             return true;
         }
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        await showFocusChoice(interaction, actorMember, fromHub, boosterType, setNumber);
+        await showFocusChoice(interaction, actorMember, false, boosterType, setNumber);
         return true;
     }
 
@@ -12161,7 +12312,11 @@ async function handleTcgInteraction(interaction) {
         }
 
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        await showBoosterSetPicker(interaction, actorMember, fromHub, 'normal');
+        if (isSandboxId(ownerId) || getPublicSets().length > 1) {
+            await interaction.reply({ ...await buildSetSelectionPayload(actorMember, 'normal'), flags: 64 });
+        } else {
+            await showFocusChoice(interaction, actorMember, fromHub, 'normal');
+        }
 
         return true;
     }
@@ -12180,7 +12335,11 @@ async function handleTcgInteraction(interaction) {
         }
 
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        await showBoosterSetPicker(interaction, actorMember, fromHub, 'five');
+        if (isSandboxId(ownerId) || getPublicSets().length > 1) {
+            await interaction.reply({ ...await buildSetSelectionPayload(actorMember, 'five'), flags: 64 });
+        } else {
+            await showFocusChoice(interaction, actorMember, fromHub, 'five');
+        }
 
         return true;
     }
@@ -13337,7 +13496,7 @@ async function handleTcgInteraction(interaction) {
                         ? `\n\n🎴 Il est **prêt à ouvrir** ! *(Boosters 5 cartes en stock : **${u.inventory.fiveCardBooster}**)*`
                         : `\n\n🎁 Il est **prêt à ouvrir** ! *(Total disponible : **${getTotalAvailableBoosters(u)}**)*`)
                     : (itemKey === 'godPackBoost'
-                        ? `\n\n🎲 **Probabilités :** tes chances de tirer un **God Pack** passent de **0,1% à 1%** *(×10)* pendant **5 jours**.\n👤 **Bonus personnel :** il s'applique **uniquement à tes propres boosters**.`
+                        ? `\n\n🎲 **Probabilités :** tes chances de tirer un **God Pack** passent de **0,1% à 1 %** *(×10)* pendant **5 jours**.\n👤 **Bonus personnel :** il s'applique **uniquement à tes propres boosters**.`
                         : '') +
                       `\n\nSouhaites-tu l'utiliser tout de suite ou le garder dans ton inventaire (\`!regadex claim\`) ?`)
             );
@@ -13406,11 +13565,21 @@ async function handleTcgInteraction(interaction) {
         }
 
         if (itemKey === 'booster') {
-            await showBoosterSetPicker(interaction, actorMember, fromHub, 'normal');
+            await showFocusChoice(
+                interaction,
+                actorMember,
+                fromHub,
+                'normal'
+            );
             return true;
         }
         if (itemKey === 'fiveCardBooster') {
-            await showBoosterSetPicker(interaction, actorMember, fromHub, 'five');
+            await showFocusChoice(
+                interaction,
+                actorMember,
+                fromHub,
+                'five'
+            );
             return true;
         }
         if (itemKey === 'negativeTransform') {
@@ -13477,7 +13646,7 @@ async function handleTcgInteraction(interaction) {
             u.activeBonuses.godPackBoostUntil = Date.now() + GOD_PACK_BOOST_DURATION_MS;
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
             await interaction.update({
-                content: `🌟 **Taux de God Pack ×10 (0,1% → 1%) activé pour 5 jours !** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`,
+                content: `🌟 **Taux de God Pack ×10 (0,1% → 1 %) activé pour 5 jours !** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`,
                 embeds: [],
                 components: backRows,
                 files: [],
@@ -13534,7 +13703,7 @@ async function handleTcgInteraction(interaction) {
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
             await interaction.update(buildClaimPayload(actorMember, u, fromHub));
             await interaction.followUp({
-                content: `🌟 **Taux de God Pack ×10 (0,1% → 1%) activé pour 5 jours !** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`,
+                content: `🌟 **Taux de God Pack ×10 (0,1 % → 1 %) activé pour 5 jours !** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`,
                 flags: 64
             });
             return true;
@@ -13827,15 +13996,7 @@ async function handleTcgInteraction(interaction) {
             await interaction.reply({ content: '❌ Ce sélecteur de set n’est pas accessible ici.', flags: 64 });
             return true;
         }
-        if (sandboxAccess) {
-            tcgxBinderSetNumber = setNumber;
-        } else {
-            const ownerData = getOrCreateTcgUser(ownerId);
-            ownerData.binderSetNumber = setNumber;
-            try { tcgBridge.demanderSauvegarde(); } catch (saveError) {
-                console.error(`[RegaDex] Impossible de sauvegarder le Set du classeur pour ${ownerId} :`, saveError);
-            }
-        }
+        if (sandboxAccess) tcgxBinderSetNumber = setNumber;
         const ownerMember = isSandboxId(ownerId)
             ? buildTcgMemberProxy(interaction.member, ownerId)
             : await interaction.guild.members.fetch(ownerId).catch(() => interaction.member);
@@ -14109,7 +14270,7 @@ async function handleTcgInteraction(interaction) {
             fromHub = parts[8] === '1';
             ownedMode = normalizeBinderOwnedMode(parts[9]);
             setNumber = Number(parts[10]) || DEFAULT_SET_NUMBER;
-            const rawPage = interaction.fields.getTextInputValue('page_number').trim()
+            const rawPage = interaction.fields.getTextInputValue('page_number').trim();
             const pageNum = parseInt(rawPage, 10);
             if (!/^\d+$/.test(rawPage) || isNaN(pageNum) || pageNum < 1) {
                 await interaction.reply({ content: "❌ Merci d'entrer un numéro de page valide (nombre entier ≥ 1).", flags: 64 });

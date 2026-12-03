@@ -164,7 +164,7 @@ const STEP_TIPS = {
 const menus = new Map();
 const sessions = new Map();
 let playReady = false;
-let scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {}, sessionLog: [], updatedAt: 0 };
+let scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
 let schedulerTimer = null;
 let playBgCache = null;
 
@@ -226,78 +226,11 @@ function mondayOf(dateKey) {
     date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
     return date.toISOString().slice(0, 10);
 }
-let playStateBridge = {
-    getScheduleState: () => null,
-    setScheduleState: () => {},
-    saveNow: async () => {}
-};
-
-function initPlayState(bridge = {}) {
-    playStateBridge = { ...playStateBridge, ...bridge };
-}
-
 function saveScheduleState() {
-    scheduleState.updatedAt = Date.now();
     fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
     const temp = STATE_PATH + '.tmp';
     fs.writeFileSync(temp, JSON.stringify(scheduleState), { mode: 0o600 });
     fs.renameSync(temp, STATE_PATH);
-
-    const snapshot = JSON.parse(JSON.stringify(scheduleState));
-    playStateBridge.setScheduleState(snapshot);
-    return Promise.resolve()
-        .then(() => playStateBridge.saveNow())
-        .catch(error => {
-            console.error('[PLAY] Sauvegarde du calendrier impossible :', error);
-            return false;
-        });
-}
-
-async function registerSessionStarted(session) {
-    if (!session || session.test) return;
-    const dateKey = session.scheduleDate || localDateKey(localParisParts());
-    session.scheduleDate = dateKey;
-    scheduleState.started ||= {};
-    scheduleState.daily ||= {};
-    scheduleState.sessionLog = Array.isArray(scheduleState.sessionLog) ? scheduleState.sessionLog : [];
-
-    if (scheduleState.sessionLog.some(entry => entry.runId === session.runId)) return;
-    scheduleState.sessionLog.push({
-        dateKey,
-        runId: session.runId,
-        game: session.game,
-        status: 'started',
-        scheduled: Boolean(session.scheduled),
-        sunday: Boolean(session.sunday),
-        startedAt: Date.now(),
-        endedAt: null,
-        endReason: null
-    });
-    if (scheduleState.sessionLog.length > 100) scheduleState.sessionLog.splice(0, scheduleState.sessionLog.length - 100);
-
-    scheduleState.started[dateKey] = true;
-    const daily = scheduleState.daily[dateKey] || { sessions: 0, game: session.game };
-    daily.sessions = (Number(daily.sessions) || 0) + 1;
-    daily.game = session.game;
-    scheduleState.daily[dateKey] = daily;
-    await saveScheduleState();
-}
-
-async function registerSessionFinished(session, reason) {
-    if (!session || session.test) return;
-    const dateKey = session.scheduleDate || localDateKey(localParisParts());
-    session.scheduleDate = dateKey;
-    scheduleState.sessionLog = Array.isArray(scheduleState.sessionLog) ? scheduleState.sessionLog : [];
-    let record = scheduleState.sessionLog.find(entry => entry.runId === session.runId);
-    if (!record) {
-        await registerSessionStarted(session);
-        record = scheduleState.sessionLog.find(entry => entry.runId === session.runId);
-    }
-    if (!record || record.status === 'finished') return;
-    record.status = 'finished';
-    record.endedAt = Date.now();
-    record.endReason = String(reason || '').slice(0, 300);
-    await saveScheduleState();
 }
 function ensureScheduleWeek(dateKey) {
     const monday = mondayOf(dateKey);
@@ -307,9 +240,7 @@ function ensureScheduleWeek(dateKey) {
             order: shuffled(Object.keys(GUIDES)),
             started: {},
             daily: {},
-            notificationPrefs: scheduleState.notificationPrefs || {},
-            sessionLog: Array.isArray(scheduleState.sessionLog) ? scheduleState.sessionLog : [],
-            updatedAt: scheduleState.updatedAt || 0
+            notificationPrefs: scheduleState.notificationPrefs || {}
         };
         saveScheduleState();
     }
@@ -398,7 +329,6 @@ async function launchScheduledSession(client, { game = null, sunday = false, dat
     if (sessions.get(channel.id)?.phase && sessions.get(channel.id).phase !== 'closed') return;
     const session = await makeSession(channel, { host: client.user.id, game: game || 'vitrine', scheduled: true, sunday });
     session.scheduleDate = dateKey;
-    await registerSessionStarted(session);
     if (sunday) {
         const voters = new Set([...channel.guild.members.cache.values()].filter(member => !member.user.bot).map(member => member.id));
         session.players.clear(); session.people.clear(); session.phase = 'ballot';
@@ -436,48 +366,29 @@ async function tickPlaySchedule(client) {
     if (active && active.phase !== 'closed') return;
     if (dow === 0) {
         if (hour >= SUNDAY_CUTOFF_HOUR || scheduleState.started[dateKey]) return;
-        scheduleState.started[dateKey] = true;
-        await saveScheduleState();
+        scheduleState.started[dateKey] = true; saveScheduleState();
         return launchScheduledSession(client, { sunday: true, dateKey });
     }
     if (scheduleState.started[dateKey]) return;
     const game = weekdayGame(dateKey);
     if (!game) return;
     scheduleState.started[dateKey] = true;
-    await saveScheduleState();
+    scheduleState.daily[dateKey] = { sessions: 1, game };
+    saveScheduleState();
     return launchScheduledSession(client, { game, dateKey });
 }
 async function startPlayScheduler(client) {
     try {
-        let localState = null;
         if (fs.existsSync(STATE_PATH)) {
             const saved = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
-            if (saved && typeof saved === 'object' && !Array.isArray(saved)) localState = saved;
+            if (saved && typeof saved === 'object' && !Array.isArray(saved))
+                scheduleState = { weekKey: saved.weekKey || '', order: saved.order || [], started: saved.started || {}, daily: saved.daily || {}, notificationPrefs: saved.notificationPrefs || {} };
         }
-        const backupState = playStateBridge.getScheduleState();
-        const isUsableState = value => value && typeof value === 'object' && !Array.isArray(value) &&
-            (value.weekKey || value.started || value.daily || value.order);
-        const hasBackupState = isUsableState(backupState);
-        const hasLocalState = isUsableState(localState);
-        const useLocalState = hasLocalState && (!hasBackupState ||
-            Number(localState.updatedAt || 0) > Number(backupState.updatedAt || 0));
-        const saved = useLocalState ? localState : hasBackupState ? backupState : null;
-        scheduleState = {
-            weekKey: saved?.weekKey || '',
-            order: Array.isArray(saved?.order) ? saved.order : [],
-            started: saved?.started && typeof saved.started === 'object' ? saved.started : {},
-            daily: saved?.daily && typeof saved.daily === 'object' ? saved.daily : {},
-            notificationPrefs: saved?.notificationPrefs && typeof saved.notificationPrefs === 'object' ? saved.notificationPrefs : {},
-            sessionLog: Array.isArray(saved?.sessionLog) ? saved.sessionLog : [],
-            updatedAt: Number(saved?.updatedAt) || 0
-        };
         ensureScheduleWeek(localDateKey(localParisParts()));
-        if (!hasBackupState || useLocalState) await saveScheduleState();
     } catch (error) {
         console.error('[PLAY] Lecture du calendrier :', error);
-        scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {}, sessionLog: [], updatedAt: 0 };
+        scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
         ensureScheduleWeek(localDateKey(localParisParts()));
-        await saveScheduleState();
     }
     playReady = true;
     if (schedulerTimer) clearInterval(schedulerTimer);
@@ -664,14 +575,7 @@ async function handlePlayMessage(message) {
 
     const testMatch = trimmed.match(/^!playx(?:\s+(next|stop))?$/i);
     if (testMatch) {
-        if (message.author.id !== PLAY_TEST_OWNER_ID) {
-            await message.reply(silent({ content: '🔒 `!playx` est réservé à Epsys.' }));
-            return true;
-        }
-        if (message.channelId !== PLAY_TEST_CHANNEL_ID) {
-            await message.reply(silent({ content: '🧪 Lance `!playx` dans le salon <#' + PLAY_TEST_CHANNEL_ID + '>.' }));
-            return true;
-        }
+        if (message.channelId !== PLAY_TEST_CHANNEL_ID || message.author.id !== PLAY_TEST_OWNER_ID) return false;
         const action = testMatch[1]?.toLowerCase();
         const testSession = sessions.get(message.channelId);
         if (action === 'next') {
@@ -853,7 +757,6 @@ async function createSession(interaction, menu, invited = null, botCount = 0, st
                     (session.test
                         ? '🧪 Test lancé dans ce salon avec **' + session.bots.size + ' bot(s)**, au départ de la manche **' + session.startRound + '/' + ((session.game === 'vitrine' || session.game === 'cavale') ? gameRoundCount(session.game) : 1) + '**.\n**!playx next** avance le chrono ; **!playx stop** ferme le test.'
                         : '🎮 Les inscriptions restent ouvertes jusqu’à 10 minutes. Dès que le minimum est atteint, le départ est annoncé 5 minutes à l’avance; le lobby ferme au plus tard après 20 minutes.')
-
                 )],
             components: []
         });
@@ -993,7 +896,11 @@ async function openLobby(session) {
     session.lobbyHardDeadline = openedAt + LOBBY_MAX_MS;
     session.lobbyCountdownStarted = false;
     session.deadline = openedAt + (session.test ? 1_000 : JOIN_MS);
-    await registerSessionStarted(session);
+    if (session.scheduled && session.sunday && !session.test) {
+        const day = session.scheduleDate || localDateKey(localParisParts());
+        const daily = scheduleState.daily[day] || { sessions: 0, game: session.game };
+        daily.sessions++; daily.game = session.game; scheduleState.daily[day] = daily; saveScheduleState();
+    }
     session.lobby = await session.channel.send(lobbyPayload(session, joined));
     void notifyPlaySubscribers(session);
     if (session.test) {
@@ -1703,7 +1610,6 @@ async function closeSession(session, reason) {
     if (session.phase === 'closed') return;
     session.phase = 'closed'; session.stopVoteActive = false; session.pausedState = null;
     clearTimeout(session.timer); clearTimeout(session.botTimer);
-    await registerSessionFinished(session, reason);
     await restoreSlowmode(session);
     const promptMsg = session.state?.turnPromptMsg;
     if (session.state) session.state.turnPromptMsg = null;
@@ -4166,21 +4072,109 @@ async function devineAction(interaction, session, op, argument) {
 // Parcours commun aux mini-jeux.
 
 const UNDERCOVER_PAIRS = [
+    "Sonic.exe × Missingno",
+    "Cacabot × PipiBot",
+    "Jax (Maid Dress) × Maid Dress",
+    "Hatsune Miku × Kasane Teto",
+    "Kasane Teto × Kasane Pearto",
+    "Feldup × Farod",
+    "Jeff the Killer × Laughing Jack",
+    "Slenderman × Jeff the Killer",
+    "Slenderman × Laughing Jack",
+    "Adobe Flash Player × You Are An Idiot",
+    "Monika × Natsuki",
+    "Monika × Sayori",
+    "Monika × Yuri",
+    "Sayori × Natsuki",
+    "Sayori × Yuri",
+    "Yuri × Natsuki",
     "67 × Quoicoubeh",
+    "Candle Cove × Don't Hug Me I'm Scared",
+    "Bonnie × Chica",
+    "Bonnie × Springtrap",
+    "Circus Baby × Funtime Foxy",
+    "Circus Baby × Springtrap",
+    "Foxy × Funtime Foxy",
+    "Freddy Fazbear × Bonnie",
+    "Freddy Fazbear × Chica",
+    "Freddy Fazbear × Golden Freddy",
+    "Puppet × Balloon Boy",
+    "Purple Guy × Springtrap",
+    "Springtrap × Golden Freddy",
+    "SCP-035 × SCP-049",
+    "SCP-049 × SCP-096",
+    "SCP-096 × SCP-173",
+    "Ben Drowned × Missingno",
+    "Faux PNG × Erreur 404",
+    "Internet Explorer × Adobe Flash Player",
+    "Petscop × MyHouse.wad",
+    "JDG × Gros JDG",
+    "Jean-Luc Mélenchon × David Guiraud",
+    "Slenderman × 8 Pages de Slender",
+    "Ben Drowned × Lavanville",
+    "Missingno × Lavanville",
     "Epsys × Compte abandonné d'Epsys",
+    "Bendy × Huggy Wuggy",
+    "Grumpy Cat × Maxwell Cat",
+    "Oiia Cat × Nyan Cat",
+    "Enderman × Herobrine",
+    "Sirenhead × Cthulhu",
+    "Sirenhead × Slenderman",
+    "Gaster × Herobrine",
+    "Internet Explorer × Erreur 404",
+    "Jean-Luc Mélenchon × Marine Le Pen",
+    "Erreur 404 × Captcha impossible",
     "Epsys × Evil Epsys",
+    "Jamy Gourmaud × Baldi",
+    "Monika × KinitoPET",
+    "You Are An Idiot × Captcha impossible",
+    "Emmanuel Macron × Gabriel Attal",
+    "Emmanuel Macron × Jean-Luc Mélenchon",
+    "Emmanuel Macron × Marine Le Pen",
     "Jean-Luc Mélenchon × Meeting de Jean-Luc Mélenchon",
     "Jean-Luc Mélenchon × Philippe Poutou",
+    "Jordan Bardella × Éric Zemmour",
+    "Marine Le Pen × Éric Zemmour",
+    "Sponsorisation Cyberghost VPN × Sponsorisation NordVPN",
+    "Marine Le Pen × Jordan Bardella",
+    "Reddit × rplace",
     "Cacabot × Erreurs de code de Cacabot",
     "Epsys × Cravate d'Epsys",
     "Feldup × Piscine de jus de Feldup",
     "Pepys × Lunettes de Pepys",
+    "Pâtes de la hess × Plateau du Crous",
+    "Gaster × Missingno",
+    "Sanic × Sonic.exe",
+    "Caine × Jax",
+    "Jax (Maid Dress) × Jax",
+    "Jax × Pomni",
+    "Feldup × JDG",
+    "Faux PNG × Adobe Flash Player",
+    "JDG × Siphano",
+    "JDG × Squeezie Prime 2015",
+    "Siphano × Farod",
+    "Squeezie Prime 2015 × Farod",
+    "Squeezie Prime 2015 × Siphano",
+    "Poppy × THÉA",
+    "THÉA × Hatsune Miku",
+    "THÉA × Kasane Teto",
+    "Hatsune Miku × The Living Tombstone",
+    "Kasane Teto × The Living Tombstone",
+    "Kasane Pearto × Hatsune Miku",
     "Epsys × Feldup",
+    "MyHouse.wad × Lavanville",
+    "Petscop × Lavanville",
+    "Gaster × Uboa",
     "Cacabot × Modération",
+    "Ben Drowned × Herobrine",
     "Révolte lycéenne × Mai 68",
     "Mai 68 × Gilets Jaunes",
+    "RER B × Châtelet - Les Halles",
+    "Faux PNG × Captcha impossible",
     "Sainte Monster × Monster Blanche",
-    "Un pneu × Un autre pneu"
+    "Un pneu × Un autre pneu",
+    "Puppet × Golden Freddy",
+    "Purple Guy × Golden Freddy"
 ];
 
 function undercoverPairCards(session) {
@@ -4213,50 +4207,28 @@ async function startUndercover(session) {
     state.alive = new Set(ids);
     state.eliminated = [];
     state.usedWords = [];
-    state.lastWords = new Map();
-    state.playerWords = new Map();
     state.round = 0;
     state.rotationOrder = [...ids];
     state.rotationPointer = randomInt(ids.length);
     state.finalTieRound = 0;
 
     const roundStart = startUndercoverRound(session);
+    void sendUndercoverPrivateCards(session, ids);
     return roundStart;
-
 }
 
 async function undercoverCanvas(session, headline, detail = '') {
     const state = session.state;
     const players = state.rotationOrder || [...state.alive];
     const columns = 3;
-    const width = 1440;
-    const columnsGap = 18;
-    const margin = 54;
-    const cardW = (width - margin * 2 - columnsGap * (columns - 1)) / columns;
+    const rowHeight = 94;
     const rows = Math.max(1, Math.ceil(players.length / columns));
-    const playerWords = id => {
-        const words = state.playerWords?.get(id);
-        if (Array.isArray(words)) return words;
-        const lastWord = state.lastWords?.get(id);
-        return lastWord ? [lastWord] : [];
-    };
-    const rowHeights = Array.from({ length: rows }, (_, rowIndex) => {
-        const rowPlayers = players.slice(rowIndex * columns, (rowIndex + 1) * columns);
-        const maxLines = Math.max(1, ...rowPlayers.map(id =>
-            playerWords(id).length + (!state.alive.has(id) ? 1 : 0)));
-        return Math.max(76, 48 + maxLines * 22);
-    });
-    const rowOffsets = [];
-    let contentHeight = 0;
-    for (let i = 0; i < rowHeights.length; i++) {
-        rowOffsets.push(contentHeight);
-        contentHeight += rowHeights[i] + (i ? 18 : 0);
-    }
-    const widthHeight = Math.max(570, 274 + contentHeight + 48);
-    const canvas = createCanvas(width, widthHeight);
+    const width = 1440;
+    const height = Math.max(570, 292 + rows * rowHeight);
+    const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
     const accent = '#a78bfa';
-    await stage(ctx, width, widthHeight, { accent, noCornerStars: true });
+    await stage(ctx, width, height, { accent, noCornerStars: true });
     drawGlassCard(ctx, 40, 26, width - 80, 84, { radius: 22, fill: 'rgba(12, 10, 25, 0.88)', border: 'rgba(167, 139, 250, 0.7)', lineWidth: 2.5, glow: 'rgba(124, 58, 237, 0.28)', glowBlur: 22 });
     drawFivePointStar(ctx, 86, 68, 13, 6, '#c4b5fd', '#a78bfa');
     drawFivePointStar(ctx, width - 86, 68, 13, 6, '#c4b5fd', '#a78bfa');
@@ -4276,62 +4248,41 @@ async function undercoverCanvas(session, headline, detail = '') {
     const meta = players.length + ' joueur·euses  •  ' + state.undercoverCount + ' Undercover  •  rôles secrets';
     ctx.fillText(cleanCanvasText(detail ? detail + '  •  ' + meta : meta), 84, 211, width - 170);
 
+    const columnsGap = 18;
+    const margin = 54;
+    const cardW = (width - margin * 2 - columnsGap * (columns - 1)) / columns;
     for (let i = 0; i < players.length; i++) {
         const id = players[i];
         const col = i % columns;
         const rowIndex = Math.floor(i / columns);
         const x = margin + col * (cardW + columnsGap);
-        const y = 274 + rowOffsets[rowIndex];
-        const cardHeight = rowHeights[rowIndex];
+        const y = 274 + rowIndex * rowHeight;
         const eliminated = !state.alive.has(id);
         const isCurrent = (state.step === 'undercoverWords' && state.order?.[state.wordIndex] === id) ||
             (state.step === 'undercoverFinalWord' && state.finalTurnOrder?.[state.finalWordIndex] === id);
         const isFinalCandidate = state.step === 'undercoverFinal' && state.finalCandidates?.includes(id);
+        const recorded = state.step === 'undercoverFinalWord' ? state.finalWords?.get(id) : state.roundWords?.get(id);
         const voted = state.step === 'undercoverVote' ? state.votes?.has(id) : state.step === 'undercoverFinal' ? state.finalVotes?.has(id) : false;
-        const words = playerWords(id);
-        const border = eliminated ? 'rgba(248, 113, 113, 0.78)' : isCurrent ? 'rgba(250, 204, 21, 0.95)' : 'rgba(196, 181, 253, 0.38)';
-        drawGlassCard(ctx, x, y, cardW, cardHeight, { radius: 15, fill: eliminated ? 'rgba(52, 18, 28, 0.9)' : 'rgba(18, 15, 34, 0.88)', border, lineWidth: isCurrent ? 2.4 : 1.4, glow: isCurrent ? 'rgba(250, 204, 21, 0.28)' : eliminated ? 'rgba(248, 113, 113, 0.2)' : null, glowBlur: 16 });
+        const border = eliminated ? 'rgba(148, 163, 184, 0.32)' : isCurrent ? 'rgba(250, 204, 21, 0.95)' : 'rgba(196, 181, 253, 0.38)';
+        drawGlassCard(ctx, x, y, cardW, 76, { radius: 15, fill: eliminated ? 'rgba(16, 16, 24, 0.66)' : 'rgba(18, 15, 34, 0.88)', border, lineWidth: isCurrent ? 2.4 : 1.4, glow: isCurrent ? 'rgba(250, 204, 21, 0.28)' : null, glowBlur: 16 });
         const person = session.people.get(id);
         const bot = session.bots.get(id);
         const name = cleanCanvasText(person?.name || bot?.name || 'Participant·e');
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = eliminated ? '#fca5a5' : '#f8fafc';
+        ctx.fillStyle = eliminated ? '#9ca3af' : '#f8fafc';
         ctx.font = 'bold 20px "LemonMilk", "Sans"';
-        ctx.fillText(name, x + 20, y + 23, cardW - 40);
-
-        ctx.font = '16px "Sans"';
-        if (words.length) {
-            words.forEach((word, wordIndex) => {
-                ctx.fillStyle = eliminated ? '#f87171' : '#ddd6fe';
-                ctx.fillText((wordIndex + 1) + '. ' + cleanCanvasText(word), x + 20, y + 48 + wordIndex * 22, cardW - 40);
-            });
-        } else {
-            ctx.fillStyle = eliminated ? '#f87171' : isCurrent ? '#fde68a' : '#cbd5e1';
-            const status = eliminated
-                ? 'Aucun mot • rôle révélé : ' + (state.roles.get(id) === 'undercover' ? 'Undercover' : 'civil')
-                : voted ? 'Vote enregistré • anonyme' : isFinalCandidate ? 'Dernier vote en cours' : isCurrent ? 'C’est ton tour : donne un mot' : 'En attente';
-            ctx.fillText(cleanCanvasText(status), x + 20, y + 51, cardW - 40);
-        }
-        if (eliminated && words.length) {
-            ctx.fillStyle = '#fca5a5';
-            ctx.font = '14px "Sans"';
-            ctx.fillText('Éliminé·e • rôle révélé : ' + (state.roles.get(id) === 'undercover' ? 'Undercover' : 'civil'),
-                x + 20, y + 48 + words.length * 22, cardW - 40);
-        }
+        ctx.fillText(name, x + 20, y + 25, cardW - 40);
+        ctx.fillStyle = recorded ? '#ddd6fe' : isCurrent ? '#fde68a' : '#cbd5e1';
+        ctx.font = '17px "Sans"';
+        const shownWord = recorded ? 'Mot proposé ✓' : eliminated ? 'Rôle révélé : ' + (state.roles.get(id) === 'undercover' ? 'Undercover' : 'Civil') : voted ? 'Vote enregistré • anonyme' : isFinalCandidate ? 'Dernier vote en cours' : isCurrent ? 'C’est ton tour : donne un mot' : 'En attente';
+        ctx.fillText(shownWord, x + 20, y + 54, cardW - 40);
     }
     ctx.textAlign = 'center';
     ctx.fillStyle = '#c4b5fd';
     ctx.font = '16px "Sans"';
-    ctx.fillText('Tous les mots de chaque joueur sont listés ici; les cartes restent secrètes.', width / 2, widthHeight - 24, width - 100);
+    ctx.fillText('Les mots sont affichés dans le salon. Les cartes et les rôles restent secrets jusqu’à l’élimination.', width / 2, height - 24, width - 100);
     return exportPng(canvas);
-}
-async function undercoverBoard(session, text, components = [], mentions = [], title = gameTitle(session), fields = [], canvasTitle = title, canvasDetail = '') {
-    const png = await undercoverCanvas(session, canvasTitle, canvasDetail);
-    const attachment = new AttachmentBuilder(png, { name: 'undercover-tableau.png' });
-    const newRound = Boolean(session.state.pendingRoundBoard);
-    session.state.pendingRoundBoard = false;
-    return gameBoard(session, text, components, attachment, mentions, title, fields, { inPlace: !newRound, noLateJoin: true });
 }
 
 async function undercoverPrivateCardCanvas(session, userId) {
@@ -4349,25 +4300,64 @@ async function undercoverPrivateCardCanvas(session, userId) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f5f3ff';
     ctx.font = 'bold 30px "LemonMilk", "Sans"';
-    ctx.fillText('TA CARTE', width / 2, 76, width - 250);
+    ctx.fillText('TA CARTE  •  UNDERCOVER', width / 2, 76, width - 250);
 
-    drawGlassCard(ctx, 70, 142, width - 140, 970, { radius: 24, fill: 'rgba(15, 12, 30, 0.88)', border: 'rgba(196, 181, 253, 0.42)', lineWidth: 2 });
-    await drawCard(ctx, card, 170, 170, 560, 784, { glow: 'rgba(167, 139, 250, 0.6)', border: '#c4b5fd', radius: 50 });
+    drawGlassCard(ctx, 82, 154, width - 164, 898, { radius: 24, fill: 'rgba(15, 12, 30, 0.88)', border: 'rgba(196, 181, 253, 0.42)', lineWidth: 2 });
+    await drawCard(ctx, card, 251, 204, 398, 558, { glow: 'rgba(167, 139, 250, 0.6)', border: '#c4b5fd', radius: 16 });
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 27px "LemonMilk", "Sans"';
+    ctx.fillText(cleanCanvasText(card.name), width / 2, 812, width - 220);
+    ctx.fillStyle = '#c4b5fd';
+    ctx.font = '20px "Sans"';
+    ctx.fillText(cleanCanvasText(cardNumberLabel(card) + '  •  ' + card.rarity + '  •  ' + cardSetLabel(card)), width / 2, 852, width - 220);
     ctx.fillStyle = '#e2e8f0';
     ctx.font = 'bold 21px "Sans"';
-    ctx.fillText('Garde cette carte pour toi.', width / 2, 1018, width - 180);
+    ctx.fillText('Garde cette carte pour toi.', width / 2, 936, width - 180);
     ctx.fillStyle = '#a5b4fc';
     ctx.font = '17px "Sans"';
-    ctx.fillText('Aucun rôle ne t’est révélé.', width / 2, 1058, width - 180);
+    ctx.fillText('Aucun rôle ne t’est révélé.', width / 2, 978, width - 180);
     return exportPng(canvas);
 }
 
+async function sendUndercoverPrivateCards(session, ids) {
+    const recipients = ids.filter(id => !session.bots.has(id));
+    for (let i = 0; i < recipients.length; i += 5) {
+        const batch = recipients.slice(i, i + 5);
+        await Promise.allSettled(batch.map(async userId => {
+            try {
+                const user = await session.channel.client.users.fetch(userId);
+                const png = await undercoverPrivateCardCanvas(session, userId);
+                if (!png) return;
+                const page = embed('🃏 Ta carte · Undercover', gameColor('undercover'))
+                    .setDescription('Voici ta carte pour la partie. Le rôle n’est pas indiqué : garde-la secrète et déduis ton rôle grâce aux mots des autres.')
+                    .setImage('attachment://carte-undercover.png')
+                    .setFooter({ text: 'Tu peux la revoir depuis le bouton privé de l’embed de jeu.' });
+                await user.send({
+                    embeds: [page],
+                    files: [new AttachmentBuilder(png, { name: 'carte-undercover.png' })],
+                    allowedMentions: { parse: [] }
+                });
+            } catch (error) {
+                console.warn('[PLAY] Carte Undercover non envoyée en privé pour ' + userId + ':', error?.message || error);
+            }
+        }));
+    }
+}
+
+async function undercoverBoard(session, text, components = [], mentions = [], title = gameTitle(session), fields = [], canvasTitle = title, canvasDetail = '') {
+    const png = await undercoverCanvas(session, canvasTitle, canvasDetail);
+    const attachment = new AttachmentBuilder(png, { name: 'undercover-tableau.png' });
+    const newRound = Boolean(session.state.pendingRoundBoard);
+    session.state.pendingRoundBoard = false;
+    return gameBoard(session, text, components, attachment, mentions, title, fields, { inPlace: !newRound, noLateJoin: true });
+}
+
 function undercoverVoteComponents(session) {
-    return [row(
-        gameButton(session, 'undercoverContinue', 'Continuer', ButtonStyle.Secondary, '', '⏭️'),
-        gameButton(session, 'undercoverSuspectOpen', 'Voter contre un joueur', ButtonStyle.Danger, '', '🗳️'),
-        gameButton(session, 'undercoverCard', 'Voir ma carte', ButtonStyle.Secondary, '', '🃏')
-    )];
+    return [
+        row(gameButton(session, 'undercoverContinue', 'Continuer', ButtonStyle.Secondary, '', '⏭️')),
+        row(gameButton(session, 'undercoverSuspectOpen', 'Voter contre un joueur', ButtonStyle.Danger, '', '🗳️')),
+        row(gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))
+    ];
 }
 
 function undercoverFinalVoteComponents(session) {
@@ -4378,7 +4368,7 @@ function undercoverFinalVoteComponents(session) {
             label: cut(session.people.get(id)?.name || session.bots.get(id)?.name || 'Participant·e', 100),
             value: id
         })));
-    return [row(select), row(gameButton(session, 'undercoverCard', 'Voir ma carte', ButtonStyle.Secondary, '', '🃏'))];
+    return [row(select), row(gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))];
 }
 
 function undercoverSuspectPicker(session, user, requestedPage = 0) {
@@ -4431,14 +4421,13 @@ async function startUndercoverRound(session) {
 async function undercoverNextWord(session) {
     const state = session.state;
     if (await checkUndercoverEnd(session)) return;
-
     if (state.wordIndex >= state.order.length) return startUndercoverVote(session);
     const current = state.order[state.wordIndex];
     gameStep(session, 'undercoverWords');
     session.deadline = Date.now() + UNDERCOVER_WORD_MS;
     await undercoverBoard(session, '**À ' + escapeText(session.people.get(current)?.name || 'ton tour') + ' de jouer.** Donne un seul mot lié à ta carte; les mots proches sont refusés. Tu as ' + expiry(session.deadline) + '.',
         [row(gameButton(session, 'undercoverWord', 'Donner mon mot', ButtonStyle.Primary, '', '💬'),
-            gameButton(session, 'undercoverCard', 'Voir ma carte', ButtonStyle.Secondary, '', '🃏'))],
+            gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))],
         [current], '🕵️ Undercover · Manche ' + state.round, [], 'À QUI LE TOUR ?', (state.order.length - state.wordIndex) + ' mot(s) restant(s) dans cette manche.');
     phaseTimer(session, UNDERCOVER_WORD_MS, () => undercoverWordExtension(session));
 }
@@ -4450,7 +4439,7 @@ async function undercoverWordExtension(session) {
     const mention = session.bots.has(current) ? '' : playerRef(session, current);
     await undercoverBoard(session, (mention ? mention + ' ' : '') + '⏰ Tu as **30 secondes supplémentaires**. Sans réponse, tu seras éliminé·e et ton rôle sera révélé, mais pas ta carte.',
         [row(gameButton(session, 'undercoverWord', 'Donner mon mot', ButtonStyle.Danger, '', '⏰'),
-            gameButton(session, 'undercoverCard', 'Voir ma carte', ButtonStyle.Secondary, '', '🃏'))],
+            gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))],
         [current], '🕵️ Undercover · Prolongation', [], 'PROLONGATION', 'Dernière chance : 30 secondes avant élimination et révélation du rôle.');
     phaseTimer(session, UNDERCOVER_EXTENSION_MS, async () => {
         await eliminateUndercover(session, current, 'délai dépassé', true);
@@ -4470,12 +4459,6 @@ async function undercoverWordSubmit(interaction, session, final = false) {
     const conflict = state.usedWords.find(entry => entry.key === key || distance(entry.key, key) <= 1);
     if (conflict) return privateResponse(interaction, 'Ce mot est trop proche de « ' + escapeText(conflict.word) + ' ». Propose-en un autre.');
     state.usedWords.push({ word, key });
-    state.lastWords ||= new Map();
-    state.lastWords.set(user, word);
-    state.playerWords ||= new Map();
-    const userWords = state.playerWords.get(user) || [];
-    userWords.push(word);
-    state.playerWords.set(user, userWords);
     await interaction.deferUpdate().catch(() => {});
     await session.channel.send({ content: '💬 **' + escapeText(session.people.get(user)?.name || session.bots.get(user)?.name || 'Participant·e') + '** propose le mot **' + escapeText(word) + '** !', allowedMentions: { parse: [] } });
     if (final) {
@@ -4610,13 +4593,13 @@ async function undercoverFinalWordNext(session) {
     session.deadline = Date.now() + UNDERCOVER_WORD_MS;
     await undercoverBoard(session, playerRef(session, current) + ', donne un nouveau mot pour ta carte avant ' + expiry(session.deadline) + '.',
         [row(gameButton(session, 'undercoverWord', 'Donner mon mot', ButtonStyle.Primary, '', '💬'),
-            gameButton(session, 'undercoverCard', 'Voir ma carte', ButtonStyle.Secondary, '', '🃏'))],
+            gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))],
         [current], '🕵️ Undercover · Dernier mot', [], 'DERNIER MOT', 'Égalité au vote final : chaque finaliste donne un nouveau mot, puis le vote recommence.');
     phaseTimer(session, UNDERCOVER_WORD_MS, () => {
         const mention = session.bots.has(current) ? '' : playerRef(session, current) + ' ';
         void undercoverBoard(session, mention + '⏰ Il te reste 30 secondes; ensuite tu seras éliminé·e et ton rôle révélé. Ta carte restera secrète.',
             [row(gameButton(session, 'undercoverWord', 'Donner mon mot', ButtonStyle.Danger, '', '⏰'),
-                gameButton(session, 'undercoverCard', 'Voir ma carte', ButtonStyle.Secondary, '', '🃏'))],
+                gameButton(session, 'undercoverCard', 'Voir ma carte (privé)', ButtonStyle.Secondary, '', '🃏'))],
             [current], '🕵️ Undercover · Dernier mot', [], 'PROLONGATION', 'Dernière chance : 30 secondes avant élimination et révélation du rôle.');
         phaseTimer(session, UNDERCOVER_EXTENSION_MS, async () => {
             await eliminateUndercover(session, current, 'absence au dernier mot', true);
@@ -4640,7 +4623,6 @@ async function undercoverAction(interaction, session, op, argument) {
             flags: MessageFlags.Ephemeral,
             allowedMentions: { parse: [] }
         });
-
     }
     if (op === 'undercoverWord') {
         const final = state.step === 'undercoverFinalWord';
@@ -5692,7 +5674,7 @@ function playerRef(session, id) {
 }
 
 function playCatalog(session, allowFullArt = false) {
-    return getPlayCatalog(allowFullArt).map(card => ({ ...card, setLabel: cardSetLabel(card) }));
+    return getPlayCatalog(Boolean(session?.test), allowFullArt).map(card => ({ ...card, setLabel: cardSetLabel(card) }));
 }
 
 function playCardsFor(session, id) {
@@ -5790,6 +5772,7 @@ const BOT_REASONS = [
     'Ce choix fait plus de sens dans ma tête.'
 ];
 const botReason = () => BOT_REASONS[randomInt(BOT_REASONS.length)];
+
 const UNDERCOVER_BOT_BANTER = [
     'Je préfère attendre avant d’accuser quelqu’un, mais certains mots m’intriguent.',
     'Je garde mon vote secret. J’ai envie d’entendre encore un peu la discussion.',
@@ -5936,4 +5919,4 @@ async function runTestBot(session, id) {
     }
 }
 
-module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler, initPlayState };
+module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler };
