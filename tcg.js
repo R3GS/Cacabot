@@ -39,7 +39,7 @@ const AFK_VOCAL_CHANNEL_ID = '1542345102930874449';
 //   [SET 2] CONFIGURATION MULTI-SETS REGADEX
 //   Les deux sets publics sont inclus dans le marché RegaDex.
 // ==========================================
-const DEFAULT_SET_NUMBER = 1;
+const DEFAULT_SET_NUMBER = 2; // Les vues à Set unique ouvrent par défaut le Set le plus récent.
 const SETS_CONFIG = {
     1: {
         number: 1,
@@ -563,7 +563,7 @@ async function renderMarketCanvas(setNumber, rarity, page, theme = 'B') {
     return {buffer,pages,safePage};
 }
 
-async function buildMarketPayload(userId, setNumber = 1, rarity = 'Toutes', page = 0) {
+async function buildMarketPayload(userId, setNumber = DEFAULT_SET_NUMBER, rarity = 'Toutes', page = 0) {
     const u = getOrCreateTcgUser(userId);
     const all = marketCards(setNumber, rarity);
     const pages = Math.max(1, Math.ceil(all.length / MARKET_PAGE_SIZE));
@@ -622,7 +622,7 @@ function buildMarketPurchasePayload(card, userId) {
     const files = card.filePath && fs.existsSync(card.filePath) ? [new AttachmentBuilder(card.filePath, { name: 'market_card.png' })] : [];
     const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`tcg:marketbuy:${userId}:${card.id}`).setLabel('Confirmer l’achat').setEmoji('💎').setStyle(ButtonStyle.Success).setDisabled(quote.entry.stock <= 0),
-        new ButtonBuilder().setCustomId(`tcg:market:${userId}:1:Toutes:0`).setLabel('Retour au marché').setStyle(ButtonStyle.Secondary)
+        new ButtonBuilder().setCustomId(`tcg:market:${userId}:${DEFAULT_SET_NUMBER}:Toutes:0`).setLabel('Retour au marché').setStyle(ButtonStyle.Secondary)
     );
     return { embeds: [embed], files, components: [row] };
 }
@@ -4615,13 +4615,11 @@ function buildProgressBar(current, total, length = 14) {
 }
 
 function buildHubEmbed(member, u) {
-    const setNumber = isSandboxId(member.id) ? 2 : DEFAULT_SET_NUMBER;
+    const setNumber = DEFAULT_SET_NUMBER;
     const setCfg = getSetConfig(setNumber);
-    const comp = getUserCompletionStats(u, setNumber, isSandboxId(member.id));
+    const publicSets = getPublicSets();
     const nextTs = getNextBoosterTimestamp(u);
     const totalAvail = getTotalAvailableBoosters(u);
-    const pct = comp.totalSet > 0 ? Math.round((comp.uniqueCount / comp.totalSet) * 100) : 0;
-    const bar = buildProgressBar(comp.uniqueCount, comp.totalSet, 16);
 
     const timerLine = u.freeBoosters >= getMaxFreeBoosters(u)
         ? `• Recharge : **Stock max (\`${u.freeBoosters}/${getMaxFreeBoosters(u)}\`)**`
@@ -4644,22 +4642,26 @@ function buildHubEmbed(member, u) {
         `• Gratuits : **${u.freeBoosters}/${getMaxFreeBoosters(u)}**`,
         `• Extension de réserve : **${getFreeReserveLevel(u)}/${MAX_FREE_RESERVE_LEVEL}**${getFreeReserveLevel(u) === MAX_FREE_RESERVE_LEVEL ? ' *(MAX)*' : ''}`
     ];
-    if ((u.inventory?.weeklyBooster || 0) > 0) {
-        boosterLines.push(`• Hebdos (Vendredi) : **${u.inventory.weeklyBooster}/${MAX_WEEKLY_BOOSTERS}**`);
-    }
-    if ((u.inventory?.communityBooster || 0) > 0) {
-        boosterLines.push(`• Communautaires : **${u.inventory.communityBooster}/${MAX_COMMUNITY_BOOSTERS}**`);
-    }
-    if ((u.inventory?.masterBooster || 0) > 0) {
-        boosterLines.push(`• De Maître : **${u.inventory.masterBooster}**`);
-    }
-    if ((u.inventory?.booster || 0) > 0) {
-        boosterLines.push(`• Bonus / Achetés : **${u.inventory.booster}**`);
-    }
-    if ((u.inventory?.fiveCardBooster || 0) > 0) {
-        boosterLines.push(`• Boosters 5 cartes : **${u.inventory.fiveCardBooster}**`);
-    }
+    if ((u.inventory?.weeklyBooster || 0) > 0) boosterLines.push(`• Hebdos (Vendredi) : **${u.inventory.weeklyBooster}/${MAX_WEEKLY_BOOSTERS}**`);
+    if ((u.inventory?.communityBooster || 0) > 0) boosterLines.push(`• Communautaires : **${u.inventory.communityBooster}/${MAX_COMMUNITY_BOOSTERS}**`);
+    if ((u.inventory?.masterBooster || 0) > 0) boosterLines.push(`• De Maître : **${u.inventory.masterBooster}**`);
+    if ((u.inventory?.booster || 0) > 0) boosterLines.push(`• Bonus / Achetés : **${u.inventory.booster}**`);
+    if ((u.inventory?.fiveCardBooster || 0) > 0) boosterLines.push(`• Boosters 5 cartes : **${u.inventory.fiveCardBooster}**`);
     boosterLines.push(timerLine);
+
+    const progressFields = publicSets.map(set => {
+        const comp = getUserCompletionStats(u, set.number, isSandboxId(member.id));
+        const pct = comp.totalSet > 0 ? Math.round((comp.uniqueCount / comp.totalSet) * 100) : 0;
+        const bar = buildProgressBar(comp.uniqueCount, comp.totalSet, 16);
+        return {
+            name: `📚 ${set.name}`,
+            value: `\`${bar}\` **${pct}%** — **${comp.uniqueCount}/${comp.totalSet}** cartes découvertes *(${comp.totalCopies} exemplaires)*\n` +
+                `🧰 Items **${comp.byCategory['Items'].owned}/${comp.byCategory['Items'].total}** · ` +
+                `🧑 Persos **${comp.byCategory['Personnages'].owned}/${comp.byCategory['Personnages'].total}** · ` +
+                `🎬 Réfs **${comp.byCategory['Références'].owned}/${comp.byCategory['Références'].total}**`,
+            inline: false
+        };
+    });
 
     const embed = new EmbedBuilder()
         .setColor(0xF1C40F)
@@ -4667,18 +4669,10 @@ function buildHubEmbed(member, u) {
             name: `${member.displayName} • RegaDex TCG`,
             iconURL: member.displayAvatarURL({ dynamic: true })
         })
-        .setTitle(`🃏 Tableau de bord — ${setCfg.name}`)
-        .setDescription(
-            `Bienvenue dans ton espace **RegaDex** !\n` +
-            `Ouvre tes boosters, remplis ton classeur et échange tes cartes.\n\n` +
-            `### 📚 Progression ${setCfg.name}\n` +
-            `\`${bar}\` **${pct}%** — **${comp.uniqueCount}/${comp.totalSet}** découvertes *(${comp.totalCopies} au total)*\n\n` +
-            `🧰 **Items :** \`${comp.byCategory['Items'].owned}/${comp.byCategory['Items'].total}\`  •  ` +
-            `🧑 **Persos :** \`${comp.byCategory['Personnages'].owned}/${comp.byCategory['Personnages'].total}\`  •  ` +
-            `🎬 **Réfs :** \`${comp.byCategory['Références'].owned}/${comp.byCategory['Références'].total}\`\n` +
-            `────────────────────────────────────────`
-        )
+        .setTitle('🃏 Tableau de bord — RegaDex')
+        .setDescription('Bienvenue dans ton espace **RegaDex** !\nOuvre tes boosters, remplis tes classeurs et échange tes cartes.')
         .addFields(
+            ...progressFields,
             {
                 name: '🎁 Tes Boosters',
                 value: boosterLines.join('\n'),
@@ -4693,17 +4687,12 @@ function buildHubEmbed(member, u) {
                 inline: true
             }
         )
-        .setFooter({ text: `RegaDex TCG • ${setCfg.name} — Clique sur 📘 Guide si tu débutes` });
+        .setFooter({ text: `RegaDex TCG • ${setCfg.name} sélectionné par défaut — Clique sur 📘 Guide si tu débutes` });
 
     if (activeEffects.length > 0) {
-        embed.addFields({
-            name: '🔥 Effets actifs sur tes prochains boosters',
-            value: activeEffects.join('\n'),
-            inline: false
-        });
+        embed.addFields({ name: '🔥 Effets actifs sur tes prochains boosters', value: activeEffects.join('\n'), inline: false });
     }
 
-    // Quête communautaire hebdomadaire (en dernier avec séparateur)
     const quest = getOrEnsureCommunityQuest();
     const { nextResetTs } = getCurrentQuestWeekInfoParis();
     const qBar = buildProgressBar(quest.progress, quest.target, 16);
@@ -4727,12 +4716,6 @@ function buildHubEmbed(member, u) {
             qLines.join('\n'),
         inline: false
     });
-
-    const bannerPath = isSandboxId(member.id) ? setAssets[2]?.eventBanner : assetPaths.eventBanner;
-    const bannerName = isSandboxId(member.id) ? 'event_banner_set2.png' : 'event_banner_set1.png';
-    if (bannerPath && fs.existsSync(bannerPath)) {
-        embed.setImage(`attachment://${bannerName}`);
-    }
 
     return embed;
 }
@@ -4789,7 +4772,7 @@ function buildHubComponents(userId, u) {
             .setEmoji('🏆')
             .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
-            .setCustomId(`tcg:market:${userId}:1:Toutes:0`)
+            .setCustomId(`tcg:market:${userId}:${DEFAULT_SET_NUMBER}:Toutes:0`)
             .setLabel('Marché')
             .setEmoji('💎')
             .setStyle(ButtonStyle.Primary)
@@ -5410,10 +5393,12 @@ function buildHubPayload(member, u) {
     const embed = buildHubEmbed(member, u);
     const components = buildHubComponents(member.id, u);
     const files = [];
-    const bannerPath = isSandboxId(member.id) ? setAssets[2]?.eventBanner : assetPaths.eventBanner;
-    const bannerName = isSandboxId(member.id) ? 'event_banner_set2.png' : 'event_banner_set1.png';
+    const setNumber = DEFAULT_SET_NUMBER;
+    const bannerPath = setAssets[setNumber]?.eventBanner || assetPaths.eventBanner;
+    const bannerName = setNumber === 2 ? 'event_banner_set2.png' : 'event_banner_set1.png';
     if (bannerPath && fs.existsSync(bannerPath)) {
         files.push(new AttachmentBuilder(bannerPath, { name: bannerName }));
+        embed.setImage(`attachment://${bannerName}`);
     }
     return { embeds: [embed], components, files };
 }
@@ -11485,7 +11470,7 @@ async function handleTcgMessage(message) {
 
     if (/^!(?:(?:tcg|regadex|rgdx)\s*)?market(?:\s|$)/i.test(raw)) {
         const u = getOrCreateTcgUser(message.author.id);
-        const payload = await buildMarketPayload(message.author.id, 1, 'Toutes', 0);
+        const payload = await buildMarketPayload(message.author.id, DEFAULT_SET_NUMBER, 'Toutes', 0);
         await sendSilent(message.channel, payload);
         return true;
     }
@@ -11595,7 +11580,7 @@ async function handleTcgMessage(message) {
             return true;
         }
         if (sub === 'market' || sub === 'shop') {
-            await sendSilent(message.channel, await buildMarketPayload(TCGX_SANDBOX_ID, 1, 'Toutes', 0));
+            await sendSilent(message.channel, await buildMarketPayload(TCGX_SANDBOX_ID, DEFAULT_SET_NUMBER, 'Toutes', 0));
             return true;
         }
         if (sub === 'recycle' || sub === 'recycler' || sub === 'rec') {
@@ -11966,7 +11951,7 @@ async function handleTcgInteraction(interaction) {
         const ownerId = parts[2];
         if (ownerId && !canControlTcgOwner(interaction.user.id, ownerId)) {
             if (action === 'market' && interaction.isButton()) {
-                await interaction.reply({ ...await buildMarketPayload(interaction.user.id, 1, 'Toutes', 0), flags: MessageFlags.Ephemeral });
+                await interaction.reply({ ...await buildMarketPayload(interaction.user.id, DEFAULT_SET_NUMBER, 'Toutes', 0), flags: MessageFlags.Ephemeral });
                 return true;
             }
             await interaction.reply({ content: 'Ce menu appartient à une autre personne.', flags: 64 });
