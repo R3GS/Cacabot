@@ -347,7 +347,7 @@ function getRouletteGifForOutcome(outcomeId, texte = '', gifOptions = {}) {
     if (['bonus-redirect-malus', 'bonus-redirect-choix'].includes(outcomeId)) {
         return { file: 'Redirection.gif', name: 'rlt_redirection.gif' };
     }
-    if (['bonus-tcg-15pts', 'bonus-tcg-50pts'].includes(outcomeId)) {
+    if (['bonus-tcg-15pts', 'bonus-tcg-50pts', 'bonus-tcg-1000pts'].includes(outcomeId)) {
         return { file: 'Points.gif', name: 'rlt_points.gif' };
     }
     if (['bonus-bouclier', 'bonus-super-bouclier', 'bonus-anti-feur'].includes(outcomeId)) {
@@ -596,7 +596,7 @@ const ROULETTE_NOMS_COMMANDES = {
     jackpotboost: 'bonus-jackpot-boost', superbouclier: 'bonus-super-bouclier',
     couronne: 'bonus-couronne', redirect: 'bonus-redirect-malus', rolesup: 'bonus-role-superieur',
     legendaire: 'bonus-legendaire', elu: 'bonus-elu-roulette', youtube: 'bonus-youtube-credit',
-    goodies: 'bonus-epsys-goodies', petitdej: 'bonus-epsys-petitdej', twitch: 'bonus-twitch-jeu',
+    goodies: 'bonus-epsys-goodies', twitch: 'bonus-twitch-jeu',
     commande: 'bonus-commande-perso', '5e': 'bonus-epsys-5e', photo: 'bonus-epsys-photo',
     carte: 'bonus-regadex-perso', carteperso: 'bonus-regadex-perso', regadex: 'bonus-regadex-perso',
     pseudochoix: 'bonus-pseudo-choix', epingle: 'bonus-epingle', prime: 'malus-prime', chatnoir: 'malus-chat-noir', boomer: 'malus-boomer',
@@ -620,8 +620,8 @@ const ROULETTE_NOMS_COMMANDES = {
     partagebonus: 'bonus-partage-bonus', partage: 'bonus-partage-bonus',
     plagiat: 'bonus-plagiat', diviseur: 'bonus-diviseur',
     oyez: 'malus-oyez', medieval: 'malus-oyez',
-    tcg15: 'bonus-tcg-15pts', tcg50: 'bonus-tcg-50pts',
-    tcg1booster: 'bonus-tcg-1booster', tcg5boosters: 'bonus-tcg-5boosters',
+    tcg15: 'bonus-tcg-15pts', tcg50: 'bonus-tcg-50pts', tcg1000: 'bonus-tcg-1000pts',
+    tcg1booster: 'bonus-tcg-1booster', tcg5boosters: 'bonus-tcg-5boosters', tcg10boosters: 'bonus-tcg-10boosters',
     boosterconsolation: 'bonus-booster-consolation', consolation: 'bonus-booster-consolation'
 };
 
@@ -654,7 +654,6 @@ const ROULETTE_TABLE = [
     { id: 'bonus-elu-roulette', type: 'bonus', poids: 1/7000, nom: 'Rôle Élu·e de la Roulette', desc: 'Rôle spécial d\'Élu·e de la Roulette' },
     { id: 'bonus-youtube-credit', type: 'bonus', poids: 1/8500, nom: 'Pseudo crédité sous chaque vidéo YouTube', desc: 'Pseudo crédité sous chaque vidéo YouTube' },
     { id: 'bonus-epsys-goodies', type: 'bonus', poids: 1/12500, nom: 'Goodies d\'Epsys', desc: 'Goodies d\'Epsys gratuit au choix' },
-    { id: 'bonus-epsys-petitdej', type: 'bonus', poids: 1/17000, nom: 'Petit déj apporté par Epsys en maid dress', desc: 'Petit déj apporté par Epsys en maid dress' },
     { id: 'malus-timeout-3min', type: 'malus', poids: 1/10, nom: 'Mute de 3 minutes', desc: 'Mute de 3 minutes' },
     { id: 'malus-timeout-5min', type: 'malus', poids: 1/15, nom: 'Mute de 5 minutes', desc: 'Mute de 5 minutes' },
     { id: 'malus-cooldown-45', type: 'malus', poids: 1/20, nom: 'Cooldown de 45 min', desc: 'Les 2 prochains tirages ont un cooldown de 45 minutes' },
@@ -698,8 +697,10 @@ const ROULETTE_TABLE = [
     { id: 'special-tournee-generale', type: 'special', poids: 1/600, nom: 'Tournée générale', desc: 'Tournée générale ! Happy Hour de 30 minutes pour tout le monde (5 min de cooldown)' },
     { id: 'bonus-tcg-15pts', type: 'bonus', tcgOnly: true, poids: 1/27, nom: '+15 pts RegaDex', desc: '+15 points RegaDex ajoutés à ton solde' },
     { id: 'bonus-tcg-50pts', type: 'bonus', tcgOnly: true, poids: 1/54, nom: '+50 pts RegaDex', desc: '+50 points RegaDex ajoutés à ton solde' },
-    { id: 'bonus-tcg-1booster', type: 'bonus', tcgOnly: true, poids: 1/90, nom: '+1 Booster RegaDex', desc: '+1 Booster Set 1 prêt à ouvrir' },
-    { id: 'bonus-tcg-5boosters', type: 'bonus', tcgOnly: true, poids: 1/445, nom: '+5 Boosters RegaDex', desc: '+5 Boosters Set 1 prêts à ouvrir' },
+    { id: 'bonus-tcg-1000pts', type: 'bonus', tcgOnly: true, poids: 1/1456, nom: '+1 000 pts RegaDex', desc: '+1 000 points RegaDex ajoutés à ton solde' },
+    { id: 'bonus-tcg-1booster', type: 'bonus', tcgOnly: true, poids: 1/90, nom: '+1 Booster RegaDex', desc: '+1 Booster RegaDex prêt à ouvrir' },
+    { id: 'bonus-tcg-5boosters', type: 'bonus', tcgOnly: true, poids: 1/445, nom: '+5 Boosters RegaDex', desc: '+5 Boosters RegaDex prêts à ouvrir' },
+    { id: 'bonus-tcg-10boosters', type: 'bonus', tcgOnly: true, poids: 1/1248, nom: '+10 Boosters RegaDex', desc: '+10 Boosters RegaDex prêts à ouvrir' },
     { id: 'bonus-booster-consolation', type: 'bonus', tcgOnly: true, poids: 1/200, nom: 'Booster de consolation RegaDex', desc: 'Réduit de 3h le cooldown de ton prochain booster gratuit RegaDex' }
 ];
 
@@ -707,7 +708,7 @@ const ROULETTE_NOMS = Object.fromEntries(ROULETTE_TABLE.map(e => [e.id, e.nom]))
 const ROULETTE_ID_VERS_SLUG = Object.fromEntries(Object.entries(ROULETTE_NOMS_COMMANDES).map(([slug, id]) => [id, slug]));
 
 const ROULETTE_EMOJIS_PAR_ID = {
-    'bonus-epsys-petitdej': '🍳', 'bonus-epsys-goodies': '🎁', 'bonus-youtube-credit': '📹',
+    'bonus-epsys-goodies': '🎁', 'bonus-youtube-credit': '📹',
     'bonus-elu-roulette': '🎖️', 'bonus-epsys-photo': '📸', 'bonus-epsys-5e': '💶',
     'malus-purgatoire': '⛓️', 'bonus-commande-perso': '🛠️', 'bonus-twitch-jeu': '🎮', 'bonus-regadex-perso': '🃏',
     'malus-pseudo-lock-mois': '🔒', 'bonus-legendaire': '👑', 'malus-exclu-semaine': '🚫',
@@ -733,8 +734,8 @@ const ROULETTE_EMOJIS_PAR_ID = {
     'bonus-pickpocket': '🦹', 'bonus-echangeur-poison': '🧪',
     'bonus-partage-bonus': '🤝',
     'bonus-plagiat': '📋', 'bonus-diviseur': '➗', 'malus-oyez': '📯',
-    'bonus-tcg-15pts': '🪙', 'bonus-tcg-50pts': '💰',
-    'bonus-tcg-1booster': '🃏', 'bonus-tcg-5boosters': '🎁',
+    'bonus-tcg-15pts': '🪙', 'bonus-tcg-50pts': '💰', 'bonus-tcg-1000pts': '💎',
+    'bonus-tcg-1booster': '🃏', 'bonus-tcg-5boosters': '🎁', 'bonus-tcg-10boosters': '🎁',
     'bonus-booster-consolation': '🔋'
 };
 
@@ -2350,12 +2351,6 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             await message.channel.send({ files: ["https://media.tenor.com/PxSJqqZ_lDsAAAAM/jdg-joueur-du-grenier.gif"], flags: [MessageFlags.SuppressNotifications] }).catch(() => {});
             return `**${auteurNom}** a gagné un goodie Epsys !`;
         }
-        case 'bonus-epsys-petitdej': {
-            const { MessageFlags } = require('discord.js');
-            await message.channel.send({ content: `QUOI ?? Je pensais même pas que quelqu'un pouvait l'avoir ! Lors d'une prochaine convention ou rencontre IRL, Epsys devra t'apporter un petit déjeuner en maid dress x) <@${bridge.EPSYS_ID}> viendra te voir pour en discuter✨`, flags: [MessageFlags.SuppressNotifications] });
-            await message.channel.send({ files: ["https://media.tenor.com/PxSJqqZ_lDsAAAAM/jdg-joueur-du-grenier.gif"], flags: [MessageFlags.SuppressNotifications] }).catch(() => {});
-            return `**${auteurNom}** a gagné le petit déj légendaire !`;
-        }
         case 'bonus-elu-roulette': {
             const roleId = '1553670290448457829';
             if (member.roles.cache.has(roleId)) return `**${auteurNom}** a déjà le rôle **Élu·e de la Roulette** — pas de doublon possible !`;
@@ -2665,6 +2660,15 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
 
             return `💰 **${auteurNom}** remporte **+50 points RegaDex** !\n💰 **Nouveau solde : ${reward.balance} points RegaDex**`;
         }
+        case 'bonus-tcg-1000pts': {
+            const reward = bridge.addTcgPoints?.(member.id, 1000, member);
+
+            if (!reward?.applied) {
+                return `💎 **${auteurNom}** a tiré **+1 000 points RegaDex**, mais doit posséder le rôle Collectionneur.euse pour les recevoir !`;
+            }
+
+            return `💎 **${auteurNom}** décroche le jackpot RegaDex : **+1 000 points** !\n💰 **Nouveau solde : ${reward.balance} points RegaDex**`;
+        }
         case 'bonus-tcg-1booster': {
             const recompense = bridge.addTcgBoosters?.(member.id, 1, member);
 
@@ -2672,7 +2676,7 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
                 return `🃏 **${auteurNom}** a tiré **+1 Booster RegaDex**, mais doit posséder le rôle Collectionneur.euse pour le recevoir !`;
             }
 
-            return `🃏 **${auteurNom}** remporte **+1 Booster RegaDex** ! *(Prêt à ouvrir dans <#1572007962199851059>)*`;
+            return `🃏 **${auteurNom}** remporte **+1 Booster RegaDex** ! *(Choisis le Set au moment de l’ouverture dans <#1572007962199851059>)*`;
         }
         case 'bonus-tcg-5boosters': {
             const recompense = bridge.addTcgBoosters?.(member.id, 5, member);
@@ -2681,7 +2685,16 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
                 return `🎁 **${auteurNom}** a tiré **+5 Boosters RegaDex**, mais doit posséder le rôle Collectionneur.euse pour les recevoir !`;
             }
 
-            return `🎁 **${auteurNom}** décroche **+5 Boosters RegaDex** ! *(Prêts à ouvrir dans <#1572007962199851059>)*`;
+            return `🎁 **${auteurNom}** décroche **+5 Boosters RegaDex** ! *(Choisis le Set au moment de l’ouverture dans <#1572007962199851059>)*`;
+        }
+        case 'bonus-tcg-10boosters': {
+            const recompense = bridge.addTcgBoosters?.(member.id, 10, member);
+
+            if (!recompense) {
+                return `🎁 **${auteurNom}** a tiré **+10 Boosters RegaDex**, mais doit posséder le rôle Collectionneur.euse pour les recevoir !`;
+            }
+
+            return `🎁 **${auteurNom}** décroche le jackpot RegaDex : **+10 Boosters** ! *(Choisis le Set au moment de l’ouverture dans <#1572007962199851059>)*`;
         }
         case 'bonus-booster-consolation': {
             const resRed = bridge.reduceTcgBoosterCooldown?.(member.id, 3 * 60 * 60 * 1000, member);
@@ -6262,7 +6275,7 @@ async function tirerEtConstruireResultatRoulette(authorId, guild, channel, clien
     const noteBouclierModo = (!prefixeRedirect && estModoImmuniseMute && bCharges > 0)
         ? `\n-# 🛡️ *Bouclier conservé (${bCharges} charge${bCharges > 1 ? 's' : ''}) : les mutes ne consomment pas le bouclier des modos.*`
         : '';
-    const estBonusPointsTcg = ['bonus-tcg-15pts', 'bonus-tcg-50pts'].includes(outcomeId);
+    const estBonusPointsTcg = ['bonus-tcg-15pts', 'bonus-tcg-50pts', 'bonus-tcg-1000pts'].includes(outcomeId);
 
     const ligneSoldeTcg = soldeRouletteTcg !== null
         ? estBonusPointsTcg
