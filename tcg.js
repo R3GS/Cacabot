@@ -591,6 +591,22 @@ function isMarketListed(card) {
         marketCards(setNumber, 'Toutes', true).some(listed => listed.id === card.id);
 }
 
+const marketBackgroundCache = new Map();
+
+async function loadMarketBackground(filename) {
+    if (!marketBackgroundCache.has(filename)) {
+        const backgroundPath = path.join(TCG_ROOT, 'Market', filename);
+        const loading = fs.existsSync(backgroundPath)
+            ? loadImage(backgroundPath).catch(error => {
+                console.warn(`[TCG Market] Impossible de charger ${filename}:`, error.message);
+                return null;
+            })
+            : Promise.resolve(null);
+        marketBackgroundCache.set(filename, loading);
+    }
+    return marketBackgroundCache.get(filename);
+}
+
 function drawMarketBackdrop(ctx, width, height, variant = 'classic') {
     const isShowcase = variant === 'showcase';
     const isSet1 = variant === 'set1';
@@ -704,7 +720,20 @@ function getShowcaseCards() {
 async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
     const W = 1600, H = 1100, canvas = createCanvas(W, H), ctx = canvas.getContext('2d');
     const setNumber = marketViewSet(view);
-    drawMarketBackdrop(ctx, W, H, view === 0 ? 'showcase' : (setNumber === 1 ? 'set1' : 'set2'));
+    const backgroundName = view === 0 ? 'Vitrine.png' : (setNumber === 1 ? 'Set 1.png' : 'Set 2.png');
+    const background = await loadMarketBackground(backgroundName);
+    if (background) {
+        ctx.drawImage(background, 0, 0, W, H);
+        // L'image remplace le fond généré, mais on conserve un contour discret dans la DA du marché.
+        ctx.save();
+        ctx.strokeStyle = view === 0 ? 'rgba(238,193,102,.28)' : setNumber === 1 ? 'rgba(176,231,215,.28)' : 'rgba(201,65,78,.30)';
+        ctx.lineWidth = 2;
+        drawRoundRect(ctx, 18, 14, W - 36, H - 28, 26);
+        ctx.stroke();
+        ctx.restore();
+    } else {
+        drawMarketBackdrop(ctx, W, H, view === 0 ? 'showcase' : (setNumber === 1 ? 'set1' : 'set2'));
+    }
 
     const drawHeader = (title, height = 76) => {
         ctx.save();
