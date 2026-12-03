@@ -779,7 +779,7 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
         const quote = quoteMarketCard(card);
         ctx.save(); ctx.textBaseline = 'middle';
         if (discounted && quote.discounted) {
-            ctx.font = 'bold 20px "LemonMilk", "Sans"';
+            ctx.font = 'bold 23px "LemonMilk", "Sans"';
             const baseText = String(basePrice), saleText = String(quote.price);
             const baseWidth = ctx.measureText(baseText).width, saleWidth = ctx.measureText(saleText).width;
             const gap = 16, iconWidth = 18;
@@ -796,7 +796,7 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
             ctx.fillStyle = '#a9dcff'; ctx.fillText(saleText, saleX, y);
             drawMarketDiamond(ctx, saleX + saleWidth + gap + iconWidth / 2, y, 9, '#53b8ff');
         } else {
-            ctx.font = 'bold 20px "LemonMilk", "Sans"';
+            ctx.font = 'bold 23px "LemonMilk", "Sans"';
             const priceText = String(quote.price), priceWidth = ctx.measureText(priceText).width;
             const totalWidth = priceWidth + 12 + 16;
             const startX = centerX - totalWidth / 2;
@@ -983,17 +983,22 @@ function buildRecycleHub(userId) {
     ctx.fillText('Montants entiers uniquement · chaque conversion demande confirmation', 600, 400, 1080);
     const banner = canvas.toBuffer('image/png'); canvas.width = canvas.height = 0;
 
-    const rarityRewards = 'Commune **3 💎** · Rare **5 💎** · Épique **10 💎**\nLégendaire **20 💎** · Full Art **50 💎** · Négative **100 💎** · Secrète **1 000 💎**';
-    const embed = new EmbedBuilder().setColor(0x55aaff)
-        .setTitle('💠 RegaDex · Gemmes & recyclage')
-        .setDescription(`Recycle uniquement tes doublons : la dernière copie reste toujours dans ta collection. Convertis tes points et tes gemmes au taux fixe de **5 pour 1** ; chaque conversion est confirmée avant transfert.`)
-        .addFields(
-            { name: '🪙 Points disponibles', value: `**${u.points || 0} pts**\nConversion par multiples de 5`, inline: true },
-            { name: '💎 Gemmes disponibles', value: `**${u.gems || 0} 💎**\nConversion par montants entiers`, inline: true },
-            { name: '🔁 Taux dans les deux sens', value: '**5 pts → 1 💎**\n**1 💎 → 5 pts**', inline: true },
-            { name: '♻️ Recyclage · Communes à Épiques', value: 'Commune **3 💎** · Rare **5 💎** · Épique **10 💎**', inline: true },
-            { name: '♻️ Recyclage · Rares et spéciales', value: 'Légendaire **20 💎** · Full Art **50 💎**\nNégative **100 💎** · Secrète **1 000 💎**', inline: true },
-            { name: '🛡️ Protection', value: `${duplicates} cartes ont des doublons recyclables. La dernière copie est toujours conservée.`, inline: true }
+    const embed = new EmbedBuilder()
+        .setColor(0x55aaff)
+        .setTitle('💎 RegaDex · Recyclage & conversions')
+        .setDescription(
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `💱 **CONVERTIR MES MONNAIES**\n` +
+            `**5 pts RegaDex ⇄ 1 💎**\n` +
+            `Points : montants multiples de **5** · Gemmes : montants entiers\n\n` +
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `♻️ **RECYCLER MES DOUBLONS**\n` +
+            `⚪ Commune · **3 💎**\n🔵 Rare · **5 💎**\n🟣 Épique · **10 💎**\n` +
+            `🟡 Légendaire · **20 💎**\n🌈 Full Art · **50 💎**\n🕳️ Négative · **100 💎**\n✨ Secrète · **1 000 💎**\n\n` +
+            `━━━━━━━━━━━━━━━━━━━━\n` +
+            `🛡️ **TA COLLECTION RESTE PROTÉGÉE**\n` +
+            `Seuls les doublons sont recyclables : **la dernière copie de chaque carte est toujours conservée**.\n` +
+            `Tu as actuellement **${duplicates} carte(s)** avec des doublons recyclables. Chaque conversion demande confirmation.`
         )
         .setFooter({ text: 'Les cartes secrètes peuvent être recyclées, mais ne sont pas vendues au marché.' });
     embed.setImage('attachment://regadex_recycle.png');
@@ -12417,8 +12422,10 @@ async function handleTcgInteraction(interaction) {
             const requestedView = Number(parts[4]);
             const purchaseView = Number.isInteger(requestedView) && requestedView >= 0 && requestedView <= 2
                 ? requestedView : (Number(card.setNumber) === 1 ? 1 : 2);
+            const alreadyFlex = u.favoriteCardId === card.id;
             const afterPurchase = new ActionRowBuilder().addComponents(
                 new ButtonBuilder().setCustomId(`tcg:marketview:${marketUserId}:${purchaseView}:Toutes`).setLabel('Retour au marché').setEmoji('🛍️').setStyle(ButtonStyle.Primary),
+                new ButtonBuilder().setCustomId(`tcg:setflex:${card.id}:${marketUserId}:market`).setLabel(alreadyFlex ? 'Déjà en flex' : 'Mettre en flex').setEmoji('⭐').setStyle(alreadyFlex ? ButtonStyle.Success : ButtonStyle.Secondary).setDisabled(alreadyFlex),
                 buildCloseButton(marketUserId)
             );
             await interaction.update({ embeds: [new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Achat effectué').setDescription(`Tu as acheté **${card.name}** pour **${quote.price} 💎**.\nSolde : **${u.gems} 💎** · Stock restant : **${Math.max(0, quote.entry.stock)}/${MARKET_STOCK_LIMIT}`)], components: [afterPurchase], files: [] }); return true;
