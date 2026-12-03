@@ -5038,6 +5038,14 @@ function buildHubEmbed(member, u) {
             inline: false
         };
     });
+    const progressDivider = {
+        name: '\u200b',
+        value: '────────────────────────────────────────',
+        inline: false
+    };
+    const separatedProgressFields = progressFields.flatMap((field, index) =>
+        index === 0 ? [field] : [{ ...progressDivider }, field]
+    );
 
     const embed = new EmbedBuilder()
         .setColor(0xF1C40F)
@@ -5048,7 +5056,9 @@ function buildHubEmbed(member, u) {
         .setTitle('🃏 Tableau de bord — RegaDex')
         .setDescription('Bienvenue dans ton espace **RegaDex** !\nOuvre tes boosters, remplis tes classeurs et échange tes cartes.')
         .addFields(
-            ...progressFields,
+            { ...progressDivider },
+            ...separatedProgressFields,
+            { ...progressDivider },
             {
                 name: '🎁 Tes Boosters',
                 value: boosterLines.join('\n'),
