@@ -7792,59 +7792,7 @@ async function startBoosterOpening(
 
         let sentMsg;
 
-        const isFocusChoiceButton = Boolean(
-            targetResponder.isButton?.() &&
-            (
-                targetResponder.customId?.startsWith('tcg:focuspick:') ||
-                targetResponder.customId?.startsWith('tcg:halfcdpick:')
-            )
-        );
-        const originatesFromEphemeralButton = Boolean(
-            targetResponder.isButton?.() &&
-            targetResponder.message?.ephemeral === true
-        );
-
-        if (isFocusChoiceButton || originatesFromEphemeralButton) {
-            // L'interaction a déjà été acquittée au début de l'ouverture.
-            if (!targetResponder.channel) {
-                throw new Error(
-                    'Impossible de trouver le salon pour publier le booster.'
-                );
-            }
-
-            // Publier le booster avant d'annoncer sa réussite.
-            sentMsg = await sendSilent(
-                targetResponder.channel,
-                {
-                    embeds: [gifEmbed],
-                    files
-                }
-            );
-
-            if (!sentMsg?.id) {
-                throw new Error(
-                    'Impossible de confirmer la publication du booster Focus.'
-                );
-            }
-
-            // Le message public existe.
-            // Une erreur de mise à jour du menu ne doit pas
-            // annuler une ouverture déjà publiée.
-            try {
-                await targetResponder.editReply({
-                    content: '✅ Booster publié dans le salon !',
-                    embeds: [],
-                    components: [],
-                    attachments: []
-                });
-            } catch (focusMenuError) {
-                console.warn(
-                    `[RegaDex] Menu d'ouverture non actualisé pour ${userId} :`,
-                    focusMenuError
-                );
-            }
-
-        } else if (targetResponder.isButton?.()) {
+        if (targetResponder.isButton?.()) {
             const isExistingRecap = Boolean(
                 targetResponder.message?.id && (
                     boosterSessions.has(targetResponder.message.id) ||
@@ -7855,27 +7803,31 @@ async function startBoosterOpening(
                 )
             );
 
-            if (!isExistingRecap) {
-                sentMsg = await targetResponder.editReply({
-                    content: null,
-                    embeds: [gifEmbed],
-                    components: [],
-                    files,
-                    attachments: []
-                });
-            } else {
-                sentMsg = await targetResponder.followUp(
-                    withSilent({
-                        embeds: [gifEmbed],
-                        files
-                    })
-                );
-
-                disableBoosterOpenButtonOnMessage(
-                    targetResponder.message
-                ).catch(() => {});
+            if (!targetResponder.channel) {
+                throw new Error('Impossible de trouver le salon pour publier le booster.');
             }
 
+            // Toute ouverture déclenchée par bouton devient un nouveau message public.
+            sentMsg = await sendSilent(targetResponder.channel, { embeds: [gifEmbed], files });
+
+            // « Ouvrir un autre » conserve le récap précédent sans le modifier.
+            if (!isExistingRecap) {
+                try {
+                    await targetResponder.editReply({
+                        content: '✅ Ton booster a été publié dans le salon.',
+                        embeds: [],
+                        components: [],
+                        attachments: []
+                    });
+                } catch (panelUpdateError) {
+                    console.warn(
+                        `[RegaDex] Impossible de fermer le menu d'ouverture de ${userId} :`,
+                        panelUpdateError
+                    );
+                }
+            } else {
+                disableBoosterOpenButtonOnMessage(targetResponder.message).catch(() => {});
+            }
         } else if (targetResponder.isRepliable?.()) {
             if (targetResponder.deferred || targetResponder.replied) {
                 sentMsg = await targetResponder.followUp(
