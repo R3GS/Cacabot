@@ -516,11 +516,37 @@ function getMarketEntry(card) {
     const marketPrice = Math.max(floor, Math.round(base * Math.pow(0.99, Math.max(0, e.pulls || 0))));
     return { entry: e, price: marketPrice, floor, recycle, base };
 }
+function getDailyNegativeMarketIds() {
+    const market = getStoreData().market;
+    const today = parisDateKey();
+    const allNegatives = cardCatalog.filter(card => !card.isPerso && !card.isSecret && card.rarity === 'Négative' && isSetPublic(card.setNumber));
+    const valid = new Set(allNegatives.map(card => card.id));
+    if (market.dailyNegativeCatalog?.date === today && Array.isArray(market.dailyNegativeCatalog.ids) &&
+        market.dailyNegativeCatalog.ids.length === 2 && market.dailyNegativeCatalog.ids.every(id => valid.has(id))) {
+        return new Set(market.dailyNegativeCatalog.ids);
+    }
+    const selected = [];
+    for (const set of getPublicSets()) {
+        const pool = allNegatives.filter(card => Number(card.setNumber) === Number(set.number));
+        if (pool.length) selected.push(pool[Math.floor(Math.random() * pool.length)].id);
+    }
+    while (selected.length < 2 && selected.length < allNegatives.length) {
+        const pool = allNegatives.filter(card => !selected.includes(card.id));
+        if (!pool.length) break;
+        selected.push(pool[Math.floor(Math.random() * pool.length)].id);
+    }
+    market.dailyNegativeCatalog = { date: today, ids: selected.slice(0, 2) };
+    tcgBridge.demanderSauvegarde?.();
+    return new Set(market.dailyNegativeCatalog.ids);
+}
+
 function marketCards(setNumber, rarity = 'Toutes') {
+    const dailyNegativeIds = getDailyNegativeMarketIds();
     const pool = cardCatalog
-        .filter(c => !c.isPerso && !c.isSecret && Number(c.setNumber) === Number(setNumber) && MARKET_BASE_PRICES[c.rarity])
+        .filter(card => !card.isPerso && !card.isSecret && Number(card.setNumber) === Number(setNumber) &&
+            MARKET_BASE_PRICES[card.rarity] && (card.rarity !== 'Négative' || dailyNegativeIds.has(card.id)))
         .sort((a, b) => a.sortIndex - b.sortIndex);
-    const quotas = { 'Commune': 5, 'Rare': 5, 'Épique': 4, 'Légendaire': 4, 'Full Art': 3, 'Négative': 3 };
+    const quotas = { 'Commune': 5, 'Rare': 5, 'Épique': 4, 'Légendaire': 4, 'Full Art': 3, 'Négative': 1 };
     const featured = [];
     for (const [rarityKey, quota] of Object.entries(quotas)) {
         const bucket = pool.filter(card => card.rarity === rarityKey);
@@ -545,6 +571,35 @@ function isMarketListed(card) {
     return Boolean(card && !card.isPerso && !card.isSecret && MARKET_BASE_PRICES[card.rarity] && marketCards(card.setNumber || DEFAULT_SET_NUMBER, 'Toutes').some(listed => listed.id === card.id));
 }
 
+function drawMarketBackdrop(ctx, width, height) {
+    const base = ctx.createLinearGradient(0, 0, width, height);
+    base.addColorStop(0, '#f8fcff');
+    base.addColorStop(0.28, '#dff1ff');
+    base.addColorStop(0.58, '#a8d7ff');
+    base.addColorStop(1, '#f2faff');
+    ctx.fillStyle = base; ctx.fillRect(0, 0, width, height);
+    for (const glow of [
+        { x: width * .12, y: height * .12, radius: height * .72, color: 'rgba(255,255,255,.82)' },
+        { x: width * .83, y: height * .35, radius: height * .62, color: 'rgba(77,169,255,.24)' },
+        { x: width * .48, y: height * .92, radius: height * .46, color: 'rgba(255,255,255,.54)' }
+    ]) {
+        const gradient = ctx.createRadialGradient(glow.x, glow.y, 0, glow.x, glow.y, glow.radius);
+        gradient.addColorStop(0, glow.color); gradient.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = gradient; ctx.fillRect(0, 0, width, height);
+    }
+    ctx.save(); ctx.strokeStyle = 'rgba(50,128,203,.22)'; ctx.lineWidth = 2;
+    drawRoundRect(ctx, 18, 14, width - 36, height - 28, 26); ctx.stroke(); ctx.restore();
+}
+
+function drawMarketDiamond(ctx, centerX, centerY, size = 10, color = '#1688e8') {
+    ctx.save(); ctx.beginPath();
+    ctx.moveTo(centerX, centerY - size); ctx.lineTo(centerX + size * .82, centerY - size * .12);
+    ctx.lineTo(centerX + size * .55, centerY + size * .72); ctx.lineTo(centerX, centerY + size);
+    ctx.lineTo(centerX - size * .55, centerY + size * .72); ctx.lineTo(centerX - size * .82, centerY - size * .12);
+    ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
+}
+
 function getMarketShowcase() {
     const data = getStoreData().market;
     const today = parisDateKey();
@@ -561,7 +616,7 @@ function getMarketShowcase() {
         const pools = weekend ? categories.map(r => marketCards(set.number, r)) : [categories.flatMap(r => marketCards(set.number, r))];
         const slots = weekend ? pools : [0, 1, 2].map(() => pools[0]);
         for (const poolSource of slots) {
-            const pool = poolSource.filter(c => !chosen.includes(c.id) && getMarketEntry(c).entry.stock > 0);
+            const pool = poolSource.filter(c => !chosen.includes(c.id));
             if (pool.length) chosen.push(pool[Math.floor(Math.random() * pool.length)].id);
         }
     }
@@ -569,120 +624,178 @@ function getMarketShowcase() {
     tcgBridge.demanderSauvegarde?.();
     return data.showcase;
 }
-async function renderMarketCanvas(setNumber, rarity, page, theme = 'B') {
+function marketViewSet(view) {
+    return Number(view) === 1 ? 1 : (Number(view) === 2 ? 2 : null);
+}
+
+function getShowcaseCards() {
+    return getMarketShowcase().ids.map(id => cardById.get(id)).filter(Boolean);
+}
+
+async function renderMarketCanvas(view, rarity, theme = 'B') {
     const W = 1600, H = 1100, canvas = createCanvas(W, H), ctx = canvas.getContext('2d');
-    const light = theme === 'W', all = marketCards(setNumber, rarity), pages = Math.max(1, Math.ceil(all.length / MARKET_PAGE_SIZE));
-    const safePage = Math.max(0, Math.min(Number(page) || 0, pages - 1));
-    const slice = all.slice(safePage * MARKET_PAGE_SIZE, (safePage + 1) * MARKET_PAGE_SIZE);
-    const showcaseIds = safePage === 0 && rarity === 'Toutes'
-        ? new Set(getMarketShowcase().ids.filter(id => Number(cardById.get(id)?.setNumber) === Number(setNumber)))
-        : new Set();
-    drawBackground(ctx, light ? 'W' : 'B', W, H);
-    ctx.fillStyle = light ? 'rgba(255,255,255,.86)' : 'rgba(12,14,20,.88)';
-    drawRoundRect(ctx, 32, 18, W - 64, 66, 14); ctx.fill();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = light ? '#17151f' : '#fff';
-    ctx.font = 'bold 25px "LemonMilk", "Sans"';
-    ctx.fillText(`MARCHÉ REGADEX • ${getSetConfig(setNumber).shortName} • ${rarity.toUpperCase()} • PAGE ${safePage + 1}/${pages}`, W / 2, 51, W - 100);
+    const setNumber = marketViewSet(view);
+    const light = theme === 'W';
+    drawMarketBackdrop(ctx, W, H);
+    const title = view === 0 ? 'VITRINE DU JOUR • SÉLECTION REGADEX' : `MARCHÉ REGADEX • ${getSetConfig(setNumber).shortName} • ${rarity.toUpperCase()}`;
+    ctx.fillStyle = 'rgba(255,255,255,.82)'; drawRoundRect(ctx, 34, 20, W - 68, 70, 18); ctx.fill();
+    ctx.strokeStyle = 'rgba(41,132,215,.46)'; ctx.lineWidth = 2; drawRoundRect(ctx, 34, 20, W - 68, 70, 18); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#122a45'; ctx.font = 'bold 27px "LemonMilk", "Sans"';
+    ctx.fillText(title, W / 2, 55, W - 120);
 
-    const grid = { cols: 6, rows: 4, perPage: MARKET_PAGE_SIZE };
-    const dims = computeBinderCardDims(W, H, grid);
-    dims.labelH = 38;
-    dims.fontSize = 16;
-    for (let idx = 0; idx < slice.length; idx++) {
-        const card = slice[idx], col = idx % grid.cols, row = Math.floor(idx / grid.cols);
-        const cx = dims.padX + col * dims.cellW + dims.cellW / 2;
-        const y = dims.startY + row * dims.cellH + Math.max(0, (dims.cellH - dims.cardH - dims.labelH) / 2);
-        const x = Math.round(cx - dims.cardW / 2), quote = quoteMarketCard(card);
-        const proxy = await loadCardProxy(card, dims.cardW, dims.cardH, { glow: true });
-        if (showcaseIds.has(card.id)) {
-            ctx.save();
-            ctx.shadowColor = '#f6c94a'; ctx.shadowBlur = 20;
-            ctx.strokeStyle = '#f6c94a'; ctx.lineWidth = 4;
-            drawRoundRect(ctx, x - 5, y - 5, dims.cardW + 10, dims.cardH + 10, 14); ctx.stroke();
-            ctx.restore();
+    const drawPrice = (card, cx, y, showcase = false) => {
+        const basePrice = getMarketEntry(card).price;
+        const quote = quoteMarketCard(card);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if (showcase) {
+            const baseText = String(basePrice);
+            const saleText = String(quote.price);
+            const baseW = ctx.measureText(baseText).width;
+            const saleW = ctx.measureText(saleText).width;
+            const gap = 21;
+            const start = cx - (baseW + gap + saleW + 24) / 2;
+            ctx.textAlign = 'left'; ctx.fillStyle = '#c23b49'; ctx.font = 'bold 21px "LemonMilk", "Sans"';
+            ctx.fillText(baseText, start, y);
+            const strikeW = ctx.measureText(baseText).width;
+            ctx.strokeStyle = '#c23b49'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(start - 2, y); ctx.lineTo(start + strikeW + 2, y); ctx.stroke();
+            const gemX = start + strikeW + gap;
+            drawMarketDiamond(ctx, gemX, y, 9);
+            ctx.fillStyle = '#075fab'; ctx.fillText(saleText, gemX + 16, y);
+            drawMarketDiamond(ctx, gemX + 20 + saleW, y, 9);
+        } else {
+            ctx.font = 'bold 20px "LemonMilk", "Sans"';
+            const priceText = String(quote.price), priceW = ctx.measureText(priceText).width;
+            const x = cx + 22;
+            ctx.fillStyle = '#075fab'; ctx.fillText(priceText, x, y);
+            drawMarketDiamond(ctx, x + priceW / 2 + 19, y, 9);
         }
-        if (proxy?.img) ctx.drawImage(proxy.img, x - proxy.pad, y - proxy.pad);
-        else { ctx.fillStyle = RARITY_META[card.rarity]?.hex || '#777'; drawRoundRect(ctx, x, y, dims.cardW, dims.cardH, 12); ctx.fill(); }
+    };
 
-        if (quote.entry.stock <= 0) {
-            ctx.save(); ctx.fillStyle = 'rgba(20,18,24,.78)'; drawRoundRect(ctx, x, y, dims.cardW, dims.cardH, 12); ctx.fill();
-            ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.font = 'bold 14px "LemonMilk", "Sans"'; ctx.fillText('RUPTURE DE STOCK', cx, y + dims.cardH / 2, dims.cardW - 8); ctx.restore();
+    const drawStockMask = (card, x, y, width, height) => {
+        if (getMarketEntry(card).entry.stock > 0) return;
+        ctx.save(); ctx.fillStyle = 'rgba(29,36,47,.70)'; drawRoundRect(ctx, x, y, width, height, 14); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 18px "LemonMilk", "Sans"'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('RUPTURE DE STOCK', x + width / 2, y + height / 2, width - 16); ctx.restore();
+    };
+
+    if (view === 0) {
+        const cards = getShowcaseCards();
+        const bySet = [1, 2].map(n => cards.filter(card => Number(card.setNumber) === n));
+        for (let setIndex = 0; setIndex < 2; setIndex++) {
+            const rowY = setIndex === 0 ? 150 : 620;
+            ctx.fillStyle = setIndex === 0 ? '#145d9b' : '#155e82';
+            ctx.font = 'bold 22px "LemonMilk", "Sans"'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+            ctx.fillText(`${getSetConfig(setIndex + 1).name.toUpperCase()} • 3 OFFRES`, 62, rowY - 12, 700);
+            for (let i = 0; i < bySet[setIndex].length; i++) {
+                const card = bySet[setIndex][i], cx = 290 + i * 510;
+                const cardW = 212, cardH = 296, x = cx - cardW / 2, y = rowY + 18;
+                ctx.save(); ctx.shadowColor = '#54aaff'; ctx.shadowBlur = 22;
+                ctx.strokeStyle = 'rgba(24,118,203,.72)'; ctx.lineWidth = 3; drawRoundRect(ctx, x - 5, y - 5, cardW + 10, cardH + 10, 17); ctx.stroke(); ctx.restore();
+                const proxy = await loadCardProxy(card, cardW, cardH, { glow: true });
+                if (proxy?.img) ctx.drawImage(proxy.img, x - proxy.pad, y - proxy.pad);
+                else { ctx.fillStyle = '#d9eeff'; drawRoundRect(ctx, x, y, cardW, cardH, 14); ctx.fill(); }
+                drawStockMask(card, x, y, cardW, cardH);
+                ctx.textAlign = 'center'; ctx.fillStyle = '#17334f'; ctx.font = 'bold 15px "LemonMilk", "Sans"';
+                ctx.textBaseline = 'middle'; ctx.fillText(card.name, cx, y + cardH + 22, 370);
+                drawPrice(card, cx, y + cardH + 51, true);
+                ctx.fillStyle = '#41637e'; ctx.font = 'bold 13px "LemonMilk", "Sans"';
+                ctx.fillText(getMarketEntry(card).entry.stock > 0 ? `Stock ${getMarketEntry(card).entry.stock}/5` : 'Rupture de stock', cx, y + cardH + 77);
+            }
         }
-
-        const labelY = y + dims.cardH + 8;
-        ctx.fillStyle = light ? '#17151f' : '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.font = 'bold 15px "LemonMilk", "Sans"';
-        ctx.fillText(`${card.id}  •  ${quote.price} gemmes`, cx, labelY, dims.cellW - 8);
-        if (showcaseIds.has(card.id)) {
-            ctx.fillStyle = '#f6c94a'; ctx.font = 'bold 12px "LemonMilk", "Sans"';
-            ctx.fillText('VITRINE DU JOUR  •  −25 %', cx, labelY + 19, dims.cellW - 8);
+    } else {
+        const cards = marketCards(setNumber, rarity);
+        const grid = { cols: 6, rows: 4, perPage: MARKET_PAGE_SIZE };
+        const dims = computeBinderCardDims(W, H, grid);
+        dims.labelH = 38;
+        const showcaseIds = new Set(getMarketShowcase().ids);
+        for (let index = 0; index < cards.length; index++) {
+            const card = cards[index], col = index % grid.cols, row = Math.floor(index / grid.cols);
+            const cx = dims.padX + col * dims.cellW + dims.cellW / 2;
+            const y = dims.startY + row * dims.cellH + Math.max(0, (dims.cellH - dims.cardH - dims.labelH) / 2);
+            const x = Math.round(cx - dims.cardW / 2), proxy = await loadCardProxy(card, dims.cardW, dims.cardH, { glow: true });
+            if (proxy?.img) ctx.drawImage(proxy.img, x - proxy.pad, y - proxy.pad);
+            else { ctx.fillStyle = RARITY_META[card.rarity]?.hex || '#777'; drawRoundRect(ctx, x, y, dims.cardW, dims.cardH, 12); ctx.fill(); }
+            drawStockMask(card, x, y, dims.cardW, dims.cardH);
+            ctx.fillStyle = '#18344f'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 14px "LemonMilk", "Sans"';
+            ctx.fillText(card.id, cx, y + dims.cardH + 10, dims.cellW - 8);
+            const basePrice = getMarketEntry(card).price, quote = quoteMarketCard(card);
+            ctx.fillStyle = '#075fab'; ctx.font = 'bold 16px "LemonMilk", "Sans"';
+            if (showcaseIds.has(card.id) && quote.discounted) {
+                ctx.fillStyle = '#c23b49'; ctx.fillText(String(basePrice), cx - 26, y + dims.cardH + 29);
+                ctx.strokeStyle = '#c23b49'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx - 43, y + dims.cardH + 29); ctx.lineTo(cx - 9, y + dims.cardH + 29); ctx.stroke();
+                drawMarketDiamond(ctx, cx + 1, y + dims.cardH + 29, 7); ctx.fillStyle = '#075fab'; ctx.fillText(String(quote.price), cx + 25, y + dims.cardH + 29);
+            } else {
+                const priceText = String(quote.price);
+                ctx.fillText(priceText, cx - 5, y + dims.cardH + 29, dims.cellW - 8);
+                drawMarketDiamond(ctx, cx + 24, y + dims.cardH + 29, 7);
+            }
         }
     }
     const buffer = await new Promise((resolve, reject) => canvas.toBuffer((err, value) => err ? reject(err) : resolve(value), 'image/jpeg', { quality: .9 }));
     canvas.width = canvas.height = 0;
-    return { buffer, pages, safePage };
+    return buffer;
 }
 
-async function buildMarketPayload(userId, setNumber = DEFAULT_SET_NUMBER, rarity = 'Toutes', page = 0) {
+async function buildMarketPayload(userId, view = 0, rarity = 'Toutes') {
+    view = Math.max(0, Math.min(2, Number(view) || 0));
+    const setNumber = marketViewSet(view);
     const u = getOrCreateTcgUser(userId);
-    const all = marketCards(setNumber, rarity);
-    const pages = Math.max(1, Math.ceil(all.length / MARKET_PAGE_SIZE));
-    page = Math.max(0, Math.min(Number(page) || 0, pages - 1));
-    const subset = all.slice(page * MARKET_PAGE_SIZE, (page + 1) * MARKET_PAGE_SIZE);
-    const showcase = getMarketShowcase();
+    const showcase = getShowcaseCards();
+    const cards = view === 0 ? showcase : marketCards(setNumber, rarity);
     const offerLinesBySet = new Map();
-    for (const id of showcase.ids) {
-        const card = cardById.get(id);
-        if (!card) continue;
-        const quote = quoteMarketCard(card);
-        const setName = getSetConfig(card.setNumber).shortName;
-        const line = `• **${card.name}** · ${card.rarity} · \`${card.id}\` · **${quote.price} gemmes**${quote.discounted ? ' *(−25 %)*' : ''} · ${quote.entry.stock > 0 ? `Stock ${quote.entry.stock}/5` : '**Rupture de stock**'}`;
-        offerLinesBySet.set(setName, [...(offerLinesBySet.get(setName) || []), line]);
+    for (const card of showcase) {
+        const quote = quoteMarketCard(card), base = getMarketEntry(card).price;
+        const line = `• **${card.name}** · \`${card.id}\` · ~~${base} 💎~~ **${quote.price} 💎**${quote.discounted ? ' *(−25 %)*' : ''} · ${quote.entry.stock > 0 ? `Stock ${quote.entry.stock}/5` : '**Rupture de stock**'}`;
+        const key = Number(card.setNumber);
+        offerLinesBySet.set(key, [...(offerLinesBySet.get(key) || []), line]);
     }
-    const showcaseFields = getPublicSets().map(set => ({
-        name: `${set.emoji} Vitrine · ${set.shortName}`,
-        value: offerLinesBySet.get(set.shortName)?.join('\n') || 'Aucune offre disponible aujourd’hui.',
-        inline: true
-    }));
-    const rendered = await renderMarketCanvas(setNumber, rarity, page, u.theme);
-    const embed = new EmbedBuilder()
-        .setColor(0x9b59b6)
-        .setTitle('💎 Marché RegaDex')
-        .setDescription(`Solde : **${u.gems || 0} gemmes**\nChoisis un Set, filtre par rareté, puis sélectionne une carte pour voir son aperçu et confirmer l’achat.\n\n**Catalogue : ${marketCards(setNumber, 'Toutes').length} cartes dans ce Set.** Les prix baissent à chaque tirage public.`)
-        .addFields(...showcaseFields)
+    const rendered = await renderMarketCanvas(view, rarity, u.theme);
+    const title = view === 0 ? '💎 Vitrine du jour · Marché RegaDex' : `💎 Marché RegaDex · ${getSetConfig(setNumber).name}`;
+    const description = view === 0
+        ? `Solde : **${u.gems || 0} 💎**\nChoisis une offre pour acheter la carte, ou passe à un catalogue de Set. Chaque carte en vitrine bénéficie de **−25 %** sur son prix actuel.`
+        : `Solde : **${u.gems || 0} 💎**\nCatalogue du Set : **${cards.length} cartes** · Filtre par rareté puis choisis une carte pour voir son aperçu et confirmer l’achat.`;
+    const embed = new EmbedBuilder().setColor(0x398bd0).setTitle(title).setDescription(description)
         .setImage('attachment://regadex_market.jpg')
-        .setFooter({ text: `5 exemplaires par carte • Réassort le 1er du mois après rupture • ${getSetConfig(setNumber).name}` });
-
-    const setButtons = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`tcg:marketsetbutton:${userId}:1:${rarity}:0`).setLabel('Set 1 · Vestiges Regaïens').setEmoji('📺').setStyle(Number(setNumber) === 1 ? ButtonStyle.Primary : ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`tcg:marketsetbutton:${userId}:2:${rarity}:0`).setLabel('Set 2 · Terreurs Obscures').setEmoji('💀').setStyle(Number(setNumber) === 2 ? ButtonStyle.Danger : ButtonStyle.Secondary)
+        .setFooter({ text: view === 0 ? '3 offres par Set • La vitrine est renouvelée chaque jour' : '5 exemplaires par carte • Réassort le 1er du mois après rupture' });
+    if (view === 0) {
+        embed.addFields(
+            { name: '📺 Set 1 · Vestiges Regaïens', value: offerLinesBySet.get(1)?.join('\n') || 'Aucune offre disponible aujourd’hui.', inline: false },
+            { name: '💀 Set 2 · Terreurs Obscures', value: offerLinesBySet.get(2)?.join('\n') || 'Aucune offre disponible aujourd’hui.', inline: false }
+        );
+    }
+    const pageTitle = ['Vitrine du jour', 'Marché · Set 1', 'Marché · Set 2'][view];
+    const pageNav = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${Math.max(0, view - 1)}:${rarity}`).setLabel('Précédent').setEmoji('⬅️').setStyle(ButtonStyle.Secondary).setDisabled(view === 0),
+        new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${view}:${rarity}`).setLabel(`${pageTitle} · ${view + 1}/3`).setStyle(view === 2 ? ButtonStyle.Danger : ButtonStyle.Primary).setDisabled(true),
+        new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${Math.min(2, view + 1)}:${rarity}`).setLabel('Suivant').setEmoji('➡️').setStyle(ButtonStyle.Secondary).setDisabled(view === 2)
     );
-    const rarityMenu = new StringSelectMenuBuilder()
-        .setCustomId(`tcg:marketrarity:${userId}:${setNumber}:${page}`)
-        .setPlaceholder(`Filtrer par rareté · ${rarity}`)
-        .addOptions(MARKET_RARITIES.map(value => ({ label: value, value, default: value === rarity })));
-    const cardMenu = new StringSelectMenuBuilder()
-        .setCustomId(`tcg:marketcard:${userId}:${setNumber}:${rarity}:${page}`)
-        .setPlaceholder('Choisir une carte du catalogue')
-        .addOptions(subset.map(card => {
-            const quote = quoteMarketCard(card);
-            return {
-                label: `${card.name} · ${quote.price} gemmes`.slice(0, 100),
-                value: card.id,
-                description: `${card.id} · ${card.rarity} · ${quote.entry.stock > 0 ? `Stock ${quote.entry.stock}/5` : 'Rupture de stock'}${quote.discounted ? ' · Vitrine −25 %' : ''}`.slice(0, 100)
-            };
-        }));
-    const actions = new ActionRowBuilder().addComponents(
+    const rows = [pageNav];
+    if (view !== 0) {
+        const rarityMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketrarity:${userId}:${view}`)
+            .setPlaceholder(`Filtrer par rareté · ${rarity}`)
+            .addOptions(MARKET_RARITIES.map(value => ({ label: value, value, default: value === rarity })));
+        rows.push(new ActionRowBuilder().addComponents(rarityMenu));
+    }
+    if (cards.length) {
+        const cardMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketcard:${userId}:${view}:${rarity}`)
+            .setPlaceholder(view === 0 ? 'Choisir une carte de la vitrine' : 'Choisir une carte du catalogue')
+            .addOptions(cards.map(card => {
+                const quote = quoteMarketCard(card);
+                const base = getMarketEntry(card).price;
+                const priceLabel = quote.discounted ? `${base} → ${quote.price} 💎` : `${quote.price} 💎`;
+                return {
+                    label: `${card.name} · ${priceLabel}`.slice(0, 100),
+                    value: card.id,
+                    description: `${card.id} · ${card.rarity} · ${quote.entry.stock > 0 ? `Stock ${quote.entry.stock}/5` : 'Rupture de stock'}${quote.discounted ? ' · −25 %' : ''}`.slice(0, 100)
+                };
+            }));
+        rows.push(new ActionRowBuilder().addComponents(cardMenu));
+    }
+    rows.push(new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`tcg:recyclehub:${userId}`).setLabel('Recycler / convertir').setEmoji('♻️').setStyle(ButtonStyle.Success),
-        buildAccueilButton(userId),
-        buildCloseButton(userId)
-    );
-    return {
-        embeds: [embed],
-        files: [new AttachmentBuilder(rendered.buffer, { name: 'regadex_market.jpg' })],
-        components: [setButtons, new ActionRowBuilder().addComponents(rarityMenu), new ActionRowBuilder().addComponents(cardMenu), actions]
-    };
+        buildAccueilButton(userId), buildCloseButton(userId)
+    ));
+    return { embeds: [embed], files: [new AttachmentBuilder(rendered, { name: 'regadex_market.jpg' })], components: rows };
 }
 
 function quoteMarketCard(card) {
@@ -690,38 +803,66 @@ function quoteMarketCard(card) {
     const discounted = getMarketShowcase().ids.includes(card.id) && ['Épique', 'Légendaire', 'Full Art'].includes(card.rarity);
     return { entry, price: discounted ? Math.max(MARKET_RECYCLE_GEMS[card.rarity], Math.round(price * .75)) : price, discounted };
 }
-function buildMarketPurchasePayload(card, userId) {
+function buildMarketPurchasePayload(card, userId, view = (Number(card?.setNumber) === 1 ? 1 : 2)) {
     const quote = quoteMarketCard(card);
     const embed = new EmbedBuilder().setColor((RARITY_META[card.rarity] || RARITY_META.Commune).color).setTitle(`💎 Acheter ${card.name}`)
         .setDescription(`Carte **${card.id}** · ${card.rarity}\nPrix : **${quote.price} 💎**${quote.discounted ? ' *(−25 % vitrine)*' : ''}\nTon solde : **${getOrCreateTcgUser(userId).gems || 0} 💎**\nStock : **${quote.entry.stock}/5**`)
         .setImage('attachment://market_card.png');
     const files = card.filePath && fs.existsSync(card.filePath) ? [new AttachmentBuilder(card.filePath, { name: 'market_card.png' })] : [];
     const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`tcg:marketbuy:${userId}:${card.id}`).setLabel('Confirmer l’achat').setEmoji('💎').setStyle(ButtonStyle.Success).setDisabled(quote.entry.stock <= 0),
-        new ButtonBuilder().setCustomId(`tcg:market:${userId}:${card.setNumber || DEFAULT_SET_NUMBER}:Toutes:0`).setLabel('Retour au marché').setStyle(ButtonStyle.Secondary)
+        new ButtonBuilder().setCustomId(`tcg:marketbuy:${userId}:${card.id}:${view}`).setLabel('Confirmer l’achat').setEmoji('💎').setStyle(ButtonStyle.Success).setDisabled(quote.entry.stock <= 0),
+        new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${view}:Toutes`).setLabel('Retour au marché').setStyle(ButtonStyle.Secondary)
     );
     return { embeds: [embed], files, components: [row] };
 }
 function buildRecycleHub(userId) {
     const u = getOrCreateTcgUser(userId);
-    const duplicates = cardCatalog.filter(c => (u.cards?.[c.id] || 0) > 1).length;
-    const canvas = createCanvas(1200, 360), ctx = canvas.getContext('2d');
-    drawBackground(ctx, u.theme === 'W' ? 'W' : 'B', 1200, 360);
-    ctx.fillStyle = u.theme === 'W' ? 'rgba(255,255,255,.82)' : 'rgba(14,12,24,.82)'; drawRoundRect(ctx, 22, 18, 1156, 324, 24); ctx.fill();
-    ctx.strokeStyle = '#42d6ae'; ctx.lineWidth = 4; drawRoundRect(ctx, 22, 18, 1156, 324, 24); ctx.stroke();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = u.theme === 'W' ? '#241e34' : '#fff';
-    ctx.font = 'bold 42px "LemonMilk", "Sans"'; ctx.fillText('REGADEX • RECYCLAGE', 600, 105);
-    ctx.font = 'bold 34px "LemonMilk", "Sans"'; ctx.fillStyle = '#42d6ae'; ctx.fillText('DOUBLONS  ↔  GEMMES', 600, 184);
-    ctx.font = 'bold 25px "LemonMilk", "Sans"'; ctx.fillStyle = u.theme === 'W' ? '#493e5f' : '#d8d1ee'; ctx.fillText('5 POINTS = 1 💎  •  DERNIÈRE COPIE PROTÉGÉE', 600, 260);
+    const duplicates = cardCatalog.filter(card => (u.cards?.[card.id] || 0) > 1).length;
+    const canvas = createCanvas(1200, 460), ctx = canvas.getContext('2d');
+    const gameBg = ctx.createLinearGradient(0, 0, 0, 460);
+    gameBg.addColorStop(0, '#130e24');
+    gameBg.addColorStop(0.65, '#26143d');
+    gameBg.addColorStop(1, '#0c0a18');
+    ctx.fillStyle = gameBg; ctx.fillRect(0, 0, 1200, 460);
+    ctx.fillStyle = 'rgba(10,12,22,.55)'; drawRoundRect(ctx, 22, 18, 1156, 424, 24); ctx.fill();
+    ctx.strokeStyle = 'rgba(133,190,255,.72)'; ctx.lineWidth = 3; drawRoundRect(ctx, 22, 18, 1156, 424, 24); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+    ctx.font = 'bold 42px "LemonMilk", "Sans"'; ctx.fillText('REGADEX  •  CONVERSION & RECYCLAGE', 600, 92);
+    ctx.fillStyle = '#9bd7ff'; ctx.font = 'bold 27px "LemonMilk", "Sans"'; ctx.fillText('5 POINTS  ⇄  1 GEMME', 600, 158);
+    ctx.fillStyle = '#e9f4ff'; ctx.font = 'bold 22px "LemonMilk", "Sans"';
+    ctx.fillText(`${u.points || 0} pts disponibles     •     ${u.gems || 0} gemmes disponibles`, 600, 220);
+    ctx.fillStyle = '#c9d8ec'; ctx.font = 'bold 18px "LemonMilk", "Sans"';
+    ctx.fillText(`${duplicates} catégories de cartes en doublon recyclables`, 600, 276);
+    ctx.fillText('La dernière copie de chaque carte reste protégée.', 600, 316);
+    ctx.save(); ctx.shadowColor = '#55b6ff'; ctx.shadowBlur = 18;
+    drawMarketDiamond(ctx, 465, 374, 16, '#52b9ff'); drawMarketDiamond(ctx, 735, 374, 16, '#52b9ff'); ctx.restore();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 20px "LemonMilk", "Sans"';
+    ctx.fillText('5 pts = 1 gemme', 570, 374); ctx.fillText('1 gemme = 5 pts', 850, 374);
     const banner = canvas.toBuffer('image/png'); canvas.width = canvas.height = 0;
-    const embed = new EmbedBuilder().setColor(0x2ecc71).setTitle('♻️ Recyclage & conversion RegaDex')
-        .setDescription(`Tu possèdes **${duplicates} cartes en doublon recyclables**. La dernière copie de chaque carte est toujours protégée.\n\n**Conversion des points**\n5 pts = 1 💎 · 25 pts = 5 💎 · 100 pts = 20 💎\nSolde : **${u.points || 0} pts** et **${u.gems || 0} 💎**\n\n**Récompenses de recyclage**\nCommune 3 · Rare 5 · Épique 10 · Légendaire 20 · Full Art 50 · Négative 100 · Secrète 1 000 💎`);
+
+    const rarityRewards = 'Commune **3 💎** · Rare **5 💎** · Épique **10 💎** · Légendaire **20 💎**\nFull Art **50 💎** · Négative **100 💎** · Secrète **1 000 💎**';
+    const embed = new EmbedBuilder().setColor(0x55aaff)
+        .setTitle('💠 RegaDex · Gemmes & recyclage')
+        .setDescription(`Recycle tes doublons pour gagner des gemmes, ou échange tes deux monnaies à tout moment.\nLa dernière copie de chaque carte est toujours protégée. Toutes les conversions demandent une confirmation.`)
+        .addFields(
+            { name: '💰 Tes soldes', value: `**${u.points || 0} pts**  ·  **${u.gems || 0} 💎**\n${duplicates} cartes possédées en doublon`, inline: true },
+            { name: '🔁 Taux de conversion', value: '**5 pts = 1 💎**\n**1 💎 = 5 pts**\nConversions par entiers : aucun montant fractionnaire.', inline: true },
+            { name: '♻️ Recyclage des doublons', value: rarityRewards, inline: false }
+        )
+        .setFooter({ text: 'Les cartes secrètes peuvent être recyclées, mais ne sont pas vendues au marché.' });
     embed.setImage('attachment://regadex_recycle.png');
-    const rarity = new StringSelectMenuBuilder().setCustomId(`tcg:recyclerarity:${userId}`).setPlaceholder('Recyclage par rareté').addOptions(['Commune','Rare','Épique','Légendaire','Full Art','Négative','Secrète'].map(v => ({ label: v, value: v })));
-    return { embeds: [embed], components: [new ActionRowBuilder().addComponents(rarity), new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`tcg:convertstart:${userId}`).setLabel('Convertir des points').setEmoji('💱').setStyle(ButtonStyle.Primary),
+    const rarity = new StringSelectMenuBuilder().setCustomId(`tcg:recyclerarity:${userId}`).setPlaceholder('Recycler les doublons d’une rareté')
+        .addOptions(['Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative', 'Secrète'].map(value => ({ label: value, value })));
+    const conversionButtons = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`tcg:convertstart:${userId}`).setLabel('Points → gemmes').setEmoji('🪙').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`tcg:convertgemstart:${userId}`).setLabel('Gemmes → points').setEmoji('💎').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId(`tcg:recycleallask:${userId}`).setLabel('Recycler tous les doublons').setEmoji('♻️').setStyle(ButtonStyle.Danger)
-    )], files: [new AttachmentBuilder(banner, { name: 'regadex_recycle.png' })] };
+    );
+    return {
+        embeds: [embed],
+        components: [new ActionRowBuilder().addComponents(rarity), conversionButtons],
+        files: [new AttachmentBuilder(banner, { name: 'regadex_recycle.png' })]
+    };
 }
 
 // ==========================================
@@ -4848,7 +4989,7 @@ function buildHubComponents(userId, u) {
             .setEmoji('🏆')
             .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
-            .setCustomId(`tcg:market:${userId}:${DEFAULT_SET_NUMBER}:Toutes:0`)
+            .setCustomId(`tcg:marketview:${userId}:0:Toutes`)
             .setLabel('Marché')
             .setEmoji('💎')
             .setStyle(ButtonStyle.Primary)
@@ -11546,7 +11687,7 @@ async function handleTcgMessage(message) {
 
     if (/^!(?:(?:tcg|regadex|rgdx)\s*)?market(?:\s|$)/i.test(raw)) {
         const u = getOrCreateTcgUser(message.author.id);
-        const payload = await buildMarketPayload(message.author.id, DEFAULT_SET_NUMBER, 'Toutes', 0);
+        const payload = await buildMarketPayload(message.author.id, 0, 'Toutes');
         await sendSilent(message.channel, payload);
         return true;
     }
@@ -11656,7 +11797,7 @@ async function handleTcgMessage(message) {
             return true;
         }
         if (sub === 'market' || sub === 'shop') {
-            await sendSilent(message.channel, await buildMarketPayload(TCGX_SANDBOX_ID, DEFAULT_SET_NUMBER, 'Toutes', 0));
+            await sendSilent(message.channel, await buildMarketPayload(TCGX_SANDBOX_ID, 0, 'Toutes'));
             return true;
         }
         if (sub === 'recycle' || sub === 'recycler' || sub === 'rec') {
@@ -12026,48 +12167,58 @@ async function handleTcgInteraction(interaction) {
     if (action.startsWith('market') || action.startsWith('recycle') || action.startsWith('convert')) {
         const ownerId = parts[2];
         if (ownerId && !canControlTcgOwner(interaction.user.id, ownerId)) {
-            if (action === 'market' && interaction.isButton()) {
-                await interaction.reply({ ...await buildMarketPayload(interaction.user.id, DEFAULT_SET_NUMBER, 'Toutes', 0), flags: MessageFlags.Ephemeral });
+            if ((action === 'market' || action === 'marketview') && interaction.isButton()) {
+                await interaction.reply({ ...await buildMarketPayload(interaction.user.id, 0, 'Toutes'), flags: MessageFlags.Ephemeral });
                 return true;
             }
             await interaction.reply({ content: 'Ce menu appartient à une autre personne.', flags: 64 });
             return true;
         }
         const marketUserId = isSandboxId(ownerId) ? ownerId : interaction.user.id;
+        if (action === 'marketview' && interaction.isButton()) {
+            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]), parts[4] || 'Toutes')); return true;
+        }
+        // Compatibilité avec les anciens panneaux de marché encore affichés.
         if (action === 'market' && interaction.isButton()) {
-            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]), parts[4], Number(parts[5]))); return true;
+            const oldSet = Number(parts[3]) === 1 ? 1 : 2;
+            await interaction.update(await buildMarketPayload(marketUserId, oldSet, parts[4] || 'Toutes')); return true;
         }
         if (action === 'marketpage' && interaction.isButton()) {
-            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]), parts[4], Number(parts[5]))); return true;
+            const oldSet = Number(parts[3]) === 1 ? 1 : 2;
+            await interaction.update(await buildMarketPayload(marketUserId, oldSet, parts[4] || 'Toutes')); return true;
         }
         if (action === 'marketsetbutton' && interaction.isButton()) {
-            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]), parts[4], 0)); return true;
+            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]) === 1 ? 1 : 2, parts[4] || 'Toutes')); return true;
         }
         if (action === 'marketcycle' && interaction.isButton()) {
             const current = Math.max(0, MARKET_RARITIES.indexOf(parts[4]));
             const next = MARKET_RARITIES[(current + 1) % MARKET_RARITIES.length];
-            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]), next, 0)); return true;
+            const oldSet = Number(parts[3]) === 1 ? 1 : 2;
+            await interaction.update(await buildMarketPayload(marketUserId, oldSet, next)); return true;
         }
         if (action === 'marketset' && interaction.isStringSelectMenu()) {
-            await interaction.update(await buildMarketPayload(marketUserId, Number(interaction.values[0]), parts[3], 0)); return true;
+            const nextView = Number(interaction.values[0]) === 1 ? 1 : 2;
+            await interaction.update(await buildMarketPayload(marketUserId, nextView, parts[3] || 'Toutes')); return true;
         }
         if (action === 'marketrarity' && interaction.isStringSelectMenu()) {
-            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]), interaction.values[0], 0)); return true;
+            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]), interaction.values[0])); return true;
         }
         if (action === 'marketcard' && interaction.isStringSelectMenu()) {
             const card = cardById.get(interaction.values[0]);
             if (!isMarketListed(card)) { await interaction.reply({ content: 'Cette carte n’est pas vendue au marché.', flags: 64 }); return true; }
             const quote = quoteMarketCard(card);
             if (quote.entry.stock <= 0) { await interaction.reply({ content: `⛔ **${card.name}** est en rupture de stock jusqu’au prochain réassort mensuel.`, flags: 64 }); return true; }
-            await interaction.reply({ ...buildMarketPurchasePayload(card, marketUserId), flags: MessageFlags.Ephemeral }); return true;
+            const view = Math.max(0, Math.min(2, Number(parts[3]) || 0));
+            await interaction.reply({ ...buildMarketPurchasePayload(card, marketUserId, view), flags: MessageFlags.Ephemeral }); return true;
         }
         if (action === 'marketquote' && interaction.isButton()) {
             const card = cardById.get(parts.slice(3).join(':'));
             if (!isMarketListed(card)) { await interaction.reply({ content: 'Cette carte n’est pas achetable.', flags: 64 }); return true; }
-            await interaction.reply({ ...buildMarketPurchasePayload(card, marketUserId), flags: MessageFlags.Ephemeral }); return true;
+            const view = Number(card.setNumber) === 1 ? 1 : 2;
+            await interaction.reply({ ...buildMarketPurchasePayload(card, marketUserId, view), flags: MessageFlags.Ephemeral }); return true;
         }
         if (action === 'marketbuy' && interaction.isButton()) {
-            const card = cardById.get(parts.slice(3).join(':'));
+            const card = cardById.get(parts[3]);
             if (!isMarketListed(card)) { await interaction.reply({ content: 'Achat invalide.', flags: 64 }); return true; }
             const quote = quoteMarketCard(card); const u = getOrCreateTcgUser(marketUserId);
             if (quote.entry.stock <= 0) { await interaction.reply({ content: '⛔ Cette carte vient d’être épuisée.', flags: 64 }); return true; }
@@ -12075,8 +12226,11 @@ async function handleTcgInteraction(interaction) {
             u.gems -= quote.price; u.cards[card.id] = (u.cards[card.id] || 0) + 1; quote.entry.stock -= 1;
             if (quote.entry.stock <= 0) quote.entry.soldOutUntil = marketRestockAt();
             tcgBridge.demanderSauvegarde?.();
+            const requestedView = Number(parts[4]);
+            const purchaseView = Number.isInteger(requestedView) && requestedView >= 0 && requestedView <= 2
+                ? requestedView : (Number(card.setNumber) === 1 ? 1 : 2);
             const afterPurchase = new ActionRowBuilder().addComponents(
-                new ButtonBuilder().setCustomId(`tcg:market:${marketUserId}:${card.setNumber || DEFAULT_SET_NUMBER}:Toutes:0`).setLabel('Retour au marché').setEmoji('🛍️').setStyle(ButtonStyle.Primary),
+                new ButtonBuilder().setCustomId(`tcg:marketview:${marketUserId}:${purchaseView}:Toutes`).setLabel('Retour au marché').setEmoji('🛍️').setStyle(ButtonStyle.Primary),
                 buildCloseButton(marketUserId)
             );
             await interaction.update({ embeds: [new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Achat effectué').setDescription(`Tu as acheté **${card.name}** pour **${quote.price} 💎**.\nSolde : **${u.gems} 💎** · Stock restant : **${Math.max(0, quote.entry.stock)}/5**.`)], components: [afterPurchase], files: [] }); return true;
@@ -12087,6 +12241,11 @@ async function handleTcgInteraction(interaction) {
             modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('points').setLabel('Nombre de points (multiple de 5)').setPlaceholder('Ex. 100').setRequired(true).setStyle(TextInputStyle.Short)));
             await interaction.showModal(modal); return true;
         }
+        if (action === 'convertgemstart' && interaction.isButton()) {
+            const modal = new ModalBuilder().setCustomId(`tcg:convertgemmodal:${marketUserId}`).setTitle('Convertir des gemmes en points');
+            modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('gems').setLabel('Nombre de gemmes à convertir').setPlaceholder('Ex. 20').setRequired(true).setStyle(TextInputStyle.Short)));
+            await interaction.showModal(modal); return true;
+        }
         if (action === 'convertmodal' && interaction.isModalSubmit()) {
             const points = Number(interaction.fields.getTextInputValue('points'));
             const u = getOrCreateTcgUser(marketUserId);
@@ -12094,6 +12253,32 @@ async function handleTcgInteraction(interaction) {
             const gems = points / 5;
             const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:convertyes:${marketUserId}:${points}`).setLabel('Oui, convertir').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Non, revenir au menu').setStyle(ButtonStyle.Secondary));
             await interaction.reply({ content: `Cela te fera rapporter **${gems} 💎**. Es-tu sûr.e de procéder à cette conversion ?`, components: [row], flags: 64 }); return true;
+        }
+        if (action === 'convertgemmodal' && interaction.isModalSubmit()) {
+            const gems = Number(interaction.fields.getTextInputValue('gems'));
+            const u = getOrCreateTcgUser(marketUserId);
+            if (!Number.isSafeInteger(gems) || gems <= 0 || gems * 5 > Number.MAX_SAFE_INTEGER || gems > (u.gems || 0)) {
+                await interaction.reply({ content: `Entre un nombre entier positif de gemmes ne dépassant pas ton solde de **${u.gems || 0} 💎**.`, flags: 64 });
+                return true;
+            }
+            const points = gems * 5;
+            const row = new ActionRowBuilder().addComponents(
+                new ButtonBuilder().setCustomId(`tcg:gemconvertyes:${marketUserId}:${gems}`).setLabel('Oui, convertir').setStyle(ButtonStyle.Success),
+                new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Non, revenir au menu').setStyle(ButtonStyle.Secondary)
+            );
+            await interaction.reply({ content: `Tu vas convertir **${gems} 💎** en **${points} points RegaDex**. Es-tu sûr.e de procéder ?`, components: [row], flags: 64 });
+            return true;
+        }
+        if (action === 'gemconvertyes' && interaction.isButton()) {
+            const gems = Number(parts[3]); const u = getOrCreateTcgUser(marketUserId);
+            if (!Number.isSafeInteger(gems) || gems <= 0 || gems * 5 > Number.MAX_SAFE_INTEGER || gems > (u.gems || 0)) {
+                await interaction.reply({ content: 'Solde modifié ou conversion invalide. Rouvre le menu.', flags: 64 });
+                return true;
+            }
+            const points = gems * 5;
+            u.gems -= gems; u.points = (Number(u.points) || 0) + points; tcgBridge.demanderSauvegarde?.();
+            await interaction.update({ content: `✅ Conversion effectuée : **${gems} 💎 → ${points} pts**.`, components: [] });
+            return true;
         }
         if (action === 'convertyes' && interaction.isButton()) {
             const points = Number(parts[3]); const u = getOrCreateTcgUser(marketUserId);
