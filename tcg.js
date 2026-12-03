@@ -588,13 +588,13 @@ async function buildMarketPayload(userId, setNumber = 1, rarity = 'Toutes', page
         .setFooter({ text: 'Les prix baissent à chaque tirage public. Stock partagé : 5 exemplaires par carte.' });
     const setMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketset:${userId}:${rarity}:${page}`).setPlaceholder('Choisir un Set').addOptions(MARKET_SET_CHOICES.map(o => ({ ...o, default: Number(o.value) === Number(setNumber) })));
     const rarityButton = new ButtonBuilder().setCustomId(`tcg:marketcycle:${userId}:${setNumber}:${rarity}:${page}`).setLabel(`Rareté : ${rarity}`).setEmoji('🔎').setStyle(ButtonStyle.Secondary);
-    const cardMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketcard:${userId}:${setNumber}:${rarity}:${page}`).setPlaceholder('Choisir une carte à acheter').addOptions(subset.slice(0,25).map(c => {
+    const cardMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketcard:${userId}:${setNumber}:${rarity}:${page}:1`).setPlaceholder('Choisir une carte à acheter').addOptions(subset.slice(0,25).map(c => {
         const { entry, price } = getMarketEntry(c);
         return { label: `${c.name} · ${price} 💎`, value: c.id, description: entry.stock > 0 ? `Stock ${entry.stock}/5 · ${c.rarity}` : 'Rupture de stock' };
     }));
     const componentRows = [new ActionRowBuilder().addComponents(setMenu), new ActionRowBuilder().addComponents(rarityButton), new ActionRowBuilder().addComponents(cardMenu)];
     if (subset.length > 25) {
-        const secondCardMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketcard:${userId}:${setNumber}:${rarity}:${page}`).setPlaceholder('Autres cartes de cette page').addOptions(subset.slice(25).map(c => {
+        const secondCardMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketcard:${userId}:${setNumber}:${rarity}:${page}:2`).setPlaceholder('Autres cartes de cette page').addOptions(subset.slice(25).map(c => {
             const { entry, price } = getMarketEntry(c);
             return { label: `${c.name} · ${price} 💎`, value: c.id, description: entry.stock > 0 ? `Stock ${entry.stock}/5 · ${c.rarity}` : 'Rupture de stock' };
         }));
@@ -624,7 +624,7 @@ function buildMarketPurchasePayload(card, userId) {
         new ButtonBuilder().setCustomId(`tcg:marketbuy:${userId}:${card.id}`).setLabel('Confirmer l’achat').setEmoji('💎').setStyle(ButtonStyle.Success).setDisabled(quote.entry.stock <= 0),
         new ButtonBuilder().setCustomId(`tcg:market:${userId}:1:Toutes:0`).setLabel('Retour au marché').setStyle(ButtonStyle.Secondary)
     );
-    return { embeds: [embed], files, components: [row], ephemeral: true };
+    return { embeds: [embed], files, components: [row] };
 }
 function buildRecycleHub(userId) {
     const u = getOrCreateTcgUser(userId);
@@ -1582,6 +1582,7 @@ function getOrCreateTcgxSandbox(forceReset = false) {
         }
         tcgxSandboxUser = {
             points: 999999,
+            gems: 999999,
             msgProgress: 0,
             vocalMinutes: 0,
             cards,
@@ -1624,6 +1625,9 @@ function getOrCreateTcgxSandbox(forceReset = false) {
             }
         };
     } else {
+        if (!Number.isSafeInteger(tcgxSandboxUser.gems) || tcgxSandboxUser.gems < 0) {
+            tcgxSandboxUser.gems = 999999;
+        }
         for (const c of cardCatalog) {
             if ((tcgxSandboxUser.cards[c.id] || 0) < 1) {
                 tcgxSandboxUser.cards[c.id] = 5;
@@ -4783,7 +4787,12 @@ function buildHubComponents(userId, u) {
             .setCustomId(`tcg:top:total:${userId}:1`)
             .setLabel('Top')
             .setEmoji('🏆')
-            .setStyle(ButtonStyle.Secondary)
+            .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+            .setCustomId(`tcg:market:${userId}:1:Toutes:0`)
+            .setLabel('Marché')
+            .setEmoji('💎')
+            .setStyle(ButtonStyle.Primary)
     );
 
     const row3 = new ActionRowBuilder().addComponents(
@@ -11577,12 +11586,20 @@ async function handleTcgMessage(message) {
 
         if (sub === 'reset') {
             getOrCreateTcgxSandbox(true);
-            await replySilent(message, '🧪 **Compte test `!tcgx` réinitialisé !** (`211/211` cartes en `x5`, `999 999 pts`, `999` boosters en inventaire).');
+            await replySilent(message, '🧪 **Compte test `!tcgx` réinitialisé !** (`211/211` cartes en `x5`, `999 999 pts`, `999 999 💎`, `999` boosters en inventaire).');
             return true;
         }
 
         if (sub === 'trade') {
             await replySilent(message, '❌ Les échanges sont désactivés en mode test `!tcgx` pour préserver le fair-play du serveur.');
+            return true;
+        }
+        if (sub === 'market' || sub === 'shop') {
+            await sendSilent(message.channel, await buildMarketPayload(TCGX_SANDBOX_ID, 1, 'Toutes', 0));
+            return true;
+        }
+        if (sub === 'recycle' || sub === 'recycler' || sub === 'rec') {
+            await sendSilent(message.channel, buildRecycleHub(TCGX_SANDBOX_ID));
             return true;
         }
 
@@ -11947,43 +11964,48 @@ async function handleTcgInteraction(interaction) {
 
     if (action.startsWith('market') || action.startsWith('recycle') || action.startsWith('convert')) {
         const ownerId = parts[2];
-        if (ownerId && ownerId !== interaction.user.id) {
+        if (ownerId && !canControlTcgOwner(interaction.user.id, ownerId)) {
+            if (action === 'market' && interaction.isButton()) {
+                await interaction.reply({ ...await buildMarketPayload(interaction.user.id, 1, 'Toutes', 0), flags: MessageFlags.Ephemeral });
+                return true;
+            }
             await interaction.reply({ content: 'Ce menu appartient à une autre personne.', flags: 64 });
             return true;
         }
+        const marketUserId = isSandboxId(ownerId) ? ownerId : interaction.user.id;
         if (action === 'market' && interaction.isButton()) {
-            await interaction.update(await buildMarketPayload(interaction.user.id, Number(parts[3]), parts[4], Number(parts[5]))); return true;
+            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]), parts[4], Number(parts[5]))); return true;
         }
         if (action === 'marketpage' && interaction.isButton()) {
-            await interaction.update(await buildMarketPayload(interaction.user.id, Number(parts[3]), parts[4], Number(parts[5]))); return true;
+            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]), parts[4], Number(parts[5]))); return true;
         }
         if (action === 'marketcycle' && interaction.isButton()) {
             const current = Math.max(0, MARKET_RARITIES.indexOf(parts[4]));
             const next = MARKET_RARITIES[(current + 1) % MARKET_RARITIES.length];
-            await interaction.update(await buildMarketPayload(interaction.user.id, Number(parts[3]), next, 0)); return true;
+            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]), next, 0)); return true;
         }
         if (action === 'marketset' && interaction.isStringSelectMenu()) {
-            await interaction.update(await buildMarketPayload(interaction.user.id, Number(interaction.values[0]), parts[3], 0)); return true;
+            await interaction.update(await buildMarketPayload(marketUserId, Number(interaction.values[0]), parts[3], 0)); return true;
         }
         if (action === 'marketrarity' && interaction.isStringSelectMenu()) {
-            await interaction.update(await buildMarketPayload(interaction.user.id, Number(parts[3]), interaction.values[0], 0)); return true;
+            await interaction.update(await buildMarketPayload(marketUserId, Number(parts[3]), interaction.values[0], 0)); return true;
         }
         if (action === 'marketcard' && interaction.isStringSelectMenu()) {
             const card = cardById.get(interaction.values[0]);
             if (!card || card.isSecret || card.isPerso) { await interaction.reply({ content: 'Cette carte n’est pas vendue au marché.', flags: 64 }); return true; }
             const quote = quoteMarketCard(card);
             if (quote.entry.stock <= 0) { await interaction.reply({ content: `⛔ **${card.name}** est en rupture de stock jusqu’au prochain réassort mensuel.`, flags: 64 }); return true; }
-            await interaction.reply(buildMarketPurchasePayload(card, interaction.user.id)); return true;
+            await interaction.reply({ ...buildMarketPurchasePayload(card, marketUserId), flags: MessageFlags.Ephemeral }); return true;
         }
         if (action === 'marketquote' && interaction.isButton()) {
             const card = cardById.get(parts.slice(3).join(':'));
             if (!card || card.isSecret || card.isPerso) { await interaction.reply({ content: 'Cette carte n’est pas achetable.', flags: 64 }); return true; }
-            await interaction.reply(buildMarketPurchasePayload(card, interaction.user.id)); return true;
+            await interaction.reply({ ...buildMarketPurchasePayload(card, marketUserId), flags: MessageFlags.Ephemeral }); return true;
         }
         if (action === 'marketbuy' && interaction.isButton()) {
             const card = cardById.get(parts.slice(3).join(':'));
             if (!card || card.isSecret || card.isPerso) { await interaction.reply({ content: 'Achat invalide.', flags: 64 }); return true; }
-            const quote = quoteMarketCard(card); const u = getOrCreateTcgUser(interaction.user.id);
+            const quote = quoteMarketCard(card); const u = getOrCreateTcgUser(marketUserId);
             if (quote.entry.stock <= 0) { await interaction.reply({ content: '⛔ Cette carte vient d’être épuisée.', flags: 64 }); return true; }
             if ((u.gems || 0) < quote.price) { await interaction.reply({ content: `Il te manque **${quote.price - (u.gems || 0)} 💎**.`, flags: 64 }); return true; }
             u.gems -= quote.price; u.cards[card.id] = (u.cards[card.id] || 0) + 1; quote.entry.stock -= 1;
@@ -11991,43 +12013,43 @@ async function handleTcgInteraction(interaction) {
             tcgBridge.demanderSauvegarde?.();
             await interaction.update({ embeds: [new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Achat effectué').setDescription(`Tu as acheté **${card.name}** pour **${quote.price} 💎**.\nSolde : **${u.gems} 💎** · Stock restant : **${Math.max(0, quote.entry.stock)}/5**.`)], components: [], files: [] }); return true;
         }
-        if (action === 'recyclehub' && interaction.isButton()) { await interaction.reply({ ...buildRecycleHub(interaction.user.id), flags: 64 }); return true; }
+        if (action === 'recyclehub' && interaction.isButton()) { await interaction.reply({ ...buildRecycleHub(marketUserId), flags: 64 }); return true; }
         if (action === 'convertstart' && interaction.isButton()) {
-            const modal = new ModalBuilder().setCustomId(`tcg:convertmodal:${interaction.user.id}`).setTitle('Convertir des points en gemmes');
+            const modal = new ModalBuilder().setCustomId(`tcg:convertmodal:${marketUserId}`).setTitle('Convertir des points en gemmes');
             modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('points').setLabel('Nombre de points (multiple de 5)').setPlaceholder('Ex. 100').setRequired(true).setStyle(TextInputStyle.Short)));
             await interaction.showModal(modal); return true;
         }
         if (action === 'convertmodal' && interaction.isModalSubmit()) {
             const points = Number(interaction.fields.getTextInputValue('points'));
-            const u = getOrCreateTcgUser(interaction.user.id);
+            const u = getOrCreateTcgUser(marketUserId);
             if (!Number.isInteger(points) || points <= 0 || points % 5 || points > u.points) { await interaction.reply({ content: `Entre un multiple positif de 5 ne dépassant pas ton solde de **${u.points} pts**.`, flags: 64 }); return true; }
             const gems = points / 5;
-            const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:convertyes:${interaction.user.id}:${points}`).setLabel('Oui, convertir').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${interaction.user.id}`).setLabel('Non, revenir au menu').setStyle(ButtonStyle.Secondary));
+            const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:convertyes:${marketUserId}:${points}`).setLabel('Oui, convertir').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Non, revenir au menu').setStyle(ButtonStyle.Secondary));
             await interaction.reply({ content: `Cela te fera rapporter **${gems} 💎**. Es-tu sûr.e de procéder à cette conversion ?`, components: [row], flags: 64 }); return true;
         }
         if (action === 'convertyes' && interaction.isButton()) {
-            const points = Number(parts[3]); const u = getOrCreateTcgUser(interaction.user.id);
+            const points = Number(parts[3]); const u = getOrCreateTcgUser(marketUserId);
             if (!Number.isInteger(points) || points <= 0 || points % 5 || points > u.points) { await interaction.reply({ content: 'Solde modifié ou conversion invalide. Rouvre le menu.', flags: 64 }); return true; }
             u.points -= points; u.gems = (u.gems || 0) + points / 5; tcgBridge.demanderSauvegarde?.();
             await interaction.update({ content: `✅ Conversion effectuée : **${points} pts → ${points / 5} 💎**.`, components: [] }); return true;
         }
         if (action === 'recyclerarity' && interaction.isStringSelectMenu()) {
-            const rarity = interaction.values[0]; const u = getOrCreateTcgUser(interaction.user.id);
+            const rarity = interaction.values[0]; const u = getOrCreateTcgUser(marketUserId);
             const cards = cardCatalog.filter(c => c.rarity === rarity && (u.cards?.[c.id] || 0) > 1);
             const copies = cards.reduce((n,c) => n + (u.cards[c.id] - 1), 0);
             const payout = copies * (MARKET_RECYCLE_GEMS[rarity] || 0);
             if (!copies) { await interaction.reply({ content: `Aucun doublon ${rarity} à recycler.`, flags: 64 }); return true; }
-            const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleconfirm:${interaction.user.id}:${encodeURIComponent(rarity)}`).setLabel(`Recycler ${copies} carte${copies === 1 ? '' : 's'} · ${payout} 💎`).setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${interaction.user.id}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
+            const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleconfirm:${marketUserId}:${encodeURIComponent(rarity)}`).setLabel(`Recycler ${copies} carte${copies === 1 ? '' : 's'} · ${payout} 💎`).setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
             await interaction.reply({ content: `Recycler **${copies} doublon(s) ${rarity}** contre **${payout} 💎** ? Une copie de chaque carte sera conservée.`, components: [row], flags: 64 }); return true;
         }
         if ((action === 'recycleconfirm' || action === 'recycleallask') && interaction.isButton()) {
-            const all = action === 'recycleallask'; const rarity = all ? null : decodeURIComponent(parts[3]); const u = getOrCreateTcgUser(interaction.user.id);
+            const all = action === 'recycleallask'; const rarity = all ? null : decodeURIComponent(parts[3]); const u = getOrCreateTcgUser(marketUserId);
             const cards = cardCatalog.filter(c => (!rarity || c.rarity === rarity) && (u.cards?.[c.id] || 0) > 1);
             const copies = cards.reduce((n,c) => n + (u.cards[c.id] - 1), 0);
             const payout = cards.reduce((n,c) => n + (u.cards[c.id] - 1) * (MARKET_RECYCLE_GEMS[c.rarity] || 0), 0);
             if (!copies) { await interaction.reply({ content: 'Aucun doublon à recycler.', flags: 64 }); return true; }
             if (all) {
-                const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleallconfirm:${interaction.user.id}`).setLabel(`Confirmer · ${copies} cartes / ${payout} 💎`).setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId(`tcg:recyclehub:${interaction.user.id}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
+                const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleallconfirm:${marketUserId}`).setLabel(`Confirmer · ${copies} cartes / ${payout} 💎`).setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
                 await interaction.reply({ content: `⚠️ Tu vas recycler **tous tes doublons** : ${copies} carte(s), contre **${payout} 💎**. La dernière copie de chaque carte sera conservée. Cette action est irréversible.`, components: [row], flags: 64 }); return true;
             }
             for (const c of cards) u.cards[c.id] -= (u.cards[c.id] - 1);
@@ -12035,7 +12057,7 @@ async function handleTcgInteraction(interaction) {
             await interaction.update({ content: `✅ ${copies} doublon(s) ${rarity} recyclé(s) contre **${payout} 💎**.`, components: [] }); return true;
         }
         if (action === 'recycleallconfirm' && interaction.isButton()) {
-            const u = getOrCreateTcgUser(interaction.user.id); let copies = 0, payout = 0;
+            const u = getOrCreateTcgUser(marketUserId); let copies = 0, payout = 0;
             for (const c of cardCatalog) { const extra = Math.max(0, (u.cards?.[c.id] || 0) - 1); if (!extra) continue; copies += extra; payout += extra * (MARKET_RECYCLE_GEMS[c.rarity] || 0); u.cards[c.id] = 1; }
             u.gems = (u.gems || 0) + payout; tcgBridge.demanderSauvegarde?.();
             await interaction.update({ content: `✅ ${copies} doublon(s) recyclé(s) contre **${payout} 💎**.`, components: [] }); return true;
