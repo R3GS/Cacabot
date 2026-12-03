@@ -483,7 +483,7 @@ function getStoreData() {
     return data;
 }
 
-const MARKET_BASE_PRICES = { 'Commune': 10, 'Rare': 20, 'Épique': 30, 'Légendaire': 40, 'Full Art': 75, 'Négative': 200 };
+const MARKET_BASE_PRICES = { 'Commune': 10, 'Rare': 20, 'Épique': 30, 'Légendaire': 40, 'Full Art': 150, 'Négative': 300 };
 const MARKET_RECYCLE_GEMS = { 'Commune': 3, 'Rare': 5, 'Épique': 10, 'Légendaire': 20, 'Full Art': 50, 'Négative': 100, 'Secrète': 1000 };
 const MARKET_PAGE_SIZE = 10; // Dix cartes classiques visibles, en plus des cinq offres de vitrine.
 const MARKET_SELECTION_SIZE = MARKET_PAGE_SIZE + 5;
@@ -593,12 +593,24 @@ function isMarketListed(card) {
 
 function drawMarketBackdrop(ctx, width, height, variant = 'classic') {
     const isShowcase = variant === 'showcase';
+    const isSet1 = variant === 'set1';
+    const isSet2 = variant === 'set2';
     const base = ctx.createLinearGradient(0, 0, width * 0.72, height);
     if (isShowcase) {
         base.addColorStop(0, '#21190f');
         base.addColorStop(0.42, '#292018');
         base.addColorStop(0.74, '#171823');
         base.addColorStop(1, '#0c101b');
+    } else if (isSet1) {
+        base.addColorStop(0, '#0c1a2a');
+        base.addColorStop(0.38, '#123949');
+        base.addColorStop(0.72, '#102c3c');
+        base.addColorStop(1, '#091321');
+    } else if (isSet2) {
+        base.addColorStop(0, '#080d1a');
+        base.addColorStop(0.38, '#101c31');
+        base.addColorStop(0.72, '#24121e');
+        base.addColorStop(1, '#080a11');
     } else {
         base.addColorStop(0, '#11101d');
         base.addColorStop(0.42, '#17192c');
@@ -610,6 +622,14 @@ function drawMarketBackdrop(ctx, width, height, variant = 'classic') {
         { x: width * 0.15, y: height * 0.16, radius: height * 0.70, color: 'rgba(218,161,53,.28)' },
         { x: width * 0.82, y: height * 0.34, radius: height * 0.72, color: 'rgba(191,133,37,.23)' },
         { x: width * 0.50, y: height * 0.91, radius: height * 0.58, color: 'rgba(160,111,42,.20)' }
+    ] : isSet1 ? [
+        { x: width * 0.14, y: height * 0.18, radius: height * 0.68, color: 'rgba(43,133,207,.32)' },
+        { x: width * 0.82, y: height * 0.38, radius: height * 0.72, color: 'rgba(48,177,157,.22)' },
+        { x: width * 0.48, y: height * 0.92, radius: height * 0.56, color: 'rgba(204,231,247,.12)' }
+    ] : isSet2 ? [
+        { x: width * 0.13, y: height * 0.18, radius: height * 0.70, color: 'rgba(49,82,173,.30)' },
+        { x: width * 0.86, y: height * 0.40, radius: height * 0.72, color: 'rgba(164,37,59,.28)' },
+        { x: width * 0.50, y: height * 0.94, radius: height * 0.58, color: 'rgba(94,31,57,.19)' }
     ] : [
         { x: width * 0.12, y: height * 0.12, radius: height * 0.58, color: 'rgba(86,101,186,.22)' },
         { x: width * 0.84, y: height * 0.34, radius: height * 0.64, color: 'rgba(47,111,173,.20)' },
@@ -620,7 +640,8 @@ function drawMarketBackdrop(ctx, width, height, variant = 'classic') {
         gradient.addColorStop(0, glow.color); gradient.addColorStop(1, 'rgba(8,10,20,0)');
         ctx.fillStyle = gradient; ctx.fillRect(0, 0, width, height);
     }
-    ctx.save(); ctx.strokeStyle = isShowcase ? 'rgba(233,190,103,.23)' : 'rgba(190,205,235,.16)'; ctx.lineWidth = 2;
+    const frameColor = isShowcase ? 'rgba(233,190,103,.23)' : isSet1 ? 'rgba(160,219,225,.22)' : isSet2 ? 'rgba(177,96,116,.22)' : 'rgba(190,205,235,.16)';
+    ctx.save(); ctx.strokeStyle = frameColor; ctx.lineWidth = 2;
     drawRoundRect(ctx, 18, 14, width - 36, height - 28, 26); ctx.stroke(); ctx.restore();
 }
 
@@ -683,12 +704,12 @@ function getShowcaseCards() {
 async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
     const W = 1600, H = 1100, canvas = createCanvas(W, H), ctx = canvas.getContext('2d');
     const setNumber = marketViewSet(view);
-    drawMarketBackdrop(ctx, W, H, view === 0 ? 'showcase' : 'classic');
+    drawMarketBackdrop(ctx, W, H, view === 0 ? 'showcase' : (setNumber === 1 ? 'set1' : 'set2'));
 
     const drawHeader = (title, height = 76) => {
         ctx.save();
         ctx.fillStyle = 'rgba(12,15,27,.82)'; drawRoundRect(ctx, 34, 18, W - 68, height, 18); ctx.fill();
-        ctx.strokeStyle = view === 0 ? 'rgba(238,193,102,.46)' : 'rgba(171,193,231,.24)'; ctx.lineWidth = 2; drawRoundRect(ctx, 34, 18, W - 68, height, 18); ctx.stroke();
+        ctx.strokeStyle = view === 0 ? 'rgba(238,193,102,.46)' : setNumber === 1 ? 'rgba(147,220,224,.40)' : 'rgba(204,109,128,.40)'; ctx.lineWidth = 2; drawRoundRect(ctx, 34, 18, W - 68, height, 18); ctx.stroke();
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#f1f5ff';
         ctx.font = 'bold 27px "LemonMilk", "Sans"'; ctx.fillText(title, W / 2, 18 + height / 2, W - 120);
         ctx.restore();
