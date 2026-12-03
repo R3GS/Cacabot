@@ -7758,12 +7758,16 @@ async function startBoosterOpening(
                 targetResponder.customId?.startsWith('tcg:halfcdpick:')
             )
         );
+        const originatesFromEphemeralButton = Boolean(
+            targetResponder.isButton?.() &&
+            targetResponder.message?.ephemeral === true
+        );
 
-        if (isFocusChoiceButton) {
+        if (isFocusChoiceButton || originatesFromEphemeralButton) {
             // L'interaction a déjà été acquittée au début de l'ouverture.
             if (!targetResponder.channel) {
                 throw new Error(
-                    'Impossible de trouver le salon pour publier le booster Focus.'
+                    'Impossible de trouver le salon pour publier le booster.'
                 );
             }
 
@@ -7783,8 +7787,8 @@ async function startBoosterOpening(
             }
 
             // Le message public existe.
-            // Un échec de modification du menu éphémère ne doit
-            // pas annuler une ouverture déjà publiée.
+            // Une erreur de mise à jour du menu ne doit pas
+            // annuler une ouverture déjà publiée.
             try {
                 await targetResponder.editReply({
                     content: '✅ Booster publié dans le salon !',
@@ -7794,7 +7798,7 @@ async function startBoosterOpening(
                 });
             } catch (focusMenuError) {
                 console.warn(
-                    `[RegaDex] Menu Focus non actualisé pour ${userId} :`,
+                    `[RegaDex] Menu d'ouverture non actualisé pour ${userId} :`,
                     focusMenuError
                 );
             }
