@@ -10991,6 +10991,43 @@ async function handleAdminTcgCommand(message, lowerContent) {
         return true;
     }
 
+    // !tcggivegems @rôle/@membre/ID/Pseudo [montant] — Epsys uniquement.
+    m = lowerContent.match(/^!(?:rgdx|tcg|regadex)\s*givegems(?:\s+(.*))?$/i);
+    if (m) {
+        if (message.author.id !== EPSYS_ID) return true;
+        const tokens = (m[1] || '').trim().split(/\s+/).filter(Boolean);
+        const amount = Number(tokens.pop());
+        const query = tokens.join(' ').trim();
+        if (!Number.isSafeInteger(amount) || amount <= 0 || !query) {
+            await replySilent(message, 'Usage : `!tcggivegems @rôle/@membre/ID/Pseudo [nombre]`');
+            return true;
+        }
+
+        const role = message.mentions.roles.first()
+            || message.guild.roles.cache.get(query.replace(/[<@&>]/g, ''))
+            || message.guild.roles.cache.find(r => normalizeText(r.name) === normalizeText(query));
+        if (role) {
+            await message.guild.members.fetch().catch(() => null);
+            const members = [...role.members.values()];
+            for (const member of members) {
+                const u = getOrCreateTcgUser(member.id);
+                u.gems = (u.gems || 0) + amount;
+            }
+            tcgBridge.demanderSauvegarde();
+            await replySilent(message, `💎 **${amount} gemmes** RegaDex attribuées individuellement aux **${members.length} membres** du rôle ${role}.`);
+            return true;
+        }
+
+        await resolveMemberArg(message, query, async (target) => {
+            if (!target) return;
+            const u = getOrCreateTcgUser(target.id);
+            u.gems = (u.gems || 0) + amount;
+            tcgBridge.demanderSauvegarde();
+            await replySilent(message, `💎 **${amount} gemmes** RegaDex attribuées à <@${target.id}> *(nouveau solde : ${u.gems} 💎)*.`);
+        });
+        return true;
+    }
+
     m = lowerContent.match(/^!(?:rgdx|tcg|regadex)\s*pts\s*(give|set)(?:\s+(.*))?$/i);
     if (m) {
         if (message.author.id !== EPSYS_ID) return true;
