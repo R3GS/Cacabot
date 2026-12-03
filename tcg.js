@@ -994,11 +994,6 @@ function buildRecycleHub(userId) {
                 inline: true
             },
             {
-                name: '🛡️ PROTECTION',
-                value: '**Seuls les doublons sont recyclables.**\nLa dernière copie de chaque carte est toujours conservée. Chaque conversion demande confirmation.',
-                inline: true
-            },
-            {
                 name: '♻️ VALEUR DES DOUBLONS',
                 value: '⚪ Commune　**3 💎**\n🔵 Rare　**5 💎**\n🟣 Épique　**10 💎**\n🟡 Légendaire　**20 💎**\n🌈 Full Art　**50 💎**\n🕳️ Négative　**100 💎**\n✨ Secrète　**1 000 💎**',
                 inline: true
@@ -5060,11 +5055,11 @@ function buildHubEmbed(member, u) {
                 inline: true
             },
             {
-                name: '🪙 Ton Profil',
+                name: '👤 Ton Profil',
                 value:
-                    `• Solde : **${u.points} pts**\n` +
+                    `• Points RegaDex : **${u.points} pts 🪙**\n` +
                     `• Gemmes RegaDex : **${Number(u.gems) || 0} 💎**\n` +
-                    `• Thème : ${u.theme === 'W' ? '☀️ Mode Clair' : '🌙 Mode Nuit'}\n` +
+                    `• Thème : ${u.theme === 'W' ? 'Mode Clair ☀️' : 'Mode Nuit 🌙'}\n` +
                     `• Flex : ${favCard ? `\`${favCard.id}\` ${favCard.name}` : '*Aucune carte*'}`,
                 inline: true
             }
