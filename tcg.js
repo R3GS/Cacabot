@@ -6749,7 +6749,7 @@ async function buildBoosterRecapPayload(member, session) {
     if (totalAvail > 0) {
         row1.addComponents(
             new ButtonBuilder()
-                .setCustomId(`tcg:open:${session.userId}${hubSuffix}`)
+                .setCustomId(`tcg:open:${session.userId}${hubSuffix}:another`)
                 .setLabel(`Ouvrir un autre (${totalAvail})`)
                 .setEmoji('🎁')
                 .setStyle(ButtonStyle.Success)
@@ -7038,7 +7038,8 @@ async function showFocusChoice(
     member,
     fromHub = false,
     boosterType = 'normal',
-    setNumber = DEFAULT_SET_NUMBER
+    setNumber = DEFAULT_SET_NUMBER,
+    publicFlow = false
 ) {
     const userId = member.id;
     const u = getOrCreateTcgUser(userId);
@@ -7114,7 +7115,8 @@ async function showFocusChoice(
             fromHub,
             boosterType,
             null,
-            setNumber
+            setNumber,
+            publicFlow
         );
         return;
     }
@@ -7126,6 +7128,7 @@ async function showFocusChoice(
         boosterType,
         fromHub,
         setNumber,
+        publicFlow,
         expiresAt: Date.now() + FOCUS_CHOICE_TIMEOUT_MS
     });
 
@@ -7174,11 +7177,11 @@ async function showFocusChoice(
     );
 
     try {
-        await interaction.reply({
-            embeds: [embed],
-            components: [row],
-            flags: 64
-        });
+        if (publicFlow) {
+            await interaction.update({ content: null, embeds: [embed], components: [row], attachments: [] });
+        } else {
+            await interaction.reply({ embeds: [embed], components: [row], flags: 64 });
+        }
 
         // Expiration automatique du menu Focus.
         // Le token évite qu'un ancien timer annule un menu plus récent.
@@ -7263,7 +7266,8 @@ async function showHalfCooldownChoice(
     fromHub = false,
     boosterType = 'normal',
     focusCategory = null,
-    setNumber = DEFAULT_SET_NUMBER
+    setNumber = DEFAULT_SET_NUMBER,
+    publicFlow = false
 ) {
     const userId = member.id;
     const u = getOrCreateTcgUser(userId);
@@ -7290,6 +7294,7 @@ async function showHalfCooldownChoice(
         fromHub,
         focusCategory,
         setNumber,
+        publicFlow,
         expiresAt: Date.now() + HALF_COOLDOWN_CHOICE_TIMEOUT_MS
     });
 
@@ -7330,7 +7335,7 @@ async function showHalfCooldownChoice(
             components: [row]
         };
 
-        if (interaction.customId?.startsWith('tcg:focuspick:')) {
+        if (interaction.customId?.startsWith('tcg:focuspick:') || publicFlow) {
             await interaction.update({
                 ...payload,
                 attachments: []
@@ -12758,7 +12763,8 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        await showFocusChoice(interaction, actorMember, false, boosterType, setNumber);
+        const publicFlow = interaction.message?.ephemeral !== true;
+        await showFocusChoice(interaction, actorMember, false, boosterType, setNumber, publicFlow);
         return true;
     }
 
@@ -12776,7 +12782,11 @@ async function handleTcgInteraction(interaction) {
         }
 
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        if (isSandboxId(ownerId) || getPublicSets().length > 1) {
+        const isAnother = parts.includes('another');
+        if (isAnother && interaction.message?.ephemeral !== true) {
+            const selectionPayload = await buildSetSelectionPayload(actorMember, 'normal');
+            await interaction.update({ content: null, ...selectionPayload, attachments: [] });
+        } else if (isSandboxId(ownerId) || getPublicSets().length > 1) {
             await interaction.reply({ ...await buildSetSelectionPayload(actorMember, 'normal'), flags: 64 });
         } else {
             await showFocusChoice(interaction, actorMember, fromHub, 'normal');
@@ -12905,7 +12915,8 @@ async function handleTcgInteraction(interaction) {
                 pending.fromHub,
                 pending.boosterType,
                 focusCategory,
-                pending.setNumber || DEFAULT_SET_NUMBER
+                pending.setNumber || DEFAULT_SET_NUMBER,
+                pending.publicFlow || false
             );
         } finally {
             focusConfirmationsEnCours.delete(ownerId);
