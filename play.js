@@ -165,6 +165,7 @@ const menus = new Map();
 const sessions = new Map();
 let playReady = false;
 let scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
+let scheduleDataBridge = null;
 let schedulerTimer = null;
 let playBgCache = null;
 
@@ -227,6 +228,15 @@ function mondayOf(dateKey) {
     return date.toISOString().slice(0, 10);
 }
 function saveScheduleState() {
+    try {
+        const data = scheduleDataBridge?.getData?.();
+        if (data && typeof data === 'object') {
+            data.playScheduleState = JSON.parse(JSON.stringify(scheduleState));
+            scheduleDataBridge.save?.();
+        }
+    } catch (error) {
+        console.warn('[PLAY] Sauvegarde persistante du calendrier :', error.message);
+    }
     fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
     const temp = STATE_PATH + '.tmp';
     fs.writeFileSync(temp, JSON.stringify(scheduleState), { mode: 0o600 });
@@ -277,7 +287,7 @@ function playInfoEmbed(activeSession = null) {
     return embed('🎮 RegaDex Arcade · Les mini-jeux', 0x9b59b6)
         .setAuthor({ name: 'Les rendez-vous RegaDex' })
         .setDescription(
-            'Chaque jour à **17 h (heure de Paris)**, Cacabot ouvre une session publique dans <#' + PLAY_CHANNEL_ID + '>.\n' +
+            'Chaque jour à **17 h (heure de Paris)**, Cacabot ouvre une session publique dans <#' + PLAY_CHANNEL_ID + '>. Aucun nouveau lobby public ne démarre après **18 h**.\n' +
             'Les inscriptions durent jusqu’à **10 minutes** (jusqu’à **20 minutes** si le minimum n’est pas atteint). Dès que le minimum est atteint, le départ est annoncé **5 minutes à l’avance**.\n\n' +
             '### 🎲 Au programme\n' +
             Object.entries(GUIDES).map(([id, [name, summary, icon]]) => icon + ' **' + name + '** — ' + summary).join('\n') +
@@ -316,7 +326,7 @@ async function makeSession(channel, { host, game, test = false, invited = null, 
     const session = {
         channel, host: hostPlayer.id, game, invited, test, bots, allowLate: !test, queue: Promise.resolve(),
         players, people: new Map(players), pending: new Map(), optedOut: new Set(), results: new Map(),
-        timer: null, botTimer: null, round: 0, startRound: safeStartRound, roundStarted: false,
+        timer: null, botTimer: null, curfewTimer: null, round: 0, startRound: safeStartRound, roundStarted: false,
         scheduled, sunday, scheduleDate: scheduled ? localDateKey(localParisParts()) : null,
         runId: Date.now().toString(36) + '-' + randomInt(1_000_000_000).toString(36)
     };
@@ -364,6 +374,14 @@ async function tickPlaySchedule(client) {
     const dow = new Date(dateKey + 'T00:00:00Z').getUTCDay();
     const active = sessions.get(PLAY_CHANNEL_ID);
     if (active && active.phase !== 'closed') return;
+    // Après 18 h, marquer la date comme traitée empêche un déploiement tardif de relancer le rendez-vous de 17 h.
+    if (dow !== 0 && hour >= 18) {
+        if (!scheduleState.started[dateKey]) {
+            scheduleState.started[dateKey] = true;
+            saveScheduleState();
+        }
+        return;
+    }
     if (dow === 0) {
         if (hour >= SUNDAY_CUTOFF_HOUR || scheduleState.started[dateKey]) return;
         scheduleState.started[dateKey] = true; saveScheduleState();
@@ -377,9 +395,19 @@ async function tickPlaySchedule(client) {
     saveScheduleState();
     return launchScheduledSession(client, { game, dateKey });
 }
-async function startPlayScheduler(client) {
+async function startPlayScheduler(client, storageBridge = null) {
+    scheduleDataBridge = storageBridge;
     try {
-        if (fs.existsSync(STATE_PATH)) {
+        const persistent = scheduleDataBridge?.getData?.()?.playScheduleState;
+        if (persistent && typeof persistent === 'object' && !Array.isArray(persistent)) {
+            scheduleState = {
+                weekKey: persistent.weekKey || '',
+                order: Array.isArray(persistent.order) ? persistent.order : [],
+                started: persistent.started && typeof persistent.started === 'object' ? persistent.started : {},
+                daily: persistent.daily && typeof persistent.daily === 'object' ? persistent.daily : {},
+                notificationPrefs: persistent.notificationPrefs && typeof persistent.notificationPrefs === 'object' ? persistent.notificationPrefs : {}
+            };
+        } else if (fs.existsSync(STATE_PATH)) {
             const saved = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
             if (saved && typeof saved === 'object' && !Array.isArray(saved))
                 scheduleState = { weekKey: saved.weekKey || '', order: saved.order || [], started: saved.started || {}, daily: saved.daily || {}, notificationPrefs: saved.notificationPrefs || {} };
@@ -881,6 +909,8 @@ function lobbyPayload(session, joined = []) {
 }
 
 async function openLobby(session) {
+    clearTimeout(session.curfewTimer);
+    session.curfewTimer = null;
     if (session.lobby) await editPlayMessage(session, session.lobby, { components: [] });
     if (session.lobbyId) session.startRound = 1;
     session.roundStarted = false;
@@ -902,6 +932,14 @@ async function openLobby(session) {
         daily.sessions++; daily.game = session.game; scheduleState.daily[day] = daily; saveScheduleState();
     }
     session.lobby = await session.channel.send(lobbyPayload(session, joined));
+    if (session.scheduled && !session.sunday) {
+        const parisNow = new Date(new Date().toLocaleString('en-US', { timeZone: PARIS_TZ }));
+        const cutoff = new Date(parisNow); cutoff.setHours(18, 0, 0, 0);
+        session.curfewTimer = setTimeout(() => {
+            if (session.phase === 'lobby') void closeSession(session, 'Les inscriptions ferment à 18 h. La session publique reprendra demain à 17 h.');
+        }, Math.max(0, cutoff.getTime() - parisNow.getTime()));
+        session.curfewTimer.unref?.();
+    }
     void notifyPlaySubscribers(session);
     if (session.test) {
         phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => startSelectedGame(session));
@@ -1590,6 +1628,9 @@ async function finishContinue(session) {
         }
         return nextGamePoll(session, await sessionVoters(session, true));
     }
+    if (session.scheduled && Number(localParisParts().hour) >= 18) {
+        return closeSession(session, 'La session publique est terminée. Aucun nouveau lobby ne s’ouvre après 18 h ; rendez-vous demain à 17 h.');
+    }
     const day = session.scheduleDate || localDateKey(localParisParts());
     const daily = scheduleState.daily[day] || { sessions: 1, game: session.game };
     if (daily.sessions >= WEEKDAY_SESSION_LIMIT) {
@@ -1609,7 +1650,7 @@ async function finishContinue(session) {
 async function closeSession(session, reason) {
     if (session.phase === 'closed') return;
     session.phase = 'closed'; session.stopVoteActive = false; session.pausedState = null;
-    clearTimeout(session.timer); clearTimeout(session.botTimer);
+    clearTimeout(session.timer); clearTimeout(session.botTimer); clearTimeout(session.curfewTimer);
     await restoreSlowmode(session);
     const promptMsg = session.state?.turnPromptMsg;
     if (session.state) session.state.turnPromptMsg = null;

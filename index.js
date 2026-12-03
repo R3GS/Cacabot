@@ -2613,7 +2613,7 @@ client.once('clientReady', async () => {
         void verifierQueteCommunautaireSansChevauchement();
     }, 60 * 1000);
 
-    void startPlayScheduler(client);
+    void startPlayScheduler(client, { getData: () => tcgData, save: () => demanderSauvegarde() });
 
     // Réarmement des alertes roulette, votes publics et des rappels
     restaurerNotifsRoulette(client);

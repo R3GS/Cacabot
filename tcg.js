@@ -765,9 +765,9 @@ async function buildMarketPayload(userId, view = 0, rarity = 'Toutes') {
     }
     const pageTitle = ['Vitrine du jour', 'Marché · Set 1', 'Marché · Set 2'][view];
     const pageNav = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${Math.max(0, view - 1)}:${rarity}`).setLabel('Précédent').setEmoji('⬅️').setStyle(ButtonStyle.Secondary).setDisabled(view === 0),
+        new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${Math.max(0, view - 1)}:${rarity}:prev`).setLabel('Précédent').setEmoji('⬅️').setStyle(ButtonStyle.Secondary).setDisabled(view === 0),
         new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${view}:${rarity}`).setLabel(`${pageTitle} · ${view + 1}/3`).setStyle(view === 2 ? ButtonStyle.Danger : ButtonStyle.Primary).setDisabled(true),
-        new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${Math.min(2, view + 1)}:${rarity}`).setLabel('Suivant').setEmoji('➡️').setStyle(ButtonStyle.Secondary).setDisabled(view === 2)
+        new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${Math.min(2, view + 1)}:${rarity}:next`).setLabel('Suivant').setEmoji('➡️').setStyle(ButtonStyle.Secondary).setDisabled(view === 2)
     );
     const rows = [pageNav];
     if (view !== 0) {
