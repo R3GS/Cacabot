@@ -99,7 +99,7 @@ const BOOSTER_FIRST_CARD_TIMEOUT_MS = 30 * 1000;
 const CARD_3_AUTO_RECAP_MS = 10 * 1000; // 10 secondes sur la carte 3 avant récap auto
 const TRADE_INACTIVITY_MS = 24 * 60 * 60 * 1000; // 24h
 const GOD_PACK_BASE_CHANCE = 0.001; // 0,1% de base
-const GOD_PACK_BOOST_MULT = 25; // x25 pendant 5 jours (2,5%)
+const GOD_PACK_BOOST_MULT = 10; // x10 pendant 5 jours (1%)
 const GOD_PACK_BOOST_DURATION_MS = 5 * 24 * 60 * 60 * 1000;
 const EPSYS_FULL_ART_CARD_ID = '1-84';
 
@@ -4463,7 +4463,7 @@ function buildHubEmbed(member, u) {
     if (u.activeBonuses?.luckyBooster) activeEffects.push('🍀 **Booster Chanceux** *(sans Communes)*');
     if (u.activeBonuses?.halfCooldown) activeEffects.push('⚡ **Cooldown /2** *(3h)*');
     if (u.activeBonuses?.godPackBoostUntil && Date.now() < u.activeBonuses.godPackBoostUntil) {
-        activeEffects.push(`🌟 **Taux God Pack ×25** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`);
+        activeEffects.push(`🌟 **Taux God Pack ×10** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`);
     }
     if (u.pityRare) activeEffects.push('✨ **Pity Rare garantie**');
 
@@ -4680,7 +4680,7 @@ function buildProfilePayload(member, u, fromHub = false, showRarities = false) {
         ? masteredKeys.map(k => `🏆 **Maître du ${getSetConfig(Number(k)).name}**`).join(' • ')
         : '*Aucun rang de Maître pour le moment*';
     const godBoostLine = (u.activeBonuses?.godPackBoostUntil && Date.now() < u.activeBonuses.godPackBoostUntil)
-        ? `\n• 🌟 **Taux God Pack ×25 :** actif jusqu'au <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:F>`
+        ? `\n• 🌟 **Taux God Pack ×10 :** actif jusqu'au <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:F>`
         : '';
 
     const wishlistIds = getSanitizedWishlist(u);
@@ -5004,7 +5004,7 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `### 🃏 Ouverture\n` +
                 `• Un booster classique contient **3 cartes différentes**.\n` +
                 `• Les cartes sont révélées de la plus commune à la plus rare.\n` +
-                `• **God Pack :** **0,1 %** de chance de base, ou **2,5 %** avec le bonus ×25 actif.\n\n` +
+                `• **God Pack :** **0,1 %** de chance de base, ou **1 %** avec le bonus ×10 actif.\n\n` +
                 `### ✨ Pity\n` +
                 `Si ton booster contient **uniquement des Communes**, une garantie Rare s'active pour le prochain booster.\n` +
                 `Si une punition empêche d'obtenir une Rare, la garantie reste en attente jusqu'à ce qu'une Rare soit obtenue.\n\n` +
@@ -5064,7 +5064,7 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `-# Avant une ouverture compatible, Cacabot te propose automatiquement d'utiliser ou de conserver ton demi-cooldown grâce aux boutons **Activer** et **Garder**.\n` +
                 `-# Une seule charge est consommée par recharge. Si tu possèdes aussi un Focus, son choix est proposé en premier.\n` +
                 `🔄 **Seconde Chance :** ${STORE_PRICES.secondChance} pts\n` +
-                `🌟 **God Pack ×25 (5 jours) :** ${STORE_PRICES.godPackBoost} pts\n\n` +
+                `🌟 **God Pack ×10 (5 jours) :** ${STORE_PRICES.godPackBoost} pts\n\n` +
                 `### 📦 Améliorations permanentes\n` +
                 `📦 **Extension de réserve I (2 → 3) :** ${STORE_PRICES.freeReserve1} pts\n` +
                 `📦 **Extension de réserve II (3 → 4) :** ${STORE_PRICES.freeReserve2} pts\n` +
@@ -5445,7 +5445,7 @@ function buildOpenPromptPayload(member, u, fromHub = false) {
     }
     // Le demi-cooldown est désormais proposé automatiquement avant ouverture.
     if ((u.inventory?.godPackBoost || 0) > 0 && !(u.activeBonuses?.godPackBoostUntil && Date.now() < u.activeBonuses.godPackBoostUntil)) {
-        unactivatedReminders.push(`🌟 **Taux God Pack ×25** (\`${u.inventory.godPackBoost}\` en inventaire)`);
+        unactivatedReminders.push(`🌟 **Taux God Pack ×10** (\`${u.inventory.godPackBoost}\` en inventaire)`);
     }
     const reminderBlock = unactivatedReminders.length > 0
         ? `\n\n💡 *Rappel : tu as des bonus non activés dans ton inventaire (\`!regadex claim\`) :*\n${unactivatedReminders.map(r => `• ${r}`).join('\n')}`
@@ -5642,8 +5642,8 @@ function buildStorePayload(member, u, fromHub = false) {
             `-# Supprime toutes les cartes **Communes** de ton prochain booster.\n\n` +
             `🎁 **Booster ${SET1_NAME}** — \`${STORE_PRICES.booster} pts\`\n` +
             `-# Un booster de 3 cartes ${SET1_NAME} à ouvrir quand tu veux.\n\n` +
-            `🌟 **Taux de God Pack ×25 (5j)** — \`${STORE_PRICES.godPackBoost} pts\`\n` +
-            `-# Passe tes chances d'obtenir un **God Pack** de **0,1% à 2,5%** pendant **5 jours** *(bonus personnel)*.\n\n` +
+            `🌟 **Taux de God Pack ×10 (5j)** — \`${STORE_PRICES.godPackBoost} pts\`\n` +
+            `-# Passe tes chances d'obtenir un **God Pack** de **0,1% à 1%** pendant **5 jours** *(bonus personnel)*.\n\n` +
             `🎴 **Booster 5 cartes (${SET1_NAME})** — \`${STORE_PRICES.fiveCardBooster} pts\`\n` +
             `-# Un gros booster contenant **5 cartes** (sans doublon dans le même pack) !\n\n` +
             `🕳️ **Transformer une Full Art en Négative** — \`${STORE_PRICES.negativeTransform} pts\`\n` +
@@ -5669,7 +5669,7 @@ function buildStorePayload(member, u, fromHub = false) {
 
     const row2 = new ActionRowBuilder().addComponents(
         storeBtn('booster', 'Booster', '🎁'),
-        storeBtn('godPackBoost', 'God Pack ×25', '🌟'),
+        storeBtn('godPackBoost', 'God Pack ×10', '🌟'),
         storeBtn('fiveCardBooster', 'Booster 5 cartes', '🎴'),
         storeBtn('negativeTransform', 'Full Art → Négative', '🕳️')
     );
@@ -5776,7 +5776,7 @@ function buildClaimPayload(member, u, fromHub = false) {
             `🕳️ **Transformation Full Art → Négative :** \`${inv.negativeTransform || 0}\`\n` +
             `⚡ **Demi-cooldown (3h) :** \`${inv.halfCooldown || 0}\` ${u.activeBonuses?.halfCooldown ? '*(Déjà armé sur le prochain booster compatible !)*' : (inv.halfCooldown || 0) > 0 ? '*(Proposé avant chaque ouverture compatible)*' : ''}\n` +
             `🔄 **Seconde Chance :** \`${inv.secondChance || 0}\` ${u.activeBonuses?.secondChance ? '*(Armée pour le prochain booster)*' : ''}\n` +
-            `🌟 **Taux God Pack ×25 (5j) :** \`${inv.godPackBoost || 0}\` ${godBoostActive ? `*(Actif pour toi : **2,5%** au lieu de 0,1% jusqu'au <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:F>)*` : '*(0,1% → 2,5%, personnel)*'}`
+            `🌟 **Taux God Pack ×10 (5j) :** \`${inv.godPackBoost || 0}\` ${godBoostActive ? `*(Actif pour toi : **1%** au lieu de 0,1% jusqu'au <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:F>)*` : '*(0,1% → 1%, personnel)*'}`
         );
 
     const row = new ActionRowBuilder().addComponents(
@@ -6132,7 +6132,7 @@ function buildBoosterRecapEmbed(member, session, u) {
     if (session.isGodPack) {
         bonusInfo.push(
             `🌟 **GOD PACK DÉCROCHÉ !** ` +
-            `*(Tirage légendaire${session.godBoostUsed ? ' • Boost ×25 actif' : ''})*`
+            `*(Tirage légendaire${session.godBoostUsed ? ' • Boost ×10 actif' : ''})*`
         );
     }
 
@@ -6454,7 +6454,7 @@ async function buildGodPackPantheonPayload(member, cards, isNewFlags, theme = 'B
         )
         .addFields(
             { name: '👤 Collectionneur·euse', value: `<@${member.id}>`, inline: true },
-            { name: '🎲 Taux du God Pack', value: godBoostUsed ? '**2,5%** *(×25 actif)*' : '**0,1%** *(Base)*', inline: true },
+            { name: '🎲 Taux du God Pack', value: godBoostUsed ? '**1%** *(×10 actif)*' : '**0,1%** *(Base)*', inline: true },
             { name: '📅 Date du tirage', value: `<t:${Math.floor(Date.now() / 1000)}:F>`, inline: false }
         )
         .setImage('attachment://godpack_pantheon.jpg')
@@ -7390,7 +7390,7 @@ async function startBoosterOpening(
         // d'ouverture : on ne restaure plus automatiquement
         // les ressources du joueur.
         boosterPublished = true;
-        // Le bonus ×25 est consommé par le premier God Pack obtenu,
+        // Le bonus ×10 est consommé par le premier God Pack obtenu,
         // mais uniquement après confirmation de sa publication.
         if (draw.isGodPack && draw.godBoostUsed && !isSandboxId(userId)) {
             u.activeBonuses.godPackBoostUntil = 0;
@@ -13323,7 +13323,7 @@ async function handleTcgInteraction(interaction) {
             holoTransform: '✨ Transformer une carte en Holographique',
             halfCooldown: '⚡ Diviser le cooldown du prochain booster par 2',
             secondChance: '🔄 Seconde Chance',
-            godPackBoost: '🌟 Taux de God Pack ×25 (5j)'
+            godPackBoost: '🌟 Taux de God Pack ×10 (5j)'
         };
 
         const isBoosterBuy = itemKey === 'booster' || itemKey === 'fiveCardBooster';
@@ -13337,7 +13337,7 @@ async function handleTcgInteraction(interaction) {
                         ? `\n\n🎴 Il est **prêt à ouvrir** ! *(Boosters 5 cartes en stock : **${u.inventory.fiveCardBooster}**)*`
                         : `\n\n🎁 Il est **prêt à ouvrir** ! *(Total disponible : **${getTotalAvailableBoosters(u)}**)*`)
                     : (itemKey === 'godPackBoost'
-                        ? `\n\n🎲 **Probabilités :** tes chances de tirer un **God Pack** passent de **0,1% à 2,5%** *(×25)* pendant **5 jours**.\n👤 **Bonus personnel :** il s'applique **uniquement à tes propres boosters**.`
+                        ? `\n\n🎲 **Probabilités :** tes chances de tirer un **God Pack** passent de **0,1% à 1%** *(×10)* pendant **5 jours**.\n👤 **Bonus personnel :** il s'applique **uniquement à tes propres boosters**.`
                         : '') +
                       `\n\nSouhaites-tu l'utiliser tout de suite ou le garder dans ton inventaire (\`!regadex claim\`) ?`)
             );
@@ -13468,7 +13468,7 @@ async function handleTcgInteraction(interaction) {
         if (itemKey === 'godPackBoost') {
             if (u.activeBonuses.godPackBoostUntil && Date.now() < u.activeBonuses.godPackBoostUntil) {
                 await interaction.reply({
-                    content: `⚠️ Ton bonus **God Pack ×25** est déjà actif jusqu'au <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:F> !`,
+                    content: `⚠️ Ton bonus **God Pack ×10** est déjà actif jusqu'au <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:F> !`,
                     flags: 64
                 });
                 return true;
@@ -13477,7 +13477,7 @@ async function handleTcgInteraction(interaction) {
             u.activeBonuses.godPackBoostUntil = Date.now() + GOD_PACK_BOOST_DURATION_MS;
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
             await interaction.update({
-                content: `🌟 **Taux de God Pack ×25 (0,1% → 2,5%) activé pour 5 jours !** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`,
+                content: `🌟 **Taux de God Pack ×10 (0,1% → 1%) activé pour 5 jours !** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`,
                 embeds: [],
                 components: backRows,
                 files: [],
@@ -13534,7 +13534,7 @@ async function handleTcgInteraction(interaction) {
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
             await interaction.update(buildClaimPayload(actorMember, u, fromHub));
             await interaction.followUp({
-                content: `🌟 **Taux de God Pack ×25 (1% → 2,5%) activé pour 5 jours !** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`,
+                content: `🌟 **Taux de God Pack ×10 (1% → 1%) activé pour 5 jours !** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`,
                 flags: 64
             });
             return true;
