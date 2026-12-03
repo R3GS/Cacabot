@@ -488,6 +488,7 @@ const MARKET_RECYCLE_GEMS = { 'Commune': 3, 'Rare': 5, 'Épique': 10, 'Légendai
 const MARKET_PAGE_SIZE = 10; // Dix cartes classiques visibles, en plus des cinq offres de vitrine.
 const MARKET_SELECTION_SIZE = MARKET_PAGE_SIZE + 5;
 const MARKET_RARITIES = ['Toutes', 'Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative'];
+const MARKET_RARITY_ORDER = ['Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative'];
 const MARKET_SET_CHOICES = [{ label: 'Set 1 • Vestiges Regaïens', value: '1' }, { label: 'Set 2 • Terreurs Obscures', value: '2' }];
 
 function parisDateKey(date = new Date()) {
@@ -712,15 +713,14 @@ async function renderMarketCanvas(view, rarity, theme = 'B') {
     if (view === 0) {
         drawHeader('VITRINE DU JOUR • SÉLECTION REGADEX');
         const cards = getShowcaseCards();
-        const rarityOrder = ['Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative'];
         const centers = [270, 535, 800, 1065, 1330];
         for (let setIndex = 0; setIndex < 2; setIndex++) {
             const setNumberForRow = setIndex + 1;
             const rowCards = cards.filter(card => Number(card.setNumber) === setNumberForRow)
-                .sort((a, b) => rarityOrder.indexOf(a.rarity) - rarityOrder.indexOf(b.rarity)).slice(0, 5);
-            const logoY = setIndex === 0 ? 132 : 566;
-            const cardY = setIndex === 0 ? 194 : 634;
-            await drawSetLogo(setNumberForRow, W / 2, logoY, 300, 58);
+                .sort((a, b) => MARKET_RARITY_ORDER.indexOf(a.rarity) - MARKET_RARITY_ORDER.indexOf(b.rarity)).slice(0, 5);
+            const logoY = setIndex === 0 ? 175 : 635;
+            const cardY = setIndex === 0 ? 250 : 710;
+            await drawSetLogo(setNumberForRow, W / 2, logoY, 500, 100);
             for (let i = 0; i < rowCards.length; i++) {
                 const card = rowCards[i], cx = centers[i], cardW = 170, cardH = 238;
                 const x = Math.round(cx - cardW / 2), proxy = await loadCardProxy(card, cardW, cardH, { glow: true });
@@ -735,15 +735,19 @@ async function renderMarketCanvas(view, rarity, theme = 'B') {
             }
         }
     } else {
-        const cards = marketCards(setNumber, rarity, true).slice(0, MARKET_PAGE_SIZE);
-        await drawSetLogo(setNumber, W / 2, 80, 560, 128);
+        const cards = marketCards(setNumber, rarity, true).slice(0, MARKET_PAGE_SIZE)
+            .sort((a, b) => MARKET_RARITY_ORDER.indexOf(a.rarity) - MARKET_RARITY_ORDER.indexOf(b.rarity) || a.sortIndex - b.sortIndex);
+        await drawSetLogo(setNumber, W / 2, 115, 850, 190);
         const cols = 5, cellStep = 282, cardW = 210, cardH = 294;
         const showcaseIds = new Set(getMarketShowcase().ids);
+        const rowCountTotal = Math.ceil(cards.length / cols);
+        const gridTop = 225, gridBottom = 1068, rowBlockHeight = 390;
+        const rowGap = rowCountTotal ? Math.max(12, (gridBottom - gridTop - rowCountTotal * rowBlockHeight) / (rowCountTotal + 1)) : 0;
         for (let index = 0; index < cards.length; index++) {
             const card = cards[index], row = Math.floor(index / cols), col = index % cols;
             const rowCount = Math.min(cols, cards.length - row * cols);
             const centerX = W / 2 - (rowCount - 1) * cellStep / 2 + col * cellStep;
-            const cardY = row === 0 ? 190 : 630;
+            const cardY = gridTop + rowGap + row * (rowBlockHeight + rowGap);
             const x = Math.round(centerX - cardW / 2), proxy = await loadCardProxy(card, cardW, cardH, { glow: true });
             if (proxy?.img) ctx.drawImage(proxy.img, x - proxy.pad, cardY - proxy.pad);
             else { ctx.fillStyle = RARITY_META[card.rarity]?.hex || '#777'; drawRoundRect(ctx, x, cardY, cardW, cardH, 14); ctx.fill(); }
