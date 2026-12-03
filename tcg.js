@@ -774,14 +774,23 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
             ctx.save(); ctx.strokeStyle = '#ff5369'; ctx.lineWidth = 2.5;
             ctx.beginPath(); ctx.moveTo(startX - 2, y); ctx.lineTo(startX + baseWidth + 2, y); ctx.stroke(); ctx.restore();
             const saleX = startX + baseWidth + gap;
-            ctx.fillStyle = view !== 0 && setNumber === 1 ? '#07517b' : '#a9dcff'; ctx.fillText(saleText, saleX, y);
+            if (view !== 0 && setNumber === 1) {
+                ctx.strokeStyle = 'rgba(0,0,0,.82)'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round';
+                ctx.strokeText(saleText, saleX, y);
+            }
+            ctx.fillStyle = '#a9dcff'; ctx.fillText(saleText, saleX, y);
             drawMarketDiamond(ctx, saleX + saleWidth + gap + iconWidth / 2, y, 9, '#53b8ff');
         } else {
             ctx.font = 'bold 20px "LemonMilk", "Sans"';
             const priceText = String(quote.price), priceWidth = ctx.measureText(priceText).width;
             const totalWidth = priceWidth + 12 + 16;
             const startX = centerX - totalWidth / 2;
-            ctx.textAlign = 'left'; ctx.fillStyle = view !== 0 && setNumber === 1 ? '#07517b' : '#a9dcff'; ctx.fillText(priceText, startX, y);
+            ctx.textAlign = 'left';
+            if (view !== 0 && setNumber === 1) {
+                ctx.strokeStyle = 'rgba(0,0,0,.82)'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round';
+                ctx.strokeText(priceText, startX, y);
+            }
+            ctx.fillStyle = '#a9dcff'; ctx.fillText(priceText, startX, y);
             drawMarketDiamond(ctx, startX + priceWidth + 20, y, 8, '#53b8ff');
         }
         ctx.restore();
@@ -804,7 +813,7 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
             await drawSetLogo(setNumberForRow, sideCenterX, 142, 560, 92);
             for (let i = 0; i < rowCards.length; i++) {
                 const card = rowCards[i], row = Math.floor(i / 2), col = i % 2;
-                const cx = sideCenterX + (col === 0 ? -190 : 190), cardY = row === 0 ? 205 : 635;
+                const cx = sideCenterX + (col === 0 ? -130 : 130), cardY = row === 0 ? 205 : 635;
                 const cardW = 230, cardH = 322;
                 const x = Math.round(cx - cardW / 2), proxy = await loadCardProxy(card, cardW, cardH, { glow: true });
                 if (proxy?.img) ctx.drawImage(proxy.img, x - proxy.pad, cardY - proxy.pad);
@@ -825,7 +834,7 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
         await drawSetLogo(setNumber, W / 2, 115, 850, 190);
         const cols = 5, cellStep = 282, cardW = 210, cardH = 294;
         const showcaseIds = new Set(getMarketShowcase().ids);
-        const darkText = setNumber === 1;
+        const outlineText = setNumber === 1;
         const rowCountTotal = Math.ceil(cards.length / cols);
         const gridTop = 225, gridBottom = 1068, rowBlockHeight = 400;
         const rowGap = rowCountTotal ? Math.max(12, (gridBottom - gridTop - rowCountTotal * rowBlockHeight) / (rowCountTotal + 1)) : 0;
@@ -838,12 +847,15 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
             if (proxy?.img) ctx.drawImage(proxy.img, x - proxy.pad, cardY - proxy.pad);
             else { ctx.fillStyle = RARITY_META[card.rarity]?.hex || '#777'; drawRoundRect(ctx, x, cardY, cardW, cardH, 14); ctx.fill(); }
             drawStockMask(card, x, cardY, cardW, cardH);
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = darkText ? '#071725' : '#e8eefb'; ctx.font = 'bold 16px "LemonMilk", "Sans"';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e8eefb'; ctx.font = 'bold 16px "LemonMilk", "Sans"';
+            if (outlineText) { ctx.strokeStyle = 'rgba(0,0,0,.82)'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.strokeText(card.id, centerX, cardY + cardH + 24, cellStep - 12); }
             ctx.fillText(card.id, centerX, cardY + cardH + 24, cellStep - 12);
             drawPrice(card, centerX, cardY + cardH + 54, showcaseIds.has(card.id));
-            ctx.textAlign = 'center'; ctx.fillStyle = darkText ? '#142a37' : '#b7c3d8'; ctx.font = 'bold 13px "LemonMilk", "Sans"';
+            ctx.textAlign = 'center'; ctx.fillStyle = '#b7c3d8'; ctx.font = 'bold 13px "LemonMilk", "Sans"';
+            if (outlineText) { ctx.strokeStyle = 'rgba(0,0,0,.82)'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.strokeText(getMarketEntry(card).entry.stock > 0 ? `Stock ${getMarketEntry(card).entry.stock}/5` : 'Rupture de stock', centerX, cardY + cardH + 78, cellStep - 12); }
             ctx.fillText(getMarketEntry(card).entry.stock > 0 ? `Stock ${getMarketEntry(card).entry.stock}/5` : 'Rupture de stock', centerX, cardY + cardH + 78, cellStep - 12);
-            ctx.fillStyle = darkText ? '#142a37' : '#d5dced'; ctx.font = 'bold 12px "LemonMilk", "Sans"';
+            ctx.fillStyle = '#d5dced'; ctx.font = 'bold 12px "LemonMilk", "Sans"';
+            if (outlineText) { ctx.strokeStyle = 'rgba(0,0,0,.82)'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.strokeText(`Possédée x${Math.max(0, Number(user?.cards?.[card.id]) || 0)}`, centerX, cardY + cardH + 98, cellStep - 12); }
             ctx.fillText(`Possédée x${Math.max(0, Number(user?.cards?.[card.id]) || 0)}`, centerX, cardY + cardH + 98, cellStep - 12);
         }
     }
