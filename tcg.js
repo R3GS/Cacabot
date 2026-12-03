@@ -5806,7 +5806,7 @@ function buildClaimPayload(member, u, fromHub = false) {
             .setDisabled((inv.halfCooldown || 0) <= 0 || Boolean(u.activeBonuses?.halfCooldown)),
         new ButtonBuilder()
             .setCustomId(`tcg:use:godPackBoost:${member.id}${hubSuffix}`)
-            .setLabel(`God Pack ×5 (${inv.godPackBoost || 0})`)
+            .setLabel(`God Pack ×10 (${inv.godPackBoost || 0})`)
             .setEmoji('🌟')
             .setStyle(ButtonStyle.Primary)
             .setDisabled((inv.godPackBoost || 0) <= 0 || godBoostActive)
@@ -6449,7 +6449,7 @@ async function buildGodPackPantheonPayload(member, cards, isNewFlags, theme = 'B
         .setColor(0xFFD700)
         .setTitle(isTest ? '🌟 [TEST] GOD PACK AU PANTHÉON ! 🌟' : '🌟 GOD PACK AU PANTHÉON ! 🌟')
         .setDescription(
-            `Incroyable exploit sur le **${setCfg.name}** ! <@${member.id}> vient de tirer un **God Pack**${godBoostUsed ? ' *(Boost ×5 actif)*' : ''} !\n\n` +
+            `Incroyable exploit sur le **${setCfg.name}** ! <@${member.id}> vient de tirer un **God Pack**${godBoostUsed ? ' *(Boost ×10 actif)*' : ''} !\n\n` +
             cardLines.join('\n')
         )
         .addFields(
@@ -13525,7 +13525,7 @@ async function handleTcgInteraction(interaction) {
         if (itemKey === 'godPackBoost') {
             if (u.activeBonuses.godPackBoostUntil && Date.now() < u.activeBonuses.godPackBoostUntil) {
                 return interaction.reply({
-                    content: `⚠️ Ton bonus **God Pack ×5** est déjà actif jusqu'au <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:F> !`,
+                    content: `⚠️ Ton bonus **God Pack ×10** est déjà actif jusqu'au <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:F> !`,
                     flags: 64
                 }), true;
             }
@@ -13534,7 +13534,7 @@ async function handleTcgInteraction(interaction) {
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
             await interaction.update(buildClaimPayload(actorMember, u, fromHub));
             await interaction.followUp({
-                content: `🌟 **Taux de God Pack ×10 (1% → 1%) activé pour 5 jours !** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`,
+                content: `🌟 **Taux de God Pack ×10 (0,1% → 1%) activé pour 5 jours !** *(fin <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R>)*`,
                 flags: 64
             });
             return true;
