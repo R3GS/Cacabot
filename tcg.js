@@ -676,14 +676,14 @@ function getMarketShowcase() {
     if (data.showcase?.date === today && Array.isArray(data.showcase.ids)) {
         const publicSets = getPublicSets();
         const listedIds = new Set(publicSets.flatMap(set => marketCards(set.number, 'Toutes').map(card => card.id)));
-        const hasFivePerSet = data.showcase.ids.length === publicSets.length * 5 &&
-            publicSets.every(set => data.showcase.ids.filter(id => Number(cardById.get(id)?.setNumber) === Number(set.number)).length === 5);
+        const hasFourPerSet = data.showcase.ids.length === publicSets.length * 4 &&
+            publicSets.every(set => data.showcase.ids.filter(id => Number(cardById.get(id)?.setNumber) === Number(set.number)).length === 4);
         const hasNoNegativeCards = data.showcase.ids.every(id => cardById.get(id)?.rarity !== 'Négative');
-        if (hasFivePerSet && hasNoNegativeCards && data.showcase.ids.every(id => listedIds.has(id))) return data.showcase;
+        if (hasFourPerSet && hasNoNegativeCards && data.showcase.ids.every(id => listedIds.has(id))) return data.showcase;
     }
     const weekend = [0, 6].includes(new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Paris' })).getDay());
     const chosen = [];
-    // À partir de trois sets, répartir cinq emplacements par Set (à revoir à l'ajout du Set 3).
+    // À partir de trois sets, répartir quatre emplacements par Set (à revoir à l'ajout du Set 3).
     for (const set of getPublicSets()) {
         const preferredRarities = weekend ? ['Épique', 'Légendaire', 'Full Art'] : ['Épique', 'Légendaire'];
         const preferred = preferredRarities.flatMap(rarity => marketCards(set.number, rarity));
@@ -694,14 +694,14 @@ function getMarketShowcase() {
                 if (bucket.length) row.push(bucket[Math.floor(Math.random() * bucket.length)]);
             }
         }
-        while (row.length < 5) {
+        while (row.length < 4) {
             const pool = preferred.filter(card => !row.some(item => item.id === card.id));
             if (!pool.length) break;
             row.push(pool[Math.floor(Math.random() * pool.length)]);
         }
-        if (row.length < 5) {
+        if (row.length < 4) {
             const fallback = marketCards(set.number, 'Toutes').filter(card => card.rarity !== 'Négative' && !row.some(item => item.id === card.id));
-            while (row.length < 5 && fallback.length) row.push(fallback.splice(Math.floor(Math.random() * fallback.length), 1)[0]);
+            while (row.length < 4 && fallback.length) row.push(fallback.splice(Math.floor(Math.random() * fallback.length), 1)[0]);
         }
         chosen.push(...row.map(card => card.id));
     }
@@ -739,7 +739,12 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
         ctx.save();
         ctx.fillStyle = 'rgba(12,15,27,.82)'; drawRoundRect(ctx, 34, 18, W - 68, height, 18); ctx.fill();
         ctx.strokeStyle = view === 0 ? 'rgba(238,193,102,.46)' : setNumber === 1 ? 'rgba(176,231,215,.50)' : 'rgba(201,65,78,.52)'; ctx.lineWidth = 2; drawRoundRect(ctx, 34, 18, W - 68, height, 18); ctx.stroke();
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#f1f5ff';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = view === 0 ? '#f5d78c' : '#f1f5ff';
+        if (view === 0) {
+            ctx.shadowColor = 'rgba(255,190,67,.78)';
+            ctx.shadowBlur = 13;
+        }
         ctx.font = 'bold 27px "LemonMilk", "Sans"'; ctx.fillText(title, W / 2, 18 + height / 2, W - 120);
         ctx.restore();
     };
@@ -769,14 +774,14 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
             ctx.save(); ctx.strokeStyle = '#ff5369'; ctx.lineWidth = 2.5;
             ctx.beginPath(); ctx.moveTo(startX - 2, y); ctx.lineTo(startX + baseWidth + 2, y); ctx.stroke(); ctx.restore();
             const saleX = startX + baseWidth + gap;
-            ctx.fillStyle = '#a9dcff'; ctx.fillText(saleText, saleX, y);
+            ctx.fillStyle = view !== 0 && setNumber === 1 ? '#07517b' : '#a9dcff'; ctx.fillText(saleText, saleX, y);
             drawMarketDiamond(ctx, saleX + saleWidth + gap + iconWidth / 2, y, 9, '#53b8ff');
         } else {
             ctx.font = 'bold 20px "LemonMilk", "Sans"';
             const priceText = String(quote.price), priceWidth = ctx.measureText(priceText).width;
             const totalWidth = priceWidth + 12 + 16;
             const startX = centerX - totalWidth / 2;
-            ctx.textAlign = 'left'; ctx.fillStyle = '#a9dcff'; ctx.fillText(priceText, startX, y);
+            ctx.textAlign = 'left'; ctx.fillStyle = view !== 0 && setNumber === 1 ? '#07517b' : '#a9dcff'; ctx.fillText(priceText, startX, y);
             drawMarketDiamond(ctx, startX + priceWidth + 20, y, 8, '#53b8ff');
         }
         ctx.restore();
@@ -791,22 +796,22 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
     if (view === 0) {
         drawHeader('VITRINE DU JOUR • SÉLECTION REGADEX');
         const cards = getShowcaseCards();
-        const centers = [270, 535, 800, 1065, 1330];
         for (let setIndex = 0; setIndex < 2; setIndex++) {
             const setNumberForRow = setIndex + 1;
             const rowCards = cards.filter(card => Number(card.setNumber) === setNumberForRow)
-                .sort((a, b) => MARKET_RARITY_ORDER.indexOf(a.rarity) - MARKET_RARITY_ORDER.indexOf(b.rarity)).slice(0, 5);
-            const logoY = setIndex === 0 ? 175 : 635;
-            const cardY = setIndex === 0 ? 250 : 710;
-            await drawSetLogo(setNumberForRow, W / 2, logoY, 500, 100);
+                .sort((a, b) => MARKET_RARITY_ORDER.indexOf(a.rarity) - MARKET_RARITY_ORDER.indexOf(b.rarity)).slice(0, 4);
+            const sideCenterX = setIndex === 0 ? 400 : 1200;
+            await drawSetLogo(setNumberForRow, sideCenterX, 142, 560, 92);
             for (let i = 0; i < rowCards.length; i++) {
-                const card = rowCards[i], cx = centers[i], cardW = 170, cardH = 238;
+                const card = rowCards[i], row = Math.floor(i / 2), col = i % 2;
+                const cx = sideCenterX + (col === 0 ? -190 : 190), cardY = row === 0 ? 205 : 635;
+                const cardW = 230, cardH = 322;
                 const x = Math.round(cx - cardW / 2), proxy = await loadCardProxy(card, cardW, cardH, { glow: true });
                 if (proxy?.img) ctx.drawImage(proxy.img, x - proxy.pad, cardY - proxy.pad);
                 else { ctx.fillStyle = RARITY_META[card.rarity]?.hex || '#777'; drawRoundRect(ctx, x, cardY, cardW, cardH, 14); ctx.fill(); }
                 drawStockMask(card, x, cardY, cardW, cardH);
                 ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#f1f4fb'; ctx.font = 'bold 13px "LemonMilk", "Sans"';
-                ctx.fillText(card.name, cx, cardY + cardH + 17, 246);
+                ctx.fillText(card.name, cx, cardY + cardH + 17, 340);
                 drawPrice(card, cx, cardY + cardH + 42, true);
                 ctx.textAlign = 'center'; ctx.fillStyle = '#b7c3d8'; ctx.font = 'bold 12px "LemonMilk", "Sans"';
                 ctx.fillText(getMarketEntry(card).entry.stock > 0 ? `Stock ${getMarketEntry(card).entry.stock}/5` : 'Rupture de stock', cx, cardY + cardH + 63, 180);
@@ -820,6 +825,7 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
         await drawSetLogo(setNumber, W / 2, 115, 850, 190);
         const cols = 5, cellStep = 282, cardW = 210, cardH = 294;
         const showcaseIds = new Set(getMarketShowcase().ids);
+        const darkText = setNumber === 1;
         const rowCountTotal = Math.ceil(cards.length / cols);
         const gridTop = 225, gridBottom = 1068, rowBlockHeight = 400;
         const rowGap = rowCountTotal ? Math.max(12, (gridBottom - gridTop - rowCountTotal * rowBlockHeight) / (rowCountTotal + 1)) : 0;
@@ -832,12 +838,12 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
             if (proxy?.img) ctx.drawImage(proxy.img, x - proxy.pad, cardY - proxy.pad);
             else { ctx.fillStyle = RARITY_META[card.rarity]?.hex || '#777'; drawRoundRect(ctx, x, cardY, cardW, cardH, 14); ctx.fill(); }
             drawStockMask(card, x, cardY, cardW, cardH);
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#e8eefb'; ctx.font = 'bold 16px "LemonMilk", "Sans"';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = darkText ? '#071725' : '#e8eefb'; ctx.font = 'bold 16px "LemonMilk", "Sans"';
             ctx.fillText(card.id, centerX, cardY + cardH + 24, cellStep - 12);
             drawPrice(card, centerX, cardY + cardH + 54, showcaseIds.has(card.id));
-            ctx.textAlign = 'center'; ctx.fillStyle = '#b7c3d8'; ctx.font = 'bold 13px "LemonMilk", "Sans"';
+            ctx.textAlign = 'center'; ctx.fillStyle = darkText ? '#142a37' : '#b7c3d8'; ctx.font = 'bold 13px "LemonMilk", "Sans"';
             ctx.fillText(getMarketEntry(card).entry.stock > 0 ? `Stock ${getMarketEntry(card).entry.stock}/5` : 'Rupture de stock', centerX, cardY + cardH + 78, cellStep - 12);
-            ctx.fillStyle = '#d5dced'; ctx.font = 'bold 12px "LemonMilk", "Sans"';
+            ctx.fillStyle = darkText ? '#142a37' : '#d5dced'; ctx.font = 'bold 12px "LemonMilk", "Sans"';
             ctx.fillText(`Possédée x${Math.max(0, Number(user?.cards?.[card.id]) || 0)}`, centerX, cardY + cardH + 98, cellStep - 12);
         }
     }
@@ -852,27 +858,14 @@ async function buildMarketPayload(userId, view = 0, rarity = 'Toutes') {
     const u = getOrCreateTcgUser(userId);
     const showcase = getShowcaseCards();
     const cards = view === 0 ? showcase : marketCards(setNumber, rarity, true).slice(0, MARKET_PAGE_SIZE);
-    const offerLinesBySet = new Map();
-    for (const card of showcase) {
-        const quote = quoteMarketCard(card), base = getMarketEntry(card).price;
-        const line = `• **${card.name}** · \`${card.id}\` · ~~${base} 💎~~ **${quote.price} 💎**${quote.discounted ? ' *(−25 %)*' : ''} · ${quote.entry.stock > 0 ? `Stock ${quote.entry.stock}/5` : '**Rupture de stock**'}`;
-        const key = Number(card.setNumber);
-        offerLinesBySet.set(key, [...(offerLinesBySet.get(key) || []), line]);
-    }
     const rendered = await renderMarketCanvas(view, rarity, u.theme, u);
     const title = view === 0 ? '💎 Vitrine du jour · Marché RegaDex' : `💎 Marché RegaDex · ${getSetConfig(setNumber).name}`;
     const description = view === 0
-        ? `Solde : **${u.gems || 0} 💎**\nChoisis une offre pour acheter la carte, ou passe à un catalogue de Set. Chaque carte en vitrine bénéficie de **−25 %** sur son prix actuel.`
+        ? `Solde : **${u.gems || 0} 💎**\nChoisis une offre pour acheter une carte, ou passe au marché classique. Les prix et stocks sont indiqués sur le canvas.`
         : `Solde : **${u.gems || 0} 💎**\nCatalogue du Set : **${cards.length} cartes** · Filtre par rareté puis choisis une carte pour voir son aperçu et confirmer l’achat.`;
     const embed = new EmbedBuilder().setColor(0x398bd0).setTitle(title).setDescription(description)
         .setImage('attachment://regadex_market.jpg')
-        .setFooter({ text: view === 0 ? '5 offres par Set • La vitrine est renouvelée chaque jour' : '5 exemplaires par carte • Réassort le 1er du mois après rupture' });
-    if (view === 0) {
-        embed.addFields(
-            { name: '📺 Set 1 · Vestiges Regaïens', value: offerLinesBySet.get(1)?.join('\n') || 'Aucune offre disponible aujourd’hui.', inline: false },
-            { name: '💀 Set 2 · Terreurs Obscures', value: offerLinesBySet.get(2)?.join('\n') || 'Aucune offre disponible aujourd’hui.', inline: false }
-        );
-    }
+        .setFooter({ text: view === 0 ? '4 offres par Set • La vitrine est renouvelée chaque jour' : '5 exemplaires par carte • Réassort le 1er du mois après rupture' });
     const pageTitle = ['Vitrine du jour', 'Marché · Set 1', 'Marché · Set 2'][view];
     const pageNav = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${Math.max(0, view - 1)}:${rarity}:prev`).setLabel('Précédent').setEmoji('⬅️').setStyle(ButtonStyle.Secondary).setDisabled(view === 0),
