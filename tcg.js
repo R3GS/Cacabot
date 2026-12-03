@@ -5045,6 +5045,7 @@ function buildHubEmbed(member, u) {
                 name: '🪙 Ton Profil',
                 value:
                     `• Solde : **${u.points} pts**\n` +
+                    `• Gemmes RegaDex : **${Number(u.gems) || 0} 💎**\n` +
                     `• Thème : ${u.theme === 'W' ? '☀️ Mode Clair' : '🌙 Mode Nuit'}\n` +
                     `• Flex : ${favCard ? `\`${favCard.id}\` ${favCard.name}` : '*Aucune carte*'}`,
                 inline: true
@@ -5918,6 +5919,22 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
         embeds: [embed.setImage('attachment://choix_boosters.png')],
         components: [row, utilityRow]
     };
+}
+
+async function showSetSelectionPublic(interaction, member, boosterType) {
+    const payload = await buildSetSelectionPayload(member, boosterType);
+    if (interaction.message?.ephemeral === true) {
+        await interaction.deferUpdate();
+        const sent = await sendSilent(interaction.channel, payload).catch(() => null);
+        await interaction.editReply({
+            content: sent?.id
+                ? '✅ Le choix du Set a été publié dans le salon.'
+                : '❌ Impossible de publier le choix du Set dans le salon. Aucun booster n’a été consommé.',
+            embeds: [], components: [], attachments: []
+        });
+        return;
+    }
+    await interaction.update({ content: null, ...payload, attachments: [] });
 }
 
 function buildOpenPromptPayload(member, u, fromHub = false) {
@@ -12786,12 +12803,8 @@ async function handleTcgInteraction(interaction) {
         }
 
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        const isAnother = parts.includes('another');
-        if (isAnother && interaction.message?.ephemeral !== true) {
-            const selectionPayload = await buildSetSelectionPayload(actorMember, 'normal');
-            await interaction.update({ content: null, ...selectionPayload, attachments: [] });
-        } else if (isSandboxId(ownerId) || getPublicSets().length > 1) {
-            await interaction.reply({ ...await buildSetSelectionPayload(actorMember, 'normal'), flags: 64 });
+        if (isSandboxId(ownerId) || getPublicSets().length > 1 || parts.includes('another')) {
+            await showSetSelectionPublic(interaction, actorMember, 'normal');
         } else {
             await showFocusChoice(interaction, actorMember, fromHub, 'normal');
         }
@@ -12814,7 +12827,7 @@ async function handleTcgInteraction(interaction) {
 
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
         if (isSandboxId(ownerId) || getPublicSets().length > 1) {
-            await interaction.reply({ ...await buildSetSelectionPayload(actorMember, 'five'), flags: 64 });
+            await showSetSelectionPublic(interaction, actorMember, 'five');
         } else {
             await showFocusChoice(interaction, actorMember, fromHub, 'five');
         }
