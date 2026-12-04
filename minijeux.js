@@ -286,6 +286,33 @@ function formatMotusGuess(guess,grid){
         return id?'<:'+name+':'+id+'>':'**'+letter+'**'+mark;
     }).join(' ');
 }
+// Affichage partagé entre le Motus public et le mode test.
+function buildMotusGuessContent(session, guess, attempt, test = false) {
+    const grid = evaluerMotus(guess, session.mot, session.longueur || session.mot.length);
+    const letters = formatMotusGuess(guess, grid);
+    const tried = new Set(Object.values(session.tentatives || {}).flatMap(words => words.flatMap(word => Array.from(word))));
+    const absent = [...tried].filter(letter => !session.mot.includes(letter)).sort().join(' ');
+    const retained = [...tried].filter(letter => session.mot.includes(letter)).sort().join(' ');
+    const remaining = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].filter(letter => !tried.has(letter)).join(' ');
+    const status = guess === session.mot ? 'Mot trouvé !' : attempt >= 3
+        ? 'Tu as épuisé tes 3 essais pour cette session !'
+        : 'Il te reste ' + (3 - attempt) + ' essai' + (attempt === 1 ? 's' : '') + ' !';
+    return [
+        letters + ' *(Essai ' + attempt + '/3' + (test ? ' en test' : '') + ')*',
+        '> ❌ **Lettres absentes :** ' + (absent ? '\x60' + absent + '\x60' : '*Aucune*'),
+        '> ✅ **Lettres retenues :** ' + (retained ? '\x60' + retained + '\x60' : '*Aucune*'),
+        '-# *Lettres restantes : ' + (remaining || 'Aucune') + '*',
+        '-# *' + status + '*'
+    ].join('\n');
+}
+function buildMotusOriginalRow(session, test = false) {
+    return new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+            .setCustomId(test ? 'motus_show_test_original_' + session.id : 'motus_show_original_' + session.dateKey)
+            .setLabel("📜 Voir l'énoncé de la session")
+            .setStyle(ButtonStyle.Secondary)
+    );
+}
 async function rewardMotusParticipation(data,winner,key){
     const participants=Object.keys(data.tentatives||{}).filter(id=>id!==winner&&(data.tentatives[id]||[]).length>0);
     if(participants.length)await minijeuxBridge.grantTcgPoints?.(participants,3,key);
@@ -654,6 +681,7 @@ async function handleMotusMessage(message, response, client, helpers) {
         const expireAt = Date.now() + 60 * 60 * 1000;
 
         motusTestSessions.set(message.channel.id, {
+            id: message.id,
             mot,
             longueur,
             expireAt,
@@ -661,7 +689,7 @@ async function handleMotusMessage(message, response, client, helpers) {
             tentatives: {}
         });
 
-        const embed = buildMotusEmbed(mot, getMotusDateKey(), longueur);
+        const embed = buildMotusEmbed(mot, getMotusDateKey(), longueur, 1, 1);
         const rowStop = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
                 .setCustomId(`stop_test_motus_${message.channel.id}`)
@@ -699,16 +727,14 @@ async function handleMotusMessage(message, response, client, helpers) {
 
                 userTries.push(rawGuess);
                 const essaiNum = userTries.length;
-                const grille = evaluerMotus(rawGuess, sessionTest.mot, sessionTest.longueur);
-                const lettresEspacées = formatMotusGuess(rawGuess,grille);
-
-                if (rawGuess === sessionTest.mot) {
-                    sessionTest.termine = true;
-                    motusTestSessions.delete(message.channel.id);
-                    await message.reply(`🎉 **[TEST RÉUSSI]** Bravo ! Le mot était bien **${sessionTest.mot}** (trouvé en ${essaiNum}/3 essai${essaiNum > 1 ? 's' : ''}) !`);
-                } else {
-                    await message.reply(`${lettresEspacées} *(Essai ${essaiNum}/3 en test)*`);
-                }
+                const success = rawGuess === sessionTest.mot;
+                if (success) sessionTest.termine = true;
+                const content = buildMotusGuessContent(sessionTest, rawGuess, essaiNum, true);
+                await message.reply({
+                    content: content + (success ? '\n\n🎉 **[TEST RÉUSSI]** Bravo ! Le mot était bien **' + sessionTest.mot + '** !' : ''),
+                    components: [buildMotusOriginalRow(sessionTest, true)],
+                    allowedMentions: { repliedUser: false }
+                });
                 return true;
             }
         }
@@ -761,53 +787,8 @@ async function handleMotusMessage(message, response, client, helpers) {
             if (!motusStats[message.author.id]) motusStats[message.author.id] = { victoires: 0, parties: 0 };
             if (essaiNum === 1) motusStats[message.author.id].parties++;
 
-            const grille = evaluerMotus(rawGuess, motDuJour, longueurAttendue);
-            const lettresEspacées = formatMotusGuess(rawGuess,grille);
-
-            const rowOriginal = new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setCustomId(`motus_show_original_${motusData.dateKey}`)
-                    .setLabel("📜 Voir l'énoncé de la session")
-                    .setStyle(ButtonStyle.Secondary)
-            );
-
-            // Regroupe les lettres tentées par TOUS les joueurs de la manche.
-            // Les essais restent individuels, mais les indices sont collectifs.
-            const toutesLettresTentees = new Set(
-                Object.values(motusData.tentatives)
-                    .flatMap(tentativesJoueur =>
-                        tentativesJoueur.flatMap(mot => mot.split(''))
-                    )
-            );
-
-            const lettresAbsentes = [...toutesLettresTentees]
-                .filter(l => !motDuJour.includes(l))
-                .sort()
-                .join(' ');
-
-            const lettresRetenues = [...toutesLettresTentees]
-                .filter(l => motDuJour.includes(l))
-                .sort()
-                .join(' ');
-
-            // Clavier collectif : toutes les lettres qui n'ont encore
-            // été proposées par aucun joueur pendant cette manche.
-            const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-
-            const lettresRestantes = [...alphabet]
-                .filter(lettre => !toutesLettresTentees.has(lettre))
-                .join(' ');
-
-            const ligneAbsentes = lettresAbsentes.length > 0
-                ? `\n> ❌ **Lettres absentes :** \`${lettresAbsentes}\``
-                : '';
-
-            const ligneRetenues = lettresRetenues.length > 0
-                ? `\n> ✅ **Lettres retenues :** \`${lettresRetenues}\``
-                : '';
-
-            const ligneRestantes =
-                `\n-# *Lettres restantes : ${lettresRestantes || 'Aucune'}*`;
+            const guessContent = buildMotusGuessContent(motusData, rawGuess, essaiNum);
+            const rowOriginal = buildMotusOriginalRow(motusData);
 
             const { MessageFlags } = require('discord.js');
             if (rawGuess === motDuJour) {
@@ -819,7 +800,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                 minijeuxBridge.trackBattlePassProgress?.(message.author.id, 'minijeu_win', 1);
 
                 await message.reply({
-                    content: `${lettresEspacées} *(Essai ${essaiNum}/3)*`,
+                    content: guessContent,
                     components: [rowOriginal],
                     flags: [MessageFlags.SuppressNotifications],
                     allowedMentions: { repliedUser: false }
@@ -969,12 +950,8 @@ async function handleMotusMessage(message, response, client, helpers) {
                 return true;
             } else {
                 minijeuxBridge.demanderSauvegarde();
-                const infoReste = essaiNum === 3 
-                    ? `\n-# *Tu as épuisé tes 3 essais pour cette session !*`
-                    : `\n-# *Il te reste ${3 - essaiNum} essai${(3 - essaiNum) > 1 ? 's' : ''} !*`;
-
                 await message.reply({
-                    content: `${lettresEspacées} *(Essai ${essaiNum}/3)*${ligneAbsentes}${ligneRetenues}${ligneRestantes}${infoReste}`,
+                    content: guessContent,
                     components: [rowOriginal],
                     flags: [MessageFlags.SuppressNotifications],
                     allowedMentions: { repliedUser: false }
@@ -1117,6 +1094,16 @@ async function handleMotusMessage(message, response, client, helpers) {
         motusTestSessions.delete(chId);
         await interaction.update({ components: [] });
         await interaction.channel.send(`🛑 **Test Motus arrêté !** Le mot était : **${motSecret}**.`);
+        return true;
+    }
+
+    if (interaction.customId.startsWith('motus_show_test_original_')) {
+        const session = motusTestSessions.get(interaction.channelId);
+        if (!session || session.id !== interaction.customId.slice('motus_show_test_original_'.length) || Date.now() >= session.expireAt) {
+            await interaction.reply({ content: 'Cet énoncé de test a expiré.', flags: 64 });
+            return true;
+        }
+        await interaction.reply({ embeds: [buildMotusEmbed(session.mot, getMotusDateKey(), session.longueur, 1, 1)], flags: 64 });
         return true;
     }
 
