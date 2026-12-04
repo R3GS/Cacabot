@@ -5211,7 +5211,7 @@ function buildHubComponents(uid,u){
 // Une présentation commune aux sous-menus du hub, sans modifier les actions existantes.
 const MENU315_SEPARATOR='\n───────────────────────────────\n';
 function menuSection315(heading,description,detail=''){
-    return '### '+heading+'\n'+description+(detail?'\n'+detail:'');
+    return '__**'+heading+'**__\n'+description+(detail?'\n'+detail:'');
 }
 function menuSections315(intro,sections){
     return [intro,...sections].filter(Boolean).join(MENU315_SEPARATOR);
