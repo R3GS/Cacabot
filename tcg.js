@@ -496,6 +496,17 @@ function getStoreData() {
 
 const MARKET_BASE_PRICES = { 'Commune': 10, 'Rare': 20, 'Épique': 30, 'Légendaire': 40, 'Full Art': 150, 'Négative': 300 };
 const MARKET_RECYCLE_GEMS = { 'Commune': 1, 'Rare': 3, 'Épique': 5, 'Légendaire': 10, 'Full Art': 30, 'Négative': 100, 'Secrète': 750 };
+function getHoloAdjustedValue(card, values) {
+    const base = values[card.rarity] || 0;
+    if (!card.isHolo || !base) return base;
+    const rarities = Object.keys(values);
+    const next = values[rarities[rarities.indexOf(card.rarity) + 1]];
+    // Sans rareté supérieure tarifée, conserver la valeur normale.
+    return Number.isFinite(next) ? Math.round((base + next) / 2) : base;
+}
+function getCardRecycleValue(card) {
+    return getHoloAdjustedValue(card, MARKET_RECYCLE_GEMS);
+}
 const MARKET_PAGE_SIZE = 10; // Dix cartes classiques visibles, en plus des cinq offres de vitrine.
 const MARKET_SELECTION_SIZE = MARKET_PAGE_SIZE + 5;
 const MARKET_RARITIES = ['Toutes', 'Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative'];
@@ -521,8 +532,8 @@ function getMarketEntry(card) {
     if (e.stock <= 0 && e.soldOutUntil && Date.now() >= e.soldOutUntil) {
         e.stock = MARKET_STOCK_LIMIT; e.pulls = 0; e.soldOutUntil = 0;
     }
-    const base = MARKET_BASE_PRICES[card.rarity] || 0;
-    const recycle = MARKET_RECYCLE_GEMS[card.rarity] || 0;
+    const base = getHoloAdjustedValue(card, MARKET_BASE_PRICES);
+    const recycle = getCardRecycleValue(card);
     // Les cartes soldées (Épiques, Légendaires, Full Art) ont un plancher calculé
     // pour que -25 % tombe exactement sur leur valeur de recyclage.
     const floor = ['Épique', 'Légendaire', 'Full Art'].includes(card.rarity)
@@ -944,12 +955,12 @@ async function buildMarketPayload(userId, view = 0, rarity = 'Toutes') {
 function quoteMarketCard(card) {
     const { entry, price } = getMarketEntry(card);
     const discounted = getMarketShowcase().ids.includes(card.id) && ['Épique', 'Légendaire', 'Full Art'].includes(card.rarity);
-    return { entry, price: discounted ? Math.max(MARKET_RECYCLE_GEMS[card.rarity], Math.round(price * .75)) : price, discounted };
+    return { entry, price: discounted ? Math.max(getCardRecycleValue(card), Math.round(price * .75)) : price, discounted };
 }
 function buildMarketPurchasePayload(card, userId, view = (Number(card?.setNumber) === 1 ? 1 : 2)) {
     const quote = quoteMarketCard(card);
     const embed = new EmbedBuilder().setColor((RARITY_META[card.rarity] || RARITY_META.Commune).color).setTitle(`💎 Acheter ${card.name}`)
-        .setDescription(`Carte **${card.id}** · ${card.rarity}\nPrix : **${quote.price} 💎**${quote.discounted ? ' *(−25 % vitrine)*' : ''}\nTon solde : **${getOrCreateTcgUser(userId).gems || 0} 💎**\nStock : **${quote.entry.stock}/${MARKET_STOCK_LIMIT}**`)
+        .setDescription(`Carte **${card.id}** · ${card.rarity}${card.isHolo ? ' · Holographique' : ''}\nPrix : **${quote.price} 💎**${quote.discounted ? ' *(−25 % vitrine)*' : ''}\nTon solde : **${getOrCreateTcgUser(userId).gems || 0} 💎**\nStock : **${quote.entry.stock}/${MARKET_STOCK_LIMIT}**`)
         .setImage('attachment://market_card.png');
     const files = card.filePath && fs.existsSync(card.filePath) ? [new AttachmentBuilder(card.filePath, { name: 'market_card.png' })] : [];
     const row = new ActionRowBuilder().addComponents(
@@ -1008,7 +1019,7 @@ function buildRecycleHub(userId) {
             },
             {
                 name: '♻️ VALEUR DES DOUBLONS',
-                value: '⚪ Commune　**1 💎**\n🔵 Rare　**3 💎**\n🟣 Épique　**5 💎**\n🟡 Légendaire　**10 💎**\n🌈 Full Art　**30 💎**\n🕳️ Négative　**100 💎**\n✨ Secrète　**750 💎**',
+                value: ['Commune','Rare','Épique','Légendaire','Full Art','Négative','Secrète'].map((rarity,i) => `${['⚪','🔵','🟣','🟡','🌈','🕳️','✨'][i]} ${rarity} : **${getCardRecycleValue({rarity,isHolo:false})} 💎**${i < 6 ? ` • Holo : **${getCardRecycleValue({rarity,isHolo:true})} 💎**` : ''}`).join('\n') + '\n-# Holo : moyenne avec la rareté suivante, arrondie à l’entier supérieur si nécessaire.',
                 inline: true
             }
         )
@@ -12716,7 +12727,7 @@ async function handleTcgInteraction(interaction) {
             const rarity = interaction.values[0]; const u = getOrCreateTcgUser(marketUserId);
             const cards = cardCatalog.filter(c => c.rarity === rarity && (u.cards?.[c.id] || 0) > 1);
             const copies = cards.reduce((n,c) => n + (u.cards[c.id] - 1), 0);
-            const payout = copies * (MARKET_RECYCLE_GEMS[rarity] || 0);
+            const payout = cards.reduce((n,c) => n + (u.cards[c.id] - 1) * getCardRecycleValue(c), 0);
             if (!copies) { await interaction.reply({ content: `Aucun doublon ${rarity} à recycler.`, flags: 64 }); return true; }
             const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleconfirm:${marketUserId}:${encodeURIComponent(rarity)}`).setLabel(`Recycler ${copies} carte${copies === 1 ? '' : 's'} · ${payout} 💎`).setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
             await interaction.reply({ content: `Recycler **${copies} doublon(s) ${rarity}** contre **${payout} 💎** ? Une copie de chaque carte sera conservée.`, components: [row], flags: 64 }); return true;
@@ -12725,7 +12736,7 @@ async function handleTcgInteraction(interaction) {
             const all = action === 'recycleallask'; const rarity = all ? null : decodeURIComponent(parts[3]); const u = getOrCreateTcgUser(marketUserId);
             const cards = cardCatalog.filter(c => (!rarity || c.rarity === rarity) && (u.cards?.[c.id] || 0) > 1);
             const copies = cards.reduce((n,c) => n + (u.cards[c.id] - 1), 0);
-            const payout = cards.reduce((n,c) => n + (u.cards[c.id] - 1) * (MARKET_RECYCLE_GEMS[c.rarity] || 0), 0);
+            const payout = cards.reduce((n,c) => n + (u.cards[c.id] - 1) * getCardRecycleValue(c), 0);
             if (!copies) { await interaction.reply({ content: 'Aucun doublon à recycler.', flags: 64 }); return true; }
             if (all) {
                 const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleallconfirm:${marketUserId}`).setLabel(`Confirmer · ${copies} cartes / ${payout} 💎`).setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
@@ -12737,7 +12748,7 @@ async function handleTcgInteraction(interaction) {
         }
         if (action === 'recycleallconfirm' && interaction.isButton()) {
             const u = getOrCreateTcgUser(marketUserId); let copies = 0, payout = 0;
-            for (const c of cardCatalog) { const extra = Math.max(0, (u.cards?.[c.id] || 0) - 1); if (!extra) continue; copies += extra; payout += extra * (MARKET_RECYCLE_GEMS[c.rarity] || 0); u.cards[c.id] = 1; }
+            for (const c of cardCatalog) { const extra = Math.max(0, (u.cards?.[c.id] || 0) - 1); if (!extra) continue; copies += extra; payout += extra * getCardRecycleValue(c); u.cards[c.id] = 1; }
             u.gems = (u.gems || 0) + payout; tcgBridge.demanderSauvegarde?.();
             await interaction.update({ content: `✅ ${copies} doublon(s) recyclé(s) contre **${payout} 💎**.`, components: [] }); return true;
         }
