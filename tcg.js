@@ -495,7 +495,7 @@ function getStoreData() {
 }
 
 const MARKET_BASE_PRICES = { 'Commune': 10, 'Rare': 20, 'Épique': 30, 'Légendaire': 40, 'Full Art': 150, 'Négative': 300 };
-const MARKET_RECYCLE_GEMS = { 'Commune': 3, 'Rare': 5, 'Épique': 10, 'Légendaire': 20, 'Full Art': 50, 'Négative': 100, 'Secrète': 1000 };
+const MARKET_RECYCLE_GEMS = { 'Commune': 1, 'Rare': 3, 'Épique': 5, 'Légendaire': 10, 'Full Art': 30, 'Négative': 100, 'Secrète': 750 };
 const MARKET_PAGE_SIZE = 10; // Dix cartes classiques visibles, en plus des cinq offres de vitrine.
 const MARKET_SELECTION_SIZE = MARKET_PAGE_SIZE + 5;
 const MARKET_RARITIES = ['Toutes', 'Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative'];
@@ -991,7 +991,7 @@ function buildRecycleHub(userId) {
             },
             {
                 name: '♻️ VALEUR DES DOUBLONS',
-                value: '⚪ Commune　**3 💎**\n🔵 Rare　**5 💎**\n🟣 Épique　**10 💎**\n🟡 Légendaire　**20 💎**\n🌈 Full Art　**50 💎**\n🕳️ Négative　**100 💎**\n✨ Secrète　**1 000 💎**',
+                value: '⚪ Commune　**1 💎**\n🔵 Rare　**3 💎**\n🟣 Épique　**5 💎**\n🟡 Légendaire　**10 💎**\n🌈 Full Art　**30 💎**\n🕳️ Négative　**100 💎**\n✨ Secrète　**750 💎**',
                 inline: true
             },
             {
