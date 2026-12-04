@@ -1025,7 +1025,7 @@ function buildRecycleHub(userId) {
         components: [
             new ActionRowBuilder().addComponents(rarity),
             conversionButtons,
-            new ActionRowBuilder().addComponents(buildAccueilButton(userId), buildCloseButton(userId))
+            new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:0:Toutes`).setLabel('Retour au marché').setEmoji('🛍️').setStyle(ButtonStyle.Secondary), buildAccueilButton(userId), buildCloseButton(userId))
         ],
         files: [new AttachmentBuilder(banner, { name: 'regadex_recycle.png' })]
     };
@@ -12672,7 +12672,7 @@ async function handleTcgInteraction(interaction) {
             );
             await interaction.update({ embeds: [new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Achat effectué').setDescription(`Tu as acheté **${card.name}** pour **${quote.price} 💎**.\nSolde : **${u.gems} 💎** · Stock restant : **${Math.max(0, quote.entry.stock)}/${MARKET_STOCK_LIMIT}`)], components: [afterPurchase], files: [] }); return true;
         }
-        if (action === 'recyclehub' && interaction.isButton()) { await interaction.reply({ ...buildRecycleHub(marketUserId), flags: 64 }); return true; }
+        if (action === 'recyclehub' && interaction.isButton()) { await interaction.deferUpdate(); await interaction.editReply({content:null,...buildRecycleHub(marketUserId),attachments:[]}); return true; }
         if (action === 'convertstart' && interaction.isButton()) {
             const modal = new ModalBuilder().setCustomId(`tcg:convertmodal:${marketUserId}`).setTitle('Convertir des points en gemmes');
             modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('points').setLabel('Nombre de points (multiple de 5)').setPlaceholder('Ex. 100').setRequired(true).setStyle(TextInputStyle.Short)));
@@ -12689,13 +12689,25 @@ async function handleTcgInteraction(interaction) {
             if (!Number.isInteger(points) || points <= 0 || points % 5 || points > u.points) { await interaction.reply({ content: `Entre un multiple positif de 5 ne dépassant pas ton solde de **${u.points} pts**.`, flags: 64 }); return true; }
             const gems = points / 5;
             const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:convertyes:${marketUserId}:${points}`).setLabel('Oui, convertir').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Non, revenir au menu').setStyle(ButtonStyle.Secondary));
-            await interaction.reply({ content: `Cela te fera rapporter **${gems} 💎**. Es-tu sûr.e de procéder à cette conversion ?`, components: [row], flags: 64 }); return true;
+            const confirmation = new EmbedBuilder().setColor(0x55aaff).setTitle('💱 Confirmation de conversion').setDescription(`**${points} points RegaDex → ${gems} 💎**\n\nEs-tu sûr.e de procéder à cette conversion ?\n-# Cette conversion est irréversible.`);
+            if (interaction.isFromMessage?.()) {
+                await interaction.update({content:null,embeds:[confirmation],components:[row],attachments:[]});
+            } else {
+                await interaction.reply({embeds:[confirmation],components:[row]});
+            }
+            return true;
         }
         if (action === 'convertyes' && interaction.isButton()) {
             const points = Number(parts[3]); const u = getOrCreateTcgUser(marketUserId);
             if (!Number.isInteger(points) || points <= 0 || points % 5 || points > u.points) { await interaction.reply({ content: 'Solde modifié ou conversion invalide. Rouvre le menu.', flags: 64 }); return true; }
             u.points -= points; u.gems = (u.gems || 0) + points / 5; tcgBridge.demanderSauvegarde?.();
-            await interaction.update({ content: `✅ Conversion effectuée : **${points} pts → ${points / 5} 💎**.`, components: [] }); return true;
+            const result = new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Conversion effectuée').setDescription(`**${points} pts → ${points / 5} 💎**\n\n🪙 **Points restants :** \`${u.points}\`\n💎 **Gemmes disponibles :** \`${u.gems}\``);
+            const navigation = new ActionRowBuilder().addComponents(
+                new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Recycler / convertir').setEmoji('♻️').setStyle(ButtonStyle.Primary),
+                new ButtonBuilder().setCustomId(`tcg:marketview:${marketUserId}:0:Toutes`).setLabel('Retour au marché').setEmoji('🛍️').setStyle(ButtonStyle.Secondary),
+                buildCloseButton(marketUserId)
+            );
+            await interaction.update({content:null,embeds:[result],components:[navigation],attachments:[]}); return true;
         }
         if (action === 'recyclerarity' && interaction.isStringSelectMenu()) {
             const rarity = interaction.values[0]; const u = getOrCreateTcgUser(marketUserId);
