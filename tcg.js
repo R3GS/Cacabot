@@ -554,6 +554,23 @@ function getDailyNegativeMarketIds() {
     return new Set(market.dailyNegativeCatalog.ids);
 }
 
+function dailyMarketOrder(bucket, key, count) {
+    const market = getStoreData().market;
+    const today = parisDateKey();
+    market.dailyRotation ??= {};
+    const previous = market.dailyRotation[key];
+    const byId = new Map(bucket.map(c => [c.id,c]));
+    if (previous?.date === today && previous.ids.length === bucket.length && previous.ids.every(id => byId.has(id))) {
+        return previous.ids.map(id => byId.get(id));
+    }
+    const ids = bucket.map(c => c.id);
+    for(let j=ids.length-1;j>0;j--){const k=Math.floor(Math.random()*(j+1));[ids[j],ids[k]]=[ids[k],ids[j]];}
+    const old = new Set(previous?.selected || []);
+    ids.sort((a,b)=>Number(old.has(a))-Number(old.has(b)));
+    market.dailyRotation[key]={date:today,ids,selected:ids.slice(0,count)};
+    tcgBridge.demanderSauvegarde?.();
+    return ids.map(id=>byId.get(id));
+}
 function marketCards(setNumber, rarity = 'Toutes', excludeShowcase = false) {
     const dailyNegativeIds = getDailyNegativeMarketIds();
     const pool = cardCatalog
@@ -565,10 +582,10 @@ function marketCards(setNumber, rarity = 'Toutes', excludeShowcase = false) {
         const available = pool.filter(card => !showcaseIds.has(card.id));
         const selection = [];
         for (const [rarityKey, quota] of Object.entries(MARKET_CLASSIC_QUOTAS)) {
-            const bucket = available.filter(card => card.rarity === rarityKey);
+            const bucket = dailyMarketOrder(available.filter(card => card.rarity === rarityKey), 'classic:'+setNumber+':'+rarityKey, quota);
             const count = Math.min(quota, bucket.length);
             for (let i = 0; i < count; i++) {
-                const index = count === bucket.length ? i : Math.floor(i * bucket.length / count);
+                const index = i;
                 selection.push(bucket[index]);
             }
         }
@@ -577,10 +594,10 @@ function marketCards(setNumber, rarity = 'Toutes', excludeShowcase = false) {
     const quotas = { 'Commune': 4, 'Rare': 3, 'Épique': 3, 'Légendaire': 3, 'Full Art': 1, 'Négative': 1 };
     const featured = [];
     for (const [rarityKey, quota] of Object.entries(quotas)) {
-        const bucket = pool.filter(card => card.rarity === rarityKey);
+        const bucket = dailyMarketOrder(pool.filter(card => card.rarity === rarityKey), 'featured:'+setNumber+':'+rarityKey, quota);
         const count = Math.min(quota, bucket.length);
         for (let i = 0; i < count; i++) {
-            const index = count === bucket.length ? i : Math.floor(i * bucket.length / count);
+            const index = i;
             const card = bucket[index];
             if (!featured.some(existing => existing.id === card.id)) featured.push(card);
         }
