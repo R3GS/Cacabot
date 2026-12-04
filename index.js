@@ -1331,32 +1331,32 @@ const memberAdminSessions = new Map();
 const MEMBER_ADMIN_OWNER='436218312574107658';
 function memberAdminSources(id){
  const direct=(obj,key=id)=>({get:()=>obj[key],set:v=>{obj[key]=v;},del:()=>delete obj[key]});
- const sources={activity:[['Messages cumulés',direct(topData.messages)]],games:[['Motus',direct(motusStats)],['Rébus',direct(rebusStats)],['Pendu',direct(penduStats)]],battle:[['Battle Pass',direct(battlePassData)]],birthday:[['Anniversaire',direct(birthdayData.birthdays)]],moderation:[['Avertissements',direct(warnsData)]],tcg:[['Compte RegaDex',direct(tcgData.users)]],notifications:[['Notifications RegaDex',direct(tcgData.notifs||{})]],roulette:[]};
+ const sources={activity:[['Messages cumulés',direct(topData.messages)]],games:[['Motus',direct(motusStats)],['Rébus',direct(rebusStats)],['Pendu',direct(penduStats)]],battle:[['Battle Pass',direct(battlePassData.joueurs||{})]],birthday:[['Anniversaire',direct(getGuildBirthdays('720057528351850547'))]],moderation:[['Avertissements',direct(warnsData)]],tcg:[['Compte RegaDex',direct(tcgData.users)]],notifications:[['Notifications RegaDex',direct(tcgData.notifs||{})]],roulette:[]};
  for(const [name,map] of Object.entries(ROULETTE_ETATS))if(map instanceof Map)sources.roulette.push([name,{get:()=>map.get(id),set:v=>map.set(id,v),del:()=>map.delete(id)}]);
- for(const [label,obj] of [['Jour',dailyData],['Semaine',weeklyData],['Mois',monthlyData]])for(const [key,value] of Object.entries(obj))if(value&&typeof value==='object'&&Object.hasOwn(value,id))sources.activity.push([label+' '+key,direct(value)]);
+ for(const [label,obj] of [['Jour',dailyData],['Semaine',weeklyData],['Mois',monthlyData]])for(const [key,value] of Object.entries(obj).sort(([a],[b])=>b.localeCompare(a)))if(value&&typeof value==='object'&&Object.hasOwn(value,id))sources.activity.push([label+' '+(/^\d{4}-\d{2}-\d{2}$/.test(key)?key.slice(8,10)+'/'+key.slice(5,7):key),direct(value)]);
  return sources;
 }
 function memberAdminPayload(token,session){
  const {EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder}=require('discord.js');
  const sources=memberAdminSources(session.id),page=session.page||'home';
- const labels={roulette:'🎰 Roulette',tcg:'🃏 RegaDex',battle:'🎫 Battle Pass',activity:'📊 Activité',games:'🎮 Mini-jeux',birthday:'🎂 Anniversaire',moderation:'🛡️ Modération',notifications:'🔔 Notifications'};
+ const labels={roulette:'🎰 Roulette',tcg:'🃏 RegaDex',battle:'🎫 Battle Pass',activity:'📊 Activité',games:'🎮 Mini-jeux',birthday:'🎂 Anniversaire',moderation:'🛡️ Modération'};
  const embed=new EmbedBuilder().setColor(0xd4af37).setAuthor({name:session.name,iconURL:session.avatar}).setTitle('⚙️ Cacabot — Member Admin').setFooter({text:'Epsys-only • '+session.id}).setTimestamp();
  const btn=(action,label,emoji,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId('memberadmin:'+token+':'+action).setLabel(label).setEmoji(emoji).setStyle(style);
  const row=(...x)=>new ActionRowBuilder().addComponents(...x);
  const back=row(btn('home','Accueil','🏠',ButtonStyle.Primary),btn('close','Fermer','✖️'));
  const rows=[];
- const format=v=>{if(v===undefined)return 'Aucune donnée';try{return JSON.stringify(v,(k,x)=>typeof x==='bigint'?String(x):x).slice(0,850)||'—';}catch{return 'État actif (non sérialisable)';}};
+ const format=v=>{if(v===undefined)return 'Aucune donnée';if(page==='battle'&&v&&typeof v==='object')return 'Niveau : **'+(v.niveau||1)+'**\nXP : **'+(v.xp||0)+'**\nSérie : '+(v.streak||0)+' jours\nPaliers réclamés : '+(v.paliersReclames?.length||0);try{return JSON.stringify(v,(k,x)=>typeof x==='bigint'?String(x):x).slice(0,850)||'—';}catch{return 'État actif (non sérialisable)';}};
  if(page==='home'){
  embed.setDescription('Gestion individuelle de <@'+session.id+'>\n━━━━━━━━━━━━━━━━━━━━\nChoisis un module pour consulter ses données.');
  for(const [k,label] of Object.entries(labels)){const count=sources[k].filter(([,v])=>v.get()!==undefined).length;embed.addFields({name:label,value:k==='activity'?String(topData.messages[session.id]||0)+' messages':count+' entrées enregistrées',inline:true});}
- rows.push(row(btn('roulette','Roulette','🎰',ButtonStyle.Primary),btn('tcg','RegaDex','🃏',ButtonStyle.Primary),btn('battle','Battle Pass','🎫',ButtonStyle.Primary)),row(btn('activity','Activité','📊',ButtonStyle.Success),btn('games','Mini-jeux','🎮',ButtonStyle.Success),btn('birthday','Anniversaire','🎂',ButtonStyle.Success)),row(btn('moderation','Modération','🛡️'),btn('notifications','Notifications','🔔')),row(btn('close','Fermer','✖️')));
+ rows.push(row(btn('roulette','Roulette','🎰',ButtonStyle.Primary),btn('tcg','RegaDex','🃏',ButtonStyle.Primary),btn('battle','Battle Pass','🎫',ButtonStyle.Primary)),row(btn('activity','Activité','📊',ButtonStyle.Success),btn('games','Mini-jeux','🎮',ButtonStyle.Success),btn('birthday','Anniversaire','🎂',ButtonStyle.Success)),row(btn('moderation','Modération','🛡️')),row(btn('close','Fermer','✖️')));
  }else{
- const entries=sources[page]||[], offset=session.offset||0, visible=entries.slice(offset,offset+5);
+ const entries=sources[page]||[], offset=session.offset||0, visible=entries.slice(offset,offset+6);
  embed.setDescription('**'+labels[page]+'**\n━━━━━━━━━━━━━━━━━━━━\nDonnées enregistrées pour ce membre. '+(page==='roulette'||page==='tcg'||page==='notifications'?'Consultation uniquement ici : utilise les commandes spécialisées pour modifier ces états.':'Sélectionne une entrée pour la modifier ou la supprimer.'));
  for(const [name,v] of visible)embed.addFields({name:name.slice(0,256),value:format(v.get()),inline:true});
  if(!visible.length)embed.addFields({name:'Données',value:'Aucune entrée.'});
  if(!['roulette','tcg','notifications'].includes(page)&&visible.length)rows.push(row(new StringSelectMenuBuilder().setCustomId('memberadmin:'+token+':pick').setPlaceholder('Choisir une donnée').addOptions(visible.map(([name],j)=>({label:name.slice(0,100),value:String(offset+j)})))));
- if(entries.length>5)rows.push(row(btn('prev','Précédent','⬅️').setDisabled(offset===0),btn('next','Suivant','➡️').setDisabled(offset+5>=entries.length)));
+ if(entries.length>6)rows.push(row(btn('prev','Précédent','⬅️').setDisabled(offset===0),btn('next','Suivant','➡️').setDisabled(offset+6>=entries.length)));
  if(session.selected!==undefined&&!['roulette','tcg','notifications'].includes(page))rows.push(row(btn('edit','Modifier','✏️',ButtonStyle.Primary),btn('reset','Supprimer','🗑️',ButtonStyle.Danger)));
  if(session.confirm)rows.push(row(btn('confirm','Confirmer la suppression','⚠️',ButtonStyle.Danger)));
  rows.push(back);
@@ -1387,8 +1387,16 @@ async function memberAdminInteraction(i){
  if(!s||s.expires<Date.now()){await i.reply({content:'Menu expiré.',flags:64});return true;}
  const sources=memberAdminSources(s.id),entry=sources[s.page]?.[s.selected]?.[1];
  if(action==='close'){memberAdminSessions.delete(token);await i.update({components:[]});return true;}
+ if(action==='tcg'||action==='games'){
+ await i.deferUpdate();
+ const member=await i.guild.members.fetch(s.id).catch(()=>null);
+ if(!member){await i.followUp({content:'Membre introuvable.',flags:64});return true;}
+ if(action==='tcg'){await i.editReply(require('./tcg.js').buildMemberTcgAdmin(member));return true;}
+ const games=require('./minijeux.js');
+ await i.editReply({embeds:[games.buildJeuPtsEmbed(i.guild,s.id)],components:games.buildJeuPtsComponents(s.id)});return true;
+ }
  if(action==='home'||Object.hasOwn(sources,action)){s.page=action;s.offset=0;delete s.selected;s.confirm=false;}
- else if(action==='next'||action==='prev'){s.offset=Math.max(0,(s.offset||0)+(action==='next'?5:-5));delete s.selected;s.confirm=false;}
+ else if(action==='next'||action==='prev'){s.offset=Math.max(0,(s.offset||0)+(action==='next'?6:-6));delete s.selected;s.confirm=false;}
  else if(action==='pick'&&i.isStringSelectMenu()){s.selected=Number(i.values[0]);s.confirm=false;}
  else if(['edit','reset','confirm','apply'].includes(action)){
  if(!entry||['roulette','tcg','notifications'].includes(s.page)){await i.reply({content:'Action indisponible.',flags:64});return true;}
