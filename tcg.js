@@ -11148,7 +11148,117 @@ function buildPersoAdminPayload(selectedCardId = null, requestedPage = 0, guild 
     return { embeds: [embed], files, components };
 }
 
+
+const tcgAdminSessions = new Map();
+const tcgAdminResetFields = [
+ ['cards','Toutes les cartes du set'], ['stats','Ouvertures du set'],
+ ['milestones','Paliers de complétion'], ['master','Maîtrise du set'],
+ ['discoveries','Premières découvertes'], ['wishlist','Wishlist du set'],
+ ['favorite','Carte favorite du set'], ['points','Points (compte entier)'],
+ ['gems','Gemmes (compte entier)'], ['inventory','Inventaire (compte entier)'],
+ ['bonuses','Bonus et garanties (compte entier)'], ['cooldown','Cooldown (compte entier)']
+];
+function tcgAdminPanel(id, session) {
+ const u = getStoreData().users[session.target];
+ const embed = new EmbedBuilder().setColor(0x5865f2).setTitle('⚙️ RegaDex — Administration')
+ .setDescription('Compte : <@'+session.target+'>\nPoints : **'+u.points+'** • Gemmes : **'+u.gems+'**\nChoisis une action. Les modifications ne donnent aucune récompense.');
+ for (const n of [1,2]) {
+  const c = getUserCompletionStats(u,n,true);
+  embed.addFields({name:'Set '+n,value:c.uniqueCount+'/'+c.totalSet+' cartes • '+(u.stats?.boostersBySet?.[n]||0)+' boosters',inline:true});
+ }
+ const button = (action,label,style=ButtonStyle.Secondary) => new ButtonBuilder().setCustomId('tcg:admin:'+id+':'+action).setLabel(label).setStyle(style);
+ const rows = [
+ new ActionRowBuilder().addComponents(button('reset1','Réinitialiser Set 1'),button('reset2','Réinitialiser Set 2'),button('edit','Modifier une donnée')),
+ new ActionRowBuilder().addComponents(button('undo','Annuler dernière modification'),button('close','Fermer'))
+ ];
+ if(session.set) {
+  embed.addFields({name:'Réinitialisation Set '+session.set,value:'Sélectionne les données à effacer. Les options « compte entier » affectent aussi le Set 1. Les premières découvertes supprimées pourront être gagnées à nouveau.'});
+  rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('tcg:admin:'+id+':select').setPlaceholder('Données à réinitialiser').setMinValues(1).setMaxValues(12).addOptions(tcgAdminResetFields.map(([value,label])=>({value,label,default:session.fields.includes(value)})))));
+  rows.push(new ActionRowBuilder().addComponents(button('confirm','Confirmer la réinitialisation',ButtonStyle.Danger)));
+ }
+ return {embeds:[embed],components:rows,allowedMentions:{parse:[]}};
+}
+async function tcgAdminInteraction(i, parts) {
+ if(i.user.id!==EPSYS_ID || i.guildId!==GUILD_ID) {await i.reply({content:'Accès interdit.',flags:64});return true;}
+ const id=parts[2], action=parts[3], session=tcgAdminSessions.get(id);
+ if(!session || Date.now()>session.expires) {await i.reply({content:'Menu expiré. Relance !tcgadmin.',flags:64});return true;}
+ const data=getStoreData(), u=data.users[session.target];
+ if(!u) {await i.reply({content:'Compte introuvable.',flags:64});return true;}
+ if(action==='close'){tcgAdminSessions.delete(id);await i.update({components:[]});return true;}
+ if(action==='reset1'||action==='reset2'){session.set=Number(action.slice(-1));session.fields=tcgAdminResetFields.map(x=>x[0]);await i.update(tcgAdminPanel(id,session));return true;}
+ if(action==='select'){session.fields=i.values.filter(v=>tcgAdminResetFields.some(x=>x[0]===v));await i.update(tcgAdminPanel(id,session));return true;}
+ if(action==='edit'){
+  const modal=new ModalBuilder().setCustomId('tcg:admin:'+id+':apply').setTitle('Modifier une donnée');
+  for(const [key,label,placeholder] of [['field','Donnée à modifier','points, gems, card, completion, inventory, stats, pity'],['key','Précision (si nécessaire)','ID carte, set 1/2, nom objet ou statistique'],['value','Nouvelle valeur','Entier positif ou zéro']]){
+   modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(key).setLabel(label).setPlaceholder(placeholder).setStyle(TextInputStyle.Short).setRequired(key!=='key')));
+  }
+  await i.showModal(modal);return true;
+ }
+ const snapshot=()=>({user:structuredClone(u),boosts:structuredClone(data.pullBoosts[session.target]??null),discoveries:Object.fromEntries(Object.entries(data.firstDiscoveryRegistry).filter(([,v])=>v?.userId===session.target))});
+ const save=()=>{tcgBridge.demanderSauvegarde();armerNotifBooster(session.target,i.client);};
+ if(action==='undo'){
+  if(!session.backup || JSON.stringify(snapshot())!==session.after){await i.reply({content:'Annulation impossible : aucune sauvegarde ou compte modifié depuis.',flags:64});return true;}
+  const b=session.backup;data.users[session.target]=b.user;
+  if(b.boosts===null)delete data.pullBoosts[session.target];else data.pullBoosts[session.target]=b.boosts;
+  for(const [k,v] of Object.entries(b.discoveries))if(data.firstDiscoveryRegistry[k]&&data.firstDiscoveryRegistry[k].userId!==session.target){await i.reply({content:'Attention : une découverte a été réattribuée. Elle est conservée.',flags:64});save();session.backup=null;return true;}
+  Object.assign(data.firstDiscoveryRegistry,b.discoveries);session.backup=null;save();await i.update(tcgAdminPanel(id,session));return true;
+ }
+ if(action==='confirm' && session.set){
+  const n=session.set, key=String(n), pool=getSetCatalog(n,true);
+  if(!pool.length){await i.reply({content:'Catalogue indisponible.',flags:64});return true;}
+  const ids=new Set(pool.map(c=>c.id)), has=k=>session.fields.includes(k);
+  session.backup=snapshot();
+  if(has('cards'))for(const k of ids)delete u.cards[k];
+  if(has('stats')){const old=Number(u.stats.boostersBySet[key])||0;delete u.stats.boostersBySet[key];u.stats.boostersOpened=Math.max(0,(u.stats.boostersOpened||0)-old);}
+  if(has('milestones'))delete u.completionMilestones[key];
+  if(has('master'))delete u.masteredSets[key];
+  if(has('discoveries'))for(const k of ids)if(data.firstDiscoveryRegistry[k]?.userId===session.target)delete data.firstDiscoveryRegistry[k];
+  if(has('wishlist'))u.wishlist=u.wishlist.filter(k=>!ids.has(k));
+  if(has('favorite')&&ids.has(u.favoriteCardId))u.favoriteCardId=null;
+  if(has('points')){u.points=0;u.msgProgress=0;u.vocalMinutes=0;}
+  if(has('gems'))u.gems=0;
+  if(has('inventory')){for(const k of Object.keys(u.inventory))u.inventory[k]=0;u.freeReserveLevel=0;u.freeBoosters=0;}
+  if(has('bonuses')){for(const k of Object.keys(u.activeBonuses))u.activeBonuses[k]=typeof u.activeBonuses[k]==='boolean'?false:0;u.pityRare=false;delete data.pullBoosts[session.target];pendingFocusChoices.delete(session.target);}
+  if(has('cooldown')){u.freeBoosters=1;u.lastFreeRechargeAt=Date.now();u.currentRechargeMs=BOOSTER_COOLDOWN_MS;}
+  session.set=null;save();session.after=JSON.stringify(snapshot());await i.update(tcgAdminPanel(id,session));return true;
+ }
+ if(action==='apply'&&i.isModalSubmit()){
+  const f=i.fields.getTextInputValue('field').trim().toLowerCase(), k=i.fields.getTextInputValue('key').trim(), raw=i.fields.getTextInputValue('value').trim(), v=Number(raw);
+  if(!/^\d+$/.test(raw)||!Number.isSafeInteger(v)||v>1000000000){await i.reply({content:'Valeur invalide.',flags:64});return true;}
+  const before=snapshot();let ok=true;
+  if(['points','gems'].includes(f))u[f]=v;
+  else if(f==='card'&&cardById.has(k)){if(v)u.cards[k]=v;else delete u.cards[k];}
+  else if(f==='inventory'&&Object.hasOwn(u.inventory,k))u.inventory[k]=v;
+  else if(f==='stats'&&Object.hasOwn(u.stats,k)&&typeof u.stats[k]==='number')u.stats[k]=v;
+  else if(f==='pity'&&v<=1)u.pityRare=Boolean(v);
+  else if(f==='completion'&&['1','2'].includes(k)&&v<=100){
+   const pool=getSetCatalog(Number(k),true);if(!pool.length)ok=false;else{
+    const count=Math.round(pool.length*v/100);const ordered=[...pool].sort((a,b)=>Number(!!u.cards[b.id])-Number(!!u.cards[a.id]));
+    ordered.forEach((c,j)=>{if(j<count)u.cards[c.id]=u.cards[c.id]||1;else delete u.cards[c.id];});
+    u.completionMilestones[k]=COMPLETION_MILESTONES.filter(m=>count/pool.length*100>=m.pct).map(m=>m.pct);
+    if(count===pool.length)u.masteredSets[k]=Date.now();else delete u.masteredSets[k];
+   }
+  }else ok=false;
+  if(!ok){await i.reply({content:'Donnée ou précision invalide. Utilise points, gems, card (ID), completion (set), inventory (objet), stats (compteur), pity (0/1).',flags:64});return true;}
+  session.backup=before;save();session.after=JSON.stringify(snapshot());await i.reply({content:'Modification enregistrée.',flags:64});return true;
+ }
+ await i.reply({content:'Action invalide.',flags:64});return true;
+}
+
 async function handleAdminTcgCommand(message, lowerContent) {
+    if (/^!tcgadmin(?:\s|$)/i.test(lowerContent)) {
+        if (message.author.id !== EPSYS_ID) return true;
+        const target = message.mentions.users.first()?.id || message.content.trim().split(/\s+/)[1];
+        if (!target || !/^\d{17,20}$/.test(target) || !getStoreData().users[target]) {
+            await replySilent(message, 'Utilisation : !tcgadmin @membre (compte RegaDex existant).'); return true;
+        }
+        getOrCreateTcgUser(target);
+        for (const [k,v] of tcgAdminSessions) if(v.expires<Date.now())tcgAdminSessions.delete(k);
+        const id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+        const session={target,expires:Date.now()+900000,set:null,fields:[]};
+        tcgAdminSessions.set(id,session);
+        await replySilent(message,tcgAdminPanel(id,session));return true;
+    }
     // -1. !tcgopenlast / !tcglastopen (Epsys-only)
     if (/^!(?:tcg|regadex|rgdx|rgx)\s*(?:open\s*last|last\s*open)(?:\s|$)/i.test(lowerContent)) {
         if (message.author.id !== EPSYS_ID) return true;
@@ -12295,6 +12405,7 @@ async function handleTcgInteraction(interaction) {
 
     const parts = cid.split(':');
     const action = parts[1];
+    if (action === 'admin') return tcgAdminInteraction(interaction, parts);
     const client = interaction.client;
 
     if (action.startsWith('market') || action.startsWith('recycle') || action.startsWith('convert') || action === 'gemconvertyes') {
