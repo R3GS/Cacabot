@@ -17504,6 +17504,14 @@ async function renderPlayBinder(viewer, requestedSet, page, theme, perPageMode =
 }
 
 module.exports = {
+    buildMemberTcgAdmin: (member) => {
+        if (!getStoreData().users[member.id]) return {content:'Ce membre ne possède pas de compte RegaDex.',embeds:[],components:[]};
+        getOrCreateTcgUser(member.id);
+        const id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+        const session={target:member.id,name:member.displayName,avatar:member.displayAvatarURL({size:64}),page:'home',expires:Date.now()+900000,set:null,fields:[]};
+        tcgAdminSessions.set(id,session);
+        return tcgAdminPanel(id,session);
+    },
     getPlayCards,
     getPlayCatalog,
     renderPlayBinder,
