@@ -11285,9 +11285,24 @@ async function tcgAdminInteraction(i, parts) {
 async function handleAdminTcgCommand(message, lowerContent) {
     if (/^!tcgadmin(?:\s|$)/i.test(lowerContent)) {
         if (message.author.id !== EPSYS_ID) return true;
-        const target = message.mentions.users.first()?.id || message.content.trim().split(/\s+/)[1];
-        if (!target || !/^\d{17,20}$/.test(target) || !getStoreData().users[target]) {
-            await replySilent(message, 'Utilisation : !tcgadmin @membre (compte RegaDex existant).'); return true;
+        const query = message.content.trim().replace(/^!tcgadmin\s*/i, '').trim();
+        const users = getStoreData().users;
+        let target = message.mentions.users.first()?.id || (/^\d{17,20}$/.test(query) ? query : null);
+        if (!target && query) {
+            const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+            const needle = normalize(query.replace(/^@/, ''));
+            const members = await message.guild.members.fetch().catch(() => null);
+            if (!members) {
+                await replySilent(message, 'Impossible de rechercher les membres actuellement. Utilise un ping ou un ID.'); return true;
+            }
+            const candidates = members.filter(m => Object.hasOwn(users,m.id) && [m.displayName,m.user.username,m.user.globalName,m.user.tag].some(v=>normalize(v)===needle));
+            if (candidates.size > 1) {
+                await replySilent(message, 'Plusieurs comptes correspondent à ce pseudo : '+candidates.map(m=>m.displayName+' ('+m.id+')').slice(0,10).join(', ')+'. Utilise un ID.'); return true;
+            }
+            target = candidates.first()?.id;
+        }
+        if (!target || !Object.hasOwn(users,target)) {
+            await replySilent(message, 'Utilisation : !tcgadmin @membre, ID ou pseudo exact (compte RegaDex existant).'); return true;
         }
         getOrCreateTcgUser(target);
         for (const [k,v] of tcgAdminSessions) if(v.expires<Date.now())tcgAdminSessions.delete(k);
