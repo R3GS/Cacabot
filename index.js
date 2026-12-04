@@ -1326,6 +1326,83 @@ async function disableButtons(interaction) {
 // =========================
 
     // Ping Notifs Shorts quand Gappy sort un nouveau TikTok
+
+const memberAdminSessions = new Map();
+const MEMBER_ADMIN_OWNER='436218312574107658';
+function memberAdminSources(id){
+ const direct=(obj,key=id)=>({get:()=>obj[key],set:v=>{obj[key]=v;},del:()=>delete obj[key]});
+ const sources={activity:[['Messages cumulés',direct(topData.messages)]],games:[['Motus',direct(motusStats)],['Rébus',direct(rebusStats)],['Pendu',direct(penduStats)]],battle:[['Battle Pass',direct(battlePassData)]],birthday:[['Anniversaire',direct(birthdayData.birthdays)]],moderation:[['Avertissements',direct(warnsData)]],tcg:[['Compte RegaDex',direct(tcgData.users)]],notifications:[['Notifications RegaDex',direct(tcgData.notifs||{})]],roulette:[]};
+ for(const [name,map] of Object.entries(ROULETTE_ETATS))if(map instanceof Map)sources.roulette.push([name,{get:()=>map.get(id),set:v=>map.set(id,v),del:()=>map.delete(id)}]);
+ for(const [label,obj] of [['Jour',dailyData],['Semaine',weeklyData],['Mois',monthlyData]])for(const [key,value] of Object.entries(obj))if(value&&typeof value==='object'&&Object.hasOwn(value,id))sources.activity.push([label+' '+key,direct(value)]);
+ return sources;
+}
+function memberAdminPayload(token,session){
+ const {EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,StringSelectMenuBuilder}=require('discord.js');
+ const sources=memberAdminSources(session.id),page=session.page||'home';
+ const labels={roulette:'🎰 Roulette',tcg:'🃏 RegaDex',battle:'🎫 Battle Pass',activity:'📊 Activité',games:'🎮 Mini-jeux',birthday:'🎂 Anniversaire',moderation:'🛡️ Modération',notifications:'🔔 Notifications'};
+ const embed=new EmbedBuilder().setColor(0xd4af37).setAuthor({name:session.name,iconURL:session.avatar}).setTitle('⚙️ Cacabot — Member Admin').setFooter({text:'Epsys-only • '+session.id}).setTimestamp();
+ const btn=(action,label,emoji,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId('memberadmin:'+token+':'+action).setLabel(label).setEmoji(emoji).setStyle(style);
+ const row=(...x)=>new ActionRowBuilder().addComponents(...x);
+ const back=row(btn('home','Accueil','🏠',ButtonStyle.Primary),btn('close','Fermer','✖️'));
+ const rows=[];
+ const format=v=>{if(v===undefined)return 'Aucune donnée';try{return JSON.stringify(v,(k,x)=>typeof x==='bigint'?String(x):x).slice(0,850)||'—';}catch{return 'État actif (non sérialisable)';}};
+ if(page==='home'){
+ embed.setDescription('Gestion individuelle de <@'+session.id+'>\n━━━━━━━━━━━━━━━━━━━━\nChoisis un module pour consulter ses données.');
+ for(const [k,label] of Object.entries(labels)){const count=sources[k].filter(([,v])=>v.get()!==undefined).length;embed.addFields({name:label,value:k==='activity'?String(topData.messages[session.id]||0)+' messages':count+' entrées enregistrées',inline:true});}
+ rows.push(row(btn('roulette','Roulette','🎰',ButtonStyle.Primary),btn('tcg','RegaDex','🃏',ButtonStyle.Primary),btn('battle','Battle Pass','🎫',ButtonStyle.Primary)),row(btn('activity','Activité','📊',ButtonStyle.Success),btn('games','Mini-jeux','🎮',ButtonStyle.Success),btn('birthday','Anniversaire','🎂',ButtonStyle.Success)),row(btn('moderation','Modération','🛡️'),btn('notifications','Notifications','🔔')),row(btn('close','Fermer','✖️')));
+ }else{
+ const entries=sources[page]||[], offset=session.offset||0, visible=entries.slice(offset,offset+5);
+ embed.setDescription('**'+labels[page]+'**\n━━━━━━━━━━━━━━━━━━━━\nDonnées enregistrées pour ce membre. '+(page==='roulette'||page==='tcg'||page==='notifications'?'Consultation uniquement ici : utilise les commandes spécialisées pour modifier ces états.':'Sélectionne une entrée pour la modifier ou la supprimer.'));
+ for(const [name,v] of visible)embed.addFields({name:name.slice(0,256),value:format(v.get()),inline:true});
+ if(!visible.length)embed.addFields({name:'Données',value:'Aucune entrée.'});
+ if(!['roulette','tcg','notifications'].includes(page)&&visible.length)rows.push(row(new StringSelectMenuBuilder().setCustomId('memberadmin:'+token+':pick').setPlaceholder('Choisir une donnée').addOptions(visible.map(([name],j)=>({label:name.slice(0,100),value:String(offset+j)})))));
+ if(entries.length>5)rows.push(row(btn('prev','Précédent','⬅️').setDisabled(offset===0),btn('next','Suivant','➡️').setDisabled(offset+5>=entries.length)));
+ if(session.selected!==undefined&&!['roulette','tcg','notifications'].includes(page))rows.push(row(btn('edit','Modifier','✏️',ButtonStyle.Primary),btn('reset','Supprimer','🗑️',ButtonStyle.Danger)));
+ if(session.confirm)rows.push(row(btn('confirm','Confirmer la suppression','⚠️',ButtonStyle.Danger)));
+ rows.push(back);
+ }
+ return {embeds:[embed],components:rows,allowedMentions:{parse:[]}};
+}
+async function memberAdminMessage(message){
+ if(!/^!memberadmin(?:\s|$)/i.test(message.content.trim()))return false;
+ if(message.author.id!==MEMBER_ADMIN_OWNER||message.guild?.id!=='720057528351850547')return true;
+ const q=message.content.trim().replace(/^!memberadmin\s*/i,'');
+ if(!q){await message.reply('Utilisation : !memberadmin @membre, ID ou pseudo.');return true;}
+ const norm=v=>String(v||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+ let m=message.mentions.members.first();
+ if(!m&&/^\d{17,20}$/.test(q))m=await message.guild.members.fetch(q).catch(()=>null);
+ if(!m){const pool=new Map(message.guild.members.cache);const found=await message.guild.members.search({query:q.replace(/[^\p{L}\p{N} ]/gu,'').trim()||q,limit:100}).catch(()=>null);if(found)for(const [k,v] of found)pool.set(k,v);
+ const needle=norm(q);const matches=[...pool.values()].filter(v=>needle&&[v.displayName,v.user.username,v.user.globalName].some(n=>norm(n).includes(needle)));
+ const exact=matches.filter(v=>[v.displayName,v.user.username,v.user.globalName].some(n=>norm(n)===needle));
+ if(exact.length===1)m=exact[0];else if(matches.length===1)m=matches[0];else if(matches.length){await message.reply({content:'Plusieurs membres : '+matches.slice(0,10).map(v=>v.displayName+' ('+v.id+')').join(', ')+'. Utilise un ID.',allowedMentions:{parse:[]}});return true;}}
+ if(!m){await message.reply('Membre introuvable. Essaie son ID.');return true;}
+ for(const [k,v] of memberAdminSessions)if(v.expires<Date.now())memberAdminSessions.delete(k);
+ const token=Date.now().toString(36)+Math.random().toString(36).slice(2,8),session={id:m.id,name:m.displayName,avatar:m.displayAvatarURL({size:64}),expires:Date.now()+900000,page:'home'};
+ memberAdminSessions.set(token,session);await message.reply(memberAdminPayload(token,session));return true;
+}
+async function memberAdminInteraction(i){
+ if(!i.customId?.startsWith('memberadmin:'))return false;
+ if(i.user.id!==MEMBER_ADMIN_OWNER||i.guildId!=='720057528351850547'){await i.reply({content:'Accès interdit.',flags:64});return true;}
+ const [,token,action]=i.customId.split(':'),s=memberAdminSessions.get(token);
+ if(!s||s.expires<Date.now()){await i.reply({content:'Menu expiré.',flags:64});return true;}
+ const sources=memberAdminSources(s.id),entry=sources[s.page]?.[s.selected]?.[1];
+ if(action==='close'){memberAdminSessions.delete(token);await i.update({components:[]});return true;}
+ if(action==='home'||Object.hasOwn(sources,action)){s.page=action;s.offset=0;delete s.selected;s.confirm=false;}
+ else if(action==='next'||action==='prev'){s.offset=Math.max(0,(s.offset||0)+(action==='next'?5:-5));delete s.selected;s.confirm=false;}
+ else if(action==='pick'&&i.isStringSelectMenu()){s.selected=Number(i.values[0]);s.confirm=false;}
+ else if(['edit','reset','confirm','apply'].includes(action)){
+ if(!entry||['roulette','tcg','notifications'].includes(s.page)){await i.reply({content:'Action indisponible.',flags:64});return true;}
+ if(action==='reset')s.confirm=true;
+ else if(action==='edit'){
+ const {ModalBuilder,ActionRowBuilder,TextInputBuilder,TextInputStyle}=require('discord.js');const old=entry.get();
+ if(typeof old!=='number'&&typeof old!=='string'){await i.reply({content:'Cette donnée structurée ne peut pas être modifiée directement.',flags:64});return true;}
+ const modal=new ModalBuilder().setCustomId('memberadmin:'+token+':apply').setTitle('Modifier la valeur').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('value').setLabel('Nouvelle valeur').setStyle(TextInputStyle.Short).setValue(String(old).slice(0,4000))));await i.showModal(modal);return true;
+ }else if(action==='confirm'&&s.confirm){await i.deferUpdate();await saveAll();entry.del();demanderSauvegarde();s.confirm=false;await i.editReply(memberAdminPayload(token,s));return true;}
+ else if(action==='apply'&&i.isModalSubmit()){const old=entry.get(),raw=i.fields.getTextInputValue('value'),v=typeof old==='number'?Number(raw):raw;if((typeof old!=='number'&&typeof old!=='string')||(typeof old==='number'&&(!Number.isSafeInteger(v)||v<0))){await i.reply({content:'Valeur invalide.',flags:64});return true;}await i.deferReply({flags:64});await saveAll();entry.set(v);demanderSauvegarde();await i.editReply('Modification enregistrée.');return true;}
+ }
+ await i.update(memberAdminPayload(token,s));return true;
+}
+
     client.on('messageCreate', async (message) => {
         if (!donneesChargees) return;
 
@@ -1355,6 +1432,7 @@ async function disableButtons(interaction) {
             });
         }
 
+        if (await memberAdminMessage(message)) return;
         if (await handlePlayMessage(message)) return;
 
         if (await handlePurgatoryMessage(message)) return;
@@ -1969,6 +2047,8 @@ try {
         }
         return;
     }
+
+    if (await memberAdminInteraction(interaction)) return;
 
     // Boutons des annonces de redéploiement : diagnostic privé,
     // sans modifier le message public.
