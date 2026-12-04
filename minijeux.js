@@ -2619,7 +2619,7 @@ function buildJeuPtsEmbed(guild, targetUserId, selectedStat = 'motus_victoires',
             `-# *Utilise les boutons ci-dessous pour modifier cette statistique spécifique.*`;
 
     const embed = new EmbedBuilder()
-        .setColor(feedback ? 0x2ecc71 : 0xf1c40f)
+        .setColor(0xd4af37)
         .setTitle(`🎮 Gestionnaire des Scores — ${nom}`)
         .setDescription(desc)
         .addFields(
@@ -3020,6 +3020,7 @@ function isRebusSessionActive() {
 }
 
 module.exports = {
+    buildJeuPtsEmbed, buildJeuPtsComponents,
     MOTUS_CHANNEL_ID,
     REBUS_CHANNEL_ID,
     isRebusSessionActive,
