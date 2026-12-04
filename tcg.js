@@ -2639,6 +2639,7 @@ function armerNotifBooster(userId, client) {
 }
 
 function restaurerNotifsTcg(client) {
+    void recoverPendingBoosterAnimations(client).catch(console.error);
     const data = getStoreData();
     if (!data.notifs) return;
     for (const uid of Object.keys(data.notifs)) {
@@ -7434,6 +7435,50 @@ async function showHalfCooldownChoice(
     }
 }
 
+function applyBoosterChanges(target, before, after) {
+    for (const key of Object.keys(after || {})) {
+        const a = before?.[key], b = after[key];
+        if (b && typeof b === 'object' && !Array.isArray(b)) {
+            target[key] ??= {};
+            applyBoosterChanges(target[key], a || {}, b);
+        } else if (typeof b === 'number' && b !== a) {
+            target[key] = (Number(target[key]) || 0) + b - (Number(a) || 0);
+        } else if (b !== a) target[key] = b;
+    }
+}
+
+async function publishBoosterAbort(message, restart) {
+    const embed = new EmbedBuilder()
+        .setColor(restart ? 0xf39c12 : 0xe74c3c)
+        .setTitle(restart ? '🔄 REDÉMARRAGE DE CACABOT' : '⚠️ ERREUR D’OUVERTURE DU BOOSTER')
+        .setDescription('Ton booster et tes bonus ont été conservés. Aucun tirage ne t’a été facturé.\n\n' +
+            (restart ? 'Tu peux réessayer d’ouvrir ton booster.' : "Réessaie d'ouvrir ton booster. Si l'erreur persiste, attends le signal d'<@" + EPSYS_ID + "> pour qu'elle soit réparée."));
+    const payload = { content: restart ? null : '<@'+EPSYS_ID+'>', embeds:[embed], components:[], attachments:[], allowedMentions:{users:restart?[]:[EPSYS_ID],parse:[]} };
+    try { await message.edit(payload); }
+    catch (err) {
+        console.error('[RegaDex] Impossible de modifier le booster interrompu :',err);
+        await message.channel.send({...payload,content:payload.content || 'Booster interrompu.'}).catch(console.error);
+    }
+}
+
+async function recoverPendingBoosterAnimations(client) {
+    const data = getStoreData();
+    for (const [id, pending] of Object.entries(data.pendingBoosterAnimations || {})) {
+        try {
+            const channel = await client.channels.fetch(pending.channelId);
+            const message = await channel.messages.fetch(id);
+            if (message.embeds?.some(e => e.title?.includes('Ouverture du Booster') && e.title?.includes('en cours'))) await publishBoosterAbort(message,true);
+            delete data.pendingBoosterAnimations[id];
+            tcgBridge.demanderSauvegarde();
+        } catch (err) {
+            if (err?.code === 10008 || err?.code === 10003) {
+                delete data.pendingBoosterAnimations[id];
+                tcgBridge.demanderSauvegarde();
+            } else console.error('[RegaDex] Récupération du booster interrompu :',err);
+        }
+    }
+}
+
 async function startBoosterOpening(
     targetResponder,
     member,
@@ -7460,7 +7505,10 @@ async function startBoosterOpening(
             : replySilent(targetResponder, msg);
     }
 
-    const u = getOrCreateTcgUser(userId);
+    let u = getOrCreateTcgUser(userId);
+    let sentMsg = null;
+    let boosterPublished = false;
+    let baseline = null;
     if (isFiveCard) {
         if ((u.inventory?.fiveCardBooster || 0) <= 0) {
             const msg = "❌ Tu n'as aucun **Booster 5 cartes** dans ton inventaire (`!regadex store` pour en acheter).";
@@ -7512,27 +7560,6 @@ async function startBoosterOpening(
         });
     }
 
-    // État du joueur avant toute consommation ou attribution.
-    // Le verrou d'ouverture protège ces données des autres ouvertures
-    // de boosters du même joueur pendant cette opération.
-    const openingSnapshot = {
-        cards: { ...u.cards },
-        points: u.points,
-        freeBoosters: u.freeBoosters,
-        lastFreeRechargeAt: u.lastFreeRechargeAt,
-        currentRechargeMs: u.currentRechargeMs,
-        inventory: { ...u.inventory },
-        activeBonuses: { ...u.activeBonuses },
-        pityRare: u.pityRare,
-        stats: {
-            ...u.stats,
-            boostersBySet: { ...(u.stats?.boostersBySet || {}) }
-        }
-    };
-
-    // Une fois le message publié, on ne doit plus annuler
-    // automatiquement les cartes ou les ressources.
-    let boosterPublished = false;
     let releaseDiscoveryLocks = null;
 
     boostersEnCours.add(userId);
@@ -7553,6 +7580,104 @@ async function startBoosterOpening(
                 throw acknowledgementError;
             }
         }
+
+        const gifEmbed = new EmbedBuilder()
+            .setColor(0xf1c40f)
+            .setAuthor({ name: `Ouverture de ${member.displayName}`, iconURL: member.displayAvatarURL({ dynamic: true }) })
+            .setTitle(isFiveCard ? `🎴 Ouverture du Booster 5 Cartes ${getSetConfig(setNumber).name} en cours...` : `✨ Ouverture du Booster ${getSetConfig(setNumber).name} en cours...`);
+
+        const files = [];
+        const openingGif = setAssets[setNumber]?.openingGif;
+        const openingGifName = `ouverture_set${setNumber}.gif`;
+        if (openingGif && fs.existsSync(openingGif)) {
+            files.push(new AttachmentBuilder(openingGif, { name: openingGifName }));
+            gifEmbed.setImage(`attachment://${openingGifName}`);
+        }
+
+
+        if (targetResponder.isButton?.()) {
+            const isExistingRecap = Boolean(
+                targetResponder.message?.id && (
+                    boosterSessions.has(targetResponder.message.id) ||
+                    targetResponder.message.embeds?.some(e =>
+                        (typeof e?.title === 'string' && e.title.startsWith('📊 Récapitulatif du Booster')) ||
+                        (typeof e?.title === 'string' && e.title.includes('RÉCAPITULATIF') && e.title.includes('GOD PACK'))
+                    )
+                )
+            );
+
+            if (!targetResponder.channel) {
+                throw new Error('Impossible de trouver le salon pour publier le booster.');
+            }
+
+            // Toute ouverture déclenchée par bouton devient un nouveau message public.
+            sentMsg = await sendSilent(targetResponder.channel, { embeds: [gifEmbed], files });
+
+            // « Ouvrir un autre » conserve le récap précédent sans le modifier.
+            if (!isExistingRecap) {
+                try {
+                    void targetResponder.editReply({
+                        content: '✅ Ton booster a été publié dans le salon.',
+                        embeds: [],
+                        components: [],
+                        attachments: []
+                    }).catch(err => console.warn('[RegaDex] Fermeture du menu :',err));
+                } catch (panelUpdateError) {
+                    console.warn(
+                        `[RegaDex] Impossible de fermer le menu d'ouverture de ${userId} :`,
+                        panelUpdateError
+                    );
+                }
+            } else {
+                disableBoosterOpenButtonOnMessage(targetResponder.message).catch(() => {});
+            }
+        } else if (targetResponder.isRepliable?.()) {
+            if (targetResponder.deferred || targetResponder.replied) {
+                sentMsg = await targetResponder.followUp(
+                    withSilent({
+                        embeds: [gifEmbed],
+                        files
+                    })
+                );
+            } else {
+                await targetResponder.reply(
+                    withSilent({
+                        embeds: [gifEmbed],
+                        files
+                    })
+                );
+                sentMsg = await targetResponder.fetchReply();
+            }
+
+        } else {
+            sentMsg = await targetResponder.reply(
+                withSilent({
+                    embeds: [gifEmbed],
+                    files
+                })
+            );
+        }
+
+        if (!sentMsg?.id) {
+            throw new Error(
+                'Impossible de confirmer la création du message du booster.'
+            );
+        }
+
+        if (!isSandboxId(userId)) {
+            const data = getStoreData();
+            data.pendingBoosterAnimations ??= {};
+            data.pendingBoosterAnimations[sentMsg.id] = { userId, channelId: sentMsg.channelId };
+            await tcgBridge.saveAll();
+        }
+        await new Promise(resolve => setTimeout(resolve, BOOSTER_GIF_DELAY_MS));
+        const live = getOrCreateTcgUser(userId);
+        if (isFiveCard ? (live.inventory?.fiveCardBooster || 0) <= 0 : getTotalAvailableBoosters(live) <= 0) {
+            throw new Error('Booster indisponible après animation.');
+        }
+        if (focusCategory && (live.inventory?.focus || 0) <= 0) throw new Error('Focus indisponible.');
+        baseline = structuredClone(live);
+        u = structuredClone(baseline);
 
         if (isFiveCard) {
             u.inventory.fiveCardBooster -= 1;
@@ -7781,94 +7906,60 @@ async function startBoosterOpening(
             }
         }
 
-        const gifEmbed = new EmbedBuilder()
-            .setColor(0xf1c40f)
-            .setAuthor({ name: `Ouverture de ${member.displayName}`, iconURL: member.displayAvatarURL({ dynamic: true }) })
-            .setTitle(isFiveCard ? `🎴 Ouverture du Booster 5 Cartes ${getSetConfig(setNumber).name} en cours...` : `✨ Ouverture du Booster ${getSetConfig(setNumber).name} en cours...`);
-
-        const files = [];
-        const openingGif = setAssets[setNumber]?.openingGif;
-        const openingGifName = `ouverture_set${setNumber}.gif`;
-        if (openingGif && fs.existsSync(openingGif)) {
-            files.push(new AttachmentBuilder(openingGif, { name: openingGifName }));
-            gifEmbed.setImage(`attachment://${openingGifName}`);
+        const session = {
+            userId,
+            cards: draw.cards,
+            setNumber,
+            isNewFlags,
+            firstDiscoveryFlags,
+            ptsEarned,
+            boosterSequence: u.stats.boostersOpened,
+            unlockedMilestones: milestoneInfo.unlocked,
+            milestoneBonusPts: milestoneInfo.totalBonusPts,
+            pendingMasterSets: milestoneInfo.masteredSets || [],
+            milestoneAnnounced: false,
+            milestoneTimer: null,
+            luckyUsed: draw.luckyUsed,
+            pityUsed: draw.pityUsed,
+            fiveCardUsed: isFiveCard,
+            focusUsed: Boolean(focusCategory),
+            focusCategory: focusCategory || null,
+            isGodPack: Boolean(draw.isGodPack),
+            godBoostUsed: Boolean(draw.godBoostUsed),
+            halfCdUsed,
+            secondChanceAvailable: secondChanceArmed && draw.cards.some(c => c.rarity === 'Commune'),
+            secondChanceUsed: false,
+            triggeredNextPity: draw.triggeredNextPity,
+            fromHub: Boolean(fromHub),
+            step: 0,
+            hasReachedRecap: false,
+            skipUsed: false,
+            pantheonSent: false,
+            recapBuffer: null,
+            recapTheme: null,
+            inspectTimeout: null,
+            card3AutoRecapTimer: null,
+            gifTimeout: null,
+            message: sentMsg
+        };
+        // Les ressources restent intactes tant que la première carte n'est pas affichée.
+        const firstPayload = buildBoosterCardEmbed(member, session, 0);
+        if (!firstPayload.files?.length) throw new Error('Image de la première carte indisponible.');
+        await sentMsg.edit({ ...firstPayload, attachments: [] });
+        const current = getOrCreateTcgUser(userId);
+        // Appliquer uniquement les changements du tirage, sans écraser les autres gains.
+        for (const field of ['cards','inventory','stats']) applyBoosterChanges(current[field], baseline[field], u[field]);
+        for (const field of ['points','freeBoosters']) current[field] = (current[field] || 0) + (u[field] - baseline[field]);
+        for (const field of ['lastFreeRechargeAt','currentRechargeMs','pityRare']) {
+            if (u[field] !== baseline[field]) current[field] = u[field];
         }
-
-        let sentMsg;
-
-        if (targetResponder.isButton?.()) {
-            const isExistingRecap = Boolean(
-                targetResponder.message?.id && (
-                    boosterSessions.has(targetResponder.message.id) ||
-                    targetResponder.message.embeds?.some(e =>
-                        (typeof e?.title === 'string' && e.title.startsWith('📊 Récapitulatif du Booster')) ||
-                        (typeof e?.title === 'string' && e.title.includes('RÉCAPITULATIF') && e.title.includes('GOD PACK'))
-                    )
-                )
-            );
-
-            if (!targetResponder.channel) {
-                throw new Error('Impossible de trouver le salon pour publier le booster.');
-            }
-
-            // Toute ouverture déclenchée par bouton devient un nouveau message public.
-            sentMsg = await sendSilent(targetResponder.channel, { embeds: [gifEmbed], files });
-
-            // « Ouvrir un autre » conserve le récap précédent sans le modifier.
-            if (!isExistingRecap) {
-                try {
-                    await targetResponder.editReply({
-                        content: '✅ Ton booster a été publié dans le salon.',
-                        embeds: [],
-                        components: [],
-                        attachments: []
-                    });
-                } catch (panelUpdateError) {
-                    console.warn(
-                        `[RegaDex] Impossible de fermer le menu d'ouverture de ${userId} :`,
-                        panelUpdateError
-                    );
-                }
-            } else {
-                disableBoosterOpenButtonOnMessage(targetResponder.message).catch(() => {});
-            }
-        } else if (targetResponder.isRepliable?.()) {
-            if (targetResponder.deferred || targetResponder.replied) {
-                sentMsg = await targetResponder.followUp(
-                    withSilent({
-                        embeds: [gifEmbed],
-                        files
-                    })
-                );
-            } else {
-                await targetResponder.reply(
-                    withSilent({
-                        embeds: [gifEmbed],
-                        files
-                    })
-                );
-                sentMsg = await targetResponder.fetchReply();
-            }
-
-        } else {
-            sentMsg = await targetResponder.reply(
-                withSilent({
-                    embeds: [gifEmbed],
-                    files
-                })
-            );
+        for (const field of Object.keys(u.activeBonuses)) {
+            if (u.activeBonuses[field] !== baseline.activeBonuses[field]) current.activeBonuses[field] = u.activeBonuses[field];
         }
-
-        if (!sentMsg?.id) {
-            throw new Error(
-                'Impossible de confirmer la création du message du booster.'
-            );
-        }
-
-        // À partir de maintenant, Discord possède un message
-        // d'ouverture : on ne restaure plus automatiquement
-        // les ressources du joueur.
+        u = current;
         boosterPublished = true;
+        if (!isSandboxId(userId)) delete getStoreData().pendingBoosterAnimations?.[sentMsg.id];
+        session.boosterSequence = u.stats.boostersOpened;
         // La bourse ne bouge qu'après un vrai tirage public, jamais lors des tests !tcgx.
         if (!isSandboxId(userId)) {
             for (const card of draw.cards) {
@@ -7946,71 +8037,13 @@ async function startBoosterOpening(
             }
         }
 
-        const session = {
-            userId,
-            cards: draw.cards,
-            setNumber,
-            isNewFlags,
-            firstDiscoveryFlags,
-            ptsEarned,
-            boosterSequence: u.stats.boostersOpened,
-            unlockedMilestones: milestoneInfo.unlocked,
-            milestoneBonusPts: milestoneInfo.totalBonusPts,
-            pendingMasterSets: milestoneInfo.masteredSets || [],
-            milestoneAnnounced: false,
-            milestoneTimer: null,
-            luckyUsed: draw.luckyUsed,
-            pityUsed: draw.pityUsed,
-            fiveCardUsed: isFiveCard,
-            focusUsed: Boolean(focusCategory),
-            focusCategory: focusCategory || null,
-            isGodPack: Boolean(draw.isGodPack),
-            godBoostUsed: Boolean(draw.godBoostUsed),
-            halfCdUsed,
-            secondChanceAvailable: secondChanceArmed && draw.cards.some(c => c.rarity === 'Commune'),
-            secondChanceUsed: false,
-            triggeredNextPity: draw.triggeredNextPity,
-            fromHub: Boolean(fromHub),
-            step: 0,
-            hasReachedRecap: false,
-            skipUsed: false,
-            pantheonSent: false,
-            recapBuffer: null,
-            recapTheme: null,
-            inspectTimeout: null,
-            card3AutoRecapTimer: null,
-            gifTimeout: null,
-            message: sentMsg
-        };
+        session.unlockedMilestones = milestoneInfo.unlocked;
+        session.milestoneBonusPts = milestoneInfo.totalBonusPts;
+        session.pendingMasterSets = milestoneInfo.masteredSets || [];
         cancelPanelAutoDelete(sentMsg.id);
         boosterSessions.set(sentMsg.id, session);
-        session.gifTimeout = setTimeout(async () => {
-            session.gifTimeout = null;
-            boostersEnCours.delete(userId);
-            if (!session.skipUsed) {
-                try {
-                    const firstPayload = buildBoosterCardEmbed(member, session, 0);
-                    if (!session.skipUsed) {
-                        await sentMsg.edit({ ...firstPayload, attachments: [] });
-                        scheduleBoosterInspectTimeout(member, session);
-                    }
-                 } catch (err) {
-                    console.error('[TCG] Animation du booster échouée :', err);
-                    if (err?.code !== 10008) {
-                        try {
-                            const fallback = await buildBoosterRecapPayload(member, session);
-                            await sentMsg.edit({ ...fallback, attachments: [] });
-                            session.hasReachedRecap = true;
-                        } catch (fallbackError) {
-                            console.error('[TCG] Récapitulatif de secours échoué :', fallbackError);
-                            await sentMsg.edit({content:'Cartes obtenues : '+session.cards.map(c=>c.name+' ('+c.rarity+')').join(' • '),embeds:[],components:[],attachments:[]}).catch(console.error);
-                        }
-                    }
-                }
-            }
-        }, BOOSTER_GIF_DELAY_MS);
-        session.gifTimeout.unref?.();
-
+        boostersEnCours.delete(userId);
+        scheduleBoosterInspectTimeout(member, session);
         // La session existe désormais et le booster est publié.
         // Les événements externes ne doivent pas interrompre
         // l'ouverture si l'un de leurs traitements échoue.
@@ -8167,73 +8200,16 @@ async function startBoosterOpening(
             err
         );
 
-        if (!boosterPublished) {
-            // L'animation n'a pas été confirmée comme publiée.
-            // Restaurer uniquement les données concernées
-            // par cette tentative d'ouverture.
-            u.cards = openingSnapshot.cards;
-            u.points = openingSnapshot.points;
-            u.freeBoosters = openingSnapshot.freeBoosters;
-            u.lastFreeRechargeAt = openingSnapshot.lastFreeRechargeAt;
-            u.currentRechargeMs = openingSnapshot.currentRechargeMs;
-
-            // Restaurer exactement les clés du snapshot,
-            // sans laisser de propriétés créées pendant l'ouverture.
-            // On conserve les références des objets existants.
-            for (const key of Object.keys(u.inventory)) {
-                if (!Object.prototype.hasOwnProperty.call(
-                    openingSnapshot.inventory,
-                    key
-                )) {
-                    delete u.inventory[key];
-                }
-            }
-
-            Object.assign(
-                u.inventory,
-                openingSnapshot.inventory
-            );
-
-            for (const key of Object.keys(u.activeBonuses)) {
-                if (!Object.prototype.hasOwnProperty.call(
-                    openingSnapshot.activeBonuses,
-                    key
-                )) {
-                    delete u.activeBonuses[key];
-                }
-            }
-
-            Object.assign(
-                u.activeBonuses,
-                openingSnapshot.activeBonuses
-            );
-
-            u.pityRare = openingSnapshot.pityRare;
-            u.stats = openingSnapshot.stats;
-
-            if (!isSandboxId(userId)) {
-                try {
-                    tcgBridge.demanderSauvegarde();
-                } catch (saveError) {
-                    console.error(
-                        `[RegaDex] Échec de la demande de sauvegarde après restauration pour ${userId} :`,
-                        saveError
-                    );
-                }
-            }
-
-            console.warn(
-                `[RegaDex] État mémoire restauré après échec de publication pour ${userId}.`
-            );
-        } else {
-            console.error(
-                `[RegaDex] Erreur après publication du booster ${userId}. ` +
-                `Aucune restauration automatique pour éviter les doublons.`
-            );
-        }
-
         if (releaseDiscoveryLocks) { releaseDiscoveryLocks(); releaseDiscoveryLocks = null; }
 
+        if (!boosterPublished && sentMsg) {
+            if (!isSandboxId(userId)) {
+                delete getStoreData().pendingBoosterAnimations?.[sentMsg.id];
+                tcgBridge.demanderSauvegarde();
+            }
+            await publishBoosterAbort(sentMsg, false);
+            return;
+        }
         const errorMessage = !boosterPublished
             ? "❌ L'ouverture de ton booster a échoué.\n" +
               "Tes ressources ont été restaurées. " +
