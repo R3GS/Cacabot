@@ -5208,6 +5208,20 @@ function buildHubComponents(uid,u){
     if(f.pauseUntil&&f.pauseUntil>Date.now())bottom.push(btn315(uid,'fidelity','Restaurer la fidélité','🔥',ButtonStyle.Danger));
     bottom.push(buildCloseButton(uid));rows.push(row315(...bottom));return rows;
 }
+// Une présentation commune aux sous-menus du hub, sans modifier les actions existantes.
+const MENU315_SEPARATOR='\n────────────────────────────────\n';
+function menuSection315(heading,description,detail=''){
+    return '### '+heading+'\n'+description+(detail?'\n'+detail:'');
+}
+function menuSections315(intro,sections){
+    return [intro,...sections].filter(Boolean).join(MENU315_SEPARATOR);
+}
+function menuButton315(id,label,emoji,style=ButtonStyle.Primary,disabled=false){
+    return new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(emoji).setStyle(style).setDisabled(disabled);
+}
+function menuRows315(uid,buttons){
+    return [row315(buttons[0],buttons[1]),row315(buttons[2],buttons[3]),row315(buildAccueilButton(uid),buildCloseButton(uid))];
+}
 function panel315(member,title,description,components){
     const embed=new EmbedBuilder().setColor(0xD4AF37).setTitle(title).setDescription(description).setAuthor({name:member.displayName||'RegaDex',iconURL:member.displayAvatarURL?.()});
     return {embeds:[embed],components};
@@ -5354,9 +5368,53 @@ async function build315Page(member,uid,page,arg=''){
     case 'set1':case 'set2':return buildBinderReplyPayload(member,uid,{setNumber:Number(page.slice(-1)),fromHub:true});
     case 'wishlist':return buildWishlistPayload(member,uid,true,false);
     case 'search':return buildCarteHubPayload(member,null);
-    case 'economy':return panel315(member,'💎 Économie RegaDex','🪙 **'+u.points+' pts** · 💎 **'+u.gems+' gemmes**',[row315(new ButtonBuilder().setCustomId('tcg:store:open:'+uid+':1').setLabel('Shop').setEmoji('🛒').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('tcg:marketview:'+uid+':0:Toutes').setLabel('Marché').setEmoji('💎').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('tcg:recyclehub:'+uid).setLabel('Recycler / convertir').setEmoji('♻️').setStyle(ButtonStyle.Success)),nav]);
-    case 'profile':return panel315(member,'👤 Mon profil','Retrouve tes statistiques, classements et carte favorite.',[row315(new ButtonBuilder().setCustomId('tcg:profile:'+uid+':1:0').setLabel('Statistiques').setEmoji('📊').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('tcg:top:total:'+uid+':1').setLabel('Classements').setEmoji('🏆').setStyle(ButtonStyle.Primary),btn315(uid,'wishlist','Wishlist','❤️')),nav]);
-    case 'more':return panel315(member,'⚙️ Autres fonctionnalités','Paramètres et informations RegaDex.',[row315(new ButtonBuilder().setCustomId('tcg:notif:menu:'+uid+':1').setLabel('Notifications boosters').setEmoji('🔔').setStyle(ButtonStyle.Primary),btn315(uid,'wishnotifs','Notifications Wishlist','❤️'),new ButtonBuilder().setCustomId('tcg:guide:'+uid+':1').setLabel('Guide').setEmoji('📘').setStyle(ButtonStyle.Secondary),btn315(uid,'credits','Crédits','📜',ButtonStyle.Secondary)),nav]);
+    case 'economy':{
+        const duplicates=cardCatalog.reduce((n,c)=>n+Math.max(0,(u.cards?.[c.id]||0)-1),0);
+        const description=menuSections315('Gère tes deux monnaies RegaDex et utilise-les pour enrichir ta collection !\n\n🪙 **Points :** '+Number(u.points||0).toLocaleString('fr-FR')+' pts  •  💎 **Gemmes :** '+Number(u.gems||0).toLocaleString('fr-FR'),[
+            menuSection315('🛒 Shop','Dépense tes points RegaDex pour acheter des boosters, des bonus d’ouverture et des extensions de réserve.'),
+            menuSection315('💎 Marché','Achète directement les cartes qui t’intéressent contre des gemmes et découvre les offres de la vitrine quotidienne.'),
+            menuSection315('♻️ Recyclage','Recycle les exemplaires en trop pour obtenir des gemmes. La dernière copie de chaque carte reste protégée.','-# '+duplicates+' doublon'+(duplicates===1?'':'s')+' recyclable'+(duplicates===1?'':'s')+' dans ton inventaire.'),
+            menuSection315('💱 Conversion','Transforme tes points RegaDex en gemmes pour financer tes achats au marché.','**5 pts = 1 gemme**')
+        ]);
+        return panel315(member,'💎 Économie RegaDex',description,menuRows315(uid,[
+            menuButton315('tcg:store:open:'+uid+':1','Shop','🛒'),
+            menuButton315('tcg:marketview:'+uid+':0:Toutes','Marché','💎'),
+            menuButton315('tcg:recyclehub:'+uid,'Recycler','♻️',ButtonStyle.Success),
+            menuButton315('tcg:convertstart:'+uid,'Convertir','💱',ButtonStyle.Secondary)
+        ]));
+    }
+    case 'profile':{
+        const comp=getUserCompletionStats(u,null,isSandboxId(uid));
+        const favorite=u.favoriteCardId&&(u.cards?.[u.favoriteCardId]||0)>0?getCardByIdAny(u.favoriteCardId):null;
+        const wishCount=getSanitizedWishlist(u).length;
+        const description=menuSections315('Retrouve tout ce qui concerne ton aventure sur le RegaDex, de tes premières cartes à tes plus belles découvertes.',[
+            menuSection315('📊 Statistiques','Consulte tes ouvertures, tes échanges, tes cartes et ta progression vers les paliers de complétion.','**'+comp.totalCopies+' cartes possédées • '+(u.stats?.boostersOpened||0)+' boosters ouverts**'),
+            menuSection315('🏆 Classements','Compare ta collection, ta progression dans les deux Sets et ta série de fidélité à celles des autres membres.'),
+            menuSection315('⭐ Carte favorite','Choisis la carte de ta collection que tu souhaites mettre en avant lorsque tu utilises la commande \x60!flex\x60.','-# Carte actuelle : '+(favorite?favorite.name:'Aucune carte sélectionnée')),
+            menuSection315('❤️ Wishlist','Ajoute les cartes que tu recherches à ta liste de souhaits pour faciliter tes échanges et recevoir des notifications.','**'+wishCount+'/'+MAX_WISHLIST+' cartes dans ta Wishlist**')
+        ]);
+        return panel315(member,'👤 Mon profil',description,menuRows315(uid,[
+            menuButton315('tcg:profile:'+uid+':1:0','Statistiques','📊'),
+            menuButton315('tcg:top:total:'+uid+':1','Classements','🏆'),
+            menuButton315('tcg:hubflex:'+uid,'Carte favorite','⭐',ButtonStyle.Secondary),
+            btn315(uid,'wishlist','Wishlist ('+wishCount+'/'+MAX_WISHLIST+')','❤️',ButtonStyle.Secondary)
+        ]));
+    }
+    case 'more':{
+        const notif=getStoreData().notifs?.[uid];
+        const description=menuSections315('Personnalise tes notifications et retrouve toutes les informations utiles pour profiter du RegaDex.',[
+            menuSection315('🔔 Notifications de boosters','Choisis si tu veux être prévenu.e à chaque booster gratuit disponible ou lorsque ta réserve est pleine, dans le salon ou en MP.','-# Statut : '+(notif?'🟢 Activées':'⚪ Désactivées')),
+            menuSection315('💌 Notifications de Wishlist','Reçois un message privé lorsqu’une carte recherchée arrive au marché ou qu’un membre en obtient un doublon.','-# Marché : '+(p.marketNotifications===false?'OFF':'ON')+' • Doublons : '+(p.duplicateNotifications===false?'OFF':'ON')),
+            menuSection315('📘 Guide du RegaDex','Découvre le fonctionnement des boosters, des raretés, des bonus et des différentes fonctionnalités du TCG.'),
+            menuSection315('📜 Crédits & remerciements','Retrouve les personnes qui ont contribué au projet ainsi que les ressources utilisées pour créer le RegaDex.')
+        ]);
+        return panel315(member,'⚙️ Autres fonctionnalités',description,menuRows315(uid,[
+            menuButton315('tcg:notif:menu:'+uid+':1','Notif. boosters','🔔'),
+            btn315(uid,'wishnotifs','Notif. Wishlist','💌'),
+            menuButton315('tcg:guide:'+uid+':1','Guide','📘',ButtonStyle.Secondary),
+            btn315(uid,'credits','Crédits','📜',ButtonStyle.Secondary)
+        ]));
+    }
     case 'credits':return buildCreditsPayload(uid,true);
     case 'wishnotifs':return panel315(member,'❤️ Notifications Wishlist','Les notifications sont envoyées en message privé. Un doublon n’est signalé qu’une seule fois par carte ajoutée à la Wishlist.',[row315(btn315(uid,'togglemarket','Marché : '+(p.marketNotifications===false?'OFF':'ON'),'💎',p.marketNotifications===false?ButtonStyle.Secondary:ButtonStyle.Success),btn315(uid,'toggledups','Doublons : '+(p.duplicateNotifications===false?'OFF':'ON'),'🤝',p.duplicateNotifications===false?ButtonStyle.Secondary:ButtonStyle.Success)),nav315(uid,'more')]);
     case 'collections':case 'collection':{
@@ -5366,10 +5424,42 @@ async function build315Page(member,uid,page,arg=''){
         return {embeds:[embed],files:[file],components:[collectionSelect315(uid,def?.id||''),row315(btn315(uid,'collections','Collections','📚',ButtonStyle.Secondary, !def),btn315(uid,'binder','Classeur','📖'),buildAccueilButton(uid),buildCloseButton(uid))]};
     }
     case 'quest':case 'daily':case 'weekly':case 'community':{
-        const quests=P315.ensureQuests(u,uid,parisDateKey(),getCurrentQuestWeekInfoParis().weekKey),q=getOrEnsureCommunityQuest(),f=p.fidelity;
-        const format=(kind)=>quests[kind].items.map(t=>(t.claimed?'✅':'⬜')+' **'+t.label+'** — '+t.progress+'/'+t.target+' · **'+t.reward+' pts**\n'+buildProgressBar(t.progress,t.target,12)).join('\n\n');
-        const text=page==='daily'?format('daily'):page==='weekly'?format('weekly'):page==='community'?q.label+' — **'+q.progress+'/'+q.target+'**\n'+buildProgressBar(q.progress,q.target,16)+'\n50 pts + jusqu’à 2 boosters communautaires': '📅 Quotidiennes : '+quests.daily.items.filter(t=>t.claimed).length+'/3\n📆 Hebdomadaires : '+quests.weekly.items.filter(t=>t.claimed).length+'/3\n🌍 Communautaire : '+q.progress+'/'+q.target+'\n🔥 Fidélité : '+f.day+' jours'+(f.pauseUntil?' (interrompue)':'');
-        return panel315(member,'📜 Quêtes RegaDex',text,[row315(btn315(uid,'daily','Quotidiennes','📅'),btn315(uid,'weekly','Hebdomadaires','📆'),btn315(uid,'community','Communautaire','🌍'),btn315(uid,'fidelity','Fidélité','🔥',ButtonStyle.Success)),nav]);
+        const week=getCurrentQuestWeekInfoParis();
+        const quests=P315.ensureQuests(u,uid,parisDateKey(),week.weekKey),q=getOrEnsureCommunityQuest(),f=p.fidelity;
+        if(P315.expirePause(f))tcgBridge.demanderSauvegarde();
+        const daily=quests.daily.items.filter(t=>t.claimed).length,weekly=quests.weekly.items.filter(t=>t.claimed).length;
+        const bar=(current,total,length=12)=>'\x60'+buildProgressBar(current,total,length)+'\x60  **'+current+'/'+total+'**';
+        const streak=f.day+' jour'+(f.day===1?'':'s');
+        const status=f.pauseUntil?'⚠️ Série interrompue — restauration possible':f.last===parisDateKey()?'✅ Récompense du jour obtenue':'🎁 Récompense du jour disponible';
+        const format=(kind)=>quests[kind].items.map(t=>menuSection315((t.claimed?'✅':'📜')+' '+t.label,bar(t.progress,t.target),'**+'+t.reward+' pts** '+(t.claimed?'· Récompense obtenue':'· À gagner'))).join(MENU315_SEPARATOR);
+        let description,title='📜 Quêtes RegaDex';
+        if(page==='daily'){
+            title='📅 Quêtes quotidiennes';
+            description='Trois objectifs personnels à terminer avant minuit pour obtenir automatiquement tes récompenses.\n'+bar(daily,3)+MENU315_SEPARATOR+format('daily');
+        }else if(page==='weekly'){
+            title='🗓️ Quêtes hebdomadaires';
+            description='Progresse à ton rythme dans tes trois objectifs de la semaine. Renouvellement <t:'+week.nextResetTs+':R>.\n'+bar(weekly,3)+MENU315_SEPARATOR+format('weekly');
+        }else if(page==='community'){
+            title='🌍 Quête communautaire';
+            description=menuSections315('Un objectif commun à tous les collectionneur.euses ! Participe à sa réalisation pour obtenir ta part des récompenses.',[
+                menuSection315('🎯 Objectif de la semaine',q.label,bar(q.progress,q.target,16)),
+                menuSection315('🎁 Récompenses','**50 points RegaDex** et jusqu’à **2 boosters communautaires**.',q.completed?'✅ Quête terminée':'-# Renouvellement <t:'+week.nextResetTs+':R>')
+            ]);
+        }else{
+            description=menuSections315('De nouveaux objectifs et des récompenses t’attendent chaque jour ! Choisis une catégorie pour consulter ta progression.',[
+                menuSection315('📅 Quêtes quotidiennes','Trois objectifs personnels à réaliser avant minuit pour gagner des points RegaDex.',bar(daily,3)),
+                menuSection315('🗓️ Quêtes hebdomadaires','Trois objectifs sur la semaine, renouvelés chaque lundi à 8h, avec des récompenses plus importantes.',bar(weekly,3)),
+                menuSection315('🌍 Quête communautaire','Un objectif à réaliser ensemble pour gagner des points et des boosters communautaires.',q.label+'\n'+bar(q.progress,q.target)+(q.completed?'  ✅':'')),
+                menuSection315('🔥 Fidélité quotidienne','Ouvre un booster chaque jour pour entretenir ta série et débloquer des récompenses de plus en plus intéressantes.','**'+streak+' de fidélité**\n-# '+status)
+            ]);
+        }
+        const questButton=(key,label,emoji)=>btn315(uid,key,label,emoji,page===key?ButtonStyle.Secondary:key==='fidelity'?ButtonStyle.Success:ButtonStyle.Primary,page===key);
+        return panel315(member,title,description,menuRows315(uid,[
+            questButton('daily','Quotidiennes','📅'),
+            questButton('weekly','Hebdomadaires','🗓️'),
+            questButton('community','Communautaire','🌍'),
+            questButton('fidelity','Fidélité','🔥')
+        ]));
     }
     case 'fidelity':{
         if(P315.expirePause(p.fidelity))tcgBridge.demanderSauvegarde();
