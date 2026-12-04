@@ -4484,7 +4484,7 @@ async function renderBoosterRecapCanvas(cards, isNewFlags, theme = 'B', isGodPac
         ctx.textBaseline = 'top';
         ctx.font = 'bold 18px "LemonMilk", "Sans"';
         ctx.fillStyle = isGodPack ? (isLight ? '#7A5200' : '#FFE066') : (isLight ? '#111111' : '#FFFFFF');
-        const statusTxt = isNewFlags[i] ? 'NOUVELLE !' : 'DOUBLON • RECYCLABLE';
+        const statusTxt = isNewFlags[i] ? 'NOUVELLE !' : 'DOUBLON';
         ctx.fillText(`${card.id} • ${card.rarity} • ${statusTxt}`, pos.x + cardW / 2, pos.y + cardH + 10, isFivePack ? cardW + 70 : cardW + 90);
     }
 
@@ -6939,6 +6939,19 @@ function buildBoosterCardEmbed(member, session, stepIndex) {
     return { embeds: [embed], components: [row], files };
 }
 
+// Conserver les gains réellement crédités, y compris pour les anciens récaps sauvegardés.
+function getRecapDiscoveries315(session) {
+    if(Array.isArray(session.personalDiscoveries315))return session.personalDiscoveries315;
+    const entries=[];
+    for(const note of session.progress315Notes||[]){
+        const m=String(note).match(/^🃏 \*\*Découverte personnelle :\*\* (.+) — \*\*\+(\d+) pts\*\*$/u);
+        if(!m)continue;
+        const points=Number(m[2]);
+        const card=session.cards.find((c,i)=>c.name===m[1]&&P315.DISCOVERY[c.rarity]===points&&session.isNewFlags?.[i]&&!entries.some(e=>e.id===c.id));
+        entries.push({id:card?.id||null,name:m[1],points});
+    }
+    return entries;
+}
 function buildBoosterRecapEmbed(member, session, u) {
     const nextTs = getNextBoosterTimestamp(u);
     const totalAvail = getTotalAvailableBoosters(u);
@@ -6952,12 +6965,16 @@ function buildBoosterRecapEmbed(member, session, u) {
 
     // Les emojis indiquent déjà la rareté et le statut de la carte.
     // On conserve uniquement les informations utiles.
+    const discoveries = getRecapDiscoveries315(session);
+    const shownDiscoveries = new Set();
     const lines = session.cards.map((card, i) => {
         const meta = RARITY_META[card.rarity] || RARITY_META['Commune'];
 
         const firstDiscovery = session.firstDiscoveryFlags?.[i] ? ` • 🌟 Première découverte +${getFirstDiscoveryBonus(card)} pts` : '';
-        const statut = (session.isNewFlags[i]
-            ? '🆕'
+        const discovery = discoveries.find(d=>d.id===card.id&&!shownDiscoveries.has(d));
+        if(discovery)shownDiscoveries.add(discovery);
+        const statut = (session.isNewFlags[i] || discovery
+            ? '🆕'+(discovery ? ` **+${discovery.points}pts**` : '')
             : '🔁 Doublon recyclable') + firstDiscovery;
 
         return `${meta.emoji} **${card.id}** — **${card.name}** • ${statut}`;
@@ -7060,13 +7077,17 @@ function buildBoosterRecapEmbed(member, session, u) {
                 : `📊 Récapitulatif du Booster ${setCfg.name}`
         );
 
-    const sectionBonus = bonusInfo.length > 0
-        ? `\n\n${bonusInfo.join('\n')}`
-        : '';
-
+    // Une carte remplacée par Seconde Chance peut avoir déjà rapporté des points :
+    // conserver ce gain sans le présenter comme celui de la nouvelle carte.
+    for(const d of discoveries.filter(d=>!shownDiscoveries.has(d))){
+        lines.push('↪️ **'+d.name+'** • 🆕 **+'+d.points+'pts** *(avant Seconde Chance / ancien tirage)*');
+    }
+    const progressNotes=(session.progress315Notes||[]).filter(note=>!String(note).startsWith('🃏 **Découverte personnelle :** '));
+    const separator='\n────────────────────────\n';
+    const events=[...bonusInfo,...progressNotes];
+    const sectionBonus=events.length?separator+events.join('\n'):'';
     const sectionStats =
-        (session.progress315Notes?.length ? '\n\n'+session.progress315Notes.join('\n') : '') +
-        `\n\n🪙 **Points RegaDex gagnés :** **+${session.ptsEarned} pts**${milestoneNote}` +
+        separator+`🪙 **Points RegaDex gagnés :** **+${session.ptsEarned} pts**${milestoneNote}` +
         `\n💰 **Nouveau solde : ${u.points} points RegaDex**` +
         `\n📚 **Progression ${setCfg.name} :** **${comp.uniqueCount}/${comp.totalSet}** (${pctSet}%)` +
         cooldownLine;
@@ -7810,7 +7831,7 @@ function persistBoosterSession(session) {
     if (isSandboxId(session.userId)) return;
     const data = getStoreData();
     data.savedBoosterSessions ??= {};
-    const fields = ['userId','setNumber','isNewFlags','firstDiscoveryFlags','ptsEarned','boosterSequence','unlockedMilestones','milestoneBonusPts','pendingMasterSets','milestoneAnnounced','luckyUsed','pityUsed','fiveCardUsed','focusUsed','focusCategory','isGodPack','godBoostUsed','halfCdUsed','secondChanceAvailable','secondChanceUsed','triggeredNextPity','fromHub','step','hasReachedRecap','skipUsed','pantheonSent','restartNotice','progress315Notes','completed315'];
+    const fields = ['userId','setNumber','isNewFlags','firstDiscoveryFlags','ptsEarned','boosterSequence','unlockedMilestones','milestoneBonusPts','pendingMasterSets','milestoneAnnounced','luckyUsed','pityUsed','fiveCardUsed','focusUsed','focusCategory','isGodPack','godBoostUsed','halfCdUsed','secondChanceAvailable','secondChanceUsed','triggeredNextPity','fromHub','step','hasReachedRecap','skipUsed','pantheonSent','restartNotice','progress315Notes','completed315','personalDiscoveries315'];
     const record = Object.fromEntries(fields.map(key=>[key,session[key]]));
     data.savedBoosterSessions[session.message.id] = {...record, cardIds:session.cards.map(c=>c.id), channelId:session.message.channelId, expires:session.expires || (session.expires=Date.now()+7200000)};
     tcgBridge.demanderSauvegarde();
@@ -8358,6 +8379,7 @@ async function runBoosterOpening(
             const acq=P315.acquire(u,draw.cards,getCardByIdAny,'booster');
             const fidelity=P315.fidelity(u,parisDateKey(),Date.now(),cardCatalog.filter(c=>c.isSecret && isSetAccessible(c.setNumber,false)));
             const quests=progress315(userId,u,[...boosterQuestEvents,{type:'new_cards',amount:acq.newCount}]);
+            session.personalDiscoveries315=acq.discoveries;
             session.progress315Notes=[...acq.notes,...fidelity.notes,...quests.notes];
             session.completed315=acq.completed;
             session.ptsEarned+=acq.points+fidelity.points+quests.points;
@@ -13822,12 +13844,15 @@ async function handleTcgInteraction(interaction) {
         if (u.cards[oldCard.id] === 0) delete u.cards[oldCard.id];
         const newWasDuplicate = (u.cards[newCard.id] || 0) > 0;
         u.cards[newCard.id] = (u.cards[newCard.id] || 0) + 1;
+        // Récupérer les gains d'un ancien récap avant de remplacer sa carte.
+        session.personalDiscoveries315=getRecapDiscoveries315(session);
         session.cards[cardIndex] = newCard;
         session.isNewFlags[cardIndex] = !newWasDuplicate;
         if (!isSandboxId(ownerId)) {
             const acq=P315.acquire(u,[newCard],getCardByIdAny,'booster');
             const quests=progress315(ownerId,u,[{type:'new_cards',amount:acq.newCount},{type:'pull_holo',amount:Number(newCard.isHolo)||0},...cardQuestEvents315(newCard)]);
             session.ptsEarned+=acq.points+quests.points;
+            session.personalDiscoveries315.push(...acq.discoveries);
             session.progress315Notes=[...(session.progress315Notes||[]),...acq.notes,...quests.notes];
             session.completed315=[...new Set([...(session.completed315||[]),...acq.completed])];
             if(newWasDuplicate)void notifyWishlistDuplicates315(client,ownerId,[newCard],interaction.member?.displayName||interaction.user.username).catch(console.error);

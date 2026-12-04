@@ -125,12 +125,12 @@ function resolvePause(u,today,now,restore) {
     f.pauseUntil=0;return null;
 }
 function acquire(u,cards,lookup,source,today=dayKey()) {
-    const p=ensure(u);let points=0, newCount=0;const notes=[],completed=[];
+    const p=ensure(u);let points=0, newCount=0;const notes=[],completed=[],discoveries=[];
     for(const card of cards) {
         if(!card||card.isPerso)continue;
         const known=Boolean(p.known[card.id]);
         p.known[card.id]=true;
-        if(!known){newCount++;if(source==='booster'){const value=DISCOVERY[card.rarity]||0;points+=credit(u,value,today);if(value)notes.push('🃏 **Découverte personnelle :** '+card.name+' — **+'+value+' pts**');}}
+        if(!known){newCount++;if(source==='booster'){const value=DISCOVERY[card.rarity]||0;points+=credit(u,value,today);if(value){discoveries.push({id:card.id,name:card.name,points:value});notes.push('🃏 **Découverte personnelle :** '+card.name+' — **+'+value+' pts**');}}}
         if(!['booster','trade','market'].includes(source))continue;
         for(const def of COLLECTIONS) {
             const base=def.cards.find(id=>{const b=lookup(id);return b&&(b.id===card.id||Number(b.setNumber)===Number(card.setNumber)&&b.normalizedBaseName===card.normalizedBaseName);});
@@ -147,7 +147,7 @@ function acquire(u,cards,lookup,source,today=dayKey()) {
         const m=month(u,today);if(!m.bestCard||rarityRank(card)>rarityRank(lookup(m.bestCard)))m.bestCard=card.id;
     }
     if(newCount)stat(u,'newCards',newCount,today);
-    return {points,notes,completed,newCount};
+    return {points,notes,completed,newCount,discoveries};
 }
 function rarityRank(c){return c?Object.keys(DISCOVERY).indexOf(c.rarity)*2+Number(Boolean(c.isHolo)):-1;}
 function tradeReward(u,today,amount) {
