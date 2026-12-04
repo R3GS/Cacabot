@@ -1331,7 +1331,7 @@ const memberAdminSessions = new Map();
 const MEMBER_ADMIN_OWNER='436218312574107658';
 function memberAdminSources(id){
  const direct=(obj,key=id)=>({get:()=>obj[key],set:v=>{obj[key]=v;},del:()=>delete obj[key]});
- const sources={activity:[['Messages cumulés',direct(topData.messages)]],games:[['Motus',direct(motusStats)],['Rébus',direct(rebusStats)],['Pendu',direct(penduStats)]],battle:[['Battle Pass',direct(battlePassData.joueurs||{})]],birthday:[['Anniversaire',direct(getGuildBirthdays('720057528351850547'))]],moderation:[['Avertissements',direct(warnsData)]],tcg:[['Compte RegaDex',direct(tcgData.users)]],notifications:[['Notifications RegaDex',direct(tcgData.notifs||{})]],roulette:[]};
+ const sources={activity:[['Messages cumulés',direct(topData.messages)]],games:[['Motus',direct(motusStats)],['Rébus',direct(rebusStats)],['Pendu',direct(penduStats)]],battle:[['Battle Pass',direct(battlePassData.joueurs||{})]],birthday:[['Anniversaire',direct(birthdayData.birthdays['720057528351850547']||{})]],moderation:[['Avertissements',direct(warnsData)]],tcg:[['Compte RegaDex',direct(tcgData.users)]],notifications:[['Notifications RegaDex',direct(tcgData.notifs||{})]],roulette:[]};
  for(const [name,map] of Object.entries(ROULETTE_ETATS))if(map instanceof Map)sources.roulette.push([name,{get:()=>map.get(id),set:v=>map.set(id,v),del:()=>map.delete(id)}]);
  for(const [label,obj] of [['Jour',dailyData],['Semaine',weeklyData],['Mois',monthlyData]])for(const [key,value] of Object.entries(obj).sort(([a],[b])=>b.localeCompare(a)))if(value&&typeof value==='object'&&Object.hasOwn(value,id))sources.activity.push([label+' '+(/^\d{4}-\d{2}-\d{2}$/.test(key)?key.slice(8,10)+'/'+key.slice(5,7):key),direct(value)]);
  return sources;
@@ -1345,15 +1345,23 @@ function memberAdminPayload(token,session){
  const row=(...x)=>new ActionRowBuilder().addComponents(...x);
  const back=row(btn('home','Accueil','🏠',ButtonStyle.Primary),btn('close','Fermer','✖️'));
  const rows=[];
- const format=v=>{if(v===undefined)return 'Aucune donnée';if(page==='battle'&&v&&typeof v==='object')return 'Niveau : **'+(v.niveau||1)+'**\nXP : **'+(v.xp||0)+'**\nSérie : '+(v.streak||0)+' jours\nPaliers réclamés : '+(v.paliersReclames?.length||0);try{return JSON.stringify(v,(k,x)=>typeof x==='bigint'?String(x):x).slice(0,850)||'—';}catch{return 'État actif (non sérialisable)';}};
+ const capsule=v=>'`'+String(v??'—').replace(/`/g,'′').slice(0,120)+'`';
+ const metric=(label,v)=>'• **'+label+' :** '+capsule(v);
+ const num=v=>Number(v||0).toLocaleString('fr-FR');
+ const human=k=>({niveau:'Niveau',xp:'XP',streak:'Série',paliersReclames:'Paliers réclamés',until:'Expiration',charges:'Charges',count:'Quantité',victoires:'Victoires',parties:'Parties',points:'Points',reason:'Motif',date:'Date',actif:'Actif'}[k]||String(k).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()));
+ const scalar=v=>typeof v==='boolean'?(v?'Oui':'Non'):typeof v==='number'?(v>1000000000000&&v<4102444800000?'<t:'+Math.floor(v/1000)+':f>':num(v)):v==null?'—':String(v);
+ const format=v=>{if(v===undefined)return '*Aucune donnée enregistrée*';if(v===null||typeof v!=='object')return capsule(scalar(v));if(Array.isArray(v))return metric('Éléments',v.length)+(v.length?'\n'+v.slice(0,4).map((x,j)=>metric(String(j+1),typeof x==='object'?'Entrée enregistrée':scalar(x))).join('\n'):'');return Object.entries(v).slice(0,7).map(([k,x])=>metric(human(k),x&&typeof x==='object'?Object.keys(x).length+' éléments':scalar(x))).join('\n').slice(0,950)||'*Aucune donnée*';};
  if(page==='home'){
- embed.setDescription('Gestion individuelle de <@'+session.id+'>\n━━━━━━━━━━━━━━━━━━━━\nChoisis un module pour consulter ses données.');
- for(const [k,label] of Object.entries(labels)){const count=sources[k].filter(([,v])=>v.get()!==undefined).length;embed.addFields({name:label,value:k==='activity'?String(topData.messages[session.id]||0)+' messages':count+' entrées enregistrées',inline:true});}
+ const u=tcgData.users?.[session.id],bp=battlePassData.joueurs?.[session.id],m=motusStats[session.id]||{},r=rebusStats[session.id]||{},p=penduStats[session.id]||{};
+ embed.setDescription('Panneau d’administration de **'+session.name+'**.\n\n👉 **Choisis le module à administrer.**\n-# *Les modifications concernent uniquement le membre sélectionné.*');
+ const fields=[['🎰 ROULETTE',metric('États enregistrés',sources.roulette.filter(([,v])=>v.get()!==undefined).length)],['🃏 REGADEX',u?[metric('Points',num(u.points)),metric('Gemmes',num(u.gems)),metric('Cartes uniques',Object.keys(u.cards||{}).length)].join('\n'):'*Non inscrit*'],['🎫 BATTLE PASS',bp?[metric('Niveau',bp.niveau),metric('XP',num(bp.xp)),metric('Série',bp.streak||0)].join('\n'):'*Non inscrit*'],['📊 ACTIVITÉ',metric('Messages',num(topData.messages[session.id]))],['🎮 MINI-JEUX',[metric('Motus',m.victoires||0),metric('Rébus',r.victoires||0),metric('Pendu',p.victoires||0)].join('\n')],['🎂 ANNIVERSAIRE',format(sources.birthday[0][1].get())],['🛡️ MODÉRATION',metric('Données enregistrées',sources.moderation.filter(([,v])=>v.get()!==undefined).length)]];
+ for(const [name,value] of fields)embed.addFields({name,value,inline:true});
+ embed.addFields({name:'📋 INFORMATIONS DU MEMBRE',value:metric('Identifiant',session.id),inline:false});
  rows.push(row(btn('roulette','Roulette','🎰',ButtonStyle.Primary),btn('tcg','RegaDex','🃏',ButtonStyle.Primary),btn('battle','Battle Pass','🎫',ButtonStyle.Primary)),row(btn('activity','Activité','📊',ButtonStyle.Success),btn('games','Mini-jeux','🎮',ButtonStyle.Success),btn('birthday','Anniversaire','🎂',ButtonStyle.Success)),row(btn('moderation','Modération','🛡️')),row(btn('close','Fermer','✖️')));
  }else{
  const entries=sources[page]||[], offset=session.offset||0, visible=entries.slice(offset,offset+6);
- embed.setDescription('**'+labels[page]+'**\n━━━━━━━━━━━━━━━━━━━━\nDonnées enregistrées pour ce membre. '+(page==='roulette'||page==='tcg'||page==='notifications'?'Consultation uniquement ici : utilise les commandes spécialisées pour modifier ces états.':'Sélectionne une entrée pour la modifier ou la supprimer.'));
- for(const [name,v] of visible)embed.addFields({name:name.slice(0,256),value:format(v.get()),inline:true});
+ embed.setDescription('**'+labels[page]+'**\n\nPanneau d’administration de **'+session.name+'**.\n\n'+(page==='roulette'||page==='tcg'||page==='notifications'?'Consultation uniquement ici : utilise les commandes spécialisées pour modifier ces états.':'Sélectionne une entrée pour la modifier ou la supprimer.'));
+ for(const [name,v] of visible)embed.addFields({name:('🔹 '+human(name)).slice(0,256),value:format(v.get()),inline:true});
  if(!visible.length)embed.addFields({name:'Données',value:'Aucune entrée.'});
  if(!['roulette','tcg','notifications'].includes(page)&&visible.length)rows.push(row(new StringSelectMenuBuilder().setCustomId('memberadmin:'+token+':pick').setPlaceholder('Choisir une donnée').addOptions(visible.map(([name],j)=>({label:name.slice(0,100),value:String(offset+j)})))));
  if(entries.length>6)rows.push(row(btn('prev','Précédent','⬅️').setDisabled(offset===0),btn('next','Suivant','➡️').setDisabled(offset+6>=entries.length)));
