@@ -1079,6 +1079,8 @@ let lastProxyWriteError = null;
 let proxyWarmupRunning = false;
 const hotBuffers = new Map();     // buffers des pièces jointes les plus envoyées
 const boostersEnCours = new Set();
+let boosterShutdown = false;
+const openingTasks = new Set();
 const boosterSessions = new Map(); // messageId -> session
 const pendingFocusChoices = new Map(); // userId -> sélection Focus en attente
 const focusConfirmationsEnCours = new Set();
@@ -2640,6 +2642,7 @@ function armerNotifBooster(userId, client) {
 
 function restaurerNotifsTcg(client) {
     void recoverPendingBoosterAnimations(client).catch(console.error);
+    void restoreBoosterSessions(client).catch(console.error);
     const data = getStoreData();
     if (!data.notifs) return;
     for (const uid of Object.keys(data.notifs)) {
@@ -7142,6 +7145,7 @@ async function showFocusChoice(
         pendingFocusChoices.delete(userId);
     }
 
+    if (boosterShutdown) return replySilent(targetResponder, '🔄 Cacabot redémarre. Réessaie après son retour.');
     const isFiveCard = boosterType === 'five';
 
     const available = isFiveCard
@@ -7479,7 +7483,60 @@ async function recoverPendingBoosterAnimations(client) {
     }
 }
 
-async function startBoosterOpening(
+function persistBoosterSession(session) {
+    if (isSandboxId(session.userId)) return;
+    const data = getStoreData();
+    data.savedBoosterSessions ??= {};
+    const fields = ['userId','setNumber','isNewFlags','firstDiscoveryFlags','ptsEarned','boosterSequence','unlockedMilestones','milestoneBonusPts','pendingMasterSets','milestoneAnnounced','luckyUsed','pityUsed','fiveCardUsed','focusUsed','focusCategory','isGodPack','godBoostUsed','halfCdUsed','secondChanceAvailable','secondChanceUsed','triggeredNextPity','fromHub','step','hasReachedRecap','skipUsed','pantheonSent'];
+    const record = Object.fromEntries(fields.map(key=>[key,session[key]]));
+    data.savedBoosterSessions[session.message.id] = {...record, cardIds:session.cards.map(c=>c.id), channelId:session.message.channelId, expires:session.expires || (session.expires=Date.now()+7200000)};
+    tcgBridge.demanderSauvegarde();
+}
+async function restoreBoosterSessions(client) {
+    const data = getStoreData();
+    for (const [id, record] of Object.entries(data.savedBoosterSessions || {})) {
+        if (record.expires <= Date.now()) { delete data.savedBoosterSessions[id]; continue; }
+        try {
+            const channel = await client.channels.fetch(record.channelId);
+            const message = await channel.messages.fetch(id);
+            const cards = record.cardIds.map(id=>cardById.get(id));
+            if (cards.some(c=>!c)) continue;
+            const session = {...record,cards,message,recapBuffer:null,recapTheme:null,inspectTimeout:null,card3AutoRecapTimer:null,milestoneTimer:null,gifTimeout:null};
+            boosterSessions.set(id,session);
+            const timer = setTimeout(()=>{clearBoosterInspectTimeout(session);clearCard3AutoRecapTimer(session);boosterSessions.delete(id);delete data.savedBoosterSessions[id];tcgBridge.demanderSauvegarde();},Math.max(1,record.expires-Date.now()));
+            timer.unref?.();
+        } catch(err) { if ([10008,10003].includes(err?.code)) delete data.savedBoosterSessions[id]; else console.error('[RegaDex] Restauration session booster :',err); }
+    }
+}
+async function prepareBoosterShutdown() {
+    boosterShutdown = true;
+    await Promise.allSettled([...openingTasks]);
+    await Promise.allSettled([...boosterSessions.values()].map(async session=>{
+        clearBoosterInspectTimeout(session);
+        clearCard3AutoRecapTimer(session);
+        if (session.milestoneTimer) clearTimeout(session.milestoneTimer);
+        if (session.step >= session.cards.length && session.hasReachedRecap) { persistBoosterSession(session); return; }
+        try {
+            const member = await session.message.guild.members.fetch(session.userId);
+            const payload = await buildBoosterRecapPayload(member,session);
+            await session.message.edit({content:null,...payload,attachments:[]});
+            session.step=session.cards.length;
+            session.hasReachedRecap=true;
+            session.milestoneAnnounced=true;
+            persistBoosterSession(session);
+            await triggerSessionPantheonIfNeeded(tcgBridge.client,member,session).catch(console.error);
+            persistBoosterSession(session);
+        } catch(err) { console.error('[RegaDex] Récapitulatif avant arrêt :',err); persistBoosterSession(session); }
+    }));
+}
+function startBoosterOpening(...args) {
+    const task = runBoosterOpening(...args);
+    openingTasks.add(task);
+    task.then(()=>openingTasks.delete(task),()=>openingTasks.delete(task));
+    return task;
+}
+
+async function runBoosterOpening(
     targetResponder,
     member,
     client,
@@ -7670,7 +7727,8 @@ async function startBoosterOpening(
             data.pendingBoosterAnimations[sentMsg.id] = { userId, channelId: sentMsg.channelId };
             await tcgBridge.saveAll();
         }
-        await new Promise(resolve => setTimeout(resolve, BOOSTER_GIF_DELAY_MS));
+        if (!boosterShutdown) await new Promise(resolve => setTimeout(resolve, BOOSTER_GIF_DELAY_MS));
+        if (boosterShutdown) throw new Error('Redémarrage en cours');
         const live = getOrCreateTcgUser(userId);
         if (isFiveCard ? (live.inventory?.fiveCardBooster || 0) <= 0 : getTotalAvailableBoosters(live) <= 0) {
             throw new Error('Booster indisponible après animation.');
@@ -7945,6 +8003,7 @@ async function startBoosterOpening(
         // Les ressources restent intactes tant que la première carte n'est pas affichée.
         const firstPayload = buildBoosterCardEmbed(member, session, 0);
         if (!firstPayload.files?.length) throw new Error('Image de la première carte indisponible.');
+        if (boosterShutdown) throw new Error('Redémarrage en cours');
         await sentMsg.edit({ ...firstPayload, attachments: [] });
         const current = getOrCreateTcgUser(userId);
         // Appliquer uniquement les changements du tirage, sans écraser les autres gains.
@@ -8042,6 +8101,7 @@ async function startBoosterOpening(
         session.pendingMasterSets = milestoneInfo.masteredSets || [];
         cancelPanelAutoDelete(sentMsg.id);
         boosterSessions.set(sentMsg.id, session);
+        persistBoosterSession(session);
         boostersEnCours.delete(userId);
         scheduleBoosterInspectTimeout(member, session);
         // La session existe désormais et le booster est publié.
@@ -8188,6 +8248,7 @@ async function startBoosterOpening(
             clearBoosterInspectTimeout(session);
             session.recapBuffer = null;
             boosterSessions.delete(sentMsg.id);
+            if (!isSandboxId(userId)) delete getStoreData().savedBoosterSessions?.[sentMsg.id];
         }, 2 * 60 * 60 * 1000);
         sessionExpireTimer.unref?.();
 
@@ -8207,7 +8268,7 @@ async function startBoosterOpening(
                 delete getStoreData().pendingBoosterAnimations?.[sentMsg.id];
                 tcgBridge.demanderSauvegarde();
             }
-            await publishBoosterAbort(sentMsg, false);
+            await publishBoosterAbort(sentMsg, boosterShutdown);
             return;
         }
         const errorMessage = !boosterPublished
@@ -13448,6 +13509,7 @@ async function handleTcgInteraction(interaction) {
                 entry.pityUsed = Boolean(session.pityUsed);
             }
 
+            persistBoosterSession(session);
             // La nouvelle carte, les points et la pity
             // sont déjà modifiés : sauvegarder immédiatement.
             tcgBridge.demanderSauvegarde();
@@ -17512,6 +17574,7 @@ async function renderPlayBinder(viewer, requestedSet, page, theme, perPageMode =
 }
 
 module.exports = {
+    prepareBoosterShutdown,
     buildMemberTcgAdmin: (member) => {
         if (!getStoreData().users[member.id]) return {content:'Ce membre ne possède pas de compte RegaDex.',embeds:[],components:[]};
         getOrCreateTcgUser(member.id);

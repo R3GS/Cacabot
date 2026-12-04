@@ -508,7 +508,7 @@ async function arreterAvecSauvegarde(signal) {
     console.log(`🛑 ${signal} reçu, sauvegarde avant arrêt...`);
 
     if (donneesChargees && client.isReady()) {
-        await envoyerAvertissementsRedemarrageMinijeux();
+        await Promise.allSettled([envoyerAvertissementsRedemarrageMinijeux(), prepareBoosterShutdown()]);
     }
 
     if (saveEnAttente) {
@@ -866,6 +866,7 @@ const {
     AFK_VOCAL_CHANNEL_ID,
     hasTcgRole,
     initTcgState,
+    prepareBoosterShutdown,
     scanSet1Cards,
     getTcgCardsCount,
     restaurerNotifsTcg,
