@@ -6144,6 +6144,20 @@ function buildNotifMenuPayload(member, u, fromHub = false, statusNote = null, ep
     return { embeds: [embed], components: rows };
 }
 
+const DAILY_BOOSTER_PURCHASE_LIMIT = 5;
+function isStoreBooster(key) {
+    return key === 'booster' || key === 'fiveCardBooster';
+}
+function getDailyBoosterPurchaseCount(userId) {
+    const data = getStoreData();
+    const record = data.dailyBoosterPurchases?.[userId];
+    return record?.date === parisDateKey() ? Math.max(0, Math.floor(Number(record.count) || 0)) : 0;
+}
+function recordDailyBoosterPurchase(userId) {
+    const data = getStoreData();
+    data.dailyBoosterPurchases ??= {};
+    data.dailyBoosterPurchases[userId] = { date: parisDateKey(), count: getDailyBoosterPurchaseCount(userId) + 1 };
+}
 function buildStorePayload(member, u, fromHub = false) {
     const hubSuffix = fromHub ? ':1' : '';
 
@@ -6165,6 +6179,8 @@ function buildStorePayload(member, u, fromHub = false) {
         .setTitle('🛒 RegaDex Store')
         .setDescription(
             `🪙 **Ton solde :** **${u.points} points RegaDex**\n` +
+            `🎁 **Boosters achetés aujourd’hui :** \`${getDailyBoosterPurchaseCount(member.id)}/${DAILY_BOOSTER_PURCHASE_LIMIT}\`\n` +
+            `-# Limite commune aux boosters 3 et 5 cartes, tous Sets confondus. Réinitialisation à minuit (heure de Paris).\n` +
             `────────────────────────────────────────\n` +
             `🎯 **Focus RegaDex (2 charges)** — \`${STORE_PRICES.focus} pts\`\n` +
             `-# Avant chaque booster, choisis librement une catégorie : **Items**, **Personnages** ou **Références**.\n` +
@@ -6196,7 +6212,7 @@ function buildStorePayload(member, u, fromHub = false) {
         .setLabel(`${label} (${STORE_PRICES[key]} pts)`)
         .setEmoji(emoji)
         .setStyle(ButtonStyle.Primary)
-        .setDisabled(u.points < STORE_PRICES[key]);
+        .setDisabled(u.points < STORE_PRICES[key] || (isStoreBooster(key) && getDailyBoosterPurchaseCount(member.id) >= DAILY_BOOSTER_PURCHASE_LIMIT));
 
     // Ordre croissant de prix : gauche → droite, haut → bas
     const row = new ActionRowBuilder().addComponents(
@@ -14025,6 +14041,14 @@ async function handleTcgInteraction(interaction) {
 
         const price = STORE_PRICES[itemKey];
         const u = getOrCreateTcgUser(ownerId);
+        if (isStoreBooster(itemKey) && getDailyBoosterPurchaseCount(ownerId) >= DAILY_BOOSTER_PURCHASE_LIMIT) {
+            const limitEmbed = new EmbedBuilder()
+                .setColor(0xe67e22)
+                .setTitle('🎁 Limite quotidienne atteinte')
+                .setDescription('Tu as déjà acheté **5/5 boosters aujourd’hui**, tous types et Sets confondus.\n\nTu pourras en acheter de nouveau à **minuit (heure de Paris)**. Tes points et tes boosters en stock sont conservés.');
+            await interaction.reply({embeds:[limitEmbed],flags:64});
+            return true;
+        }
         if (!price || u.points < price) {
             await interaction.reply({ content: "❌ Tu n'as pas assez de points RegaDex !", flags: 64 });
             return true;
@@ -14195,6 +14219,7 @@ async function handleTcgInteraction(interaction) {
 
         u.points -= price;
         u.inventory[itemKey] = (u.inventory[itemKey] || 0) + 1;
+        if (isStoreBooster(itemKey)) recordDailyBoosterPurchase(ownerId);
 
         if (!isSandboxId(ownerId)) {
             if (itemKey !== 'booster') {
@@ -14213,7 +14238,7 @@ async function handleTcgInteraction(interaction) {
             godPackBoost: '🌟 Taux de God Pack ×10 (5j)'
         };
 
-        const isBoosterBuy = itemKey === 'booster' || itemKey === 'fiveCardBooster';
+        const isBoosterBuy = isStoreBooster(itemKey);
         const confirmEmbed = new EmbedBuilder()
             .setColor(0x2ecc71)
             .setTitle('✅ Achat effectué dans le RegaDex Store !')
@@ -14222,7 +14247,7 @@ async function handleTcgInteraction(interaction) {
                 (isBoosterBuy
                     ? (itemKey === 'fiveCardBooster'
                         ? `\n\n🎴 Il est **prêt à ouvrir** ! *(Boosters 5 cartes en stock : **${u.inventory.fiveCardBooster}**)*`
-                        : `\n\n🎁 Il est **prêt à ouvrir** ! *(Total disponible : **${getTotalAvailableBoosters(u)}**)*`)
+                        : `\n\n🎁 Il est **prêt à ouvrir** ! *(Total disponible : **${getTotalAvailableBoosters(u)}**)*`) + `\n\n📅 **Achats de boosters aujourd’hui :** \`${getDailyBoosterPurchaseCount(ownerId)}/${DAILY_BOOSTER_PURCHASE_LIMIT}\``
                     : (itemKey === 'godPackBoost'
                         ? `\n\n🎲 **Probabilités :** tes chances de tirer un **God Pack** passent de **0,1% à 1 %** *(×10)* pendant **5 jours**.\n👤 **Bonus personnel :** il s'applique **uniquement à tes propres boosters**.`
                         : '') +
