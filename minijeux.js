@@ -323,7 +323,7 @@ async function rewardMotusParticipation(data,winner,key){
 function formatMotusParticipation(rewarded){
     const ids=[...new Set(Array.isArray(rewarded)?rewarded:[])];
     if(!ids.length)return '';
-    return '\n🎮 **Participation RegaDex : +3 points chacun.e** — '+ids.map(id=>'<@'+id+'>').join(', ');
+    return '\n────────────────────────────────\n🎮 **Participation RegaDex : +3 points chacun.e** — '+ids.map(id=>'<@'+id+'>').join(', ');
 }
 function evaluerMotus(guess, solution, longueur = 6) {
     const res = Array(longueur).fill('⬛');
@@ -834,10 +834,8 @@ async function handleMotusMessage(message, response, client, helpers) {
                     const soldeTcgM1 = tcgRewardM1.balances?.[message.author.id];
 
                     const ligneTcgM1 = tcgRewardM1.includes(message.author.id)
-                        ? `\n🃏 **Bonus RegaDex :** **+10 points RegaDex** pour <@${message.author.id}> !` +
-                          (Number.isFinite(soldeTcgM1)
-                              ? `\n💰 **Nouveau solde : ${soldeTcgM1} points RegaDex**\n`
-                              : '\n')
+                        ? `\n🃏 **Bonus RegaDex :** **+10pts RegaDex** pour <@${message.author.id}> !` +
+                          (Number.isFinite(soldeTcgM1) ? ` *(Solde : ${soldeTcgM1})*` : '')
                         : '';
 
                     const embedManche1 = new EmbedBuilder()
@@ -933,10 +931,8 @@ async function handleMotusMessage(message, response, client, helpers) {
                 const soldeTcgM2 = tcgRewardM2.balances?.[message.author.id];
 
                 const ligneTcgM2 = tcgRewardM2.includes(message.author.id)
-                    ? `\n🃏 **Bonus RegaDex :** **+10 points RegaDex** pour <@${message.author.id}> !` +
-                      (Number.isFinite(soldeTcgM2)
-                          ? `\n💰 **Nouveau solde : ${soldeTcgM2} points RegaDex**`
-                          : '')
+                    ? `\n🃏 **Bonus RegaDex :** **+10pts RegaDex** pour <@${message.author.id}> !` +
+                      (Number.isFinite(soldeTcgM2) ? ` *(Solde : ${soldeTcgM2})*` : '')
                     : '';
 
                 const prochainRdv = motusData.heureSession === 10 
