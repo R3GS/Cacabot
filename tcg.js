@@ -11289,17 +11289,42 @@ async function handleAdminTcgCommand(message, lowerContent) {
         const users = getStoreData().users;
         let target = message.mentions.users.first()?.id || (/^\d{17,20}$/.test(query) ? query : null);
         if (!target && query) {
-            const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-            const needle = normalize(query.replace(/^@/, ''));
-            const members = await message.guild.members.fetch().catch(() => null);
-            if (!members) {
-                await replySilent(message, 'Impossible de rechercher les membres actuellement. Utilise un ping ou un ID.'); return true;
+            const normalize = value => String(value || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+            const needle = normalize(query);
+            if (!needle) { await replySilent(message,'Indique un pseudo valide.'); return true; }
+            const distance = (a,b) => {
+                let row=Array.from({length:b.length+1},(_,j)=>j);
+                for(let i=1;i<=a.length;i++){
+                    const next=[i];
+                    for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,row[j]+1,row[j-1]+Number(a[i-1]!==b[j-1]));
+                    row=next;
+                }
+                return row[b.length];
+            };
+            const members = new Map(message.guild.members.cache);
+            const found = await message.guild.members.search({query:query.replace(/^@/,'').replace(/[^\p{L}\p{N} ]/gu,'').trim()||query,limit:100}).catch(()=>null);
+            if(found)for(const [id,m] of found)members.set(id,m);
+            const missing=Object.keys(users).filter(id=>/^\d{17,20}$/.test(id)&&!members.has(id));
+            // REST individuel : ne dépend pas du chargement global des membres par Gateway.
+            for(let j=0;j<missing.length;j+=5){
+                const batch=await Promise.all(missing.slice(j,j+5).map(id=>message.guild.members.fetch({user:id,cache:true}).catch(()=>null)));
+                for(const m of batch)if(m)members.set(m.id,m);
             }
-            const candidates = members.filter(m => Object.hasOwn(users,m.id) && [m.displayName,m.user.username,m.user.globalName,m.user.tag].some(v=>normalize(v)===needle));
-            if (candidates.size > 1) {
-                await replySilent(message, 'Plusieurs comptes correspondent à ce pseudo : '+candidates.map(m=>m.displayName+' ('+m.id+')').slice(0,10).join(', ')+'. Utilise un ID.'); return true;
+            const candidates=[];
+            for(const m of members.values()){
+                if(!Object.hasOwn(users,m.id))continue;
+                const names=[m.displayName,m.user.username,m.user.globalName,m.user.tag].map(normalize).filter(Boolean);
+                const score=Math.min(...names.map(n=>n===needle?0:n.startsWith(needle)?1:needle.length>=3&&n.includes(needle)?2:needle.length>=4&&distance(n,needle)<=Math.min(2,Math.floor(needle.length/3))?3:99));
+                if(score<99)candidates.push({m,score});
             }
-            target = candidates.first()?.id;
+            candidates.sort((a,b)=>a.score-b.score);
+            if(candidates.length===1&&candidates[0].score===0)target=candidates[0].m.id;
+            else if(candidates.length){
+                const choices=candidates.slice(0,10);
+                const embed=new EmbedBuilder().setColor(0x5865f2).setTitle('🔎 RegaDex — Recherche de membre').setDescription('Choisis le compte correspondant à ta recherche.');
+                const menu=new StringSelectMenuBuilder().setCustomId('tcg:adminlookup:'+message.author.id).setPlaceholder('Sélectionner un membre').addOptions(choices.map(({m})=>({label:m.displayName.slice(0,100),description:m.user.username.slice(0,100),value:m.id})));
+                await replySilent(message,{embeds:[embed],components:[new ActionRowBuilder().addComponents(menu)]});return true;
+            }
         }
         if (!target || !Object.hasOwn(users,target)) {
             await replySilent(message, 'Utilisation : !tcgadmin @membre, ID ou pseudo exact (compte RegaDex existant).'); return true;
@@ -12459,6 +12484,18 @@ async function handleTcgInteraction(interaction) {
     const parts = cid.split(':');
     const action = parts[1];
     if (action === 'admin') return tcgAdminInteraction(interaction, parts);
+    if(action==='adminlookup'){
+        if(interaction.user.id!==EPSYS_ID||interaction.guildId!==GUILD_ID||!interaction.isStringSelectMenu()||parts[2]!==EPSYS_ID){await interaction.reply({content:'Accès interdit.',flags:64});return true;}
+        const target=interaction.values[0];
+        if(!Object.hasOwn(getStoreData().users,target)){await interaction.reply({content:'Compte introuvable.',flags:64});return true;}
+        await interaction.deferUpdate();
+        const member=await interaction.guild.members.fetch(target).catch(()=>null);
+        getOrCreateTcgUser(target);
+        const id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+        const session={target,name:member?.displayName||target,avatar:member?.displayAvatarURL({size:64}),page:'home',expires:Date.now()+900000,set:null,fields:[]};
+        tcgAdminSessions.set(id,session);
+        await interaction.editReply(tcgAdminPanel(id,session));return true;
+    }
     const client = interaction.client;
 
     if (action.startsWith('market') || action.startsWith('recycle') || action.startsWith('convert') || action === 'gemconvertyes') {
