@@ -988,7 +988,7 @@ function buildRecycleHub(userId) {
         ctx.restore();
     };
     drawBalancePanel(72, '#9bd7ff', 'POINTS REGADEX', Number(u.points) || 0, 'pts', '5 pts  →  1 gemme');
-    drawBalancePanel(628, '#69c5ff', 'GEMMES REGADEX', Number(u.gems) || 0, '', '1 gemme  →  5 pts', true);
+    drawBalancePanel(628, '#69c5ff', 'GEMMES REGADEX', Number(u.gems) || 0, '', 'Achats au marché', true);
     ctx.fillStyle = '#c9d8ec'; ctx.font = 'bold 17px "LemonMilk", "Sans"';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(`${duplicates} cartes avec doublons recyclables  •  dernière copie toujours protégée`, 600, 374, 1080);
@@ -1003,7 +1003,7 @@ function buildRecycleHub(userId) {
         .addFields(
             {
                 name: '💱 CONVERTIR',
-                value: '**5 pts RegaDex ⇄ 1 💎**\nLes points doivent être un multiple de 5. Les gemmes se convertissent au taux inverse.',
+                value: '**5 pts RegaDex → 1 💎**\nLes points doivent être un multiple de 5. La conversion est irréversible : les gemmes servent aux achats au marché.',
                 inline: true
             },
             {
@@ -1018,7 +1018,6 @@ function buildRecycleHub(userId) {
         .addOptions(['Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative', 'Secrète'].map(value => ({ label: value, value })));
     const conversionButtons = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`tcg:convertstart:${userId}`).setLabel('Points → gemmes').setEmoji('🪙').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`tcg:convertgemstart:${userId}`).setLabel('Gemmes → points').setEmoji('💎').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId(`tcg:recycleallask:${userId}`).setLabel('Recycler tous les doublons').setEmoji('♻️').setStyle(ButtonStyle.Danger)
     );
     return {
@@ -12679,10 +12678,10 @@ async function handleTcgInteraction(interaction) {
             modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('points').setLabel('Nombre de points (multiple de 5)').setPlaceholder('Ex. 100').setRequired(true).setStyle(TextInputStyle.Short)));
             await interaction.showModal(modal); return true;
         }
-        if (action === 'convertgemstart' && interaction.isButton()) {
-            const modal = new ModalBuilder().setCustomId(`tcg:convertgemmodal:${marketUserId}`).setTitle('Convertir des gemmes en points');
-            modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('gems').setLabel('Nombre de gemmes à convertir').setPlaceholder('Ex. 20').setRequired(true).setStyle(TextInputStyle.Short)));
-            await interaction.showModal(modal); return true;
+        // Les anciens boutons et formulaires restent bloqués côté serveur.
+        if (['convertgemstart','convertgemmodal','gemconvertyes'].includes(action)) {
+            await interaction.reply({ content: '❌ La conversion de gemmes en points RegaDex a été supprimée. Tes gemmes restent disponibles pour les achats au marché.', flags: 64 });
+            return true;
         }
         if (action === 'convertmodal' && interaction.isModalSubmit()) {
             const points = Number(interaction.fields.getTextInputValue('points'));
@@ -12691,32 +12690,6 @@ async function handleTcgInteraction(interaction) {
             const gems = points / 5;
             const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:convertyes:${marketUserId}:${points}`).setLabel('Oui, convertir').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Non, revenir au menu').setStyle(ButtonStyle.Secondary));
             await interaction.reply({ content: `Cela te fera rapporter **${gems} 💎**. Es-tu sûr.e de procéder à cette conversion ?`, components: [row], flags: 64 }); return true;
-        }
-        if (action === 'convertgemmodal' && interaction.isModalSubmit()) {
-            const gems = Number(interaction.fields.getTextInputValue('gems'));
-            const u = getOrCreateTcgUser(marketUserId);
-            if (!Number.isSafeInteger(gems) || gems <= 0 || gems * 5 > Number.MAX_SAFE_INTEGER || gems > (u.gems || 0)) {
-                await interaction.reply({ content: `Entre un nombre entier positif de gemmes ne dépassant pas ton solde de **${u.gems || 0} 💎**.`, flags: 64 });
-                return true;
-            }
-            const points = gems * 5;
-            const row = new ActionRowBuilder().addComponents(
-                new ButtonBuilder().setCustomId(`tcg:gemconvertyes:${marketUserId}:${gems}`).setLabel('Oui, convertir').setStyle(ButtonStyle.Success),
-                new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Non, revenir au menu').setStyle(ButtonStyle.Secondary)
-            );
-            await interaction.reply({ content: `Tu vas convertir **${gems} 💎** en **${points} points RegaDex**. Es-tu sûr.e de procéder ?`, components: [row], flags: 64 });
-            return true;
-        }
-        if (action === 'gemconvertyes' && interaction.isButton()) {
-            const gems = Number(parts[3]); const u = getOrCreateTcgUser(marketUserId);
-            if (!Number.isSafeInteger(gems) || gems <= 0 || gems * 5 > Number.MAX_SAFE_INTEGER || gems > (u.gems || 0)) {
-                await interaction.reply({ content: 'Solde modifié ou conversion invalide. Rouvre le menu.', flags: 64 });
-                return true;
-            }
-            const points = gems * 5;
-            u.gems -= gems; u.points = (Number(u.points) || 0) + points; tcgBridge.demanderSauvegarde?.();
-            await interaction.update({ content: `✅ Conversion effectuée : **${gems} 💎 → ${points} pts**.`, components: [] });
-            return true;
         }
         if (action === 'convertyes' && interaction.isButton()) {
             const points = Number(parts[3]); const u = getOrCreateTcgUser(marketUserId);
