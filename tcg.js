@@ -5274,20 +5274,63 @@ async function completedCollectionPayload315(u,session){
 }
 function fidelityCanvas315(u,page){
     const f=P315.ensure(u).fidelity;
-    const max=Math.max(25,Math.ceil((Math.floor(f.day/365)+1)*365/15)),p=Math.max(1,Math.min(max,Number(page)||Math.floor(f.day/15)+1));
-    const start=(p-1)*15+1;
-    const {canvas,ctx}=canvas315(1100,745,'FIDÉLITÉ QUOTIDIENNE',f.day+' jours · Page '+p+'/'+max);
+    const max=Math.max(25,Math.ceil((Math.floor(f.day/365)+1)*365/15));
+    const p=Math.max(1,Math.min(max,Math.floor(Number(page)||Math.floor(f.day/15)+1)));
+    const start=(p-1)*15+1,W=1200,H=890;
+    const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
+    // Même fond que le centre de recyclage.
+    const bg=ctx.createLinearGradient(0,0,0,H);
+    bg.addColorStop(0,'#130e24');bg.addColorStop(.62,'#26143d');bg.addColorStop(1,'#0c0a18');
+    ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+    const gold=(x,y,w,h)=>{
+        const g=ctx.createLinearGradient(x,y,x+w,y+h);
+        [[0,'#85500e'],[.18,'#dca73b'],[.36,'#fff0a1'],[.53,'#e7b74a'],[.73,'#b67a17'],[.9,'#ffdb73'],[1,'#a46b13']].forEach(([pos,color])=>g.addColorStop(pos,color));
+        return g;
+    };
+    const round=(x,y,w,h,r,fill,stroke,width=1)=>{
+        drawRoundRect(ctx,x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();
+        if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
+    };
+    const txt=(value,x,y,size,color,limit=W-60)=>{
+        ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.fillStyle=color;ctx.fillText(String(value),x,y,limit);
+    };
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    round(22,18,W-44,H-36,24,'rgba(10,12,22,.58)',gold(22,18,W-44,H-36),3);
+    txt('FIDÉLITÉ QUOTIDIENNE',600,59,39,gold(200,40,800,38));
+    txt(f.day+' JOUR'+(f.day===1?'':'S')+' DE FIDÉLITÉ  •  PAGE '+p+'/'+max,600,108,19,'#d9d4e7');
+    const pageProgress=Math.max(0,Math.min(15,f.day-start+1));
+    round(48,134,1104,9,5,'#302b42');
+    if(pageProgress)round(48,134,1104*pageProgress/15,9,5,gold(48,134,1104,9));
     for(let i=0;i<15;i++){
-        const day=start+i,x=36+i%5*208,y=125+Math.floor(i/5)*155,done=day<=f.day;
-        cardPanel315(ctx,x,y,196,141,day%15===0?'#d4af37':done?'#5ea975':'#5a536d');
-        ctx.fillStyle=done?'#8fdfaa':'#d6cde2';ctx.font='bold 20px Sans';ctx.fillText('JOUR '+day,x+98,y+29);
-        ctx.fillStyle=day%15===0?'#f3d889':'#fff';ctx.font='bold 30px Sans';ctx.fillText(P315.dayReward(day)+' pts',x+98,y+70);
-        ctx.fillStyle=done?'#8fdfaa':'#9b93ab';ctx.font='18px Sans';ctx.fillText(done?'VALIDÉ':day%365===0?'CARTE SECRÈTE':day%30===0?'+ 3 BOOSTERS':'VERROUILLÉ',x+98,y+110,182);
+        const day=start+i,x=48+i%5*224,y=163+Math.floor(i/5)*177,w=208,h=161;
+        const done=day<=f.day,next=day===f.day+1,boosters=P315.fidelityBoosterReward(day);
+        const secret=day%365===0,special=boosters>0||secret;
+        if(special){
+            ctx.save();ctx.shadowColor='rgba(232,176,53,.38)';ctx.shadowBlur=14;
+            round(x,y,w,h,17,gold(x,y,w,h),'#fff0a5',1.8);ctx.restore();
+            round(x+7,y+7,w-14,h-14,12,'rgba(255,235,166,.14)','rgba(94,57,9,.5)',1);
+        }else{
+            round(x,y,w,h,17,done?'#17382f':'rgba(27,30,51,.88)',done?'#71c6a0':next?'#9bd7ff':'#49465e',next?2.5:1.5);
+        }
+        const ink=special?'#352009':done?'#c5f5da':'#f5f7ff';
+        txt('JOUR '+day,x+w/2,y+25,20,ink,w-16);
+        txt('+'+P315.dayReward(day)+'pts',x+w/2,y+66,31,ink,w-18);
+        const bonus=[boosters?'+'+boosters+' BOOSTER'+(boosters>1?'S':''):'',secret?'CARTE SECRÈTE':''].filter(Boolean).join(' • ');
+        if(bonus)txt(bonus,x+w/2,y+101,15,'#352009',w-18);
+        const status=done?'VALIDÉ':next?(f.pauseUntil?'EN ATTENTE':'PROCHAIN JOUR'):'VERROUILLÉ';
+        const pillFill=done?(special?'#22563d':'#255a47'):special?'rgba(75,44,9,.82)':next?'#263f59':'#353345';
+        round(x+17,y+121,w-34,27,9,pillFill);
+        txt(status,x+w/2,y+135,13,done?'#d2ffe3':special?'#fff0c1':next?'#d3eeff':'#b0a9bf',w-42);
     }
     const secretDay=Math.ceil(start/365)*365,monthly=Math.ceil(start/30)*30;
     const secret=secretDay>=start&&secretDay<=start+14;
-    cardPanel315(ctx,36,605,1028,105,'#d4af37');ctx.fillStyle='#f3d889';ctx.font='bold 24px Sans';ctx.fillText(secret?'JOUR '+secretDay+' · CARTE SECRÈTE ALÉATOIRE':'JOUR '+monthly+' · 150 POINTS + 3 BOOSTERS',550,646,990);
-    ctx.fillStyle='#e3dcef';ctx.font='17px Sans';ctx.fillText('Un booster par jour suffit · Récompenses automatiques',550,682);
+    const footerY=710;
+    round(48,footerY,1104,126,18,gold(48,footerY,1104,126),'#ffe9a0',2);
+    round(55,footerY+7,1090,112,13,'rgba(31,20,12,.91)','rgba(255,226,137,.45)',1);
+    txt(secret?'PALIER SECRET • JOUR '+secretDay:'PALIER MENSUEL • JOUR '+monthly,600,footerY+32,20,'#f8df99');
+    txt(secret?'1 CARTE SECRÈTE ALÉATOIRE':'+150pts  •  +3 BOOSTERS',600,footerY+66,29,gold(290,footerY+43,620,42));
+    ctx.font='19px Sans';ctx.fillStyle='#efe5d7';
+    ctx.fillText('Ouvrir un booster = Récompense quotidienne',600,footerY+100,1040);
     return {file:finishCanvas315(canvas,'fidelite315.png'),page:p,max};
 }
 function wrappedCanvas315(member,u){
@@ -5898,7 +5941,7 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `### 🏆 Complétion du Set\n` +
                 `• **25 %, 50 % et 75 % :** +25, +50 et +75 points\n` +
                 `• **100 % :** +150 points et **2 boosters de Maître**\n\n` +
-                `### 📜 Nouvelles récompenses\n• Quêtes personnelles automatiques : trois quotidiennes et trois hebdomadaires.\n• Fidélité : un booster par jour, de 5 à 150 pts, 3 boosters tous les 30 jours et une Secrète tous les 365 jours.\n• Restauration d’une série interrompue : 20 gemmes sous 7 jours.\n• Collections thématiques : nouvelles acquisitions uniquement, variantes acceptées.\n\n` +
+                `### 📜 Nouvelles récompenses\n• Quêtes personnelles automatiques : trois quotidiennes et trois hebdomadaires.\n• Fidélité : un booster par jour, de 5 à 150 pts, 1 booster tous les 5 jours (3 au lieu de 1 tous les 30 jours) et une Secrète tous les 365 jours.\n• Restauration d’une série interrompue : 20 gemmes sous 7 jours.\n• Collections thématiques : nouvelles acquisitions uniquement, variantes acceptées.\n\n` +
                 `### 🛒 Boutique RegaDex\n` +
                 `🎯 **Focus RegaDex (2 charges) :** ${STORE_PRICES.focus} pts\n` +
                 `• Choisis une catégorie avant chaque booster : Items, Personnages ou Références.\n` +

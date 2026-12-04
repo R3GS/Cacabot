@@ -88,6 +88,7 @@ function progress(u,uid,events,today,week) {
     return {points,notes};
 }
 function dayReward(day){return day%15===0?150:day%15*5;}
+function fidelityBoosterReward(day){return day>0&&day%30===0?3:day>0&&day%5===0?1:0;}
 function expirePause(f,now=Date.now()) {
     if(f.pauseUntil&&now>=f.pauseUntil){f.day=0;f.last=null;f.pauseUntil=0;return true;}return false;
 }
@@ -102,7 +103,8 @@ function fidelity(u,today,now,secretCards) {
     if(f.last&&diffDays(today,f.last)<0)return {points:0,notes:[],secret:null};
     f.day=(Number(f.day)||0)+1;f.last=today;
     const points=credit(u,dayReward(f.day),today), notes=['🔥 **Fidélité — Jour '+f.day+' :** **+'+points+' pts**'];
-    if(f.day%30===0){u.inventory.booster=(u.inventory.booster||0)+3;notes.push('🎁 **Palier de fidélité :** +3 boosters');}
+    const boosters=fidelityBoosterReward(f.day);
+    if(boosters){u.inventory.booster=(u.inventory.booster||0)+boosters;notes.push('🎁 **Palier de fidélité :** +'+boosters+' booster'+(boosters>1?'s':''));}
     let secret=null;
     if(f.day%365===0&&secretCards.length){
         const missing=secretCards.filter(c=>!(u.cards[c.id]>0));const pool=missing.length?missing:secretCards;
@@ -167,4 +169,4 @@ function syncWishlist(u) {
     for(const id of ids)if(!p.wish[id])p.wish[id]={};
     return p.wish;
 }
-module.exports={DISCOVERY,COLLECTIONS,QUESTS,BP,dayKey,previousMonth,ensure,month,stat,credit,spend,ensureQuests,progress,dayReward,expirePause,fidelity,resolvePause,acquire,tradeReward,battlePassReward,syncWishlist};
+module.exports={DISCOVERY,COLLECTIONS,QUESTS,BP,dayKey,previousMonth,ensure,month,stat,credit,spend,ensureQuests,progress,dayReward,fidelityBoosterReward,expirePause,fidelity,resolvePause,acquire,tradeReward,battlePassReward,syncWishlist};
