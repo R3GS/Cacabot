@@ -6545,7 +6545,7 @@ function buildBoosterCardEmbed(member, session, stepIndex) {
             `✨ **Rareté :** **${card.rarity}**${card.isHolo ? ' **(Holographique)**' : ''}\n` +
             (isNew
                 ? `🆕 **NOUVELLE CARTE AJOUTÉE AU REGADEX !**`
-                : `🔁 **Doublon ajouté au classeur — recyclable contre des gemmes.**`) +
+                : `🔁 **Doublon — recyclable contre des gemmes.**`) +
             (firstDiscoveryPoints > 0 ? `\n🌟 **Première découverte du serveur ! +${firstDiscoveryPoints} pts**` : '')
         )
         .setImage('attachment://carte_booster.png')
@@ -7483,11 +7483,13 @@ async function recoverPendingBoosterAnimations(client) {
     }
 }
 
+const BOOSTER_RESTART_NOTICE = "🔄 **REDÉMARRAGE DE CACABOT**\n\nEn raison de mon redémarrage imminent, la révélation de tes cartes a été écourtée. Toutes tes cartes et tes récompenses sont conservées.\n\nTu pourras de nouveau utiliser les boutons de ton booster dès mon retour.";
+
 function persistBoosterSession(session) {
     if (isSandboxId(session.userId)) return;
     const data = getStoreData();
     data.savedBoosterSessions ??= {};
-    const fields = ['userId','setNumber','isNewFlags','firstDiscoveryFlags','ptsEarned','boosterSequence','unlockedMilestones','milestoneBonusPts','pendingMasterSets','milestoneAnnounced','luckyUsed','pityUsed','fiveCardUsed','focusUsed','focusCategory','isGodPack','godBoostUsed','halfCdUsed','secondChanceAvailable','secondChanceUsed','triggeredNextPity','fromHub','step','hasReachedRecap','skipUsed','pantheonSent'];
+    const fields = ['userId','setNumber','isNewFlags','firstDiscoveryFlags','ptsEarned','boosterSequence','unlockedMilestones','milestoneBonusPts','pendingMasterSets','milestoneAnnounced','luckyUsed','pityUsed','fiveCardUsed','focusUsed','focusCategory','isGodPack','godBoostUsed','halfCdUsed','secondChanceAvailable','secondChanceUsed','triggeredNextPity','fromHub','step','hasReachedRecap','skipUsed','pantheonSent','restartNotice'];
     const record = Object.fromEntries(fields.map(key=>[key,session[key]]));
     data.savedBoosterSessions[session.message.id] = {...record, cardIds:session.cards.map(c=>c.id), channelId:session.message.channelId, expires:session.expires || (session.expires=Date.now()+7200000)};
     tcgBridge.demanderSauvegarde();
@@ -7503,6 +7505,17 @@ async function restoreBoosterSessions(client) {
             if (cards.some(c=>!c)) continue;
             const session = {...record,cards,message,recapBuffer:null,recapTheme:null,inspectTimeout:null,card3AutoRecapTimer:null,milestoneTimer:null,gifTimeout:null};
             boosterSessions.set(id,session);
+            if (record.restartNotice || message.content === BOOSTER_RESTART_NOTICE) {
+                const noticeTimer = setTimeout(async () => {
+                    try {
+                        const latest = await channel.messages.fetch({message:id,force:true});
+                        if (latest.content === BOOSTER_RESTART_NOTICE) await latest.edit({content:null});
+                        session.restartNotice = false;
+                        persistBoosterSession(session);
+                    } catch(err) { console.error('[RegaDex] Retrait du message de redémarrage :',err); }
+                },30000);
+                noticeTimer.unref?.();
+            }
             const timer = setTimeout(()=>{clearBoosterInspectTimeout(session);clearCard3AutoRecapTimer(session);boosterSessions.delete(id);delete data.savedBoosterSessions[id];tcgBridge.demanderSauvegarde();},Math.max(1,record.expires-Date.now()));
             timer.unref?.();
         } catch(err) { if ([10008,10003].includes(err?.code)) delete data.savedBoosterSessions[id]; else console.error('[RegaDex] Restauration session booster :',err); }
@@ -7519,7 +7532,8 @@ async function prepareBoosterShutdown() {
         try {
             const member = await session.message.guild.members.fetch(session.userId);
             const payload = await buildBoosterRecapPayload(member,session);
-            await session.message.edit({content:null,...payload,attachments:[]});
+            await session.message.edit({content:BOOSTER_RESTART_NOTICE,...payload,attachments:[]});
+            session.restartNotice = true;
             session.step=session.cards.length;
             session.hasReachedRecap=true;
             session.milestoneAnnounced=true;
