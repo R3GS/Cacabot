@@ -632,6 +632,7 @@ const {
     REBUS_CHANNEL_ID,
     isRebusSessionActive,
     initMinijeuxState,
+    prepareMotusEmojis,
     envoyerMotusQuotidien,
     lancerSessionRebus,
     restaurerSessionRebus,
@@ -845,6 +846,7 @@ const {
 
 initMinijeuxState({
     getMotusData: () => motusData,
+    setMotusEmojiIds: ids => {tcgData.motusEmojiIds=ids;},
     setMotusData: (d) => { motusData = d; },
     getMotusStats: () => motusStats,
     setMotusStats: (s) => { motusStats = s; },
@@ -873,6 +875,7 @@ const {
     verifierInactiviteTradesTcg,
     verifierBoosterHebdoTcg,
     verifierQueteCommunautaireTcg,
+    verifierRegaDex315, grantBattlePass315, migrateRegaDex315,
     backfillRecentOpeningsTcg,
     trackTcgMessagePoint,
     trackTcgVocalMinute,
@@ -1100,6 +1103,7 @@ const {
 initBattlePassState({
     client,
     getBattlePassData: () => battlePassData,
+    crediterRegaDex: (uid,key,level)=>grantBattlePass315(uid,key,level),
     demanderSauvegarde,
     crediterInventaireRoulette,
     declencherHappyHourRoulette: (duree, raison, cl) => declencherHappyHourRoulette(duree, raison, cl || client),
@@ -1662,7 +1666,7 @@ async function memberAdminInteraction(i){
         const rawLower = message.content.trim().toLowerCase();
         const cmdPass = rawLower.split(/\s+/)[0];
 
-        // Points RegaDex (1 pt tous les 15 messages naturels, tous salons confondus)
+        // Points RegaDex (1 pt tous les 10 messages naturels, tous salons confondus)
         if (!message.content.trim().startsWith('!')) {
             trackTcgMessagePoint(uid, message.member);
         }
@@ -2610,6 +2614,13 @@ client.once('clientReady', async () => {
     // tout fonctionnement sans données validées.
     try {
         await loadAll();
+        if(!tcgData.migration315){
+            // Sauvegarde historique intacte avant l’ajout de nouvelles propriétés.
+            await saveAll();
+            migrateRegaDex315();
+            await saveAll();
+        }
+        void prepareMotusEmojis(client);
     } catch (error) {
         donneesChargees = false;
         console.error('🚨 ARRÊT DE SÉCURITÉ : restauration impossible.', error);
@@ -2724,6 +2735,7 @@ client.once('clientReady', async () => {
         queteCommunautaireEnCours = true;
         try {
             await verifierQueteCommunautaireTcg(client);
+            await verifierRegaDex315(client);
         } catch (err) {
             console.error('[INDEX] Vérification quête communautaire échouée :', err);
         } finally {

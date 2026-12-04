@@ -13,12 +13,14 @@ const {
 
 const XP_PAR_NIVEAU = 500;
 const NIVEAU_MAX = 25;
+const REGADEX_PALIERS=require('./regadex315.js').BP;
 
 let bpBridge = {
     client: null,
     getBattlePassData: () => ({}),
     demanderSauvegarde: () => {},
     crediterInventaireRoulette: () => {},
+    crediterRegaDex: () => 0,
     declencherHappyHourRoulette: () => {},
     rouletteBouclierActif: null,
     rouletteRedirectCharges: null,
@@ -218,6 +220,11 @@ const RECOMPENSES_PALIERS = {
     24: { nom: '🧹 Éponge à Malus', item: 'eponge' },
     25: { nom: '🏆 PALIER ULTIME SAISON 1 (Rôle + 1min Free Roll + Épingle + 3 Redirections)', item: 'palierUltime', majeur: true }
 };
+
+for(const [level,reward] of Object.entries(REGADEX_PALIERS)) {
+    const bonus=reward[1]==='booster'?' + 1 booster':reward[1]==='fiveCardBooster'?' + 1 booster 5 cartes':reward[1]==='luckyBooster'?' + 1 booster chanceux':'';
+    RECOMPENSES_PALIERS[level].nom += ' • RegaDex : '+reward[0]+' pts'+bonus+' (Collectionneur.euse)';
+}
 
 // ==========================================
 //  HELPERS DE TEMPS & PROFIL
@@ -566,6 +573,7 @@ function ajouterXpEtMonteeDeNiveau(userId, p, xpBrut, titreQuete) {
         p.xp -= XP_PAR_NIVEAU;
         p.niveau++;
         p.paliersReclames.push(p.niveau);
+        bpBridge.crediterRegaDex(userId,getMonthKey(),p.niveau);
         const reco = RECOMPENSES_PALIERS[p.niveau];
         if (reco) {
             paliersDebloques.push(`**Niveau ${p.niveau}** : ${reco.nom}`);
@@ -1251,6 +1259,7 @@ function reclamerRecompensesEtXP(membre) {
         p.xp -= XP_PAR_NIVEAU;
         p.niveau++;
         p.paliersReclames.push(p.niveau);
+        bpBridge.crediterRegaDex(membre.id,getMonthKey(),p.niveau);
         const reco = RECOMPENSES_PALIERS[p.niveau];
         if (reco) {
             paliersDebloques.push(`**Niveau ${p.niveau}** : ${reco.nom}`);

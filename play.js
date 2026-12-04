@@ -918,6 +918,7 @@ async function openLobby(session) {
     session.phase = 'lobby';
     session.board = null; session.state = null; session.ballot = null;
     session.lobbyId = (session.lobbyId || 0) + 1; session.round = 0;
+    session.participants315=new Set();
     session.scores = new Map(); session.loveUsed = new Set(); session.best = [];
     session.prompts = shuffled(PROMPTS); session.usedPrompts = new Set();
     const openedAt = Date.now();
@@ -1578,7 +1579,7 @@ async function showPodium(session) {
     const top = standings.filter(entry => entry.rank <= 3);
     session.results.set(session.lobbyId, { entries: [...top.slice(3), ...standings.filter(entry => entry.rank > 3)], best: session.best });
     const best = bestResponseDescription(session.best);
-    await rewardMinigameWinners(session, standings.filter(entry => entry.rank === 1).map(entry => entry.user));
+    await rewardMinigameWinners(session, standings.filter(entry => entry.rank === 1).map(entry => entry.user),standings.filter(entry=>entry.rank<=3).map(entry=>entry.user));
     await sendResult(session, 'Blanc Manger Caca • Podium final', top.slice(0, 3), {
         podium: true, description: best, best: session.best,
         components: [row(button(controlId(session, 'standing', session.lobbyId, 0), 'Voir le classement', ButtonStyle.Secondary, '📊'))]
@@ -3139,6 +3140,7 @@ function promotePending(session) {
     for (const [id, player] of session.pending) {
         if (!session.players.has(id)) joined.push(id);
         session.players.set(id, player);
+        if(session.phase!=='lobby')session.participants315?.add(id);
     }
     session.pending.clear();
     return joined;
@@ -3217,6 +3219,7 @@ async function startSelectedGame(session) {
         await closeSession(session, 'Pas assez de personnes inscrites pour lancer ce jeu.');
         return;
     }
+    session.participants315=new Set([...session.players.keys()]);
     if (session.game === 'vitrine') {
         session._freshJoined = joined;
         session.bmcDecks ||= new Map();
@@ -3246,19 +3249,23 @@ async function startSelectedGame(session) {
     return startSocialChoices(session, 'fmk');
 }
 
-async function rewardMinigameWinners(session, userIds) {
+async function rewardMinigameWinners(session, userIds, podiumIds=userIds) {
     const winners = [...new Set((userIds || []).filter(id => id && !session.bots.has(id)))];
-    if (session.test || !winners.length) return [];
+    if (session.test) return [];
+    const podium=new Set(podiumIds||[]);
+    const participants=[...(session.participants315||new Set(session.players.keys()))].filter(id=>!session.bots.has(id)&&!podium.has(id)&&!winners.includes(id));
     const key = 'play-' + session.runId + '-' + session.lobbyId + '-' + session.game;
     try {
-        const rewarded = await grantMinigameTcgPoints(session.channel.client, winners, 5, key);
+        const rewarded = await grantMinigameTcgPoints(session.channel.client, winners, 10, key);
         if (rewarded.length) {
             const names = rewarded.map(id => playerRef(session, id)).join(', ');
             await session.channel.send(silent({
-                content: '🏆 ' + names + ' gagne' + (rewarded.length > 1 ? 'nt' : '') + ' **+5 points RegaDex** pour cette victoire !',
+                content: '🏆 ' + names + ' gagne' + (rewarded.length > 1 ? 'nt' : '') + ' **+10 points RegaDex** pour cette victoire !',
                 allowedMentions: { parse: [], users: rewarded }
             }));
         }
+        const participation=await grantMinigameTcgPoints(session.channel.client,participants,3,key);
+        if(participation.length)await session.channel.send(silent({content:'🎮 **+3 points RegaDex** pour la participation : '+participation.map(id=>playerRef(session,id)).join(', '),allowedMentions:{parse:[],users:participation}}));
         return rewarded;
     } catch (error) {
         console.error('[PLAY] Récompense de victoire RegaDex :', error);
@@ -3268,6 +3275,11 @@ async function rewardMinigameWinners(session, userIds) {
 }
 
 async function finishGame(session, text, attachment = null, components = [], reuseBoard = false, extraAttachment = null) {
+    if (session.game === 'undercover' && typeof text === 'string' && /^\*\*Les (civils|Undercover) gagnent !\*\*/.test(text) && session.state?.roles) {
+        const role = text.startsWith('**Les civils') ? 'civil' : 'undercover';
+        const winners = [...session.state.roles].filter(([id, value]) => value === role && !session.bots.has(id)).map(([id]) => id);
+        await rewardMinigameWinners(session, winners);
+    }
     gameStep(session, 'finished');
     if (text instanceof EmbedBuilder) {
         const payload = { embeds: [text], components, files: [attachment, extraAttachment].filter(Boolean), attachments: [], allowedMentions: { parse: [] } };
@@ -3565,7 +3577,7 @@ async function cavaleRound(session) {
                 bonusLabel: 'CARTES DU CHAMPION'
             });
         }
-        await rewardMinigameWinners(session, entries.filter(entry => entry.rank === 1).map(entry => entry.user));
+        await rewardMinigameWinners(session, entries.filter(entry => entry.rank === 1).map(entry => entry.user),entries.filter(entry=>entry.rank<=3).map(entry=>entry.user));
         const text = entries.length
             ? entries.map(item => '**#' + item.rank + '** · **' + escapeText(session.people.get(item.user)?.name || 'Enquêteur') + '** — `' + item.score + ' carte(s)`').join('\n')
             : 'Personne n’a trouvé de carte sur cette manche.';
@@ -3937,7 +3949,7 @@ async function finishDevine(session, reason, winner = null) {
         return null;
     });
     const attachment = poster ? new AttachmentBuilder(poster, { name: 'devine-victoire.jpg' }) : cardFile(state.card);
-    if (winner) await rewardMinigameWinners(session, [winner]);
+    await rewardMinigameWinners(session, winner?[winner]:[]);
     return finishGame(
         session,
         (winner ? '🎉 ' + playerRef(session, winner) + ' a démasqué la carte secrète !' : '🕵️ ' + reason) + '\n' + SEP + '\n' +
@@ -5635,7 +5647,7 @@ async function finishRankingPresentation(session) {
         return { user: uid, score };
     }));
     const leaders = standings.filter(entry => entry.rank === 1).map(entry => entry.user);
-    if (leaders.length) await rewardMinigameWinners(session, leaders);
+    await rewardMinigameWinners(session, leaders,standings.filter(entry=>entry.rank<=3).map(entry=>entry.user));
 
     if (!session.rankingRecaps) session.rankingRecaps = new Map();
     const commonCards = state.members.length ? [...state.slots.values()][0].cards : [];
@@ -5682,7 +5694,7 @@ async function socialFinalVote(session) {
                 })
                 : null;
             const attachment = poster ? new AttachmentBuilder(poster, { name: 'victoire.jpg' }) : null;
-            if (leaders.length) await rewardMinigameWinners(session, leaders);
+            await rewardMinigameWinners(session, leaders);
             return finishGame(
                 session,
                 leaders.length

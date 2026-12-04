@@ -4,6 +4,7 @@ const {
     ModalBuilder, TextInputBuilder, TextInputStyle 
 } = require('discord.js');
 
+const {createCanvas}=require('canvas');
 const MOTUS_CHANNEL_ID = '1559041936256409650';
 const REBUS_CHANNEL_ID = '1556089022718152764';
 const EPSYS_ID = '436218312574107658';
@@ -26,7 +27,8 @@ let minijeuxBridge = {
     setPenduStats: () => {},
     demanderSauvegarde: () => {},
     trackBattlePassProgress: () => {},
-    grantTcgPoints: async () => []
+    grantTcgPoints: async () => [],
+    setMotusEmojiIds: () => {}
 };
 
 function initMinijeuxState(bridge) {
@@ -250,6 +252,44 @@ function getMotDuJour(dateKey, longueur = 6) {
     return dico[Math.floor(rnd * dico.length)];
 }
 
+let motusEmojiIds={},motusEmojiTask=null,motusEmojiRetryAt=0;
+async function prepareMotusEmojis(client){
+    if(motusEmojiTask)return motusEmojiTask;
+    if(Object.keys(motusEmojiIds).length===78||Date.now()<motusEmojiRetryAt)return;
+    motusEmojiTask=(async()=>{
+        try{
+            const manager=client.application?.emojis;
+            if(!manager?.fetch||!manager?.create)throw Error('Gestionnaire d’emojis d’application indisponible.');
+            const existing=await manager.fetch();
+            for(const color of ['v','j','n'])for(const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'){
+                const name='motus_'+color+'_'+letter.toLowerCase();
+                const known=existing.find(e=>e.name===name);
+                if(known){motusEmojiIds[name]=known.id;continue;}
+                const canvas=createCanvas(128,128),ctx=canvas.getContext('2d');
+                ctx.fillStyle=color==='v'?'#6aab59':color==='j'?'#e7b647':'#42454f';
+                ctx.fillRect(0,0,128,128);
+                ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 90px Sans';
+                ctx.fillText(letter,64,69,116);
+                const png=canvas.toBuffer('image/png');canvas.width=canvas.height=0;
+                const emoji=await manager.create({name,attachment:png});
+                motusEmojiIds[name]=emoji.id;
+            }
+        }catch(error){motusEmojiRetryAt=Date.now()+1800000;console.warn('[MOTUS] Emojis personnalisés :',error?.message||error);}
+        finally{minijeuxBridge.setMotusEmojiIds({...motusEmojiIds});minijeuxBridge.demanderSauvegarde();motusEmojiTask=null;}
+    })();
+    return motusEmojiTask;
+}
+function formatMotusGuess(guess,grid){
+    const marks=Array.from(grid);
+    return Array.from(guess).map((letter,i)=>{
+        const mark=marks[i]||'⬛',color=mark==='🟩'?'v':mark==='🟨'?'j':'n',name='motus_'+color+'_'+letter.toLowerCase(),id=motusEmojiIds[name];
+        return id?'<:'+name+':'+id+'>':'**'+letter+'**'+mark;
+    }).join(' ');
+}
+async function rewardMotusParticipation(data,winner,key){
+    const participants=Object.keys(data.tentatives||{}).filter(id=>id!==winner&&(data.tentatives[id]||[]).length>0);
+    if(participants.length)await minijeuxBridge.grantTcgPoints?.(participants,3,key);
+}
 function evaluerMotus(guess, solution, longueur = 6) {
     const res = Array(longueur).fill('⬛');
     const solLettres = solution.split('');
@@ -348,7 +388,7 @@ function buildMotusGuideEmbed() {
             `• 🟩 **Vert :** Lettre bien placée • 🟨 **Jaune :** Présente mais mal placée • ⬛ **Noir :** Absente.\n\n` +
             `### 🏆 Récompenses\n` +
             `• **+3 points** par manche au classement hebdomadaire (\`!pendutop\`).\n` +
-            `• **+6 points RegaDex** instantanés par manche gagnée *(rôle Collectionneur.euse requis)*.`
+            `• **+10 points RegaDex** instantanés par manche gagnée *(rôle Collectionneur.euse requis)*.`
         )
         .setFooter({ text: 'Tape !motus pour voir le statut ou remettre l\'énoncé en bas du salon' });
 }
@@ -466,6 +506,11 @@ async function envoyerMotusQuotidien(guild, heureSession = 10) {
     const dateKey = getMotusDateKey();
     const sessionKey = `${dateKey}_${heureSession}h`;
     const motusData = minijeuxBridge.getMotusData() || {};
+    void prepareMotusEmojis(guild.client);
+    if(motusData.dateKey&&motusData.expireAt<=Date.now()&&!motusData.vainqueurId&&!motusData.enAttenteManche2){
+        const key='motus:'+motusData.dateKey+':'+motusData.heureSession+':'+(motusData.manche||1);
+        await rewardMotusParticipation(motusData,null,key).catch(console.error);
+    }
 
     let mot;
     let longueur;
@@ -655,14 +700,14 @@ async function handleMotusMessage(message, response, client, helpers) {
                 userTries.push(rawGuess);
                 const essaiNum = userTries.length;
                 const grille = evaluerMotus(rawGuess, sessionTest.mot, sessionTest.longueur);
-                const lettresEspacées = rawGuess.split('').join(' ');
+                const lettresEspacées = formatMotusGuess(rawGuess,grille);
 
                 if (rawGuess === sessionTest.mot) {
                     sessionTest.termine = true;
                     motusTestSessions.delete(message.channel.id);
                     await message.reply(`🎉 **[TEST RÉUSSI]** Bravo ! Le mot était bien **${sessionTest.mot}** (trouvé en ${essaiNum}/3 essai${essaiNum > 1 ? 's' : ''}) !`);
                 } else {
-                    await message.reply(`**${lettresEspacées}**\n${grille} *(Essai ${essaiNum}/3 en test)*`);
+                    await message.reply(`${lettresEspacées} *(Essai ${essaiNum}/3 en test)*`);
                 }
                 return true;
             }
@@ -717,7 +762,7 @@ async function handleMotusMessage(message, response, client, helpers) {
             if (essaiNum === 1) motusStats[message.author.id].parties++;
 
             const grille = evaluerMotus(rawGuess, motDuJour, longueurAttendue);
-            const lettresEspacées = rawGuess.split('').join(' ');
+            const lettresEspacées = formatMotusGuess(rawGuess,grille);
 
             const rowOriginal = new ActionRowBuilder().addComponents(
                 new ButtonBuilder()
@@ -774,7 +819,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                 minijeuxBridge.trackBattlePassProgress?.(message.author.id, 'minijeu_win', 1);
 
                 await message.reply({
-                    content: `**${lettresEspacées}**\n${grille} *(Essai ${essaiNum}/3)*`,
+                    content: `${lettresEspacées} *(Essai ${essaiNum}/3)*`,
                     components: [rowOriginal],
                     flags: [MessageFlags.SuppressNotifications],
                     allowedMentions: { repliedUser: false }
@@ -793,13 +838,14 @@ async function handleMotusMessage(message, response, client, helpers) {
                     const rewardKeyM1 = `motus:${motusData.dateKey}:${motusData.heureSession}:${mancheActuelle}`;
                     const tcgRewardM1 = await minijeuxBridge.grantTcgPoints?.(
                         [message.author.id],
-                        6,
+                        10,
                         rewardKeyM1
                     ) || [];
+                    await rewardMotusParticipation(motusData,message.author.id,rewardKeyM1);
                     const soldeTcgM1 = tcgRewardM1.balances?.[message.author.id];
 
                     const ligneTcgM1 = tcgRewardM1.includes(message.author.id)
-                        ? `\n🃏 **Bonus RegaDex :** **+6 points RegaDex** pour <@${message.author.id}> !` +
+                        ? `\n🃏 **Bonus RegaDex :** **+10 points RegaDex** pour <@${message.author.id}> !` +
                           (Number.isFinite(soldeTcgM1)
                               ? `\n💰 **Nouveau solde : ${soldeTcgM1} points RegaDex**\n`
                               : '\n')
@@ -891,13 +937,14 @@ async function handleMotusMessage(message, response, client, helpers) {
                 const rewardKeyM2 = `motus:${motusData.dateKey}:${motusData.heureSession}:${motusData.manche || 1}`;
                 const tcgRewardM2 = await minijeuxBridge.grantTcgPoints?.(
                     [message.author.id],
-                    6,
+                    10,
                     rewardKeyM2
                 ) || [];
+                await rewardMotusParticipation(motusData,message.author.id,rewardKeyM2);
                 const soldeTcgM2 = tcgRewardM2.balances?.[message.author.id];
 
                 const ligneTcgM2 = tcgRewardM2.includes(message.author.id)
-                    ? `\n🃏 **Bonus RegaDex :** **+6 points RegaDex** pour <@${message.author.id}> !` +
+                    ? `\n🃏 **Bonus RegaDex :** **+10 points RegaDex** pour <@${message.author.id}> !` +
                       (Number.isFinite(soldeTcgM2)
                           ? `\n💰 **Nouveau solde : ${soldeTcgM2} points RegaDex**`
                           : '')
@@ -927,7 +974,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                     : `\n-# *Il te reste ${3 - essaiNum} essai${(3 - essaiNum) > 1 ? 's' : ''} !*`;
 
                 await message.reply({
-                    content: `**${lettresEspacées}**\n${grille} *(Essai ${essaiNum}/3)*${ligneAbsentes}${ligneRetenues}${ligneRestantes}${infoReste}`,
+                    content: `${lettresEspacées} *(Essai ${essaiNum}/3)*${ligneAbsentes}${ligneRetenues}${ligneRestantes}${infoReste}`,
                     components: [rowOriginal],
                     flags: [MessageFlags.SuppressNotifications],
                     allowedMentions: { repliedUser: false }
@@ -1505,7 +1552,7 @@ function buildRebusGuideEmbed() {
             `• Si personne ne joue sur une manche, la partie se met en **pause** pour ne pas tourner dans le vide.\n\n` +
             `### 🏆 Récompenses\n` +
             `• **+1 point** par manche remportée au classement (\`!rebustop\` & \`!pendutop\`).\n` +
-            `• **+6 points RegaDex** instantanés pour le/la/les vainqueur·es du podium final *(rôle Collectionneur.euse requis)*.`
+            `• **+10 points RegaDex** instantanés pour le/la/les vainqueur·es du podium final *(rôle Collectionneur.euse requis)*.`
         )
         .setFooter({ text: 'Tape !rebus pour connaître l\'heure de la prochaine session' });
 }
@@ -2096,10 +2143,13 @@ async function terminerSessionRebus(channel) {
 
     const tcgRewardRebus = await minijeuxBridge.grantTcgPoints?.(
         vainqueursIds,
-        6,
+        10,
         rewardKey
     ) || [];
 
+    const thirdScore=scoresList[Math.min(2,scoresList.length-1)]?.[1];
+    const belowPodium=scoresList.filter(([,score])=>score<thirdScore).map(([id])=>id);
+    if(belowPodium.length)await minijeuxBridge.grantTcgPoints?.(belowPodium,3,rewardKey);
     // Enregistrer ensemble les statistiques et les crédits RegaDex
     // avant de publier le podium.
     await minijeuxBridge.saveNow();
@@ -2109,14 +2159,14 @@ async function terminerSessionRebus(channel) {
         ? `🤝 **ÉGALITÉ AU SOMMET !** Victoire partagée entre ${vainqueurs.join(' et ')} (**${maxScore} pts**) !`
         : `Félicitations à ${vainqueurs[0]} pour cette victoire (**${maxScore} pts**) !`;
     if (tcgRewardRebus.length > 0) {
-        texteVictoire += `\n\n🃏 **Bonus RegaDex :** **+6 points RegaDex** par gagnant !`;
+        texteVictoire += `\n\n🃏 **Bonus RegaDex :** **+10 points RegaDex** par gagnant !`;
 
         for (const uid of tcgRewardRebus) {
             const soldeRebus = tcgRewardRebus.balances?.[uid];
 
             texteVictoire += Number.isFinite(soldeRebus)
                 ? `\n• <@${uid}> — 💰 **Nouveau solde : ${soldeRebus} points RegaDex**`
-                : `\n• <@${uid}> — 🃏 **+6 points RegaDex attribués**`;
+                : `\n• <@${uid}> — 🃏 **+10 points RegaDex attribués**`;
         }
     }
 
@@ -3020,6 +3070,7 @@ function isRebusSessionActive() {
 }
 
 module.exports = {
+    prepareMotusEmojis,
     buildJeuPtsEmbed, buildJeuPtsComponents,
     MOTUS_CHANNEL_ID,
     REBUS_CHANNEL_ID,

@@ -19,6 +19,7 @@ const {
     MessageFlags
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
+const P315 = require('./regadex315.js');
 
 // ==========================================
 //   CONSTANTES & CONFIGURATION
@@ -89,10 +90,10 @@ const MAX_WEEKLY_BOOSTERS = 2; // Plafond de boosters du vendredi 8h
 const MAX_COMMUNITY_BOOSTERS = 2; // Plafond de boosters communautaires
 const MAX_WISHLIST = 5;
 const COMPLETION_MILESTONES = [
-    { pct: 25, reward: 15 },
-    { pct: 50, reward: 15 },
-    { pct: 75, reward: 15 },
-    { pct: 100, reward: 25 }
+    { pct: 25, reward: 25 },
+    { pct: 50, reward: 50 },
+    { pct: 75, reward: 75 },
+    { pct: 100, reward: 150 }
 ];
 const BOOSTER_GIF_DELAY_MS = 3000; // 3 secondes
 const CARD_3_AUTO_RECAP_MS = 10 * 1000; // 10 secondes sur la carte 3 avant récap auto
@@ -104,15 +105,18 @@ const EPSYS_FULL_ART_CARD_ID = '1-84';
 
 
 const COMMUNITY_QUEST_POOL = [
-    { type: 'open_boosters', target: 80, label: 'Ouvrir **80 boosters** au total' },
-    { type: 'pull_rare', target: 35, label: 'Obtenir **35 cartes Rares**' },
-    { type: 'pull_epic', target: 20, label: 'Obtenir **20 cartes Épiques**' },
-    { type: 'pull_legendary', target: 8, label: 'Obtenir **8 cartes Légendaires**' },
-    { type: 'pull_fullart', target: 3, label: 'Obtenir **3 cartes Full Art**' },
-    { type: 'trades', target: 8, label: 'Effectuer **8 échanges** de cartes' }
+    { type: 'open_boosters', target: 150, label: 'Ouvrir **150 boosters** au total' },
+    { type: 'pull_rare', target: 100, label: 'Obtenir **100 cartes Rares**' },
+    { type: 'pull_epic', target: 50, label: 'Obtenir **50 cartes Épiques**' },
+    { type: 'pull_legendary', target: 25, label: 'Obtenir **25 cartes Légendaires**' },
+    { type: 'pull_fullart', target: 10, label: 'Obtenir **10 cartes Full Art**' },
+    { type: 'trades', target: 20, label: 'Effectuer **20 échanges** de cartes' },
+    { type: 'recycle', target: 150, label: 'Recycler **150 doublons**' },
+    { type: 'pull_holo', target: 75, label: 'Obtenir **75 cartes holographiques**' },
+    { type: 'market_buy', target: 30, label: 'Acheter **30 cartes** au marché' }
 ];
 
-const POINTS_PER_BOOSTER = 5;
+const POINTS_PER_BOOSTER = 8;
 
 const FIRST_DISCOVERY_POINTS_BY_RARITY = {
     'Commune': 1,
@@ -170,7 +174,7 @@ async function claimFirstDiscovery(userId, card) {
         data.firstDiscoveryRegistry[card.id] = { userId, timestamp: Date.now() };
         if (points > 0) {
             const u = getOrCreateTcgUser(userId);
-            u.points = (Number(u.points) || 0) + points;
+            P315.credit(u, points);
         }
         tcgBridge.demanderSauvegarde();
         return points;
@@ -184,8 +188,8 @@ function getFirstDiscoveryBonus(card) {
     return FIRST_DISCOVERY_POINTS_BY_RARITY[card.rarity] ?? 0;
 }
 
-const POINTS_PER_TRADE = 3;
-const MESSAGES_PER_POINT = 15;
+const POINTS_PER_TRADE = 5;
+const MESSAGES_PER_POINT = 10;
 const VOCAL_MINUTES_PER_POINT = 10;
 
 function isSetPublic(setNumber) {
@@ -964,14 +968,14 @@ function buildMarketPurchasePayload(card, userId, view = (Number(card?.setNumber
         .setImage('attachment://market_card.png');
     const files = card.filePath && fs.existsSync(card.filePath) ? [new AttachmentBuilder(card.filePath, { name: 'market_card.png' })] : [];
     const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`tcg:marketbuy:${userId}:${card.id}:${view}`).setLabel('Confirmer l’achat').setEmoji('💎').setStyle(ButtonStyle.Success).setDisabled(quote.entry.stock <= 0),
+        new ButtonBuilder().setCustomId(`tcg:marketbuy:${userId}:${card.id}:${view}:${quote.price}`).setLabel('Confirmer l’achat').setEmoji('💎').setStyle(ButtonStyle.Success).setDisabled(quote.entry.stock <= 0),
         new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${view}:Toutes`).setLabel('Retour au marché').setStyle(ButtonStyle.Secondary)
     );
     return { embeds: [embed], files, components: [row] };
 }
 function buildRecycleHub(userId) {
     const u = getOrCreateTcgUser(userId);
-    const duplicates = cardCatalog.filter(card => (u.cards?.[card.id] || 0) > 1).length;
+    const duplicates = cardCatalog.reduce((n,card)=>n+Math.max(0,(u.cards?.[card.id]||0)-1),0);
     const canvas = createCanvas(1200, 440), ctx = canvas.getContext('2d');
     const gameBg = ctx.createLinearGradient(0, 0, 0, 440);
     gameBg.addColorStop(0, '#130e24'); gameBg.addColorStop(0.62, '#26143d'); gameBg.addColorStop(1, '#0c0a18');
@@ -995,14 +999,14 @@ function buildRecycleHub(userId) {
             ctx.save(); ctx.shadowColor = accent; ctx.shadowBlur = 15;
             drawMarketDiamond(ctx, start + width + 22, 220, 14, accent); ctx.restore();
         } else ctx.fillText(balanceText, x + 250, 220);
-        ctx.fillStyle = '#d7e4f6'; ctx.font = 'bold 22px "LemonMilk", "Sans"'; ctx.fillText(rate, x + 250, 282);
+        ctx.textAlign = 'center'; ctx.fillStyle = '#d7e4f6'; ctx.font = 'bold 22px "LemonMilk", "Sans"'; ctx.fillText(rate, x + 250, 282);
         ctx.restore();
     };
     drawBalancePanel(72, '#9bd7ff', 'POINTS REGADEX', Number(u.points) || 0, 'pts', '5 pts  →  1 gemme');
-    drawBalancePanel(628, '#69c5ff', 'GEMMES REGADEX', Number(u.gems) || 0, '', 'Achats au marché', true);
+    drawBalancePanel(628, '#69c5ff', 'GEMMES REGADEX', Number(u.gems) || 0, '', 'Dans l’inventaire', true);
     ctx.fillStyle = '#c9d8ec'; ctx.font = 'bold 17px "LemonMilk", "Sans"';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(`${duplicates} cartes avec doublons recyclables  •  dernière copie toujours protégée`, 600, 374, 1080);
+    ctx.fillText(duplicates === 0 ? 'Aucun doublon recyclable dans l’inventaire' : duplicates === 1 ? '1 doublon recyclable  •  dernière copie toujours protégée' : `${duplicates} doublons recyclables  •  dernières copies toujours protégées`, 600, 374, 1080);
     ctx.fillStyle = '#9caecc'; ctx.font = '16px "LemonMilk", "Sans"';
     ctx.fillText('Montants entiers uniquement · chaque conversion demande confirmation', 600, 400, 1080);
     const banner = canvas.toBuffer('image/png'); canvas.width = canvas.height = 0;
@@ -1015,21 +1019,22 @@ function buildRecycleHub(userId) {
             {
                 name: '💱 CONVERTIR',
                 value: '**5 pts RegaDex → 1 💎**\nLes points doivent être un multiple de 5. La conversion est irréversible : les gemmes servent aux achats au marché.',
-                inline: true
+                inline: false
             },
+            { name: '\u200b', value: '────────────────────────────────────────', inline: false },
             {
                 name: '♻️ VALEUR DES DOUBLONS',
-                value: ['Commune','Rare','Épique','Légendaire','Full Art','Négative','Secrète'].map((rarity,i) => `${['⚪','🔵','🟣','🟡','🌈','🕳️','✨'][i]} ${rarity} : **${getCardRecycleValue({rarity,isHolo:false})} 💎**${i < 6 ? ` • Holo : **${getCardRecycleValue({rarity,isHolo:true})} 💎**` : ''}`).join('\n') + '\n-# Holo : moyenne avec la rareté suivante, arrondie à l’entier supérieur si nécessaire.',
-                inline: true
+                value: ['Commune','Rare','Épique','Légendaire','Full Art','Négative','Secrète'].map((rarity,i) => `${['⚪','🔵','🟣','🟡','🌈','🕳️','✨'][i]} ${rarity} : **${getCardRecycleValue({rarity,isHolo:false})} 💎**${i < 5 ? ` • Holo : **${getCardRecycleValue({rarity,isHolo:true})} 💎**` : ''}`).join('\n') + '\n-# Holo : moyenne avec la rareté suivante, arrondie à l’entier supérieur si nécessaire.',
+                inline: false
             }
         )
         .setFooter({ text: 'Les cartes secrètes peuvent être recyclées, mais ne sont pas vendues au marché.' });
     embed.setImage('attachment://regadex_recycle.png');
-    const rarity = new StringSelectMenuBuilder().setCustomId(`tcg:recyclerarity:${userId}`).setPlaceholder('Recycler les doublons d’une rareté')
+    const rarity = new StringSelectMenuBuilder().setCustomId(`tcg:recyclerarity:${userId}`).setPlaceholder('Recycler les doublons d’une rareté').setDisabled(duplicates === 0)
         .addOptions(['Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative', 'Secrète'].map(value => ({ label: value, value })));
     const conversionButtons = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`tcg:convertstart:${userId}`).setLabel('Points → gemmes').setEmoji('🪙').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`tcg:recycleallask:${userId}`).setLabel('Recycler tous les doublons').setEmoji('♻️').setStyle(ButtonStyle.Danger)
+        new ButtonBuilder().setCustomId(`tcg:recycleallask:${userId}`).setLabel('Recycler tous les doublons').setEmoji('♻️').setStyle(ButtonStyle.Danger).setDisabled(duplicates === 0)
     );
     return {
         embeds: [embed],
@@ -2176,6 +2181,7 @@ function getOrCreateTcgUser(userId) {
     }
 
     syncFreeBoosters(u);
+    P315.ensure(u);
     return u;
 }
 
@@ -2309,8 +2315,8 @@ async function verifierQueteCommunautaireTcg(client) {
                     .setDescription(
                         `Une nouvelle semaine RegaDex commence !\n\n` +
                         `🎯 **Objectif :** ${quest.label}\n` +
-                        `🎁 **Récompense collective :** **jusqu'à 2 boosters communautaires** *(selon la place disponible, stock max ${MAX_COMMUNITY_BOOSTERS})* + **15 points RegaDex par participant.e**\n` +
-                        `👥 **Comment être éligible :** ouvre au moins **1 booster** pendant que la quête est encore en cours !\n` +
+                        `🎁 **Récompense collective :** **jusqu'à 2 boosters communautaires** *(selon la place disponible, stock max ${MAX_COMMUNITY_BOOSTERS})* + **50 points RegaDex par participant.e**\n` +
+                        `👥 **Comment être éligible :** ouvre un booster ou participe directement à l’objectif pendant que la quête est en cours !\n` +
                         `⏳ **Réinitialisation :** <t:${nextResetTs}:R>`
                     )
                     .setFooter({ text: `RegaDex ${SET1_NAME} • Quête du lundi 8h` })
@@ -2330,9 +2336,9 @@ async function progressCommunityQuest(client, events, boosterOpenerId = null) {
     if (quest.completed) return false;
 
     let modified = false;
-    if (boosterOpenerId && !isSandboxId(boosterOpenerId)) {
-        if (!quest.participants.includes(boosterOpenerId)) {
-            quest.participants.push(boosterOpenerId);
+    for (const uid of (Array.isArray(boosterOpenerId) ? boosterOpenerId : [boosterOpenerId])) {
+        if (uid && !isSandboxId(uid) && !quest.participants.includes(uid)) {
+            quest.participants.push(uid);
             modified = true;
         }
     }
@@ -2351,7 +2357,7 @@ async function progressCommunityQuest(client, events, boosterOpenerId = null) {
 
         for (const uid of quest.participants) {
             const u = getOrCreateTcgUser(uid);
-            u.points = (u.points || 0) + 15;
+            P315.credit(u, 50);
             u.inventory.communityBooster = Math.min(MAX_COMMUNITY_BOOSTERS, (u.inventory.communityBooster || 0) + 2);
         }
 
@@ -2397,7 +2403,7 @@ async function progressCommunityQuest(client, events, boosterOpenerId = null) {
                     `Bravo la team ! L'objectif de la semaine a été atteint : ${quest.label} (**${quest.progress}/${quest.target}**)\n\n` +
                     `🎁 **Récompenses de la quête communautaire :**\n` +
                     `• **Jusqu'à +2 Boosters communautaires** *(selon la place disponible, stock max ${MAX_COMMUNITY_BOOSTERS})*\n` +
-                    `• **+15 points RegaDex par participant.e**\n\n` +
+                    `• **+50 points RegaDex par participant.e**\n\n` +
                     `💰 **Nouveaux soldes des participants :**\n` +
                     (texteSoldes || '*Aucun participant*') +
                     `\n\n⏳ Prochaine quête communautaire : <t:${nextResetTs}:R>`
@@ -2689,9 +2695,10 @@ function trackTcgMessagePoint(userId, member) {
     const u = getOrCreateTcgUser(userId);
     u.msgProgress = (u.msgProgress || 0) + 1;
     if (u.msgProgress >= MESSAGES_PER_POINT) {
-        u.msgProgress = 0;
-        u.points += 1;
+        u.msgProgress -= MESSAGES_PER_POINT;
+        P315.credit(u, 1);
     }
+    progress315(userId, u, [{type:'messages',amount:1}]);
 }
 
 function trackTcgVocalMinute(userId, member, voiceChannelId) {
@@ -2701,7 +2708,7 @@ function trackTcgVocalMinute(userId, member, voiceChannelId) {
     u.vocalMinutes = (u.vocalMinutes || 0) + 1;
     if (u.vocalMinutes >= VOCAL_MINUTES_PER_POINT) {
         u.vocalMinutes = 0;
-        u.points += 1;
+        P315.credit(u, 1);
     }
 }
 
@@ -2709,11 +2716,12 @@ function trackTcgRoulettePoint(userId, member) {
     if (!member?.roles?.cache?.has(TCG_ROLE_ID)) return null;
 
     const u = getOrCreateTcgUser(userId);
-    u.points += 1;
+    P315.credit(u, 2);
+    progress315(userId, u, [{type:'roulette',amount:1}]);
     tcgBridge.demanderSauvegarde();
 
     return {
-        pointsGagnes: 1,
+        pointsGagnes: 2,
         nouveauSolde: u.points
     };
 }
@@ -2799,7 +2807,7 @@ function checkAndGrantCompletionMilestones(userId, setNumber = DEFAULT_SET_NUMBE
         const reached = m.pct === 100 ? (comp.uniqueCount >= comp.totalSet) : (exactPct >= m.pct);
         if (reached && !u.completionMilestones[setKey].includes(m.pct)) {
             u.completionMilestones[setKey].push(m.pct);
-            u.points = (u.points || 0) + m.reward;
+            P315.credit(u, m.reward);
             totalBonusPts += m.reward;
             unlocked.push({ pct: m.pct, reward: m.reward, setNumber, setName: setCfg.name });
 
@@ -4237,6 +4245,7 @@ async function renderBinderCanvas(targetUser, u, options) {
         ? allCategoryCards.filter(c => (u.cards?.[c.id] || 0) > 0)
         : (ownedMode === '2' ? allCategoryCards.filter(c => (u.cards?.[c.id] || 0) >= 2) : allCategoryCards);
     const grid = getBinderGridConfig(perPageMode, cardsList.length);
+    if (perPageMode === 'all' && Number(setNumber)===2) grid.perPage=Math.min(grid.perPage,getSetCatalog(1,isSandboxId(targetUser.id)).length||109);
     const totalPages = Math.max(1, Math.ceil(cardsList.length / grid.perPage));
     const safePage = Math.max(0, Math.min(page, totalPages - 1));
     const slice = cardsList.slice(safePage * grid.perPage, (safePage + 1) * grid.perPage);
@@ -4373,6 +4382,7 @@ async function renderBinderCanvas(targetUser, u, options) {
         buffer,
         totalPages,
         safePage,
+        displayedCount: slice.length,
         ownedInView,
         totalInView
     };
@@ -5101,6 +5111,9 @@ function buildHubEmbed(member, u) {
         embed.addFields({ name: '🔥 Effets actifs sur tes prochains boosters', value: activeEffects.join('\n'), inline: false });
     }
 
+    const f315=P315.ensure(u).fidelity;
+    if(P315.expirePause(f315))tcgBridge.demanderSauvegarde();
+    embed.addFields({name:'🔥 Fidélité quotidienne',value:f315.pauseUntil?'⚠️ Série interrompue : '+f315.day+' jours • restauration contre 20 💎 avant <t:'+Math.floor(f315.pauseUntil/1000)+':R>': '**'+f315.day+' jour(s)** • ouvre un booster chaque jour.',inline:false});
     const quest = getOrEnsureCommunityQuest();
     const { nextResetTs } = getCurrentQuestWeekInfoParis();
     const qBar = buildProgressBar(quest.progress, quest.target, 16);
@@ -5111,8 +5124,8 @@ function buildHubEmbed(member, u) {
             `• 🔄 Prochaine quête : <t:${nextResetTs}:R>`
         ]
         : [
-            `• Récompense : **2 boosters communautaires** + **15 pts**`,
-            `• Participant.es : **${quest.participants.length}** *(ouvre 1 booster pour participer)*`,
+            `• Récompense : **2 boosters communautaires** + **50 pts**`,
+            `• Participant.es : **${quest.participants.length}** *(participe à la quête ou ouvre un booster)*`,
             `• Fin : <t:${nextResetTs}:R>`
         ];
     embed.addFields({
@@ -5128,7 +5141,280 @@ function buildHubEmbed(member, u) {
     return embed;
 }
 
-function buildHubComponents(userId, u) {
+
+/* RegaDex 3.15 — intégration des nouvelles progressions et interfaces. */
+function migrateRegaDex315(){
+    const data=tcgBridge.getTcgData();
+    if(data.migration315)return false;
+    for(const [uid,u] of Object.entries(data.users||{})){
+        if(!u||typeof u!=='object'||isSandboxId(uid))continue;
+        P315.ensure(u);P315.syncWishlist(u);
+    }
+    // Les anciennes ouvertures sont utiles pour les cartes déjà revendues.
+    for(const opening of (Array.isArray(data.recentOpenings)?data.recentOpenings:[])){
+        const u=data.users?.[opening.userId];
+        if(!u||isSandboxId(opening.userId))continue;
+        const known=P315.ensure(u).known;
+        for(const c of (opening.cards||[]))if(c?.id)known[c.id]=true;
+    }
+    data.migration315=parisDateKey();
+    return true;
+}
+function receipt315(u,key){
+    const p=P315.ensure(u);p.receipts||={};
+    const now=Date.now();
+    for(const [k,at] of Object.entries(p.receipts))if(now-at>7*86400000)delete p.receipts[k];
+    if(p.receipts[key])return false;
+    p.receipts[key]=now;return true;
+}
+function fresh315(id){
+    if(!/^\d{17,20}$/.test(String(id||'')))return false;
+    try{const timestamp=Number((BigInt(id)>>22n)+1420070400000n);return Date.now()-timestamp<=900000&&Date.now()-timestamp>=-60000;}catch{return false;}
+}
+function progress315(uid,u,events){
+    if(isSandboxId(uid))return {points:0,notes:[]};
+    const result=P315.progress(u,uid,events,parisDateKey(),getCurrentQuestWeekInfoParis().weekKey);
+    tcgBridge.demanderSauvegarde();
+    return result;
+}
+function cardQuestEvents315(c){
+    const type={Rare:'pull_rare','Épique':'pull_epic','Légendaire':'pull_legendary','Full Art':'pull_fullart'}[c.rarity];
+    return type?[{type,amount:1}]:[];
+}
+function grantBattlePass315(uid,key,level){
+    if(isSandboxId(uid)||!P315.BP[level])return 0;
+    const member=tcgBridge.client?.guilds?.cache?.get(GUILD_ID)?.members?.cache?.get(uid);
+    if(!member||!hasTcgRole(member))return 0;
+    const value=P315.battlePassReward(getOrCreateTcgUser(uid),key,level);
+    if(value)tcgBridge.demanderSauvegarde();return value;
+}
+function btn315(uid,page,label,emoji,style=ButtonStyle.Primary,disabled=false){
+    return new ButtonBuilder().setCustomId('tcg:v315:'+uid+':'+page).setLabel(label).setEmoji(emoji).setStyle(style).setDisabled(disabled);
+}
+function row315(...buttons){return new ActionRowBuilder().addComponents(...buttons);}
+function nav315(uid,back='hub'){
+    return row315(btn315(uid,back,back==='hub'?'Accueil':'Retour','🏠',ButtonStyle.Secondary),buildCloseButton(uid));
+}
+function wrappedAvailable315(){const d=parisDateKey(),start=getStoreData().migration315;return Number(d.slice(-2))<=7&&(!start||P315.previousMonth(d)>=String(start).slice(0,7));}
+function buildHubComponents(uid,u){
+    const q=P315.ensureQuests(u,uid,parisDateKey(),getCurrentQuestWeekInfoParis().weekKey);
+    const f=P315.ensure(u).fidelity;
+    const rows=[
+        row315(btn315(uid,'boosters','Boosters ('+(getTotalAvailableBoosters(u)+(u.inventory?.fiveCardBooster||0))+')','🎁',ButtonStyle.Success),btn315(uid,'binder','Classeur','📚'),btn315(uid,'quest','Quêtes ('+q.daily.items.filter(x=>x.claimed).length+'/3)','📜')),
+        row315(btn315(uid,'economy','Économie','💎'),btn315(uid,'profile','Profil','👤',ButtonStyle.Secondary),btn315(uid,'more','Autres','⚙️',ButtonStyle.Secondary))
+    ];
+    const bottom=[];
+    if(wrappedAvailable315())bottom.push(btn315(uid,'wrapped','Wrapped','⭐'));
+    if(f.pauseUntil&&f.pauseUntil>Date.now())bottom.push(btn315(uid,'fidelity','Restaurer la fidélité','🔥',ButtonStyle.Danger));
+    bottom.push(buildCloseButton(uid));rows.push(row315(...bottom));return rows;
+}
+function panel315(member,title,description,components){
+    const embed=new EmbedBuilder().setColor(0xD4AF37).setTitle(title).setDescription(description).setAuthor({name:member.displayName||'RegaDex',iconURL:member.displayAvatarURL?.()});
+    return {embeds:[embed],components};
+}
+function canvas315(w,h,title,subtitle=''){
+    const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
+    const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,'#171326');g.addColorStop(1,'#291943');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle='#d4af37';ctx.lineWidth=3;drawRoundRect(ctx,14,14,w-28,h-28,22);ctx.stroke();
+    ctx.fillStyle='#f3d889';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 34px "LemonMilk", Sans';ctx.fillText(title,w/2,55,w-50);
+    ctx.fillStyle='#e3dcef';ctx.font='20px Sans';if(subtitle)ctx.fillText(subtitle,w/2,94,w-50);
+    return {canvas,ctx};
+}
+function cardPanel315(ctx,x,y,w,h,accent='#555169'){
+    ctx.fillStyle='#232035';drawRoundRect(ctx,x,y,w,h,12);ctx.fill();ctx.strokeStyle=accent;ctx.lineWidth=2;drawRoundRect(ctx,x,y,w,h,12);ctx.stroke();
+}
+function finishCanvas315(canvas,name){
+    const buffer=canvas.toBuffer('image/png');canvas.width=canvas.height=0;
+    return new AttachmentBuilder(buffer,{name});
+}
+function collectionSelect315(uid,selected=''){
+    return row315(new StringSelectMenuBuilder().setCustomId('tcg:v315:'+uid+':selectcollection').setPlaceholder('Choisir une collection thématique').addOptions(P315.COLLECTIONS.map(d=>({label:d.name,value:d.id,default:d.id===selected,description:d.cards.length+' cartes · '+d.reward+' points'}))));
+}
+async function collectionCanvas315(u,def=null){
+    const states=P315.ensure(u).collections;
+    if(!def){
+        const {canvas,ctx}=canvas315(1100,735,'COLLECTIONS THÉMATIQUES','REGADEX');
+        P315.COLLECTIONS.forEach((d,i)=>{
+            const x=34+(i%3)*348,y=125+Math.floor(i/3)*190;
+            const count=Object.keys(states[d.id]?.cards||{}).length,pct=Math.round(count/d.cards.length*100);
+            cardPanel315(ctx,x,y,334,174,pct===100?'#d4af37':'#625278');
+            ctx.fillStyle='#fff';ctx.font='bold 23px Sans';ctx.fillText(d.name,x+167,y+44,302);
+            ctx.fillStyle='#b8adc9';ctx.font='20px Sans';ctx.fillText(count+'/'+d.cards.length+' · '+pct+' %',x+167,y+80);
+            ctx.fillStyle='#433b55';ctx.fillRect(x+24,y+105,286,13);
+            ctx.fillStyle=pct===100?'#d4af37':'#9464d2';ctx.fillRect(x+24,y+105,286*pct/100,13);
+            ctx.fillStyle='#f3d889';ctx.font='bold 19px Sans';ctx.fillText(pct===100?'TERMINÉE':d.reward+' points',x+167,y+145);
+        });
+        return finishCanvas315(canvas,'collections315.png');
+    }
+    const state=states[def.id]||{cards:{}};
+    const count=Object.keys(state.cards).length,cols=Math.min(5,def.cards.length),rows=Math.ceil(def.cards.length/cols),W=1100,H=160+rows*285;
+    const {canvas,ctx}=canvas315(W,H,def.name.toUpperCase(),count+'/'+def.cards.length+' cartes · '+def.reward+' points'+(state.claimed?' · TERMINÉE':''));
+    const cellW=(W-60)/cols,cardW=Math.min(172,cellW-24),cardH=Math.round(cardW*7/5);
+    for(let i=0;i<def.cards.length;i++){
+        const id=state.cards[def.cards[i]],c=id&&getCardByIdAny(id),x=30+(i%cols)*cellW+(cellW-cardW)/2,y=125+Math.floor(i/cols)*285;
+        if(c){
+            const proxy=await loadCardProxy(c,cardW,cardH,{glow:true}).catch(()=>null);
+            if(proxy?.img)ctx.drawImage(proxy.img,x-proxy.pad,y-proxy.pad);
+            else {cardPanel315(ctx,x,y,cardW,cardH,'#d4af37');ctx.fillStyle='#fff';ctx.font='bold 20px Sans';ctx.fillText(c.name,x+cardW/2,y+cardH/2,cardW-12);}
+        }else{
+            cardPanel315(ctx,x,y,cardW,cardH);ctx.fillStyle='#77718b';ctx.font='bold 60px Sans';ctx.fillText('?',x+cardW/2,y+cardH/2);
+        }
+        ctx.fillStyle='#fff';ctx.font='bold 16px Sans';ctx.fillText(c?c.name:'Carte non obtenue',x+cardW/2,y+cardH+18,cellW-8);
+    }
+    return finishCanvas315(canvas,'collection-'+def.id+'.png');
+}
+async function completedCollectionPayload315(u,session){
+    const embeds=[],files=[];
+    for(const id of (session.completed315||[]).slice(0,8)){
+        const def=P315.COLLECTIONS.find(d=>d.id===id);if(!def)continue;
+        const file=await collectionCanvas315(u,def);files.push(file);
+        embeds.push(new EmbedBuilder().setColor(0xD4AF37).setTitle('🏆 COLLECTION THÉMATIQUE COMPLÉTÉE !').setDescription(def.emoji+' **'+def.name+'** — **+'+def.reward+' points RegaDex**').setImage('attachment://'+file.name));
+    }
+    return {embeds,files};
+}
+function fidelityCanvas315(u,page){
+    const f=P315.ensure(u).fidelity;
+    const max=Math.max(25,Math.ceil((Math.floor(f.day/365)+1)*365/15)),p=Math.max(1,Math.min(max,Number(page)||Math.floor(f.day/15)+1));
+    const start=(p-1)*15+1;
+    const {canvas,ctx}=canvas315(1100,745,'FIDÉLITÉ QUOTIDIENNE',f.day+' jours · Page '+p+'/'+max);
+    for(let i=0;i<15;i++){
+        const day=start+i,x=36+i%5*208,y=125+Math.floor(i/5)*155,done=day<=f.day;
+        cardPanel315(ctx,x,y,196,141,day%15===0?'#d4af37':done?'#5ea975':'#5a536d');
+        ctx.fillStyle=done?'#8fdfaa':'#d6cde2';ctx.font='bold 20px Sans';ctx.fillText('JOUR '+day,x+98,y+29);
+        ctx.fillStyle=day%15===0?'#f3d889':'#fff';ctx.font='bold 30px Sans';ctx.fillText(P315.dayReward(day)+' pts',x+98,y+70);
+        ctx.fillStyle=done?'#8fdfaa':'#9b93ab';ctx.font='18px Sans';ctx.fillText(done?'VALIDÉ':day%365===0?'CARTE SECRÈTE':day%30===0?'+ 3 BOOSTERS':'VERROUILLÉ',x+98,y+110,182);
+    }
+    const secretDay=Math.ceil(start/365)*365,monthly=Math.ceil(start/30)*30;
+    const secret=secretDay>=start&&secretDay<=start+14;
+    cardPanel315(ctx,36,605,1028,105,'#d4af37');ctx.fillStyle='#f3d889';ctx.font='bold 24px Sans';ctx.fillText(secret?'JOUR '+secretDay+' · CARTE SECRÈTE ALÉATOIRE':'JOUR '+monthly+' · 150 POINTS + 3 BOOSTERS',550,646,990);
+    ctx.fillStyle='#e3dcef';ctx.font='17px Sans';ctx.fillText('Un booster par jour suffit · Récompenses automatiques',550,682);
+    return {file:finishCanvas315(canvas,'fidelite315.png'),page:p,max};
+}
+function wrappedCanvas315(member,u){
+    const key=P315.previousMonth(),m=P315.ensure(u).months[key]||{};
+    const {canvas,ctx}=canvas315(1100,900,'REGADEX WRAPPED',key+' · '+member.displayName);
+    const stats=[['BOOSTERS OUVERTS',m.boosters],['CARTES TIRÉES',m.cards],['NOUVELLES CARTES',m.newCards],['DOUBLONS RECYCLÉS',m.recycled],['POINTS GAGNÉS',m.pointsGained],['POINTS DÉPENSÉS',m.pointsSpent],['GEMMES GAGNÉES',m.gemsGained],['GEMMES DÉPENSÉES',m.gemsSpent],['ÉCHANGES',m.trades],['FIDÉLITÉ (RECORD)',m.fidelity]];
+    stats.forEach(([label,n],i)=>{const x=35+(i%2)*520,y=124+Math.floor(i/2)*126;cardPanel315(ctx,x,y,510,112);ctx.fillStyle='#c9bfd7';ctx.font='bold 18px Sans';ctx.fillText(label,x+255,y+28);ctx.fillStyle='#f3d889';ctx.font='bold 36px Sans';ctx.fillText((n||0).toLocaleString('fr-FR'),x+255,y+72);});
+    ctx.fillStyle='#e3dcef';ctx.font='bold 19px Sans';ctx.fillText('Meilleure carte : '+(getCardByIdAny(m.bestCard)?.name||'—'),550,793,1020);
+    const rank=m.boosters?1+Object.values(getStoreData().users||{}).filter(v=>(v.progress315?.months?.[key]?.boosters||0)>m.boosters).length:null;
+    ctx.fillText('Classement des ouvertures : '+(rank?'#'+rank:'—'),550,837,1020);
+    return finishCanvas315(canvas,'wrapped315.png');
+}
+async function build315Page(member,uid,page,arg=''){
+    const u=getOrCreateTcgUser(uid),p=P315.ensure(u);
+    const nav=nav315(uid);
+    switch(page){
+    case 'hub':return buildHubPayload(member,u);
+    case 'boosters':return panel315(member,'🎁 Mes boosters','**'+getTotalAvailableBoosters(u)+' boosters disponibles** · '+(u.inventory.fiveCardBooster||0)+' boosters 5 cartes\nRéserve gratuite : '+u.freeBoosters+'/'+getMaxFreeBoosters(u),[
+        row315(new ButtonBuilder().setCustomId('tcg:open:'+uid+':1').setLabel('Ouvrir 3 cartes').setEmoji('🎁').setStyle(ButtonStyle.Success).setDisabled(getTotalAvailableBoosters(u)<=0),new ButtonBuilder().setCustomId('tcg:open5:'+uid+':1').setLabel('Ouvrir 5 cartes').setEmoji('🎴').setStyle(ButtonStyle.Success).setDisabled(!(u.inventory.fiveCardBooster>0)),new ButtonBuilder().setCustomId('tcg:claim:open:'+uid+':1').setLabel('Inventaire').setEmoji('🎒').setStyle(ButtonStyle.Primary)),nav]);
+    case 'binder':return panel315(member,'📚 Ma collection','Choisis un classeur ou une fonctionnalité.',[row315(btn315(uid,'set1','Set 1','🖥️'),btn315(uid,'set2','Set 2','💀'),btn315(uid,'collections','Collections thématiques','📚')),row315(btn315(uid,'wishlist','Wishlist','❤️'),btn315(uid,'search','Rechercher une carte','🔎',ButtonStyle.Secondary)),nav]);
+    case 'set1':case 'set2':return buildBinderReplyPayload(member,uid,{setNumber:Number(page.slice(-1)),fromHub:true});
+    case 'wishlist':return buildWishlistPayload(member,uid,true,false);
+    case 'search':return buildCarteHubPayload(member,null);
+    case 'economy':return panel315(member,'💎 Économie RegaDex','🪙 **'+u.points+' pts** · 💎 **'+u.gems+' gemmes**',[row315(new ButtonBuilder().setCustomId('tcg:store:open:'+uid+':1').setLabel('Shop').setEmoji('🛒').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('tcg:marketview:'+uid+':0:Toutes').setLabel('Marché').setEmoji('💎').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('tcg:recyclehub:'+uid).setLabel('Recycler / convertir').setEmoji('♻️').setStyle(ButtonStyle.Success)),nav]);
+    case 'profile':return panel315(member,'👤 Mon profil','Retrouve tes statistiques, classements et carte favorite.',[row315(new ButtonBuilder().setCustomId('tcg:profile:'+uid+':1:0').setLabel('Statistiques').setEmoji('📊').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('tcg:top:total:'+uid+':1').setLabel('Classements').setEmoji('🏆').setStyle(ButtonStyle.Primary),btn315(uid,'wishlist','Wishlist','❤️')),nav]);
+    case 'more':return panel315(member,'⚙️ Autres fonctionnalités','Paramètres et informations RegaDex.',[row315(new ButtonBuilder().setCustomId('tcg:notif:menu:'+uid+':1').setLabel('Notifications boosters').setEmoji('🔔').setStyle(ButtonStyle.Primary),btn315(uid,'wishnotifs','Notifications Wishlist','❤️'),new ButtonBuilder().setCustomId('tcg:guide:'+uid+':1').setLabel('Guide').setEmoji('📘').setStyle(ButtonStyle.Secondary),btn315(uid,'credits','Crédits','📜',ButtonStyle.Secondary)),nav]);
+    case 'credits':return buildCreditsPayload(uid,true);
+    case 'wishnotifs':return panel315(member,'❤️ Notifications Wishlist','Les notifications sont envoyées en message privé. Un doublon n’est signalé qu’une seule fois par carte ajoutée à la Wishlist.',[row315(btn315(uid,'togglemarket','Marché : '+(p.marketNotifications===false?'OFF':'ON'),'💎',p.marketNotifications===false?ButtonStyle.Secondary:ButtonStyle.Success),btn315(uid,'toggledups','Doublons : '+(p.duplicateNotifications===false?'OFF':'ON'),'🤝',p.duplicateNotifications===false?ButtonStyle.Secondary:ButtonStyle.Success)),nav315(uid,'more')]);
+    case 'collections':case 'collection':{
+        const def=page==='collection'?P315.COLLECTIONS.find(d=>d.id===arg):null;
+        const file=await collectionCanvas315(u,def);
+        const embed=new EmbedBuilder().setColor(0xD4AF37).setImage('attachment://'+file.name).setFooter({text:'Utilise le menu contextuel ci-dessous pour afficher la collection que tu souhaites consulter.'});
+        return {embeds:[embed],files:[file],components:[collectionSelect315(uid,def?.id||''),row315(btn315(uid,'collections','Collections','📚',ButtonStyle.Secondary, !def),btn315(uid,'binder','Classeur','📖'),buildAccueilButton(uid),buildCloseButton(uid))]};
+    }
+    case 'quest':case 'daily':case 'weekly':case 'community':{
+        const quests=P315.ensureQuests(u,uid,parisDateKey(),getCurrentQuestWeekInfoParis().weekKey),q=getOrEnsureCommunityQuest(),f=p.fidelity;
+        const format=(kind)=>quests[kind].items.map(t=>(t.claimed?'✅':'⬜')+' **'+t.label+'** — '+t.progress+'/'+t.target+' · **'+t.reward+' pts**\n'+buildProgressBar(t.progress,t.target,12)).join('\n\n');
+        const text=page==='daily'?format('daily'):page==='weekly'?format('weekly'):page==='community'?q.label+' — **'+q.progress+'/'+q.target+'**\n'+buildProgressBar(q.progress,q.target,16)+'\n50 pts + jusqu’à 2 boosters communautaires': '📅 Quotidiennes : '+quests.daily.items.filter(t=>t.claimed).length+'/3\n📆 Hebdomadaires : '+quests.weekly.items.filter(t=>t.claimed).length+'/3\n🌍 Communautaire : '+q.progress+'/'+q.target+'\n🔥 Fidélité : '+f.day+' jours'+(f.pauseUntil?' (interrompue)':'');
+        return panel315(member,'📜 Quêtes RegaDex',text,[row315(btn315(uid,'daily','Quotidiennes','📅'),btn315(uid,'weekly','Hebdomadaires','📆'),btn315(uid,'community','Communautaire','🌍'),btn315(uid,'fidelity','Fidélité','🔥',ButtonStyle.Success)),nav]);
+    }
+    case 'fidelity':{
+        if(P315.expirePause(p.fidelity))tcgBridge.demanderSauvegarde();
+        const c=fidelityCanvas315(u,arg),embed=new EmbedBuilder().setColor(0xD4AF37).setImage('attachment://'+c.file.name).setFooter({text:'Ouvre un booster chaque jour · Heure de Paris'});
+        const rows=[row315(btn315(uid,'fidelity-'+(c.page-1),'Précédent','⬅️',ButtonStyle.Secondary,c.page<=1),btn315(uid,'fidelity-'+(c.page+1),'Suivant','➡️',ButtonStyle.Secondary,c.page>=c.max))];
+        if(p.fidelity.pauseUntil){embed.setDescription('⚠️ Série interrompue. Restauration possible avant <t:'+Math.floor(p.fidelity.pauseUntil/1000)+':R>.');rows.push(row315(btn315(uid,'restore','Restaurer (20 💎)','💎',ButtonStyle.Success,u.gems<20),btn315(uid,'restart','Repartir au jour 1','🔄',ButtonStyle.Danger)));}
+        rows.push(nav315(uid,'quest'));return {embeds:[embed],files:[c.file],components:rows};
+    }
+    case 'wrapped':{
+        if(!wrappedAvailable315())return panel315(member,'⭐ RegaDex Wrapped','Disponible du 1er au 7 du mois.',[nav]);
+        const file=wrappedCanvas315(member,u);
+        return {embeds:[new EmbedBuilder().setColor(0xD4AF37).setImage('attachment://'+file.name).setFooter({text:'Statistiques enregistrées depuis le lancement de la 3.15 · Disponibles jusqu’au 7 inclus'})],files:[file],components:[nav]};
+    }
+    default:return buildHubPayload(member,u);
+    }
+}
+async function handle315Interaction(interaction,parts){
+    const uid=parts[2];if(interaction.guildId!==GUILD_ID||!canControlTcgOwner(interaction.user.id,uid)||!hasTcgRole(interaction.member)&&interaction.user.id!==EPSYS_ID){await interaction.reply({content:'Ce menu ne t’est pas accessible.',flags:64});return true;}
+    const member=buildTcgMemberProxy(interaction.member,uid),u=getOrCreateTcgUser(uid),p=P315.ensure(u);
+    let page=parts[3],arg='';
+    if(page==='selectcollection'&&interaction.isStringSelectMenu()){page='collection';arg=interaction.values[0];}
+    else if(!interaction.isButton())return false;
+    await interaction.deferUpdate();
+    if(page.startsWith('fidelity-')){arg=page.slice(9);page='fidelity';}
+    if(page==='togglemarket'||page==='toggledups'){const key=page==='togglemarket'?'marketNotifications':'duplicateNotifications';p[key]=p[key]===false;tcgBridge.demanderSauvegarde();page='wishnotifs';}
+    if(page==='restore'||page==='restart'){
+        const error=P315.resolvePause(u,parisDateKey(),Date.now(),page==='restore');
+        tcgBridge.demanderSauvegarde();
+        if(error)await interaction.followUp({content:error,flags:64});
+        page='fidelity';
+    }
+    await interaction.editReply({content:null,attachments:[],...await build315Page(member,uid,page,arg)});
+    return true;
+}
+async function notifyWishlistDuplicates315(client,openerId,cards,name){
+    if(!client||!cards.length)return;
+    for(const [uid,u] of Object.entries(getStoreData().users||{})){
+        if(uid===openerId||isSandboxId(uid)||!(u.wishlist||[]).length)continue;
+        const p=P315.ensure(u),wish=P315.syncWishlist(u);
+        if(p.duplicateNotifications===false)continue;
+        if(!cards.some(c=>wish[c.id]&&!wish[c.id].duplicateNotified))continue;
+        const guild=client.guilds.cache.get(GUILD_ID),recipient=guild&&(guild.members.cache.get(uid)||await guild.members.fetch(uid).catch(()=>null));
+        if(!recipient||!hasTcgRole(recipient))continue;
+        for(const c of cards){
+            const state=wish[c.id];if(!state||state.duplicateNotified)continue;
+            state.duplicateNotified=true;tcgBridge.demanderSauvegarde();
+            try{const user=recipient.user;await user.send({embeds:[new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Un doublon de ta Wishlist !').setDescription('**'+name+'** vient de tirer un doublon de **'+c.name+'** ('+c.id+'). Tu peux lui proposer un échange sur Regaïa.')],allowedMentions:{parse:[]}});}catch(err){console.warn('[RegaDex] Notification Wishlist doublon non délivrée :',err?.code||err.message);}
+        }
+    }
+}
+async function wishlistMarketCanvas315(card,quote){
+    const {canvas,ctx}=canvas315(850,430,'TA WISHLIST AU MARCHÉ','Set '+card.setNumber);
+    const proxy=await loadCardProxy(card,180,252,{glow:true}).catch(()=>null);
+    if(proxy?.img)ctx.drawImage(proxy.img,65-proxy.pad,125-proxy.pad);
+    ctx.fillStyle='#fff';ctx.font='bold 25px Sans';ctx.fillText(card.name,545,157,510);
+    ctx.fillStyle='#85ceff';ctx.font='bold 45px Sans';ctx.fillText(quote.price+' gemmes',545,231,510);
+    ctx.fillStyle='#e3dcef';ctx.font='20px Sans';ctx.fillText('Stock '+quote.entry.stock+'/'+MARKET_STOCK_LIMIT+(quote.discounted?' · −25 %':''),545,300,510);
+    return finishCanvas315(canvas,'wishlist-market315.png');
+}
+let verifier315EnCours=false;
+async function verifierRegaDex315(client){
+    if(verifier315EnCours||!client||!cardCatalog.length)return;
+    verifier315EnCours=true;
+    try{
+        const data=getStoreData(),date=parisDateKey(),month=date.slice(0,7);
+        if(wrappedAvailable315()&&data.wrapped315Announced!==month){
+            const channel=client.channels.cache.get(TCG_CHANNEL_ID)||await client.channels.fetch(TCG_CHANNEL_ID).catch(()=>null);
+            if(channel){await channel.send({content:'<@&'+TCG_ROLE_ID+'> ⭐ **TON REGADEX WRAPPED EST DISPONIBLE !**\nDécouvre ton bilan du mois précédent avec \u0060!wrapped\u0060 ou le bouton ⭐ du hub. Disponible jusqu’au 7 inclus !',allowedMentions:{parse:[],roles:[TCG_ROLE_ID]}});data.wrapped315Announced=month;tcgBridge.demanderSauvegarde();}
+        }
+        const listed=new Set([...getShowcaseCards(),...getPublicSets().flatMap(set=>marketCards(set.number,'Toutes',true))].map(c=>c.id));
+        for(const [uid,u] of Object.entries(data.users||{})){
+            if(isSandboxId(uid)||!(u.wishlist||[]).length)continue;
+            const p=P315.ensure(u),wish=P315.syncWishlist(u);
+            for(const [id,state] of Object.entries(wish)){
+                const card=getCardByIdAny(id),quote=card&&listed.has(id)?quoteMarketCard(card):null;
+                const available=Boolean(quote&&quote.entry.stock>0);
+                if(!available){if(state.marketActive){state.marketActive=false;tcgBridge.demanderSauvegarde();}continue;}
+                if(state.marketActive||p.marketNotifications===false)continue;
+                const guild=client.guilds.cache.get(GUILD_ID),recipient=guild&&(guild.members.cache.get(uid)||await guild.members.fetch(uid).catch(()=>null));
+                if(!recipient||!hasTcgRole(recipient))continue;
+                state.marketActive=true;tcgBridge.demanderSauvegarde();
+                try{const user=recipient.user,file=await wishlistMarketCanvas315(card,quote);await user.send({embeds:[new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Ta Wishlist au marché !').setImage('attachment://'+file.name)],files:[file]});}catch(err){console.warn('[RegaDex] Notification marché non délivrée :',err?.code||err.message);}
+            }
+        }
+    }finally{verifier315EnCours=false;}
+}
+
+function buildHubComponentsOld(userId, u) {
     const totalAvail = getTotalAvailableBoosters(u);
     const data = getStoreData();
     const hasNotif = Boolean(data.notifs?.[userId]);
@@ -5288,9 +5574,9 @@ function buildProfilePayload(member, u, fromHub = false, showRarities = false) {
         .setTitle(`👤 Mon profil & Statistiques ${setCfg.name}`)
         .setDescription(
             `### 🎯 Progression Points RegaDex *(Solde : **${u.points} pts**)*\n` +
-            `• 💬 **Messages :** \`${buildProgressBar(msgCur, MESSAGES_PER_POINT, 10)}\` **${msgCur}/${MESSAGES_PER_POINT}** *(+1 pt à 15)*\n` +
+            `• 💬 **Messages :** \`${buildProgressBar(msgCur, MESSAGES_PER_POINT, 10)}\` **${msgCur}/${MESSAGES_PER_POINT}** *(+1 pt à 10)*\n` +
             `• 🎙️ **Vocal :** \`${buildProgressBar(vocCur, VOCAL_MINUTES_PER_POINT, 10)}\` **${vocCur}/${VOCAL_MINUTES_PER_POINT} min** *(+1 pt / 10 min, ≥ 3 membres, hors AFK)*\n` +
-            `-# 💡 Autres gains : Roulette **+1 pt** • Booster ouvert **+5 pts** • Échange **+3 pts** *(1×/fil)* • Les doublons se recyclent contre des gemmes.\n` +
+            `-# 💡 Autres gains : Roulette **+2 pts** • Booster ouvert **+8 pts** • Échange **+5 pts** *(1×/fil, 3×/jour)* • Les doublons se recyclent contre des gemmes.\n` +
             `────────────────────────────────────────\n` +
             `### 📊 Statistiques de collection\n` +
             `• 🎁 **Boosters ouverts :** **${u.stats?.boostersOpened || 0}**\n` +
@@ -5338,7 +5624,7 @@ function buildWishlistPayload(ownerMember, viewerId, fromHub = false, fromProfil
     const viewerU = getOrCreateTcgUser(viewerId);
     const canEdit = canControlTcgOwner(viewerId, ownerId);
     const wishlistIds = getSanitizedWishlist(ownerU);
-    ownerU.wishlist = wishlistIds;
+    ownerU.wishlist = wishlistIds; P315.syncWishlist(ownerU);
 
     const hubFlag = fromHub ? '1' : '0';
     const profFlag = fromProfile ? '1' : '0';
@@ -5522,6 +5808,9 @@ function buildHelpPayload(userId) {
             `• \`!tcgtop\` — Classement du serveur\n\n` +
             `### 🛒 Boutique, Échanges & Flex\n` +
             `• \`!tcgstore\` — Dépenser tes points RegaDex\n` +
+            `• \`!tcg quest\` — Quêtes et fidélité\n` +
+            `• \`!tcg collection\` — Collections thématiques\n` +
+            `• \`!wrapped\` — Bilan mensuel (du 1er au 7)\n` +
             `• \`!tcgclaim\` — Inventaire, achats & boosters hebdomadaires *(vendredi 8h)*\n` +
             `• \`!trade [@membre]\` — Lancer un échange *(tous types d'échanges autorisés)*\n` +
             `• \`!flex\` *(\`!tcgflex\`)* — Montrer ta carte préférée *(<#${TCG_CHANNEL_ID}> & <#${SHITPOST_CHANNEL_ID}>)* • \`!flex @membre\`\n` +
@@ -5565,7 +5854,7 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `• 📦 **Extension de réserve II :** ${STORE_PRICES.freeReserve2} points pour passer définitivement à **4 boosters gratuits**.\n` +
                 `• Ces améliorations sont permanentes, communes à tous les Sets et ne modifient pas la fréquence de recharge.\n` +
                 `• **Vendredi à 8h :** un booster hebdomadaire offert, avec un stock limité à **2**.\n` +
-                `• **Quêtes communautaires :** chaque lundi à 8h, un objectif collectif est lancé. Les membres ayant participé en ouvrant un booster peuvent gagner **2 boosters communautaires et 15 points** si l'objectif est atteint.\n\n` +
+                `• **Quêtes communautaires :** chaque lundi à 8h, un objectif collectif est lancé. Les membres ayant participé en ouvrant un booster peuvent gagner **2 boosters communautaires et 50 points** si l'objectif est atteint.\n\n` +
                 `### 🃏 Ouverture\n` +
                 `• Un booster classique contient **3 cartes différentes**.\n` +
                 `• Les cartes sont révélées de la plus commune à la plus rare.\n` +
@@ -5599,16 +5888,17 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
             title: '🪙 Points & Boutique',
             description:
                 `### 💰 Gagner des points\n` +
-                `• **15 messages :** +1 point\n` +
+                `• **10 messages :** +1 point\n` +
                 `• **10 minutes en vocal** (3 membres minimum, hors AFK) : +1 point\n` +
-                `• **1 roulette :** +1 point, hors gains supplémentaires\n` +
-                `• **1 booster ouvert :** +5 points\n` +
+                `• **1 roulette :** +2 points, hors gains supplémentaires\n` +
+                `• **1 booster ouvert :** +8 points\n` +
                 `• **Doublons :** recyclables contre des gemmes via le classeur ou la commande **!recycle**.\n` +
-                `• **1 échange terminé :** +3 points par fil\n` +
-                `• **Victoire Motus, Rébus ou Pendu :** +2 points\n\n` +
+                `• **1 échange terminé :** +5 points par fil (3 récompenses par jour maximum)\n` +
+                `• **Victoire Motus, Rébus ou !play :** +10 points\n\n` +
                 `### 🏆 Complétion du Set\n` +
-                `• **25 %, 50 % et 75 % :** +15 points à chaque palier\n` +
-                `• **100 % :** +25 points et **2 boosters de Maître**\n\n` +
+                `• **25 %, 50 % et 75 % :** +25, +50 et +75 points\n` +
+                `• **100 % :** +150 points et **2 boosters de Maître**\n\n` +
+                `### 📜 Nouvelles récompenses\n• Quêtes personnelles automatiques : trois quotidiennes et trois hebdomadaires.\n• Fidélité : un booster par jour, de 5 à 150 pts, 3 boosters tous les 30 jours et une Secrète tous les 365 jours.\n• Restauration d’une série interrompue : 20 gemmes sous 7 jours.\n• Collections thématiques : nouvelles acquisitions uniquement, variantes acceptées.\n\n` +
                 `### 🛒 Boutique RegaDex\n` +
                 `🎯 **Focus RegaDex (2 charges) :** ${STORE_PRICES.focus} pts\n` +
                 `• Choisis une catégorie avant chaque booster : Items, Personnages ou Références.\n` +
@@ -5669,7 +5959,7 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `• Un échange déséquilibré ou incluant des points demande une **double confirmation**.\n\n` +
                 `### ✅ Fin de l'échange\n` +
                 `• Les cartes et points sont transférés et un récapitulatif visuel est publié.\n` +
-                `• Le bonus de **+3 points RegaDex** est attribué dès le premier échange *(1× par fil ; non accordé au bénéficiaire d'un transfert de points)*.\n` +
+                `• Le bonus de **+5 points RegaDex** est attribué dès le premier échange *(1× par fil ; non accordé au bénéficiaire d'un transfert de points)*.\n` +
                 `• Après chaque échange, les participants peuvent décider de continuer ou de fermer le fil.\n` +
                 `• Un fil inactif pendant **24 heures** se ferme automatiquement.`
         },
@@ -6412,67 +6702,23 @@ function buildClaimPayload(member, u, fromHub = false) {
     return { embeds: [embed], components: [row, row2, row3] };
 }
 
-function buildTopEmbed(guild, mode = 'total') {
-    const data = getStoreData();
-    const entries = Object.entries(data.users || {}).map(([uid, u]) => {
-        const comp = getUserCompletionStats(u);
-        return {
-            uid,
-            unique: comp.uniqueCount,
-            total: comp.totalCopies,
-            totalSet: comp.totalSet,
-            points: u.points || 0
-        };
+function buildTopEmbed(guild, mode='total'){
+    const set=mode==='completion2'?2:mode==='completion'||mode==='completion1'?1:null;
+    const title=mode==='fidelity'?'Fidélité':set?'Complétion Set '+set:'Total de cartes';
+    const entries=Object.entries(getStoreData().users||{}).filter(([uid])=>!isSandboxId(uid)).map(([uid,u])=>{
+        const comp=getUserCompletionStats(u,set);
+        return {uid,unique:comp.uniqueCount,total:comp.totalCopies,totalSet:comp.totalSet,day:P315.ensure(u).fidelity.day};
     });
-
-    entries.sort((a, b) => {
-        if (mode === 'completion') {
-            if (b.unique !== a.unique) return b.unique - a.unique;
-            return b.total - a.total;
-        }
-        if (b.total !== a.total) return b.total - a.total;
-        return b.unique - a.unique;
-    });
-
-    const top15 = entries.filter(e => e.total > 0).slice(0, 15);
-    const medals = ['🥇', '🥈', '🥉'];
-
-    const lines = top15.length === 0
-        ? ['*Aucune carte obtenue pour le moment !*']
-        : top15.map((e, i) => {
-            const prefix = medals[i] || `**${i + 1}.**`;
-            const m = guild?.members?.cache?.get(e.uid);
-            const name = m ? m.displayName : `<@${e.uid}>`;
-            const pct = e.totalSet > 0 ? Math.round((e.unique / e.totalSet) * 100) : 0;
-            return mode === 'completion'
-                ? `${prefix} **${name}** — \`${e.unique}/${e.totalSet}\` (**${pct}%**) • *${e.total} cartes*`
-                : `${prefix} **${name}** — **${e.total} cartes** • *${e.unique}/${e.totalSet} uniques*`;
-        });
-
-    return new EmbedBuilder()
-        .setColor(mode === 'completion' ? 0x9b59b6 : 0xf1c40f)
-        .setTitle(mode === 'completion' ? `🏆 Classement RegaDex — Complétion ${SET1_NAME}` : '🏆 Classement RegaDex — Total de Cartes')
-        .setDescription(lines.join('\n'))
-        .setFooter({ text: `RegaDex ${SET1_NAME} • Cacabot` });
+    entries.sort((a,b)=>mode==='fidelity'?b.day-a.day:set?b.unique-a.unique||b.total-a.total:b.total-a.total||b.unique-a.unique);
+    const top=entries.filter(e=>mode==='fidelity'?e.day>0:e.total>0).slice(0,15);
+    const lines=top.map((e,i)=>(['🥇','🥈','🥉'][i]||'**'+(i+1)+'.**')+' **'+(guild?.members?.cache?.get(e.uid)?.displayName||'<@'+e.uid+'>')+'** — '+(mode==='fidelity'?e.day+' jours':set?e.unique+'/'+e.totalSet+' ('+Math.round(e.unique/Math.max(1,e.totalSet)*100)+' %)':e.total+' cartes'));
+    return new EmbedBuilder().setColor(0xd4af37).setTitle('🏆 Classement RegaDex — '+title).setDescription(lines.join('\n')||'Aucune donnée pour le moment.');
 }
 
-function buildTopComponents(authorId, mode = 'total', fromHub = false) {
-    const hubSuffix = fromHub ? ':1' : '';
-    const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-            .setCustomId(`tcg:top:total:${authorId}${hubSuffix}`)
-            .setLabel('Total de cartes')
-            .setEmoji('🃏')
-            .setStyle(mode === 'total' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-        new ButtonBuilder()
-            .setCustomId(`tcg:top:completion:${authorId}${hubSuffix}`)
-            .setLabel(`Complétion ${SET1_NAME}`)
-            .setEmoji('📚')
-            .setStyle(mode === 'completion' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-        buildAccueilButton(authorId),
-        buildCloseButton(authorId)
-    );
-    return [row];
+
+function buildTopComponents(uid,mode='total',fromHub=false){
+    const make=(key,label,emoji)=>new ButtonBuilder().setCustomId('tcg:top:'+key+':'+uid+(fromHub?':1':'')).setLabel(label).setEmoji(emoji).setStyle(mode===key?ButtonStyle.Primary:ButtonStyle.Secondary);
+    return [row315(make('total','Total de cartes','🃏'),make('completion1','Set 1','🖥️'),make('completion2','Set 2','💀'),make('fidelity','Fidélité','🔥')),row315(buildAccueilButton(uid),buildCloseButton(uid))];
 }
 
 // ==========================================
@@ -6776,6 +7022,7 @@ function buildBoosterRecapEmbed(member, session, u) {
         : '';
 
     const sectionStats =
+        (session.progress315Notes?.length ? '\n\n'+session.progress315Notes.join('\n') : '') +
         `\n\n🪙 **Points RegaDex gagnés :** **+${session.ptsEarned} pts**${milestoneNote}` +
         `\n💰 **Nouveau solde : ${u.points} points RegaDex**` +
         `\n📚 **Progression ${setCfg.name} :** **${comp.uniqueCount}/${comp.totalSet}** (${pctSet}%)` +
@@ -6878,10 +7125,11 @@ async function buildBoosterRecapPayload(member, session) {
         if (rerollButtons.length) components.push(new ActionRowBuilder().addComponents(...rerollButtons));
     }
 
+    const completed=await completedCollectionPayload315(u,session).catch(error=>{console.error('[RegaDex] Canvas de complétion :',error);return {embeds:[],files:[]};});
     return {
-        embeds: [embed],
+        embeds: [embed,...completed.embeds],
         components,
-        files: [new AttachmentBuilder(buffer, { name: 'recap_booster.jpg' })]
+        files: [new AttachmentBuilder(buffer, { name: 'recap_booster.jpg' }),...completed.files]
     };
 }
 
@@ -6909,10 +7157,11 @@ async function buildBoosterStepPayload(member, session) {
     const buffer = await ensureSessionRecapBuffer(session, u.theme);
     const recapEmbed = buildBoosterRecapEmbed(member, session, u);
 
+    const completed=await completedCollectionPayload315(u,session).catch(error=>{console.error('[RegaDex] Canvas de complétion :',error);return {embeds:[],files:[]};});
     return {
-        embeds: [recapEmbed, ...cardPayload.embeds],
+        embeds: [recapEmbed,...completed.embeds,...cardPayload.embeds],
         components: cardPayload.components,
-        files: [new AttachmentBuilder(buffer, { name: 'recap_booster.jpg' }), ...cardPayload.files]
+        files: [new AttachmentBuilder(buffer, { name: 'recap_booster.jpg' }),...completed.files,...cardPayload.files]
     };
 }
 
@@ -7064,7 +7313,7 @@ async function buildMasterSetPantheonPayload(member, u, setNumber = DEFAULT_SET_
         .setDescription(
             `Immense bravo à <@${member.id}> qui vient de compléter les **${setCfg.totalExpected} cartes** du **${setCfg.name}** !\n\n` +
             `🏆 **Rang permanent débloqué :** **Maître du ${setCfg.name}**\n` +
-            `🎁 **Récompenses :** **+25 points RegaDex** & **+2 Boosters de Maître**\n` +
+            `🎁 **Récompenses :** **+150 points RegaDex** & **+2 Boosters de Maître**\n` +
             `💰 **Nouveau solde : ${u.points || 0} points RegaDex**`
         )
         .setImage('attachment://maitre_du_set.jpg')
@@ -7518,7 +7767,7 @@ function persistBoosterSession(session) {
     if (isSandboxId(session.userId)) return;
     const data = getStoreData();
     data.savedBoosterSessions ??= {};
-    const fields = ['userId','setNumber','isNewFlags','firstDiscoveryFlags','ptsEarned','boosterSequence','unlockedMilestones','milestoneBonusPts','pendingMasterSets','milestoneAnnounced','luckyUsed','pityUsed','fiveCardUsed','focusUsed','focusCategory','isGodPack','godBoostUsed','halfCdUsed','secondChanceAvailable','secondChanceUsed','triggeredNextPity','fromHub','step','hasReachedRecap','skipUsed','pantheonSent','restartNotice'];
+    const fields = ['userId','setNumber','isNewFlags','firstDiscoveryFlags','ptsEarned','boosterSequence','unlockedMilestones','milestoneBonusPts','pendingMasterSets','milestoneAnnounced','luckyUsed','pityUsed','fiveCardUsed','focusUsed','focusCategory','isGodPack','godBoostUsed','halfCdUsed','secondChanceAvailable','secondChanceUsed','triggeredNextPity','fromHub','step','hasReachedRecap','skipUsed','pantheonSent','restartNotice','progress315Notes','completed315'];
     const record = Object.fromEntries(fields.map(key=>[key,session[key]]));
     data.savedBoosterSessions[session.message.id] = {...record, cardIds:session.cards.map(c=>c.id), channelId:session.message.channelId, expires:session.expires || (session.expires=Date.now()+7200000)};
     tcgBridge.demanderSauvegarde();
@@ -7977,7 +8226,8 @@ async function runBoosterOpening(
         // de la publication du message d'ouverture.
         // On prépare uniquement les données nécessaires.
         const boosterQuestEvents = [
-            { type: 'open_boosters', amount: 1 }
+            { type: 'open_boosters', amount: 1 },
+            { type: 'pull_holo', amount: draw.cards.filter(c=>c.isHolo).length }
         ];
 
         for (const c of draw.cards) {
@@ -8059,6 +8309,19 @@ async function runBoosterOpening(
         boosterPublished = true;
         if (!isSandboxId(userId)) delete getStoreData().pendingBoosterAnimations?.[sentMsg.id];
         session.boosterSequence = u.stats.boostersOpened;
+        if (!isSandboxId(userId)) {
+          try {
+            P315.stat(u,'pointsGained',ptsEarned); P315.stat(u,'boosters'); P315.stat(u,'cards',draw.cards.length);
+            const acq=P315.acquire(u,draw.cards,getCardByIdAny,'booster');
+            const fidelity=P315.fidelity(u,parisDateKey(),Date.now(),cardCatalog.filter(c=>c.isSecret && isSetAccessible(c.setNumber,false)));
+            const quests=progress315(userId,u,[...boosterQuestEvents,{type:'new_cards',amount:acq.newCount}]);
+            session.progress315Notes=[...acq.notes,...fidelity.notes,...quests.notes];
+            session.completed315=acq.completed;
+            session.ptsEarned+=acq.points+fidelity.points+quests.points;
+            if(fidelity.secret&&Number(fidelity.secret.setNumber)!==Number(setNumber))session.secret315Set=fidelity.secret.setNumber;
+            void notifyWishlistDuplicates315(client,userId,draw.cards.filter(c=>(u.cards[c.id]||0)>1),member.displayName).catch(console.error);
+          } catch(error) {console.error('[RegaDex] Progression 3.15 après ouverture :',error);}
+        }
         // La bourse ne bouge qu'après un vrai tirage public, jamais lors des tests !tcgx.
         if (!isSandboxId(userId)) {
             for (const card of draw.cards) {
@@ -8136,6 +8399,7 @@ async function runBoosterOpening(
             }
         }
 
+        if(session.secret315Set){const extra=checkAndGrantCompletionMilestones(userId,session.secret315Set);milestoneInfo.unlocked.push(...extra.unlocked);milestoneInfo.totalBonusPts+=extra.totalBonusPts;milestoneInfo.masteredSets.push(...extra.masteredSets);}
         session.unlockedMilestones = milestoneInfo.unlocked;
         session.milestoneBonusPts = milestoneInfo.totalBonusPts;
         session.pendingMasterSets = milestoneInfo.masteredSets || [];
@@ -8236,7 +8500,7 @@ async function runBoosterOpening(
                 focusChargesConsumed: focusCategory ? 1 : 0,
 
                 // Récompenses obtenues lors de cette ouverture.
-                pointsEarned: ptsEarned,
+                pointsEarned: session.ptsEarned,
                 duplicatesObtained: duplicatesInPack,
 
                 cards: draw.cards.map((c, idx) => ({
@@ -8390,7 +8654,7 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
         .addOptions(catOptions);
 
     const nextPerPage = perPageMode === '4' ? '18' : (perPageMode === '18' ? '36' : (perPageMode === '36' ? 'all' : '4'));
-    const sizeLabel = perPageMode === 'all' ? 'All' : perPageMode;
+    const sizeLabel = perPageMode === 'all' ? (Number(setNumber)===2?String(options.displayedCount??getSetCatalog(1,isSandboxId(ownerId)).length):'All') : perPageMode;
     const availableRarityOrder = BINDER_RARITY_ORDER.filter(code => code !== 'S' || setCardsAll.some(c => c.rarity === 'Secrète' && (uOwner.cards?.[c.id] || 0) > 0));
     const rIdx = availableRarityOrder.indexOf(rarityFilter);
     const nextRarity = availableRarityOrder[(rIdx === -1 ? 0 : rIdx + 1) % availableRarityOrder.length];
@@ -8412,7 +8676,7 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
             .setDisabled(page <= 0)
     );
 
-    if (perPageMode !== 'all') {
+    if (perPageMode !== 'all' || totalPages>1) {
         navRow.addComponents(
             new ButtonBuilder()
                 .setCustomId(`tcg:bpage:${ownerId}:${viewerId}:${category}:${perPageMode}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}:${setNumber}`)
@@ -8427,8 +8691,8 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
         const nextSet = setNumber === 1 ? 2 : 1;
         navRow.addComponents(new ButtonBuilder()
             .setCustomId(`tcg:bset:${ownerId}:${viewerId}:${nextSet}`)
-            .setLabel(`Set ${nextSet}`)
-            .setEmoji(nextSet === 2 ? '💀' : '📺')
+            .setLabel(`Set ${setNumber}`)
+            .setEmoji(setNumber === 2 ? '💀' : '📺')
             .setStyle(ButtonStyle.Primary));
     }
 
@@ -8453,7 +8717,7 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
             : { label: 'Affichage : Tout', emoji: '👁️', style: ButtonStyle.Secondary });
 
     const persoSortNext = effectiveSort === 'number' ? 'quantity' : 'number';
-    const filterRow = new ActionRowBuilder().addComponents(
+    const oldFilterRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setCustomId(`tcg:bowned:${ownerId}:${viewerId}:${category}:${perPageMode}:${effectiveSort}:${rarityFilter}:${hubFlag}:${nextOwnedMode}:${setNumber}`)
             .setLabel(ownedBtnCfg.label)
@@ -8478,6 +8742,14 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
             .setStyle(ButtonStyle.Secondary)
     );
 
+    const filterOptions=[];
+    if(!isPersoView){
+        for(const [value,label] of [['0','Tout'],['1','Possédées'],['2','Doublons']])filterOptions.push({label:'Affichage : '+label,value:'owned:'+value,description:ownedMode===value?'Actuel':'Changer l’affichage'});
+        for(const code of availableRarityOrder)filterOptions.push({label:'Rareté : '+(BINDER_RARITY_CODES[code]||'Toutes'),value:'rarity:'+code,description:rarityFilter===code?'Actuel':'Filtrer'});
+    }
+    for(const [value,label] of [['number','Numéro'],['rarity','Rareté'],['quantity','Quantité']])if(value!=='rarity'||!isPersoView&&rarityFilter==='all')filterOptions.push({label:'Tri : '+label,value:'sort:'+value,description:effectiveSort===value?'Actuel':'Changer le tri'});
+    if(canInspect)for(const [value,label] of [['W','Mode clair'],['B','Mode nuit']])filterOptions.push({label,value:'theme:'+value,description:ownerTheme===value?'Actuel':'Changer le thème'});
+    const filterRow=row315(new StringSelectMenuBuilder().setCustomId(`tcg:bfilters:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}:${setNumber}`).setPlaceholder('Affichage · Rareté · Tri · Thème').addOptions(filterOptions));
     const bottomRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setCustomId(`tcg:binspect:${ownerId}:${viewerId}:${category}:${perPageMode}:${page}:${effectiveSort}:${rarityFilter}:${hubFlag}:${ownedFlag}:${setNumber}`)
@@ -8490,6 +8762,7 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
             .setLabel('Recycler / gemmes')
             .setEmoji('♻️')
             .setStyle(ButtonStyle.Success),
+        btn315(viewerId,'collections','Collections thématiques','📚'),
         buildAccueilButton(viewerId),
         buildCloseButton(viewerId)
     );
@@ -8525,6 +8798,7 @@ async function buildBinderReplyPayload(ownerMember, viewerId, options = {}) {
 
     const rendered = await renderBinderCanvas(ownerMember, u, opts);
     opts.page = rendered.safePage;
+    opts.displayedCount=rendered.displayedCount;
     const rarityLabel = BINDER_RARITY_CODES[opts.rarityFilter];
     const ownedTag = opts.ownedMode === '2' ? ' *(Doublons x2+)*' : (opts.ownedMode === '1' ? ' *(Possédées)*' : '');
     const catTitle = isPersoCat ? 'Cartes Perso' : (opts.category === 'complet' ? getSetConfig(opts.setNumber).name : opts.category);
@@ -9595,7 +9869,7 @@ function buildTradeThreadPayload(trade) {
             `### 📜 Règles de l'échange\n` +
             `• **Offre :** jusqu'à **3 cartes** et/ou des **points RegaDex** *(dons purs autorisés)*\n` +
             `• **Liberté totale :** tous les types d'échanges sont possibles *(double confirmation si inéquitable ou avec points)*\n` +
-            `• **Bonus :** **+${POINTS_PER_TRADE} pts RegaDex** dès le 1er échange *(1×/fil ; non accordé au bénéficiaire d'un transfert de points)*\n` +
+            `• **Bonus :** **+${POINTS_PER_TRADE} pts RegaDex** dès le 1er échange *(1×/fil, 3×/jour ; non accordé au bénéficiaire d'un transfert de points)*\n` +
             `-# ⚠️ Toute modification déverrouille automatiquement la validation des deux joueurs.\n` +
             `${sep}\n` +
             `### 📊 Repère — ${SET1_NAME}\n` +
@@ -9702,7 +9976,8 @@ async function refreshTradePanel(thread, trade) {
     await msg.edit(buildTradeThreadPayload(trade)).catch(() => {});
 }
 
-function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0) {
+function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0, setFilter=0) {
+    setFilter=[1,2].includes(Number(setFilter))?Number(setFilter):0;
     // 0 : Toutes les cartes disponibles
     // 1 : Cartes manquantes chez le partenaire
     // 2 : Mes doublons qui manquent au partenaire
@@ -9726,6 +10001,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0)
     const partnerWishSet = new Set(getSanitizedWishlist(uPartner));
 
     const filtered = allTradables
+        .filter(c => !setFilter || Number(c.setNumber)===setFilter)
         .filter(c => {
             const partnerOwned = uPartner.cards?.[c.id] || 0;
             const remaining = (u.cards?.[c.id] || 0) -
@@ -9770,7 +10046,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0)
 
     const filterButtons = modes.map((option, index) =>
         new ButtonBuilder()
-            .setCustomId(`tcg:tr:addmiss:${trade.id}:${index}`)
+            .setCustomId(`tcg:tr:addmiss:${trade.id}:${index}:${setFilter}`)
             .setLabel(option.label)
             .setEmoji(option.emoji)
             .setStyle(
@@ -9783,6 +10059,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0)
 
     const filterRow = new ActionRowBuilder()
         .addComponents(filterButtons);
+    const setRow=row315(...[0,1,2].map(n=>new ButtonBuilder().setCustomId(`tcg:tr:addset:${trade.id}:${n}:${mode}`).setLabel(n?'Set '+n:'Tous les Sets').setStyle(n===setFilter?ButtonStyle.Success:ButtonStyle.Secondary).setDisabled(n===setFilter)));
 
     if (filtered.length === 0) {
         const emptyMessages = [
@@ -9793,7 +10070,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0)
 
         return {
             content: emptyMessages[mode],
-            components: [filterRow]
+            components: [setRow,filterRow]
         };
     }
 
@@ -9853,7 +10130,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0)
             new ActionRowBuilder().addComponents(
                 new ButtonBuilder()
                     .setCustomId(
-                        `tcg:tr:addpage:${trade.id}:${safePage - 1}:${mode}`
+                        `tcg:tr:addpage:${trade.id}:${safePage - 1}:${mode}:${setFilter}`
                     )
                     .setEmoji('◀️')
                     .setStyle(ButtonStyle.Secondary)
@@ -9861,7 +10138,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0)
 
                 new ButtonBuilder()
                     .setCustomId(
-                        `tcg:tr:addpage:${trade.id}:${safePage + 1}:${mode}`
+                        `tcg:tr:addpage:${trade.id}:${safePage + 1}:${mode}:${setFilter}`
                     )
                     .setEmoji('▶️')
                     .setStyle(ButtonStyle.Secondary)
@@ -9870,7 +10147,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0)
         );
     }
 
-    components.push(filterRow);
+    components.push(setRow,filterRow);
 
     const descriptions = [
         '➕ Choisis une carte à ajouter à ton offre :',
@@ -10078,8 +10355,17 @@ async function executeTradeIfBothLocked(thread, trade, client) {
     if (ptsA > 0 || ptsB > 0) {
         uA.points = Math.max(0, (uA.points || 0) - ptsA + ptsB);
         uB.points = Math.max(0, (uB.points || 0) - ptsB + ptsA);
+        P315.spend(uA,ptsA);P315.spend(uB,ptsB);P315.stat(uA,'pointsGained',ptsB);P315.stat(uB,'pointsGained',ptsA);
     }
 
+    if (!isSandboxId(idA) && !isSandboxId(idB)) {
+        const acquiredA = P315.acquire(uA, Object.keys(needB).map(getCardByIdAny), getCardByIdAny, 'trade');
+        const acquiredB = P315.acquire(uB, Object.keys(needA).map(getCardByIdAny), getCardByIdAny, 'trade');
+        trade.progress315Notes = [...acquiredA.notes.map(n=>'<@'+idA+'> '+n), ...acquiredB.notes.map(n=>'<@'+idB+'> '+n)];
+        P315.stat(uA,'trades'); P315.stat(uB,'trades');
+        progress315(idA,uA,[{type:'new_cards',amount:acquiredA.newCount}]);
+        progress315(idB,uB,[{type:'new_cards',amount:acquiredB.newCount}]);
+    }
     trade.unfairConfirm = null;
     uA.stats.tradesCompleted = (uA.stats.tradesCompleted || 0) + 1;
     uB.stats.tradesCompleted = (uB.stats.tradesCompleted || 0) + 1;
@@ -10094,11 +10380,7 @@ async function executeTradeIfBothLocked(thread, trade, client) {
         } else if (ptsB > 0 && ptsA === 0) {
             recipients.push(idB);
         }
-        for (const rid of recipients) {
-            const ru = getOrCreateTcgUser(rid);
-            ru.points = (ru.points || 0) + POINTS_PER_TRADE;
-        }
-        trade.rewardRecipients = recipients;
+        trade.rewardRecipients = recipients.filter(rid => P315.tradeReward(getOrCreateTcgUser(rid), parisDateKey(), POINTS_PER_TRADE));
     }
     trade.lastActivityAt = Date.now();
 
@@ -10201,7 +10483,8 @@ async function executeTradeIfBothLocked(thread, trade, client) {
         void Promise.resolve(
             progressCommunityQuest(
                 client,
-                [{ type: 'trades', amount: 1 }]
+                [{ type: 'trades', amount: 1 }],
+                getOrEnsureCommunityQuest().type === 'trades' ? [idA,idB] : null
             )
         ).catch(err => {
             console.error(
@@ -11276,6 +11559,8 @@ function tcgAdminPanel(id, session) {
  if(page==='home'){
   embed.setDescription('Gestion du compte de <@'+session.target+'>\n'+sep+'\n**💰 Économie**\n'+fmt(u.points)+' points • '+fmt(u.gems)+' gemmes\n**📦 Réserve**\n'+u.freeBoosters+'/'+getMaxFreeBoosters(u)+' boosters gratuits\n**📊 Activité**\n'+fmt(u.stats.boostersOpened)+' boosters • '+fmt(u.stats.tradesCompleted)+' échanges');
   for(const n of [1,2]){const c=getUserCompletionStats(u,n,true);embed.addFields({name:'📚 '+getSetConfig(n).name,value:'**'+c.uniqueCount+'/'+c.totalSet+'** cartes • '+(c.totalSet?Math.round(c.uniqueCount/c.totalSet*100):0)+' %\n'+fmt(c.totalCopies)+' exemplaires • '+fmt(u.stats.boostersBySet[n])+' ouvertures',inline:true});}
+  const p=P315.ensure(u),q=P315.ensureQuests(u,session.target,parisDateKey(),getCurrentQuestWeekInfoParis().weekKey);
+  embed.addFields({name:'🔥 Fidélité',value:p.fidelity.day+' jours'+(p.fidelity.pauseUntil?' · suspendue':''),inline:true},{name:'📜 Quêtes',value:q.daily.items.filter(t=>t.claimed).length+'/3 quotidiennes · '+q.weekly.items.filter(t=>t.claimed).length+'/3 hebdomadaires',inline:true},{name:'📚 Collections thématiques',value:Object.values(p.collections).filter(t=>t.claimed).length+'/'+P315.COLLECTIONS.length+' complètes',inline:true});
   rows.push(row(button('economy','Économie','💎',ButtonStyle.Success),button('collection','Classeur','📚',ButtonStyle.Primary),button('inventory','Inventaire','📦',ButtonStyle.Primary)),row(button('stats','Statistiques','📊'),button('bonuses','Bonus & pity','🎯'),button('cooldown','Cooldown','⏳')),row(button('resetmenu','Réinitialiser','🗑️',ButtonStyle.Danger),button('undo','Annuler','↩️'),button('close','Fermer','✖️')));
  }else if(page==='economy'){
   embed.setDescription('**💎 Économie**\n'+sep+'\nPoints : **'+fmt(u.points)+'**\nGemmes : **'+fmt(u.gems)+'**\nLes valeurs saisies remplacent les valeurs actuelles.');
@@ -11726,14 +12011,14 @@ async function handleAdminTcgCommand(message, lowerContent) {
                     await replySilent(message, `ℹ️ <@${target.id}> possède déjà sa carte perso unique **${res.card.id} • ${res.card.name}** *(gardée à vie)*.`);
                     return;
                 }
-                u.cards[res.card.id] = 1;
+                u.cards[res.card.id] = 1; P315.ensure(u).known[res.card.id]=true;
                 tcgBridge.demanderSauvegarde();
                 await replySilent(message, `🌟 Carte personnalisée **${res.card.id} • ${res.card.name}** attribuée **à vie** à <@${target.id}> !`);
                 return;
             }
 
             if (action === 'give') {
-                u.cards[res.card.id] = (u.cards[res.card.id] || 0) + 1;
+                u.cards[res.card.id] = (u.cards[res.card.id] || 0) + 1; P315.ensure(u).known[res.card.id]=true;
             } else {
                 u.cards[res.card.id] = Math.max(0, (u.cards[res.card.id] || 0) - 1);
                 if (u.cards[res.card.id] === 0) delete u.cards[res.card.id];
@@ -12110,6 +12395,13 @@ async function handleTcgMessage(message) {
     if (!raw.startsWith('!')) return false;
 
     if (await handleAdminTcgCommand(message, raw.toLowerCase())) return true;
+    const special315=raw.match(/^!(?:(?:tcg|regadex|rgdx)\s*(quest(?:s)?|collection|wrapped)|(wrapped))\s*$/i);
+    if(special315){
+        if(!hasTcgRole(message.member)){await replySilent(message,'🔒 Réservé aux collectionneur.euses.');return true;}
+        if(!isAllowedTcgChannel(message.channel)){await replyTempSilent(message,'🃏 Utilise cette commande dans <#'+TCG_CHANNEL_ID+'>.',8000,true);return true;}
+        const page=(special315[1]||special315[2]).toLowerCase();
+        await replyPanelSilent(message,await build315Page(message.member,message.author.id,page==='collection'?'collections':page.startsWith('quest')?'quest':'wrapped'),message.author.id);return true;
+    }
 
     if (/^!(?:(?:tcg|regadex|rgdx)\s*)?market(?:\s|$)/i.test(raw)) {
         const u = getOrCreateTcgUser(message.author.id);
@@ -12606,8 +12898,10 @@ async function handleTcgInteraction(interaction) {
         await interaction.editReply(tcgAdminPanel(id,session));return true;
     }
     const client = interaction.client;
+    if(action==='v315')return handle315Interaction(interaction,parts);
 
     if (action.startsWith('market') || action.startsWith('recycle') || action.startsWith('convert') || action === 'gemconvertyes') {
+        if(interaction.guildId!==GUILD_ID||!hasTcgRole(interaction.member)&&interaction.user.id!==EPSYS_ID){await interaction.reply({content:'Ce menu est réservé aux collectionneur.euses.',flags:64});return true;}
         const ownerId = parts[2];
         if (ownerId && !canControlTcgOwner(interaction.user.id, ownerId)) {
             if ((action === 'market' || action === 'marketview') && interaction.isButton()) {
@@ -12670,9 +12964,19 @@ async function handleTcgInteraction(interaction) {
             const card = cardById.get(parts[3]);
             if (!isMarketListed(card)) { await interaction.reply({ content: 'Achat invalide.', flags: 64 }); return true; }
             const quote = quoteMarketCard(card); const u = getOrCreateTcgUser(marketUserId);
+            if(!fresh315(interaction.message.id)||Number(parts[5])!==quote.price){await interaction.reply({content:'Cette offre a changé ou a expiré. Rouvre le marché.',flags:64});return true;}
             if (quote.entry.stock <= 0) { await interaction.reply({ content: '⛔ Cette carte vient d’être épuisée.', flags: 64 }); return true; }
             if ((u.gems || 0) < quote.price) { await interaction.reply({ content: `Il te manque **${quote.price - (u.gems || 0)} 💎**.`, flags: 64 }); return true; }
+            if(!receipt315(u,'market:'+interaction.message.id)){await interaction.reply({content:'Cet achat a déjà été validé.',flags:64});return true;}
+            let marketNotes=[];
             u.gems -= quote.price; u.cards[card.id] = (u.cards[card.id] || 0) + 1; quote.entry.stock -= 1;
+            if (!isSandboxId(marketUserId)) {
+                P315.stat(u,'gemsSpent',quote.price); P315.stat(u,'marketBuys');
+                const acq=P315.acquire(u,[card],getCardByIdAny,'market');
+                marketNotes=[...acq.notes,...progress315(marketUserId,u,[{type:'market_buy',amount:1},{type:'new_cards',amount:acq.newCount}]).notes];
+                checkAndGrantCompletionMilestones(marketUserId,card.setNumber);
+                void progressCommunityQuest(client,[{type:'market_buy',amount:1}],getOrEnsureCommunityQuest().type==='market_buy'?marketUserId:null).catch(console.error);
+            }
             if (quote.entry.stock <= 0) quote.entry.soldOutUntil = marketRestockAt();
             tcgBridge.demanderSauvegarde?.();
             const requestedView = Number(parts[4]);
@@ -12684,7 +12988,7 @@ async function handleTcgInteraction(interaction) {
                 new ButtonBuilder().setCustomId(`tcg:setflex:${card.id}:${marketUserId}:market`).setLabel(alreadyFlex ? 'Déjà en flex' : 'Mettre en flex').setEmoji('⭐').setStyle(alreadyFlex ? ButtonStyle.Success : ButtonStyle.Secondary).setDisabled(alreadyFlex),
                 buildCloseButton(marketUserId)
             );
-            await interaction.update({ embeds: [new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Achat effectué').setDescription(`Tu as acheté **${card.name}** pour **${quote.price} 💎**.\nSolde : **${u.gems} 💎** · Stock restant : **${Math.max(0, quote.entry.stock)}/${MARKET_STOCK_LIMIT}`)], components: [afterPurchase], files: [] }); return true;
+            await interaction.update({ embeds: [new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Achat effectué').setDescription(`Tu as acheté **${card.name}** pour **${quote.price} 💎**.\nSolde : **${u.gems} 💎** · Stock restant : **${Math.max(0, quote.entry.stock)}/${MARKET_STOCK_LIMIT}**`+(marketNotes.length?'\n\n'+marketNotes.join('\n'):''))], components: [afterPurchase], files: [] }); return true;
         }
         if (action === 'recyclehub' && interaction.isButton()) { await interaction.deferUpdate(); await interaction.editReply({content:null,...buildRecycleHub(marketUserId),attachments:[]}); return true; }
         if (action === 'convertstart' && interaction.isButton()) {
@@ -12702,7 +13006,7 @@ async function handleTcgInteraction(interaction) {
             const u = getOrCreateTcgUser(marketUserId);
             if (!Number.isInteger(points) || points <= 0 || points % 5 || points > u.points) { await interaction.reply({ content: `Entre un multiple positif de 5 ne dépassant pas ton solde de **${u.points} pts**.`, flags: 64 }); return true; }
             const gems = points / 5;
-            const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:convertyes:${marketUserId}:${points}`).setLabel('Oui, convertir').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Non, revenir au menu').setStyle(ButtonStyle.Secondary));
+            const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:convertyes:${marketUserId}:${points}:${interaction.id}`).setLabel('Oui, convertir').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Non, revenir au menu').setStyle(ButtonStyle.Secondary));
             const confirmation = new EmbedBuilder().setColor(0x55aaff).setTitle('💱 Confirmation de conversion').setDescription(`**${points} points RegaDex → ${gems} 💎**\n\nEs-tu sûr.e de procéder à cette conversion ?\n-# Cette conversion est irréversible.`);
             if (interaction.isFromMessage?.()) {
                 await interaction.update({content:null,embeds:[confirmation],components:[row],attachments:[]});
@@ -12714,7 +13018,8 @@ async function handleTcgInteraction(interaction) {
         if (action === 'convertyes' && interaction.isButton()) {
             const points = Number(parts[3]); const u = getOrCreateTcgUser(marketUserId);
             if (!Number.isInteger(points) || points <= 0 || points % 5 || points > u.points) { await interaction.reply({ content: 'Solde modifié ou conversion invalide. Rouvre le menu.', flags: 64 }); return true; }
-            u.points -= points; u.gems = (u.gems || 0) + points / 5; tcgBridge.demanderSauvegarde?.();
+            if(!fresh315(parts[4])||!receipt315(u,'convert:'+parts[4])){await interaction.reply({content:'Cette conversion a expiré ou a déjà été validée.',flags:64});return true;}
+            u.points -= points; u.gems = (u.gems || 0) + points / 5; P315.spend(u,points); P315.stat(u,'gemsGained',points/5); tcgBridge.demanderSauvegarde?.();
             const result = new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Conversion effectuée').setDescription(`**${points} pts → ${points / 5} 💎**\n\n🪙 **Points restants :** \`${u.points}\`\n💎 **Gemmes disponibles :** \`${u.gems}\``);
             const navigation = new ActionRowBuilder().addComponents(
                 new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Recycler / convertir').setEmoji('♻️').setStyle(ButtonStyle.Primary),
@@ -12729,7 +13034,7 @@ async function handleTcgInteraction(interaction) {
             const copies = cards.reduce((n,c) => n + (u.cards[c.id] - 1), 0);
             const payout = cards.reduce((n,c) => n + (u.cards[c.id] - 1) * getCardRecycleValue(c), 0);
             if (!copies) { await interaction.reply({ content: `Aucun doublon ${rarity} à recycler.`, flags: 64 }); return true; }
-            const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleconfirm:${marketUserId}:${encodeURIComponent(rarity)}`).setLabel(`Recycler ${copies} carte${copies === 1 ? '' : 's'} · ${payout} 💎`).setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
+            const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleconfirm:${marketUserId}:${encodeURIComponent(rarity)}:${copies}:${payout}`).setLabel(`Recycler ${copies} carte${copies === 1 ? '' : 's'} · ${payout} 💎`).setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
             await interaction.reply({ content: `Recycler **${copies} doublon(s) ${rarity}** contre **${payout} 💎** ? Une copie de chaque carte sera conservée.`, components: [row], flags: 64 }); return true;
         }
         if ((action === 'recycleconfirm' || action === 'recycleallask') && interaction.isButton()) {
@@ -12739,17 +13044,24 @@ async function handleTcgInteraction(interaction) {
             const payout = cards.reduce((n,c) => n + (u.cards[c.id] - 1) * getCardRecycleValue(c), 0);
             if (!copies) { await interaction.reply({ content: 'Aucun doublon à recycler.', flags: 64 }); return true; }
             if (all) {
-                const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleallconfirm:${marketUserId}`).setLabel(`Confirmer · ${copies} cartes / ${payout} 💎`).setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
+                const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleallconfirm:${marketUserId}:${copies}:${payout}`).setLabel(`Confirmer · ${copies} cartes / ${payout} 💎`).setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
                 await interaction.reply({ content: `⚠️ Tu vas recycler **tous tes doublons** : ${copies} carte(s), contre **${payout} 💎**. La dernière copie de chaque carte sera conservée. Cette action est irréversible.`, components: [row], flags: 64 }); return true;
             }
+            if(!fresh315(interaction.message.id)||Number(parts[4])!==copies||Number(parts[5])!==payout||!receipt315(u,'recycle:'+interaction.message.id)){await interaction.reply({content:'Tes doublons ont changé ou cette confirmation a expiré. Rouvre le menu.',flags:64});return true;}
             for (const c of cards) u.cards[c.id] -= (u.cards[c.id] - 1);
-            u.gems = (u.gems || 0) + payout; tcgBridge.demanderSauvegarde?.();
+            u.gems = (u.gems || 0) + payout; P315.stat(u,'gemsGained',payout); P315.stat(u,'recycled',copies);
+            if (!isSandboxId(marketUserId)&&copies>0) { progress315(marketUserId,u,[{type:'recycle',amount:copies}]); void progressCommunityQuest(client,[{type:'recycle',amount:copies}],getOrEnsureCommunityQuest().type==='recycle'?marketUserId:null).catch(console.error); }
+            tcgBridge.demanderSauvegarde?.();
             await interaction.update({ content: `✅ ${copies} doublon(s) ${rarity} recyclé(s) contre **${payout} 💎**.`, components: [] }); return true;
         }
         if (action === 'recycleallconfirm' && interaction.isButton()) {
             const u = getOrCreateTcgUser(marketUserId); let copies = 0, payout = 0;
-            for (const c of cardCatalog) { const extra = Math.max(0, (u.cards?.[c.id] || 0) - 1); if (!extra) continue; copies += extra; payout += extra * getCardRecycleValue(c); u.cards[c.id] = 1; }
-            u.gems = (u.gems || 0) + payout; tcgBridge.demanderSauvegarde?.();
+            for (const c of cardCatalog) { const extra = Math.max(0, (u.cards?.[c.id] || 0) - 1); if (!extra) continue; copies += extra; payout += extra * getCardRecycleValue(c); }
+            if(!copies||!fresh315(interaction.message.id)||Number(parts[3])!==copies||Number(parts[4])!==payout||!receipt315(u,'recycle:'+interaction.message.id)){await interaction.reply({content:'Tes doublons ont changé ou cette confirmation a expiré. Rouvre le menu.',flags:64});return true;}
+            for(const c of cardCatalog)if((u.cards?.[c.id]||0)>1)u.cards[c.id]=1;
+            u.gems = (u.gems || 0) + payout; P315.stat(u,'gemsGained',payout); P315.stat(u,'recycled',copies);
+            if (!isSandboxId(marketUserId)&&copies>0) { progress315(marketUserId,u,[{type:'recycle',amount:copies}]); void progressCommunityQuest(client,[{type:'recycle',amount:copies}],getOrEnsureCommunityQuest().type==='recycle'?marketUserId:null).catch(console.error); }
+            tcgBridge.demanderSauvegarde?.();
             await interaction.update({ content: `✅ ${copies} doublon(s) recyclé(s) contre **${payout} 💎**.`, components: [] }); return true;
         }
         return false;
@@ -13469,6 +13781,15 @@ async function handleTcgInteraction(interaction) {
         u.cards[newCard.id] = (u.cards[newCard.id] || 0) + 1;
         session.cards[cardIndex] = newCard;
         session.isNewFlags[cardIndex] = !newWasDuplicate;
+        if (!isSandboxId(ownerId)) {
+            const acq=P315.acquire(u,[newCard],getCardByIdAny,'booster');
+            const quests=progress315(ownerId,u,[{type:'new_cards',amount:acq.newCount},{type:'pull_holo',amount:Number(newCard.isHolo)||0},...cardQuestEvents315(newCard)]);
+            session.ptsEarned+=acq.points+quests.points;
+            session.progress315Notes=[...(session.progress315Notes||[]),...acq.notes,...quests.notes];
+            session.completed315=[...new Set([...(session.completed315||[]),...acq.completed])];
+            if(newWasDuplicate)void notifyWishlistDuplicates315(client,ownerId,[newCard],interaction.member?.displayName||interaction.user.username).catch(console.error);
+            if(newCard.isHolo)void progressCommunityQuest(client,[{type:'pull_holo',amount:1}],ownerId).catch(console.error);
+        }
         const duplicateDelta = Number(newWasDuplicate) - Number(oldWasDuplicate);
         u.stats.duplicatesObtained = Math.max(
             0,
@@ -13806,7 +14127,7 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
 
-        u.points -= price;
+        u.points -= price; P315.spend(u,price);
         u.inventory.holoTransform = (u.inventory.holoTransform || 0) + 1;
         if (!isSandboxId(ownerId)) {
             tcgBridge.trackBattlePassProgress(ownerId, 'tcg_store_buy', 1);
@@ -13859,7 +14180,7 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
 
-        u.points -= price;
+        u.points -= price; P315.spend(u,price);
         u.inventory.negativeTransform = (u.inventory.negativeTransform || 0) + 1;
         if (!isSandboxId(ownerId)) {
             tcgBridge.trackBattlePassProgress(ownerId, 'tcg_store_buy', 1);
@@ -13972,7 +14293,7 @@ async function handleTcgInteraction(interaction) {
 
         // Mutation synchrone avant tout await :
         // une même extension ne peut pas être achetée deux fois.
-        u.points -= price;
+        u.points -= price; P315.spend(u,price);
         u.freeReserveLevel = requestedLevel;
 
         if (wasFull) {
@@ -14175,7 +14496,7 @@ async function handleTcgInteraction(interaction) {
         if (itemKey === 'focus') {
             const charges = FOCUS_CHARGES_PER_PURCHASE;
 
-            u.points -= price;
+            u.points -= price; P315.spend(u,price);
             u.inventory.focus = (u.inventory.focus || 0) + charges;
 
             if (!isSandboxId(ownerId)) {
@@ -14216,7 +14537,7 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
 
-        u.points -= price;
+        u.points -= price; P315.spend(u,price);
         u.inventory[itemKey] = (u.inventory[itemKey] || 0) + 1;
         if (isStoreBooster(itemKey)) recordDailyBoosterPurchase(ownerId);
 
@@ -14497,7 +14818,7 @@ async function handleTcgInteraction(interaction) {
             delete u.cards[baseId];
             if (u.favoriteCardId === baseId) u.favoriteCardId = null;
         }
-        u.cards[negCard.id] = (u.cards[negCard.id] || 0) + 1;
+        u.cards[negCard.id] = (u.cards[negCard.id] || 0) + 1; P315.ensure(u).known[negCard.id]=true;
         const firstDiscoveryPts = await claimFirstDiscovery(ownerId, negCard);
         const negMilestones = checkAndGrantCompletionMilestones(ownerId, baseCard.setNumber || DEFAULT_SET_NUMBER);
         if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
@@ -14564,7 +14885,7 @@ async function handleTcgInteraction(interaction) {
         u.inventory.holoTransform -= 1;
         u.cards[baseId] -= 1;
         if (u.cards[baseId] === 0) delete u.cards[baseId];
-        u.cards[holoCard.id] = (u.cards[holoCard.id] || 0) + 1;
+        u.cards[holoCard.id] = (u.cards[holoCard.id] || 0) + 1; P315.ensure(u).known[holoCard.id]=true;
         const holoMilestones = checkAndGrantCompletionMilestones(ownerId, baseCard.setNumber || DEFAULT_SET_NUMBER);
         if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
         for (const sNum of (holoMilestones.masteredSets || [])) {
@@ -14905,6 +15226,22 @@ async function handleTcgInteraction(interaction) {
         return true;
     }
 
+    if(action==='bfilters'&&interaction.isStringSelectMenu()){
+        const [ownerId,viewerId,category,perPageMode,rawPage,sort,rarity,hubFlag,owned,set]=parts.slice(2);
+        if(!canControlTcgOwner(interaction.user.id,viewerId)&&!canControlTcgOwner(interaction.user.id,ownerId)){await interaction.reply({content:'Ce classeur n’est pas à toi.',flags:64});return true;}
+        const [kind,value]=String(interaction.values[0]).split(':');
+        let sortMode=sort,rarityFilter=rarity,ownedMode=normalizeBinderOwnedMode(owned),page=0;
+        if(kind==='owned'&&['0','1','2'].includes(value))ownedMode=value;
+        else if(kind==='rarity'&&BINDER_RARITY_ORDER.includes(value)){rarityFilter=value;if(value!=='all'&&sortMode==='rarity')sortMode='number';}
+        else if(kind==='sort'&&['number','rarity','quantity'].includes(value))sortMode=value;
+        else if(kind==='theme'&&['W','B'].includes(value)&&canControlTcgOwner(interaction.user.id,ownerId)){getOrCreateTcgUser(ownerId).theme=value;page=Number(rawPage)||0;tcgBridge.demanderSauvegarde();}
+        else {await interaction.reply({content:'Filtre invalide.',flags:64});return true;}
+        await interaction.deferUpdate();
+        const owner=isSandboxId(ownerId)?buildTcgMemberProxy(interaction.member,ownerId):await interaction.guild.members.fetch(ownerId).catch(()=>null);
+        if(!owner){await interaction.editReply({content:'Membre introuvable.',embeds:[],components:[],attachments:[]});return true;}
+        const payload=await buildBinderReplyPayload(owner,viewerId,{category,perPageMode,page,sortMode,rarityFilter,ownedMode,fromHub:hubFlag==='1',setNumber:Number(set)||DEFAULT_SET_NUMBER});
+        await interaction.editReply({content:null,attachments:[],...payload});return true;
+    }
     if ((action === 'bcat' || action === 'bsize' || action === 'bnav' || action === 'brarity' || action === 'bsort' || action === 'bowned' || action === 'btheme' || action === 'bpagesub')) {
         let ownerId, viewerId, category, perPageMode, page, sortMode, rarityFilter, fromHub, ownedMode, setNumber = DEFAULT_SET_NUMBER;
 
@@ -15378,7 +15715,7 @@ async function handleTcgInteraction(interaction) {
             delete u.cards[card.id];
             if (u.favoriteCardId === card.id) u.favoriteCardId = null;
         }
-        u.cards[holoCard.id] = (u.cards[holoCard.id] || 0) + 1;
+        u.cards[holoCard.id] = (u.cards[holoCard.id] || 0) + 1; P315.ensure(u).known[holoCard.id]=true;
         const holoMilestones = checkAndGrantCompletionMilestones(ownerId, card.setNumber || DEFAULT_SET_NUMBER);
         if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
         for (const sNum of (holoMilestones.masteredSets || [])) {
@@ -15494,7 +15831,7 @@ async function handleTcgInteraction(interaction) {
             delete u.cards[card.id];
             if (u.favoriteCardId === card.id) u.favoriteCardId = null;
         }
-        u.cards[negCard.id] = (u.cards[negCard.id] || 0) + 1;
+        u.cards[negCard.id] = (u.cards[negCard.id] || 0) + 1; P315.ensure(u).known[negCard.id]=true;
         const firstDiscoveryPts = await claimFirstDiscovery(ownerId, negCard);
         const negMilestones = checkAndGrantCompletionMilestones(ownerId, card.setNumber || DEFAULT_SET_NUMBER);
         if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
@@ -16394,7 +16731,7 @@ async function handleTcgInteraction(interaction) {
                     trade,
                     uid,
                     page,
-                    filterMode
+                    filterMode,Number(parts[6]||0)
                 ),
                 flags: 64
             });
@@ -16402,6 +16739,9 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
 
+        if (sub === 'addset' && interaction.isButton()) {
+            await interaction.update(buildTradeAddCardEphemeralPayload(trade,uid,0,Number(parts[5]),Number(parts[4])));return true;
+        }
         if (sub === 'addpage' && interaction.isButton()) {
             const page = parseInt(parts[4] || '0', 10);
             const filterMode = parseInt(parts[5] || '0', 10);
@@ -16426,7 +16766,7 @@ async function handleTcgInteraction(interaction) {
                     trade,
                     uid,
                     0,
-                    filterMode
+                    filterMode,Number(parts[5]||0)
                 )
             );
 
@@ -17335,7 +17675,7 @@ function addTcgPointsFromRoulette(userId, points, member) {
     }
 
     const u = getOrCreateTcgUser(userId);
-    u.points = (u.points || 0) + points;
+    P315.credit(u, points);
     tcgBridge.demanderSauvegarde();
 
     return { applied: true, balance: u.points };
@@ -17464,7 +17804,8 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
             if (!member || !hasTcgRole(member)) continue;
 
             const u = getOrCreateTcgUser(uid);
-            u.points = (u.points || 0) + points;
+            P315.credit(u, points);
+            progress315(uid, u, [{type:'minigame',amount:1}]);
 
             if (operationId) {
                 data.minigameRewardLedger[operationId] = {
@@ -17609,7 +17950,7 @@ async function renderPlayBinder(viewer, requestedSet, page, theme, perPageMode =
 }
 
 module.exports = {
-    prepareBoosterShutdown,
+    verifierRegaDex315, grantBattlePass315, migrateRegaDex315, prepareBoosterShutdown,
     buildMemberTcgAdmin: (member) => {
         if (!getStoreData().users[member.id]) return {content:'Ce membre ne possède pas de compte RegaDex.',embeds:[],components:[]};
         getOrCreateTcgUser(member.id);
