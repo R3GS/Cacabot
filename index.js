@@ -2087,6 +2087,11 @@ try {
         return;
     }
 
+    // Les boutons d'ouverture doivent parvenir au TCG sans traverser les autres modules.
+    if (interaction.isButton() && /^tcg:(open|open5|setpick|focuspick|halfcdpick):/.test(interaction.customId)) {
+        await handleTcgInteraction(interaction);
+        return;
+    }
     if (await memberAdminInteraction(interaction)) return;
 
     // Boutons des annonces de redéploiement : diagnostic privé,

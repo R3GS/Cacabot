@@ -7145,7 +7145,7 @@ async function showFocusChoice(
         pendingFocusChoices.delete(userId);
     }
 
-    if (boosterShutdown) return replySilent(targetResponder, '🔄 Cacabot redémarre. Réessaie après son retour.');
+    if (boosterShutdown) return replySilent(interaction, {content:'🔄 Cacabot redémarre. Réessaie après son retour.',flags:64});
     const isFiveCard = boosterType === 'five';
 
     const available = isFiveCard
@@ -7561,7 +7561,19 @@ async function runBoosterOpening(
     setNumber = DEFAULT_SET_NUMBER
 ) {
     const userId = member.id;
+    if (boosterShutdown) return replySilent(targetResponder, '🔄 Cacabot redémarre. Réessaie après son retour.');
     const isFiveCard = boosterType === 'five';
+    // Accuser réception avant toute normalisation du profil ou préparation.
+    if (targetResponder.isButton?.() && !targetResponder.deferred && !targetResponder.replied) {
+        try { await targetResponder.deferUpdate(); }
+        catch(err) {
+            if (err?.code === 10062 || err?.code === 40060) {
+                console.warn('[RegaDex] Clic de booster expiré ou déjà traité ; aucun débit.');
+                return;
+            }
+            throw err;
+        }
+    }
     if (cardCatalog.length === 0) {
         const msg = `❌ Les cartes ${SET1_NAME} ne sont pas encore chargées.`;
         return targetResponder.replied || targetResponder.deferred
@@ -7572,7 +7584,7 @@ async function runBoosterOpening(
     if (boostersEnCours.has(userId)) {
         const msg = "⏳ Tu as déjà une ouverture de booster en cours ! Attends la fin de l'animation.";
         return targetResponder.isRepliable?.()
-            ? targetResponder.reply({ content: msg, flags: 64 })
+            ? replySilent(targetResponder, { content: msg, flags: 64 })
             : replySilent(targetResponder, msg);
     }
 
@@ -7584,7 +7596,7 @@ async function runBoosterOpening(
         if ((u.inventory?.fiveCardBooster || 0) <= 0) {
             const msg = "❌ Tu n'as aucun **Booster 5 cartes** dans ton inventaire (`!regadex store` pour en acheter).";
             return targetResponder.isRepliable?.()
-                ? targetResponder.reply({ content: msg, flags: 64 })
+                ? replySilent(targetResponder, { content: msg, flags: 64 })
                 : replySilent(targetResponder, msg);
         }
     } else {
@@ -7602,12 +7614,12 @@ async function runBoosterOpening(
                     )
                 );
                 if (!isExistingRecap) {
-                    await targetResponder.deferUpdate();
+                    if (!targetResponder.deferred && !targetResponder.replied) await targetResponder.deferUpdate();
                     return targetResponder.editReply({ content: null, ...payload, attachments: [] });
                 }
             }
             return targetResponder.isRepliable?.()
-                ? targetResponder.reply({ ...payload, flags: 64 })
+                ? replySilent(targetResponder, { ...payload, flags: 64 })
                 : replySilent(targetResponder, payload);
         }
     }
@@ -7634,24 +7646,9 @@ async function runBoosterOpening(
     let releaseDiscoveryLocks = null;
 
     boostersEnCours.add(userId);
-    let interactionAcknowledgementFailed = false;
+
 
     try {
-        // Accuser réception des boutons avant le tirage et la préparation des assets.
-        // Discord invalide l'interaction si le premier accusé arrive trop tard.
-        if (
-            targetResponder.isButton?.() &&
-            !targetResponder.deferred &&
-            !targetResponder.replied
-        ) {
-            try {
-                await targetResponder.deferUpdate();
-            } catch (acknowledgementError) {
-                interactionAcknowledgementFailed = true;
-                throw acknowledgementError;
-            }
-        }
-
         const gifEmbed = new EmbedBuilder()
             .setColor(0xf1c40f)
             .setAuthor({ name: `Ouverture de ${member.displayName}`, iconURL: member.displayAvatarURL({ dynamic: true }) })
@@ -8295,11 +8292,7 @@ async function runBoosterOpening(
               "si le récapitulatif ne s'affiche pas.";
 
         try {
-            if (interactionAcknowledgementFailed) {
-                console.warn(
-                    `[RegaDex] Impossible de répondre à l'interaction expirée pour ${userId}.`
-                );
-            } else if (targetResponder.isRepliable?.()) {
+            if (targetResponder.isRepliable?.()) {
                 if (targetResponder.deferred || targetResponder.replied) {
                     await targetResponder.followUp({
                         content: errorMessage,
@@ -12566,6 +12559,10 @@ async function handleTcgInteraction(interaction) {
 
     const parts = cid.split(':');
     const action = parts[1];
+    if (boosterShutdown && ['open','open5','setpick','focuspick','halfcdpick','bstep','secondchance','brecap'].includes(action)) {
+        await replySilent(interaction,{content:'🔄 Cacabot redémarre. Réessaie après son retour.',flags:64});
+        return true;
+    }
     if (action === 'admin') return tcgAdminInteraction(interaction, parts);
     if(action==='adminlookup'){
         if(interaction.user.id!==EPSYS_ID||interaction.guildId!==GUILD_ID||!interaction.isStringSelectMenu()||parts[2]!==EPSYS_ID){await interaction.reply({content:'Accès interdit.',flags:64});return true;}
