@@ -1021,7 +1021,7 @@ function buildRecycleHub(userId) {
                 value: '**5 pts RegaDex → 1 💎**\nLes points doivent être un multiple de 5. La conversion est irréversible : les gemmes servent aux achats au marché.',
                 inline: false
             },
-            { name: '\u200b', value: '────────────────────────────────────────', inline: false },
+            { name: '\u200b', value: '───────────────────────────────────────', inline: false },
             {
                 name: '♻️ VALEUR DES DOUBLONS',
                 value: ['Commune','Rare','Épique','Légendaire','Full Art','Négative','Secrète'].map((rarity,i) => `${['⚪','🔵','🟣','🟡','🌈','🕳️','✨'][i]} ${rarity} : **${getCardRecycleValue({rarity,isHolo:false})} 💎**${i < 5 ? ` • Holo : **${getCardRecycleValue({rarity,isHolo:true})} 💎**` : ''}`).join('\n') + '\n-# Holo : moyenne avec la rareté suivante, arrondie à l’entier supérieur si nécessaire.',
@@ -5209,7 +5209,7 @@ function buildHubComponents(uid,u){
     bottom.push(buildCloseButton(uid));rows.push(row315(...bottom));return rows;
 }
 // Une présentation commune aux sous-menus du hub, sans modifier les actions existantes.
-const MENU315_SEPARATOR='\n────────────────────────────────\n';
+const MENU315_SEPARATOR='\n───────────────────────────────\n';
 function menuSection315(heading,description,detail=''){
     return '### '+heading+'\n'+description+(detail?'\n'+detail:'');
 }
@@ -7173,7 +7173,7 @@ function buildBoosterRecapEmbed(member, session, u) {
         lines.push('↪️ **'+d.name+'** • 🆕 **+'+d.points+'pts** *(avant Seconde Chance / ancien tirage)*');
     }
     const progressNotes=(session.progress315Notes||[]).filter(note=>!String(note).startsWith('🃏 **Découverte personnelle :** '));
-    const separator='\n────────────────────────\n';
+    const separator='\n───────────────────────\n';
     const events=[...bonusInfo,...progressNotes];
     const sectionBonus=events.length?separator+events.join('\n'):'';
     const sectionStats =

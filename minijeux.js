@@ -323,7 +323,7 @@ async function rewardMotusParticipation(data,winner,key){
 function formatMotusParticipation(rewarded){
     const ids=[...new Set(Array.isArray(rewarded)?rewarded:[])];
     if(!ids.length)return '';
-    return '\n────────────────────────────────\n🎮 **Participation RegaDex : +3 points chacun.e** — '+ids.map(id=>'<@'+id+'>').join(', ');
+    return '\n───────────────────────────────\n🎮 **Participation RegaDex : +3 points chacun.e** — '+ids.map(id=>'<@'+id+'>').join(', ');
 }
 function evaluerMotus(guess, solution, longueur = 6) {
     const res = Array(longueur).fill('⬛');
