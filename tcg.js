@@ -6159,6 +6159,9 @@ function recordDailyBoosterPurchase(userId) {
 }
 function buildStorePayload(member, u, fromHub = false) {
     const hubSuffix = fromHub ? ':1' : '';
+    const purchasedToday = getDailyBoosterPurchaseCount(member.id);
+    const remainingToday = Math.max(0, DAILY_BOOSTER_PURCHASE_LIMIT - purchasedToday);
+    const boosterStock = `${remainingToday}/${DAILY_BOOSTER_PURCHASE_LIMIT}`;
 
     const reserveLevel = getFreeReserveLevel(u);
     const reserveMax = reserveLevel >= MAX_FREE_RESERVE_LEVEL;
@@ -6178,8 +6181,8 @@ function buildStorePayload(member, u, fromHub = false) {
         .setTitle('🛒 RegaDex Store')
         .setDescription(
             `🪙 **Ton solde :** **${u.points} points RegaDex**\n` +
-            `🎁 **Boosters achetés aujourd’hui :** \`${getDailyBoosterPurchaseCount(member.id)}/${DAILY_BOOSTER_PURCHASE_LIMIT}\`\n` +
-            `-# Limite commune aux boosters 3 et 5 cartes, tous Sets confondus. Réinitialisation à minuit (heure de Paris).\n` +
+            `🎁 **Achats de boosters restants aujourd’hui :** \`${boosterStock}\`\n` +
+            `-# Maximum 5 achats par jour au total (3 et 5 cartes confondus). Stock personnel commun, renouvelé à minuit (heure de Paris).\n` +
             `────────────────────────────────────────\n` +
             `🎯 **Focus RegaDex (2 charges)** — \`${STORE_PRICES.focus} pts\`\n` +
             `-# Avant chaque booster, choisis librement une catégorie : **Items**, **Personnages** ou **Références**.\n` +
@@ -6195,12 +6198,12 @@ function buildStorePayload(member, u, fromHub = false) {
             `-# Transforme 1 de tes cartes compatibles possédées en sa version **holographique** !\n\n` +
             `🍀 **Prochain booster chanceux** — \`${STORE_PRICES.luckyBooster} pts\`\n` +
             `-# Supprime toutes les cartes **Communes** de ton prochain booster.\n\n` +
-            `🎁 **Booster ${SET1_NAME}** — \`${STORE_PRICES.booster} pts\`\n` +
-            `-# Un booster de 3 cartes ${SET1_NAME} à ouvrir quand tu veux.\n\n` +
+            `🎁 **Booster 3 cartes** — \`${STORE_PRICES.booster} pts\` • Stock : \`${boosterStock}\`\n` +
+            `-# 3 cartes du Set de ton choix, à sélectionner lors de l'ouverture.\n\n` +
             `🌟 **Taux de God Pack ×10 (5j)** — \`${STORE_PRICES.godPackBoost} pts\`\n` +
             `-# Passe tes chances d'obtenir un **God Pack** de **0,1% à 1 %** pendant **5 jours** *(bonus personnel)*.\n\n` +
-            `🎴 **Booster 5 cartes (${SET1_NAME})** — \`${STORE_PRICES.fiveCardBooster} pts\`\n` +
-            `-# Un gros booster contenant **5 cartes** (sans doublon dans le même pack) !\n\n` +
+            `🎴 **Booster 5 cartes** — \`${STORE_PRICES.fiveCardBooster} pts\` • Stock : \`${boosterStock}\`\n` +
+            `-# 5 cartes du Set de ton choix, à sélectionner lors de l'ouverture (sans doublon dans le même pack).\n\n` +
             `🕳️ **Transformer une Full Art en Négative** — \`${STORE_PRICES.negativeTransform} pts\`\n` +
             `-# Transforme 1 de tes cartes **Full Art** possédées en sa version **Négative** !\n\n` +
             reserveDescription
@@ -6208,7 +6211,7 @@ function buildStorePayload(member, u, fromHub = false) {
 
     const storeBtn = (key, label, emoji) => new ButtonBuilder()
         .setCustomId(`tcg:buy:${key}:${member.id}${hubSuffix}`)
-        .setLabel(`${label} (${STORE_PRICES[key]} pts)`)
+        .setLabel(`${label} (${STORE_PRICES[key]} pts)${isStoreBooster(key) ? ` • ${boosterStock}` : ''}`)
         .setEmoji(emoji)
         .setStyle(ButtonStyle.Primary)
         .setDisabled(u.points < STORE_PRICES[key] || (isStoreBooster(key) && getDailyBoosterPurchaseCount(member.id) >= DAILY_BOOSTER_PURCHASE_LIMIT));
@@ -6223,7 +6226,7 @@ function buildStorePayload(member, u, fromHub = false) {
     );
 
     const row2 = new ActionRowBuilder().addComponents(
-        storeBtn('booster', 'Booster', '🎁'),
+        storeBtn('booster', 'Booster 3 cartes', '🎁'),
         storeBtn('godPackBoost', 'God Pack ×10', '🌟'),
         storeBtn('fiveCardBooster', 'Booster 5 cartes', '🎴'),
         storeBtn('negativeTransform', 'Full Art → Négative', '🕳️')
@@ -14214,7 +14217,7 @@ async function handleTcgInteraction(interaction) {
         }
 
         const labels = {
-            booster: `🎁 Booster ${SET1_NAME}`,
+            booster: '🎁 Booster 3 cartes',
             luckyBooster: '🍀 Prochain booster chanceux',
             fiveCardBooster: '🎴 Booster 5 cartes',
             holoTransform: '✨ Transformer une carte en Holographique',
