@@ -315,7 +315,15 @@ function buildMotusOriginalRow(session, test = false) {
 }
 async function rewardMotusParticipation(data,winner,key){
     const participants=Object.keys(data.tentatives||{}).filter(id=>id!==winner&&(data.tentatives[id]||[]).length>0);
-    if(participants.length)await minijeuxBridge.grantTcgPoints?.(participants,3,key);
+    if(!participants.length)return [];
+    return await minijeuxBridge.grantTcgPoints?.(participants,3,key)||[];
+}
+// L'attribution RegaDex filtre déjà le rôle Collectionneur et les récompenses déjà versées.
+// Ne jamais annoncer une récompense à partir de la seule liste des personnes ayant joué.
+function formatMotusParticipation(rewarded){
+    const ids=[...new Set(Array.isArray(rewarded)?rewarded:[])];
+    if(!ids.length)return '';
+    return '\n🎮 **Participation RegaDex : +3 points chacun.e** — '+ids.map(id=>'<@'+id+'>').join(', ');
 }
 function evaluerMotus(guess, solution, longueur = 6) {
     const res = Array(longueur).fill('⬛');
@@ -822,7 +830,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                         10,
                         rewardKeyM1
                     ) || [];
-                    await rewardMotusParticipation(motusData,message.author.id,rewardKeyM1);
+                    const participationM1 = await rewardMotusParticipation(motusData,message.author.id,rewardKeyM1);
                     const soldeTcgM1 = tcgRewardM1.balances?.[message.author.id];
 
                     const ligneTcgM1 = tcgRewardM1.includes(message.author.id)
@@ -838,7 +846,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                         .setDescription(
                             `Félicitations à <@${message.author.id}> qui trouve le mot en **${essaiNum} essai${essaiNum > 1 ? 's' : ''}** !\n\n` +
                             `🔤 **Le mot était :** \`${motDuJour}\`\n` +
-                            ligneTcgM1 + `\n` +
+                            ligneTcgM1.trimEnd() + formatMotusParticipation(participationM1) + `\n\n` +
                             `⏳ **La manche 2 commence dans 30 secondes !** Vos 3 essais seront réinitialisés pour le prochain mot !`
                         )
                         .setFooter({ text: `Manche 2 dans 30 secondes chrono !` });
@@ -921,7 +929,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                     10,
                     rewardKeyM2
                 ) || [];
-                await rewardMotusParticipation(motusData,message.author.id,rewardKeyM2);
+                const participationM2 = await rewardMotusParticipation(motusData,message.author.id,rewardKeyM2);
                 const soldeTcgM2 = tcgRewardM2.balances?.[message.author.id];
 
                 const ligneTcgM2 = tcgRewardM2.includes(message.author.id)
@@ -942,7 +950,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                         `Félicitations à <@${message.author.id}> qui a trouvé le mot de la manche 2 en **${essaiNum} essai${essaiNum > 1 ? 's' : ''}** !\n\n` +
                         `🔤 **Le mot était :** \`${motDuJour}\` (${longueurAttendue} lettres)\n` +
                         `🏆 **Total de victoires de ${message.member?.displayName ?? message.author.username} :** **${motusStats[message.author.id].victoires}**` +
-                        ligneTcgM2
+                        ligneTcgM2 + formatMotusParticipation(participationM2)
                     )
                     .setFooter({ text: prochainRdv });
 
