@@ -11163,7 +11163,7 @@ const tcgAdminLabels = {booster:'Booster classique',weeklyBooster:'Booster hebdo
 function tcgAdminPanel(id, session) {
  const u = getStoreData().users[session.target], page=session.page||'home';
  const fmt=v=>Number(v||0).toLocaleString('fr-FR');
- const embed=new EmbedBuilder().setColor(page==='reset'?0xe74c3c:0x5865f2).setAuthor({name:session.name||'Membre RegaDex',...(session.avatar?{iconURL:session.avatar}:{})}).setTitle('⚙️ RegaDex • Administration').setFooter({text:'Panneau privé Epsys • '+session.target}).setTimestamp();
+ const embed=new EmbedBuilder().setColor(0xd4af37).setAuthor({name:session.name||'Membre RegaDex',...(session.avatar?{iconURL:session.avatar}:{})}).setTitle('⚙️ RegaDex • Administration').setFooter({text:'Panneau privé Epsys • '+session.target}).setTimestamp();
  const button=(action,label,emoji,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId('tcg:admin:'+id+':'+action).setLabel(label).setEmoji(emoji).setStyle(style);
  const row=(...buttons)=>new ActionRowBuilder().addComponents(...buttons);
  const back=()=>row(button('home','Accueil','🏠',ButtonStyle.Primary),button('close','Fermer','✖️'));
@@ -11321,7 +11321,7 @@ async function handleAdminTcgCommand(message, lowerContent) {
             if(candidates.length===1&&candidates[0].score===0)target=candidates[0].m.id;
             else if(candidates.length){
                 const choices=candidates.slice(0,10);
-                const embed=new EmbedBuilder().setColor(0x5865f2).setTitle('🔎 RegaDex — Recherche de membre').setDescription('Choisis le compte correspondant à ta recherche.');
+                const embed=new EmbedBuilder().setColor(0xd4af37).setTitle('🔎 RegaDex — Recherche de membre').setDescription('Choisis le compte correspondant à ta recherche.');
                 const menu=new StringSelectMenuBuilder().setCustomId('tcg:adminlookup:'+message.author.id).setPlaceholder('Sélectionner un membre').addOptions(choices.map(({m})=>({label:m.displayName.slice(0,100),description:m.user.username.slice(0,100),value:m.id})));
                 await replySilent(message,{embeds:[embed],components:[new ActionRowBuilder().addComponents(menu)]});return true;
             }
