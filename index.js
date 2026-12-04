@@ -454,9 +454,7 @@ async function restaurerAvertissementsRedemarrageMinijeux() {
                 .fetch(messageId)
                 .catch(() => null);
 
-            if (ancienMessage) {
-                await ancienMessage.delete().catch(() => {});
-            }
+
 
             const maintenant = Date.now();
 
@@ -483,10 +481,8 @@ async function restaurerAvertissementsRedemarrageMinijeux() {
                 ? '✅ **Cacabot est de retour !** La session a été restaurée, vous pouvez reprendre la partie.'
                 : '✅ **Cacabot est de retour !** La session précédente est terminée.';
 
-            const retour = await salon.send({
-                content: contenu,
-                allowedMentions: { parse: [] }
-            });
+            const payload = { content: contenu, allowedMentions: { parse: [] } };
+            const retour = ancienMessage ? await ancienMessage.edit(payload) : await salon.send(payload);
 
             setTimeout(() => {
                 retour.delete().catch(() => {});
