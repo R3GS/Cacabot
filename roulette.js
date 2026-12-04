@@ -7960,18 +7960,41 @@ async function handleRouletteMessage(message, response, client, helpers) {
             const cible = message.mentions.members.first() ?? bridge.findMemberByName(message.guild, query).found;
             if (!cible) { await message.reply("Membre introuvable."); return true; }
 
-            // Réinitialisation des effets, malus et cooldowns actifs UNIQUEMENT (les stats, succès et préférences restent préservés !)
-            const mapsExclues = new Set(['stats', 'achievements', 'suggestions', 'serverState', 'mpOptIn', 'redirectRecus', 'discovered']);
-            for (const [cle, map] of Object.entries(ROULETTE_ETATS)) {
-                if (!mapsExclues.has(cle) && map && typeof map.delete === 'function') {
-                    map.delete(cible.id);
-                }
+            // Liste explicite : seuls les malus sont supprimés.
+            const id = cible.id;
+            const lock = roulettePseudoLock.get(id);
+            const timeoutUntil = rouletteTimeoutUntil.get(id);
+            const differe = rouletteMalusDifferesEnCours.get(id);
+            if (differe?.timer) clearTimeout(differe.timer);
+            rouletteMalusDifferesEnCours.delete(id);
+
+            for (const map of [
+                rouletteTransfos, rouletteUwuUntil, rouletteLettreInterdite,
+                rouletteEmojiUntil, rouletteLeetUntil, rouletteEchoUntil,
+                rouletteDoubleTempsUntil, rouletteCooldown45Charges,
+                rouletteLooongCooldownCharges
+            ]) {
+                map.delete(id);
             }
 
-            if (cible.setNickname) await cible.setNickname(null).catch(() => {});
-            if (cible.timeout) await cible.timeout(null).catch(() => {});
+            // Ne pas effacer un pseudo ou un timeout sans lien avec la roulette.
+            if (lock) {
+                if (cible.nickname === lock.pseudo) {
+                    await cible.setNickname(lock.originalNickname ?? null).catch(() => {});
+                }
+                roulettePseudoLock.delete(id);
+            }
+            if (timeoutUntil) {
+                const discordUntil = cible.communicationDisabledUntilTimestamp;
+                if (timeoutUntil > Date.now() && discordUntil &&
+                    Math.abs(discordUntil - timeoutUntil) < 5000) {
+                    await cible.timeout(null).catch(() => {});
+                }
+                rouletteTimeoutUntil.delete(id);
+            }
+
             await bridge.saveAll();
-            await message.reply(`L'état roulette (malus et cooldowns) de <@${cible.id}> a été réinitialisé sans toucher à ses stats ni ses succès ! ✅`);
+            await message.reply(`Les malus roulette de <@${id}> ont été retirés. Bonus, inventaire, stats, succès et cooldown normal conservés ! ✅`);
             return true;
         }
         if (command === '!removestate') {
