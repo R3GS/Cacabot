@@ -5577,7 +5577,7 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `• **10 minutes en vocal** (3 membres minimum, hors AFK) : +1 point\n` +
                 `• **1 roulette :** +1 point, hors gains supplémentaires\n` +
                 `• **1 booster ouvert :** +5 points\n` +
-                `• **Doublons :** recyclables contre des gemmes via le classeur ou `!recycle`.\n` +
+                `• **Doublons :** recyclables contre des gemmes via le classeur ou la commande **!recycle**.\n` +
                 `• **1 échange terminé :** +3 points par fil\n` +
                 `• **Victoire Motus, Rébus ou Pendu :** +2 points\n\n` +
                 `### 🏆 Complétion du Set\n` +
