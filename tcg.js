@@ -993,11 +993,6 @@ function buildRecycleHub(userId) {
                 name: '♻️ VALEUR DES DOUBLONS',
                 value: '⚪ Commune　**1 💎**\n🔵 Rare　**3 💎**\n🟣 Épique　**5 💎**\n🟡 Légendaire　**10 💎**\n🌈 Full Art　**30 💎**\n🕳️ Négative　**100 💎**\n✨ Secrète　**750 💎**',
                 inline: true
-            },
-            {
-                name: '📦 TON STOCK RECYCLABLE',
-                value: `Tu as **${duplicates} carte(s)** avec des doublons. Utilise le menu pour choisir une rareté, ou le bouton rouge pour recycler tous tes doublons après confirmation.`,
-                inline: true
             }
         )
         .setFooter({ text: 'Les cartes secrètes peuvent être recyclées, mais ne sont pas vendues au marché.' });
