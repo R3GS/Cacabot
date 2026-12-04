@@ -10358,6 +10358,7 @@ function restaurerNotifsRoulette(client) {
 }
 
 module.exports = {
+    buildRouletteStatsSetEmbed, buildRouletteStatsSetComponents,
     ROULETTE_ETATS,
     initRouletteBridge,
     verifierHappyHour,
