@@ -114,7 +114,7 @@ const COMMUNITY_QUEST_POOL = [
 
 const POINTS_PER_BOOSTER = 5;
 
-const POINTS_PER_DUPLICATE_BY_RARITY = {
+const FIRST_DISCOVERY_POINTS_BY_RARITY = {
     'Commune': 1,
     'Rare': 3,
     'Épique': 5,
@@ -179,13 +179,9 @@ async function claimFirstDiscovery(userId, card) {
     }
 }
 
-function getDuplicatePoints(card) {
-    return POINTS_PER_DUPLICATE_BY_RARITY[card?.rarity] ?? 0;
-}
-
 function getFirstDiscoveryBonus(card) {
     if (!FIRST_DISCOVERY_BONUS_ENABLED || !card || card.isPerso) return 0;
-    return POINTS_PER_DUPLICATE_BY_RARITY[card.rarity] ?? 0;
+    return FIRST_DISCOVERY_POINTS_BY_RARITY[card.rarity] ?? 0;
 }
 
 const POINTS_PER_TRADE = 3;
@@ -1837,7 +1833,8 @@ function buildOpenLastDetailPayload(entry, index, guild) {
             state = '🆕 Nouvelle';
         } else if (
             typeof c.duplicatePoints === 'number' &&
-            Number.isFinite(c.duplicatePoints)
+            Number.isFinite(c.duplicatePoints) &&
+            c.duplicatePoints > 0
         ) {
             state = `🔁 Doublon (+${c.duplicatePoints} pts)`;
         } else {
@@ -4451,9 +4448,7 @@ async function renderBoosterRecapCanvas(cards, isNewFlags, theme = 'B', isGodPac
         ctx.textBaseline = 'top';
         ctx.font = 'bold 18px "LemonMilk", "Sans"';
         ctx.fillStyle = isGodPack ? (isLight ? '#7A5200' : '#FFE066') : (isLight ? '#111111' : '#FFFFFF');
-        const statusTxt = isNewFlags[i]
-            ? 'NOUVELLE !'
-            : `DOUBLON (+${getDuplicatePoints(card)} PTS)`;
+        const statusTxt = isNewFlags[i] ? 'NOUVELLE !' : 'DOUBLON • RECYCLABLE';
         ctx.fillText(`${card.id} • ${card.rarity} • ${statusTxt}`, pos.x + cardW / 2, pos.y + cardH + 10, isFivePack ? cardW + 70 : cardW + 90);
     }
 
@@ -5269,7 +5264,7 @@ function buildProfilePayload(member, u, fromHub = false, showRarities = false) {
             `### 🎯 Progression Points RegaDex *(Solde : **${u.points} pts**)*\n` +
             `• 💬 **Messages :** \`${buildProgressBar(msgCur, MESSAGES_PER_POINT, 10)}\` **${msgCur}/${MESSAGES_PER_POINT}** *(+1 pt à 15)*\n` +
             `• 🎙️ **Vocal :** \`${buildProgressBar(vocCur, VOCAL_MINUTES_PER_POINT, 10)}\` **${vocCur}/${VOCAL_MINUTES_PER_POINT} min** *(+1 pt / 10 min, ≥ 3 membres, hors AFK)*\n` +
-            `-# 💡 Autres gains : Roulette **+1 pt** • Booster ouvert **+5 pts** • Doublons **+1 à +30 pts selon rareté** • Échange **+3 pts** *(1×/fil)*\n` +
+            `-# 💡 Autres gains : Roulette **+1 pt** • Booster ouvert **+5 pts** • Échange **+3 pts** *(1×/fil)* • Les doublons se recyclent contre des gemmes.\n` +
             `────────────────────────────────────────\n` +
             `### 📊 Statistiques de collection\n` +
             `• 🎁 **Boosters ouverts :** **${u.stats?.boostersOpened || 0}**\n` +
@@ -5582,12 +5577,7 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `• **10 minutes en vocal** (3 membres minimum, hors AFK) : +1 point\n` +
                 `• **1 roulette :** +1 point, hors gains supplémentaires\n` +
                 `• **1 booster ouvert :** +5 points\n` +
-                `• **Doublon Commune :** +1 point\n` +
-                `• **Doublon Rare :** +3 points\n` +
-                `• **Doublon Épique :** +5 points\n` +
-                `• **Doublon Légendaire :** +10 points\n` +
-                `• **Doublon Full Art :** +20 points\n` +
-                `• **Doublon Négative :** +30 points\n` +
+                `• **Doublons :** recyclables contre des gemmes via le classeur ou `!recycle`.\n` +
                 `• **1 échange terminé :** +3 points par fil\n` +
                 `• **Victoire Motus, Rébus ou Pendu :** +2 points\n\n` +
                 `### 🏆 Complétion du Set\n` +
@@ -6539,7 +6529,7 @@ function buildBoosterCardEmbed(member, session, stepIndex) {
             `✨ **Rareté :** **${card.rarity}**${card.isHolo ? ' **(Holographique)**' : ''}\n` +
             (isNew
                 ? `🆕 **NOUVELLE CARTE AJOUTÉE AU REGADEX !**`
-                : `🔁 **Doublon !** **+${getDuplicatePoints(card)} points RegaDex gagnés**`) +
+                : `🔁 **Doublon ajouté au classeur — recyclable contre des gemmes.**`) +
             (firstDiscoveryPoints > 0 ? `\n🌟 **Première découverte du serveur ! +${firstDiscoveryPoints} pts**` : '')
         )
         .setImage('attachment://carte_booster.png')
@@ -6634,7 +6624,7 @@ function buildBoosterRecapEmbed(member, session, u) {
         const firstDiscovery = session.firstDiscoveryFlags?.[i] ? ` • 🌟 Première découverte +${getFirstDiscoveryBonus(card)} pts` : '';
         const statut = (session.isNewFlags[i]
             ? '🆕'
-            : `🔁 +${getDuplicatePoints(card)} pts`) + firstDiscovery;
+            : '🔁 Doublon recyclable') + firstDiscovery;
 
         return `${meta.emoji} **${card.id}** — **${card.name}** • ${statut}`;
     });
@@ -7712,8 +7702,6 @@ async function startBoosterOpening(
 
         const isNewFlags = [];
         let duplicatesInPack = 0;
-        let duplicatePointsEarned = 0;
-
         for (const card of draw.cards) {
             const before = u.cards[card.id] || 0;
             u.cards[card.id] = before + 1;
@@ -7722,11 +7710,10 @@ async function startBoosterOpening(
             } else {
                 isNewFlags.push(false);
                 duplicatesInPack++;
-                duplicatePointsEarned += getDuplicatePoints(card);
             }
         }
 
-        const ptsEarned = POINTS_PER_BOOSTER + duplicatePointsEarned + firstDiscoveryPoints;
+        const ptsEarned = POINTS_PER_BOOSTER + firstDiscoveryPoints;
         u.points += ptsEarned;
 
         // Un seul booster ouvert = une seule ouverture comptabilisée.
@@ -8090,9 +8077,7 @@ async function startBoosterOpening(
                     firstDiscovery: Boolean(firstDiscoveryFlags[idx]),
 
                     // Montant réellement attribué au doublon.
-                    duplicatePoints: isNewFlags[idx]
-                        ? 0
-                        : getDuplicatePoints(c)
+                    duplicatePoints: 0
                 }))
             });
         }
@@ -13194,13 +13179,6 @@ async function handleTcgInteraction(interaction) {
         session.cards[cardIndex] = newCard;
         session.isNewFlags[cardIndex] = !newWasDuplicate;
         const duplicateDelta = Number(newWasDuplicate) - Number(oldWasDuplicate);
-        const oldDuplicatePoints = oldWasDuplicate ? getDuplicatePoints(oldCard) : 0;
-        const newDuplicatePoints = newWasDuplicate ? getDuplicatePoints(newCard) : 0;
-        const pointsDelta = newDuplicatePoints - oldDuplicatePoints;
-
-        u.points += pointsDelta;
-        session.ptsEarned += pointsDelta;
-
         u.stats.duplicatesObtained = Math.max(
             0,
             (u.stats.duplicatesObtained || 0) + duplicateDelta
@@ -13254,9 +13232,7 @@ async function handleTcgInteraction(interaction) {
                     rarity: newCard.rarity,
                     isHolo: Boolean(newCard.isHolo),
                     isNew: !newWasDuplicate,
-                    duplicatePoints: newWasDuplicate
-                        ? getDuplicatePoints(newCard)
-                        : 0
+                    duplicatePoints: 0
                 };
 
                 entry.pointsEarned = session.ptsEarned;
