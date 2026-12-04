@@ -1359,9 +1359,16 @@ function memberAdminPayload(token,session){
  embed.addFields({name:'📋 INFORMATIONS DU MEMBRE',value:metric('Identifiant',session.id),inline:false});
  rows.push(row(btn('roulette','Roulette','🎰',ButtonStyle.Primary),btn('tcg','RegaDex','🃏',ButtonStyle.Primary),btn('battle','Battle Pass','🎫',ButtonStyle.Primary)),row(btn('activity','Activité','📊',ButtonStyle.Success),btn('games','Mini-jeux','🎮',ButtonStyle.Success),btn('birthday','Anniversaire','🎂',ButtonStyle.Success)),row(btn('moderation','Modération','🛡️')),row(btn('close','Fermer','✖️')));
  }else{
- const entries=sources[page]||[], offset=session.offset||0, visible=entries.slice(offset,offset+6);
+ if(page==='birthday'){
+ const date=sources.birthday[0][1].get();
+ embed.setDescription('Gestion de l’anniversaire de **'+session.name+'**.').addFields({name:'🎂 DATE D’ANNIVERSAIRE',value:date?capsule(date):'*Non renseignée*'});
+ rows.push(row(btn('birthdayedit','Définir la date','🎂',ButtonStyle.Primary),btn('birthdaydelete','Supprimer la date','🗑️',ButtonStyle.Danger).setDisabled(!date)));
+ if(session.confirm)rows.push(row(btn('birthdayconfirm','Confirmer la suppression','⚠️',ButtonStyle.Danger)));
+ rows.push(back);return {embeds:[embed],components:rows,allowedMentions:{parse:[]}};
+ }
+  const entries=sources[page]||[], offset=session.offset||0, visible=entries.slice(offset,offset+6);
  embed.setDescription('**'+labels[page]+'**\n\nPanneau d’administration de **'+session.name+'**.\n\n'+(page==='roulette'||page==='tcg'||page==='notifications'?'Consultation uniquement ici : utilise les commandes spécialisées pour modifier ces états.':'Sélectionne une entrée pour la modifier ou la supprimer.'));
- for(const [name,v] of visible)embed.addFields({name:('🔹 '+human(name)).slice(0,256),value:format(v.get()),inline:true});
+ for(const [name,v] of visible)embed.addFields({name:human(name).slice(0,256),value:format(v.get()),inline:true});
  if(!visible.length)embed.addFields({name:'Données',value:'Aucune entrée.'});
  if(!['roulette','tcg','notifications'].includes(page)&&visible.length)rows.push(row(new StringSelectMenuBuilder().setCustomId('memberadmin:'+token+':pick').setPlaceholder('Choisir une donnée').addOptions(visible.map(([name],j)=>({label:name.slice(0,100),value:String(offset+j)})))));
  if(entries.length>6)rows.push(row(btn('prev','Précédent','⬅️').setDisabled(offset===0),btn('next','Suivant','➡️').setDisabled(offset+6>=entries.length)));
@@ -1394,12 +1401,31 @@ async function memberAdminInteraction(i){
  const [,token,action]=i.customId.split(':'),s=memberAdminSessions.get(token);
  if(!s||s.expires<Date.now()){await i.reply({content:'Menu expiré.',flags:64});return true;}
  const sources=memberAdminSources(s.id),entry=sources[s.page]?.[s.selected]?.[1];
+ if(['birthdayedit','birthdaydelete','birthdayconfirm','birthdayapply'].includes(action)){
+ if(s.page!=='birthday'){await i.reply({content:'Action indisponible.',flags:64});return true;}
+ if(action==='birthdayedit'){
+ const {ModalBuilder,ActionRowBuilder,TextInputBuilder,TextInputStyle}=require('discord.js');
+ const input=new TextInputBuilder().setCustomId('date').setLabel('Date d’anniversaire (JJ/MM)').setStyle(TextInputStyle.Short).setPlaceholder('25/12').setRequired(true).setMaxLength(5);
+ const old=sources.birthday[0][1].get();if(typeof old==='string'&&old.length===5)input.setValue(old);
+ await i.showModal(new ModalBuilder().setCustomId('memberadmin:'+token+':birthdayapply').setTitle('Définir l’anniversaire').addComponents(new ActionRowBuilder().addComponents(input)));return true;
+ }
+ if(action==='birthdaydelete'){s.confirm=true;await i.update(memberAdminPayload(token,s));return true;}
+ if(action==='birthdayconfirm'&&!s.confirm){await i.reply({content:'Confirmation nécessaire.',flags:64});return true;}
+ if(action==='birthdayapply'&&!i.isModalSubmit()){await i.reply({content:'Action invalide.',flags:64});return true;}
+ const date=action==='birthdayapply'?i.fields.getTextInputValue('date').trim():null;
+ if(date!==null){const m=/^(\d{2})\/(\d{2})$/.exec(date);const d=m&&new Date(Date.UTC(2000,Number(m[2])-1,Number(m[1])));if(!m||d.getUTCDate()!==Number(m[1])||d.getUTCMonth()+1!==Number(m[2])){await i.reply({content:'Date invalide. Format JJ/MM.',flags:64});return true;}}
+ await i.deferUpdate();await saveAll();
+ const dates=birthdayData.birthdays[i.guildId]??={};
+ if(date===null)delete dates[s.id];else dates[s.id]=date;
+ s.confirm=false;demanderSauvegarde();await i.editReply(memberAdminPayload(token,s));return true;
+ }
  if(action==='close'){memberAdminSessions.delete(token);await i.update({components:[]});return true;}
- if(action==='tcg'||action==='games'){
+ if(action==='tcg'||action==='games'||action==='roulette'){
  await i.deferUpdate();
  const member=await i.guild.members.fetch(s.id).catch(()=>null);
  if(!member){await i.followUp({content:'Membre introuvable.',flags:64});return true;}
  if(action==='tcg'){await i.editReply(require('./tcg.js').buildMemberTcgAdmin(member));return true;}
+ if(action==='roulette'){const r=require('./roulette.js');await i.editReply({embeds:[r.buildRouletteStatsSetEmbed(i.guild,s.id).setColor(0xd4af37)],components:r.buildRouletteStatsSetComponents(s.id)});return true;}
  const games=require('./minijeux.js');
  await i.editReply({embeds:[games.buildJeuPtsEmbed(i.guild,s.id)],components:games.buildJeuPtsComponents(s.id)});return true;
  }
