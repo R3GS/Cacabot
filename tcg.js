@@ -7967,6 +7967,32 @@ async function startBoosterOpening(
         };
         cancelPanelAutoDelete(sentMsg.id);
         boosterSessions.set(sentMsg.id, session);
+        session.gifTimeout = setTimeout(async () => {
+            session.gifTimeout = null;
+            boostersEnCours.delete(userId);
+            if (!session.skipUsed) {
+                try {
+                    const firstPayload = buildBoosterCardEmbed(member, session, 0);
+                    if (!session.skipUsed) {
+                        await sentMsg.edit({ ...firstPayload, attachments: [] });
+                        scheduleBoosterInspectTimeout(member, session);
+                    }
+                 } catch (err) {
+                    console.error('[TCG] Animation du booster échouée :', err);
+                    if (err?.code !== 10008) {
+                        try {
+                            const fallback = await buildBoosterRecapPayload(member, session);
+                            await sentMsg.edit({ ...fallback, attachments: [] });
+                            session.hasReachedRecap = true;
+                        } catch (fallbackError) {
+                            console.error('[TCG] Récapitulatif de secours échoué :', fallbackError);
+                            await sentMsg.edit({content:'Cartes obtenues : '+session.cards.map(c=>c.name+' ('+c.rarity+')').join(' • '),embeds:[],components:[],attachments:[]}).catch(console.error);
+                        }
+                    }
+                }
+            }
+        }, BOOSTER_GIF_DELAY_MS);
+        session.gifTimeout.unref?.();
 
         // La session existe désormais et le booster est publié.
         // Les événements externes ne doivent pas interrompre
@@ -8115,20 +8141,7 @@ async function startBoosterOpening(
         }, 2 * 60 * 60 * 1000);
         sessionExpireTimer.unref?.();
 
-        session.gifTimeout = setTimeout(async () => {
-            session.gifTimeout = null;
-            boostersEnCours.delete(userId);
-            if (!session.skipUsed) {
-                try {
-                    const firstPayload = buildBoosterCardEmbed(member, session, 0);
-                    if (!session.skipUsed) {
-                        await sentMsg.edit({ ...firstPayload, attachments: [] });
-                        scheduleBoosterInspectTimeout(member, session);
-                    }
-                } catch (err) { if (err?.code !== 10008) console.warn('[TCG] Animation du booster échouée :', err); }
-            }
-        }, BOOSTER_GIF_DELAY_MS);
-        session.gifTimeout.unref?.();
+
     } catch (err) {
         boostersEnCours.delete(userId);
 
@@ -11862,6 +11875,8 @@ function parseTcgCommand(content) {
     if (/^!(?:regadex|rgdx|tcg)(?:\s|$)/i.test(trimmed)) {
         return { sub: 'hub', rest: '' };
     }
+
+    if (/^!shop$/i.test(trimmed)) return { sub: 'store', rest: '' };
 
     // 2. Alias directs !open, !booster, !boosteropen, !boostergo, !booster open / !booster go
     m = trimmed.match(/^!(boosteropen|openbooster|boostergo|gobooster|booster|open)(?:\s+(.*))?$/i);
