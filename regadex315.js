@@ -87,7 +87,13 @@ function progress(u,uid,events,today,week) {
     }
     return {points,notes};
 }
-function dayReward(day){return day%15===0?150:day%15*5;}
+function dayReward(day){
+    const cycle=day%15;
+    if(cycle===0)return 150;
+    if(cycle<=2)return cycle*5;
+    if(cycle<=8)return 15;
+    return 20;
+}
 function fidelityBoosterReward(day){return day>0&&day%30===0?3:day>0&&day%5===0?1:0;}
 function expirePause(f,now=Date.now()) {
     if(f.pauseUntil&&now>=f.pauseUntil){f.day=0;f.last=null;f.pauseUntil=0;return true;}return false;

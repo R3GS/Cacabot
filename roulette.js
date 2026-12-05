@@ -5953,7 +5953,7 @@ async function tirerEtConstruireResultatRoulette(authorId, guild, channel, clien
         const msgRestantes = restantes > 0 ? ` (${restantes} charge${restantes > 1 ? 's' : ''} restante${restantes > 1 ? 's' : ''})` : '';
 
         const ligneSoldeBouclier = soldeRouletteTcg !== null
-            ? `\n\n🃏 **Participation Roulette : +2 points RegaDex**\n💰 **Nouveau solde : ${soldeRouletteTcg} points RegaDex**`
+            ? `\n\n🃏 **Participation Roulette : +1 point RegaDex**\n💰 **Nouveau solde : ${soldeRouletteTcg} points RegaDex**`
             : '';
 
         const texteBouclier = `🛡️ **${auteurNom}** évite le malus **${ROULETTE_NOMS[outcomeId]}** grâce à son bouclier !${msgRestantes}${ligneSoldeBouclier}`;
@@ -6301,8 +6301,8 @@ async function tirerEtConstruireResultatRoulette(authorId, guild, channel, clien
 
     const ligneSoldeTcg = soldeRouletteTcg !== null
         ? estBonusPointsTcg
-            ? `\n\n🃏 **Participation Roulette : +2 points RegaDex supplémentaire**`
-            : `\n\n🃏 **Participation Roulette : +2 points RegaDex**\n💰 **Nouveau solde : ${soldeRouletteTcg} points RegaDex**`
+            ? `\n\n🃏 **Participation Roulette : +1 point RegaDex supplémentaire**`
+            : `\n\n🃏 **Participation Roulette : +1 point RegaDex**\n💰 **Nouveau solde : ${soldeRouletteTcg} points RegaDex**`
         : '';
 
     const prefixeRedirectFmt = prefixeRedirect ? `${prefixeRedirect.replace(/\n+$/, '')}\n\n` : '';

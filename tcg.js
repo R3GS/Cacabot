@@ -243,13 +243,13 @@ const PUNITION_RARITIES = [
 const PUNITION_LEVELS = [1, 0.5, 0.2, 0.1, 0];
 
 const STORE_PRICES = {
-    focus: 15,
+    focus: 25,
     secondChance: 25,
     halfCooldown: 35,
     holoTransform: 50,
     luckyBooster: 75,
     booster: 100,
-    godPackBoost: 150,
+    godPackBoost: 200,
     fiveCardBooster: 175,
     negativeTransform: 650,
     freeReserve1: 500,
@@ -3196,12 +3196,12 @@ function trackTcgRoulettePoint(userId, member) {
     if (!member?.roles?.cache?.has(TCG_ROLE_ID)) return null;
 
     const u = getOrCreateTcgUser(userId);
-    P315.credit(u, 2);
+    const pointsGagnes = P315.credit(u, 1);
     progress315(userId, u, [{type:'roulette',amount:1}]);
     tcgBridge.demanderSauvegarde();
 
     return {
-        pointsGagnes: 2,
+        pointsGagnes,
         nouveauSolde: u.points
     };
 }
@@ -6430,7 +6430,7 @@ function buildProfilePayload(member, u, fromHub = false, showRarities = false) {
             `### 🎯 Progression Points RegaDex *(Solde : **${u.points} pts**)*\n` +
             `• 💬 **Messages :** \`${buildProgressBar(msgCur, MESSAGES_PER_POINT, 10)}\` **${msgCur}/${MESSAGES_PER_POINT}** *(+1 pt à 10)*\n` +
             `• 🎙️ **Vocal :** \`${buildProgressBar(vocCur, VOCAL_MINUTES_PER_POINT, 10)}\` **${vocCur}/${VOCAL_MINUTES_PER_POINT} min** *(+1 pt / 10 min, ≥ 3 membres, hors AFK)*\n` +
-            `-# 💡 Autres gains : Roulette **+2 pts** • Booster ouvert **+8 pts** • Échange **+5 pts** *(1×/fil, 3×/jour)* • Les doublons se recyclent contre des gemmes.\n` +
+            `-# 💡 Autres gains : Roulette **+1 pt** • Booster ouvert **+8 pts** • Échange **+5 pts** *(1×/fil, 3×/jour)* • Les doublons se recyclent contre des gemmes.\n` +
             `────────────────────────────────────────\n` +
             `### 📊 Statistiques de collection\n` +
             `• 🎁 **Boosters ouverts :** **${u.stats?.boostersOpened || 0}**\n` +
@@ -6741,7 +6741,7 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `### 💰 Gagner des points\n` +
                 `• **10 messages :** +1 point\n` +
                 `• **10 minutes en vocal** (3 membres minimum, hors AFK) : +1 point\n` +
-                `• **1 roulette :** +2 points, hors gains supplémentaires\n` +
+                `• **1 roulette :** +1 point, hors gains supplémentaires\n` +
                 `• **1 booster ouvert :** +8 points\n` +
                 `• **Doublons :** recyclables contre des gemmes via le classeur ou la commande **!recycle**.\n` +
                 `• **1 échange terminé :** +5 points par fil (3 récompenses par jour maximum)\n` +
@@ -6749,7 +6749,7 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `### 🏆 Complétion du Set\n` +
                 `• **25 %, 50 % et 75 % :** +25, +50 et +75 points\n` +
                 `• **100 % :** +150 points et **2 boosters de Maître**\n\n` +
-                `### 📜 Nouvelles récompenses\n• Quêtes personnelles automatiques : trois quotidiennes et trois hebdomadaires.\n• Fidélité : un booster par jour, de 5 à 150 pts, 1 booster tous les 5 jours (3 au lieu de 1 tous les 30 jours) et une Secrète tous les 365 jours.\n• Restauration d’une série interrompue : 20 gemmes sous 7 jours.\n• Collections thématiques : nouvelles acquisitions uniquement, variantes acceptées.\n\n` +
+                `### 📜 Nouvelles récompenses\n• Quêtes personnelles automatiques : trois quotidiennes et trois hebdomadaires.\n• Fidélité : un booster par jour, 5 à 20 pts par jour et 150 pts tous les 15 jours (750 pts sur 30 jours), 1 booster tous les 5 jours (3 au lieu de 1 tous les 30 jours) et une Secrète tous les 365 jours.\n• Restauration d’une série interrompue : 20 gemmes sous 7 jours.\n• Collections thématiques : nouvelles acquisitions uniquement, variantes acceptées.\n\n` +
                 `### 🛒 Boutique RegaDex\n` +
                 `🎯 **Focus RegaDex (2 charges) :** ${STORE_PRICES.focus} pts\n` +
                 `• Choisis une catégorie avant chaque booster : Items, Personnages ou Références.\n` +
