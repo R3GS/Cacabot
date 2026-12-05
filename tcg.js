@@ -699,8 +699,12 @@ function drawMarketBackdrop(ctx, width, height, variant = 'classic') {
         gradient.addColorStop(0, glow.color); gradient.addColorStop(1, 'rgba(8,10,20,0)');
         ctx.fillStyle = gradient; ctx.fillRect(0, 0, width, height);
     }
-    const frameColor = isShowcase ? 'rgba(233,190,103,.23)' : isSet1 ? 'rgba(176,231,215,.32)' : isSet2 ? 'rgba(189,61,75,.34)' : 'rgba(190,205,235,.16)';
-    ctx.save(); ctx.strokeStyle = frameColor; ctx.lineWidth = 2;
+    const frameColor = isShowcase ? '#FFD700' : isSet1 ? 'rgba(176,231,215,.32)' : isSet2 ? 'rgba(189,61,75,.34)' : 'rgba(190,205,235,.16)';
+    ctx.save(); ctx.strokeStyle = frameColor; ctx.lineWidth = isShowcase ? 3 : 2;
+    if (isShowcase) {
+        ctx.shadowColor = 'rgba(255,215,0,.85)';
+        ctx.shadowBlur = 20;
+    }
     drawRoundRect(ctx, 18, 14, width - 36, height - 28, 26); ctx.stroke(); ctx.restore();
 }
 
@@ -769,8 +773,12 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
         ctx.drawImage(background, 0, 0, W, H);
         // L'image remplace le fond généré, mais on conserve un contour discret dans la DA du marché.
         ctx.save();
-        ctx.strokeStyle = view === 0 ? 'rgba(238,193,102,.28)' : setNumber === 1 ? 'rgba(176,231,215,.28)' : 'rgba(201,65,78,.30)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = view === 0 ? '#FFD700' : setNumber === 1 ? 'rgba(176,231,215,.28)' : 'rgba(201,65,78,.30)';
+        ctx.lineWidth = view === 0 ? 3 : 2;
+        if (view === 0) {
+            ctx.shadowColor = 'rgba(255,215,0,.85)';
+            ctx.shadowBlur = 20;
+        }
         drawRoundRect(ctx, 18, 14, W - 36, H - 28, 26);
         ctx.stroke();
         ctx.restore();
@@ -780,15 +788,28 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
 
     const drawHeader = (title, height = 76) => {
         ctx.save();
-        ctx.fillStyle = 'rgba(12,15,27,.82)'; drawRoundRect(ctx, 34, 18, W - 68, height, 18); ctx.fill();
-        ctx.strokeStyle = view === 0 ? 'rgba(238,193,102,.46)' : setNumber === 1 ? 'rgba(176,231,215,.50)' : 'rgba(201,65,78,.52)'; ctx.lineWidth = 2; drawRoundRect(ctx, 34, 18, W - 68, height, 18); ctx.stroke();
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = view === 0 ? '#f5d78c' : '#f1f5ff';
-        if (view === 0) {
-            ctx.shadowColor = 'rgba(255,190,67,.78)';
-            ctx.shadowBlur = 13;
+        const isShowcase = view === 0;
+        ctx.font = 'bold 27px "LemonMilk", "Sans"';
+        const headerWidth = isShowcase ? Math.min(W - 68, Math.ceil(ctx.measureText(title).width) + 60) : W - 68;
+        const headerX = (W - headerWidth) / 2;
+        ctx.fillStyle = 'rgba(12,15,27,.82)';
+        drawRoundRect(ctx, headerX, 18, headerWidth, height, 18); ctx.fill();
+        ctx.save();
+        ctx.strokeStyle = isShowcase ? '#FFD700' : setNumber === 1 ? 'rgba(176,231,215,.50)' : 'rgba(201,65,78,.52)';
+        ctx.lineWidth = 2;
+        if (isShowcase) {
+            ctx.shadowColor = 'rgba(255,215,0,.75)';
+            ctx.shadowBlur = 12;
         }
-        ctx.font = 'bold 27px "LemonMilk", "Sans"'; ctx.fillText(title, W / 2, 18 + height / 2, W - 120);
+        drawRoundRect(ctx, headerX, 18, headerWidth, height, 18); ctx.stroke();
+        ctx.restore();
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = isShowcase ? '#FFD700' : '#f1f5ff';
+        if (isShowcase) {
+            ctx.shadowColor = 'rgba(255,215,0,.85)';
+            ctx.shadowBlur = 15;
+        }
+        ctx.fillText(title, W / 2, 18 + height / 2, isShowcase ? headerWidth - 60 : W - 120);
         ctx.restore();
     };
     const drawSetLogo = async (number, centerX, centerY, maxWidth, maxHeight) => {
