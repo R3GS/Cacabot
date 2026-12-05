@@ -2219,9 +2219,14 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
             ctx.fillStyle = gradient(x - 9, 0, x + 17, 0, [[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.38)'], [1, 'rgba(255,185,228,0.06)']]);
             ctx.fillRect(x - 9, 0, 26, 760);
         }
+        // L'attache s'arrête sur le contour du velours, même avec son épaisseur.
+        line(0, 390, 101, 390, '#C29761', 5);
         ctx.restore();
+        // Le cordon change le chemin courant : retracer seulement le bord intérieur.
+        ctx.beginPath(); ctx.moveTo(290, 0);
+        ctx.bezierCurveTo(270, 162, 163, 295, 101, 390);
+        ctx.bezierCurveTo(146, 520, 195, 632, 210, 760);
         ctx.strokeStyle = '#9F6A70'; ctx.lineWidth = 2.5; ctx.stroke();
-        line(1, 392, 110, 388, '#C29761', 5);
         ctx.restore();
     }
     // Projecteurs, sol brillant et géométrie de scène.
@@ -2256,8 +2261,12 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         const entry = shown[i], player = session.people.get(entry.user);
         const style = palette[entry.rank] || palette[3];
         const cx = centers[i], top = style.top, w = shown.length === 1 ? 450 : 390;
-        const x = cx - w / 2, h = floor - top, depth = 26;
-        const avR = entry.rank === 1 ? 78 : 67, avY = top - 163;
+        const x = cx - w / 2, h = floor - top, depth = 26, rise = 18;
+        // Le plateau est un parallélogramme : son centre n'est pas celui de la façade.
+        const plateCX = cx + depth / 2, plateCY = top - rise / 2;
+        const nameW = w - 24, nameH = 50;
+        const nameY = plateCY - nameH;
+        const avR = entry.rank === 1 ? 78 : 67, avY = nameY - avR - 12;
         // Reflet et podium à trois faces : face avant, tranche, plateau.
         ctx.save(); ctx.translate(cx, floor + 12); ctx.scale(1, 0.2);
         const shadow = ctx.createRadialGradient(0, 0, 5, 0, 0, w * .63);
@@ -2274,19 +2283,19 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         text('#' + entry.rank, cx, top + h * .30, entry.rank === 1 ? 66 : 51, entry.rank === 1 ? gold : style.light);
         text(entry.score + ' ' + (options.unit || 'pts'), cx, top + h * .72, 36, '#FFFFFF', w - 45);
         // Anneau lumineux, couronne vectorielle et nom indépendant du score.
-        const aura = ctx.createRadialGradient(cx, avY, avR*.75, cx, avY, avR+45);
+        const aura = ctx.createRadialGradient(plateCX, avY, avR*.75, plateCX, avY, avR+45);
         aura.addColorStop(0, style.mid + '88'); aura.addColorStop(1, style.mid + '00');
-        ctx.fillStyle = aura; ctx.fillRect(cx-avR-46,avY-avR-46,(avR+46)*2,(avR+46)*2);
-        ring(cx, avY, avR+12, style.edge, 1.5);
-        ring(cx, avY, avR+19, style.mid+'77', 1);
-        drawAvatar(ctx, avatars[i], player, cx, avY, avR, style.edge);
+        ctx.fillStyle = aura; ctx.fillRect(plateCX-avR-46,avY-avR-46,(avR+46)*2,(avR+46)*2);
+        ring(plateCX, avY, avR+12, style.edge, 1.5);
+        ring(plateCX, avY, avR+19, style.mid+'77', 1);
+        drawAvatar(ctx, avatars[i], player, plateCX, avY, avR, style.edge);
         if (entry.rank === 1) {
             const cy = avY - avR - 36;
-            pathFill([[cx-31,cy+14],[cx-38,cy-15],[cx-16,cy-2],[cx,cy-23],[cx+16,cy-2],[cx+38,cy-15],[cx+31,cy+14]], gradient(cx-35,cy,cx+35,cy,[[0,'#BC883B'],[.5,'#FFF1BE'],[1,'#C89448']]), '#FFE8AA', 1.5);
-            line(cx-29,cy+19,cx+29,cy+19,gold,3);
+            pathFill([[plateCX-31,cy+14],[plateCX-38,cy-15],[plateCX-16,cy-2],[plateCX,cy-23],[plateCX+16,cy-2],[plateCX+38,cy-15],[plateCX+31,cy+14]], gradient(plateCX-35,cy,plateCX+35,cy,[[0,'#BC883B'],[.5,'#FFF1BE'],[1,'#C89448']]), '#FFE8AA', 1.5);
+            line(plateCX-29,cy+19,plateCX+29,cy+19,gold,3);
         }
-        drawGlassCard(ctx, cx-w/2+12, top-73, w-24, 50, { radius: 14, fill: 'rgba(14,11,27,0.92)', border: style.edge+'88', lineWidth: 1.5 });
-        text(player?.name || 'Participant·e', cx, top-48, 28, '#FFFFFF', w-48);
+        drawGlassCard(ctx, plateCX-nameW/2, nameY, nameW, nameH, { radius: 14, fill: 'rgba(14,11,27,0.92)', border: style.edge+'88', lineWidth: 1.5 });
+        text(player?.name || 'Participant·e', plateCX, nameY+nameH/2, 28, '#FFFFFF', nameW-24);
     }
     if (!shown.length) text('AUCUN CLASSEMENT DISPONIBLE', 800, 470, 32, '#E2D6F1');
     // La meilleure réponse est affichée dans un panneau indépendant ; l’embed garde tous les ex æquo.
@@ -2307,8 +2316,6 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
     ctx.save(); ctx.strokeStyle = gold; ctx.lineWidth = 3;
     ctx.shadowColor = 'rgba(255,190,67,.78)'; ctx.shadowBlur = 17;
     drawRoundRect(ctx, 19, 16, width-38, height-32, 30); ctx.stroke(); ctx.restore();
-    ctx.strokeStyle = 'rgba(245,217,142,.35)'; ctx.lineWidth = 1;
-    drawRoundRect(ctx, 26, 23, width-52, height-46, 24); ctx.stroke();
     for (const y of [16, height-16]) {
         ctx.save(); ctx.fillStyle = '#F5D98E'; ctx.shadowColor = 'rgba(255,199,62,.76)'; ctx.shadowBlur = 10;
         ctx.beginPath(); ctx.moveTo(800,y-10); ctx.quadraticCurveTo(802,y-2,810,y);
