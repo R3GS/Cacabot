@@ -699,11 +699,14 @@ function drawMarketBackdrop(ctx, width, height, variant = 'classic') {
         gradient.addColorStop(0, glow.color); gradient.addColorStop(1, 'rgba(8,10,20,0)');
         ctx.fillStyle = gradient; ctx.fillRect(0, 0, width, height);
     }
-    const frameColor = isShowcase ? '#FFD700' : isSet1 ? 'rgba(176,231,215,.32)' : isSet2 ? 'rgba(189,61,75,.34)' : 'rgba(190,205,235,.16)';
-    ctx.save(); ctx.strokeStyle = frameColor; ctx.lineWidth = isShowcase ? 3 : 2;
+    const frameColor = isShowcase ? '#FFD700' : isSet1 ? '#53B8FF' : isSet2 ? '#E54652' : 'rgba(190,205,235,.16)';
+    ctx.save(); ctx.strokeStyle = frameColor; ctx.lineWidth = (isShowcase || isSet1 || isSet2) ? 3 : 2;
     if (isShowcase) {
         ctx.shadowColor = 'rgba(255,215,0,.85)';
         ctx.shadowBlur = 20;
+    } else if (isSet1 || isSet2) {
+        ctx.shadowColor = isSet1 ? 'rgba(83,184,255,.70)' : 'rgba(255,72,72,.72)';
+        ctx.shadowBlur = 12;
     }
     drawRoundRect(ctx, 18, 14, width - 36, height - 28, 26); ctx.stroke(); ctx.restore();
 }
@@ -799,11 +802,14 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null, layout
         ctx.drawImage(background, 0, 0, W, H);
         // L'image remplace le fond généré, mais on conserve un contour discret dans la DA du marché.
         ctx.save();
-        ctx.strokeStyle = view === 0 ? '#FFD700' : setNumber === 1 ? 'rgba(176,231,215,.28)' : 'rgba(201,65,78,.30)';
-        ctx.lineWidth = view === 0 ? 3 : 2;
+        ctx.strokeStyle = view === 0 ? '#FFD700' : setNumber === 1 ? '#53B8FF' : '#E54652';
+        ctx.lineWidth = 3;
         if (view === 0) {
             ctx.shadowColor = 'rgba(255,215,0,.85)';
             ctx.shadowBlur = 20;
+        } else {
+            ctx.shadowColor = setNumber === 1 ? 'rgba(83,184,255,.70)' : 'rgba(255,72,72,.72)';
+            ctx.shadowBlur = 12;
         }
         drawRoundRect(ctx, 18, 14, W - 36, H - 28, 26);
         ctx.stroke();
