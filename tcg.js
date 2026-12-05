@@ -5899,7 +5899,8 @@ async function handle315Interaction(interaction,parts){
         page='binder';
     }
     if(!['collections','collection'].includes(page)||!parseBinderContext315(context))context='';
-    await interaction.editReply({content:null,attachments:[],...await build315Page(member,uid,page,arg,context)});
+    const updated = await interaction.editReply({content:null,attachments:[],...await build315Page(member,uid,page,arg,context)});
+    if (page === 'economy') rememberMarketPrivateWriter(updated, interaction);
     return true;
 }
 async function notifyWishlistDuplicates315(client,openerId,cards,name){
@@ -13734,8 +13735,9 @@ async function handleTcgInteraction(interaction) {
                 new ButtonBuilder().setCustomId(`tcg:setflex:${card.id}:${marketUserId}:market`).setLabel(alreadyFlex ? 'Déjà en flex' : 'Mettre en flex').setEmoji('⭐').setStyle(alreadyFlex ? ButtonStyle.Success : ButtonStyle.Secondary).setDisabled(alreadyFlex),
                 buildCloseButton(marketUserId)
             );
+            const marketRefresh = refreshMarketOrigin(interaction, marketUserId);
             await interaction.update({ attachments: [], embeds: [new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Achat effectué').setDescription(`Tu as acheté **${card.name}** pour **${quote.price} 💎**.\nSolde : **${u.gems} 💎** · Stock restant : **${Math.max(0, quote.entry.stock)}/${MARKET_STOCK_LIMIT}**`+(marketNotes.length?'\n\n'+marketNotes.join('\n'):''))], components: [afterPurchase], files: [] });
-            await refreshMarketOrigin(interaction, marketUserId);
+            await marketRefresh;
             return true;
         }
         if (action === 'recyclehub' && interaction.isButton()) { await interaction.deferUpdate(); await interaction.editReply({content:null,...buildRecycleHub(marketUserId),attachments:[]}); return true; }
@@ -13784,8 +13786,9 @@ async function handleTcgInteraction(interaction) {
                 new ButtonBuilder().setCustomId(originCard && interaction.message?.flags?.has?.(MessageFlags.Ephemeral) ? `tcg:marketdismiss:${marketUserId}` : `tcg:marketview:${marketUserId}:${originView}:Toutes`).setLabel('Retour au marché').setEmoji('🛍️').setStyle(ButtonStyle.Secondary),
                 buildCloseButton(marketUserId)
             );
+            const marketRefresh = originCard ? refreshMarketOrigin(interaction, marketUserId) : null;
             await interaction.update({content:null,embeds:[result],components:[navigation],attachments:[]});
-            if (originCard) await refreshMarketOrigin(interaction, marketUserId);
+            if (marketRefresh) await marketRefresh;
             return true;
         }
         if (action === 'recyclerarity' && interaction.isStringSelectMenu()) {
