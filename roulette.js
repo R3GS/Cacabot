@@ -1436,7 +1436,7 @@ function armerNotifRoulette(userId, channelId, client) {
 
     const fin = rouletteCooldowns.get(userId) ?? 0;
     // Si le cooldown a été effacé, garder la référence déjà enregistrée.
-    const reference = fin > 0 ? fin : rouletteNotifEcheances.get(userId) || 0;
+    const reference = fin > 0 ? fin : rouletteNotifEcheances.get(userId) || Date.now();
     if (reference > 0 && rouletteNotifEcheances.get(userId) !== reference) {
         rouletteNotifEcheances.set(userId, reference);
         bridge.demanderSauvegarde();
@@ -1453,6 +1453,12 @@ function armerNotifRoulette(userId, channelId, client) {
             return;
         }
         const echeance = finActuelle || rouletteNotifEcheances.get(userId) || reference;
+        // Un effet de Roulette peut raccourcir le cooldown pendant l'attente.
+        // Réconcilier l'échéance réelle même si elle est déjà passée.
+        if (rouletteNotifEcheances.get(userId) !== echeance) {
+            rouletteNotifEcheances.set(userId, echeance);
+            bridge.demanderSauvegarde();
+        }
         const encoreActive = () => rouletteNotifs.get(userId) === channelId &&
             !rouletteNotifTimers.has(userId) &&
             (rouletteCooldowns.get(userId) ?? 0) === finActuelle &&
