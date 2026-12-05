@@ -652,6 +652,7 @@ const marketProxyQueue = new Map();
 const marketProxyRetryAt = new Map();
 const marketProxyReads = new Map();
 const marketProxyMetrics = { ram: 0, disk: 0, missing: 0, generated: 0, failed: 0, lastRenderMs: null };
+const collectionProxyMetrics = { ram: 0, disk: 0, missing: 0, generated: 0, failed: 0, lastRenderMs: null };
 let marketProxyTimer = null;
 let marketProxyWorkerBusy = false;
 function marketProxyRoot() { return path.join(TCG_PROXIES_DIR, '_Market'); }
@@ -694,12 +695,13 @@ function scheduleMarketProxyWorker() {
             const job = marketProxyQueue.values().next().value;
             if (!job) return;
             marketProxyQueue.delete(job.file);
+            const metrics=job.metrics||marketProxyMetrics;
             const result = await getOrCreateProxyImage(job.source,job.file,job.w,job.h,job.fx);
             if (result && marketProxyOnDisk(job)) {
-                if (!result.fromDisk) marketProxyMetrics.generated++;
+                if (!result.fromDisk) metrics.generated++;
                 marketProxyRetryAt.delete(job.file);
             } else {
-                marketProxyMetrics.failed++;
+                metrics.failed++;
                 marketProxyRetryAt.set(job.file,Date.now()+5*60000);
             }
         } catch (error) { console.warn('[RegaDex] Préparation proxy marché :',error?.message||error); }
@@ -709,19 +711,20 @@ function scheduleMarketProxyWorker() {
 }
 async function readMarketProxy(job) {
     if (!job) return null;
+    const metrics=job.metrics||marketProxyMetrics;
     const pad=job.fx.pad||0, valid=img=>img && img.width===job.w+2*pad && img.height===job.h+2*pad;
     const cached=proxyRamCache.get(job.file);
-    if (valid(cached)) { marketProxyMetrics.ram++; setProxyRamCache(job.file,cached); return {img:cached,pad,fromDisk:true}; }
+    if (valid(cached)) { metrics.ram++; setProxyRamCache(job.file,cached); return {img:cached,pad,fromDisk:true}; }
     if (cached) proxyRamCache.delete(job.file);
     if (marketProxyReads.has(job.file)) return marketProxyReads.get(job.file);
     const task = (async()=>{
         try {
             if (marketProxyOnDisk(job)) {
                 const img=await loadImage(job.file);
-                if (valid(img)) { marketProxyMetrics.disk++; setProxyRamCache(job.file,img); return {img,pad,fromDisk:true}; }
+                if (valid(img)) { metrics.disk++; setProxyRamCache(job.file,img); return {img,pad,fromDisk:true}; }
             }
         } catch {}
-        marketProxyMetrics.missing++;
+        metrics.missing++;
         // Pas de décodage de l'original ici. Un worker séparé prépare le fichier.
         queueMarketProxy(job,true);
         return null;
@@ -2015,6 +2018,7 @@ async function scanSet1Cards(client = null) {
         proxyRamClearTimer = null;
     }
     hotBuffers.clear();
+    try { prepareCollectionProxies(); } catch(error) { console.warn('[RegaDex] Préparation collections :',error); }
 
     const expectedTotal = getActiveSets().reduce((total, setCfg) => total + setCfg.totalExpected, 0);
     console.log(`🃏 RegaDex scanné : ${cardCatalog.length}/${expectedTotal} cartes reconnues (+ ${persoCatalog.length} carte(s) perso).`);
@@ -3128,7 +3132,14 @@ function restaurerNotifsTcg(client) {
     void recoverPendingBoosterAnimations(client).catch(console.error);
     void restoreBoosterSessions(client).catch(console.error);
     try { prepareActiveMarketProxies(); } catch(error) { console.warn('[RegaDex] Préparation marché :',error); }
+    try { prepareCollectionProxies(); } catch(error) { console.warn('[RegaDex] Préparation collections :',error); }
     const data = getStoreData();
+    let collectionMigrationChanged=false;
+    for(const [uid,u] of Object.entries(data.users||{})){
+        if(isSandboxId(uid)||!u||typeof u!=='object')continue;
+        if(P315.reconcileCirque(u).changed)collectionMigrationChanged=true;
+    }
+    if(collectionMigrationChanged)tcgBridge.demanderSauvegarde();
     if (!data.notifs) return;
     for (const uid of Object.keys(data.notifs)) {
         armerNotifBooster(uid, client);
@@ -4407,6 +4418,14 @@ async function generateProxyBuffer(sourcePath, proxyPath, targetW, targetH, fx =
         const w=srcImg.width*scale,h=srcImg.height*scale;
         pctx.drawImage(srcImg,pad+(targetW-w)/2,pad+(targetH-h)/2,w,h);
     } else pctx.drawImage(srcImg, pad, pad, targetW, targetH);
+    if(fx.grayscale){
+        const image=pctx.getImageData(0,0,outW,outH),data=image.data;
+        for(let i=0;i<data.length;i+=4){
+            const v=Math.round((data[i]*.2126+data[i+1]*.7152+data[i+2]*.0722)*.48);
+            data[i]=data[i+1]=data[i+2]=v;
+        }
+        pctx.putImageData(image,0,0);
+    }
     const pngBuf = c.toBuffer('image/png');
     c.width = c.height = 0; // Libère immédiatement la surface native Cairo
 
@@ -5756,17 +5775,47 @@ function collectionStyle315(W,H,title,subtitle){
     txt(subtitle,W/2,105,19,'#d9d4e7');
     return {canvas,ctx,gold,round,txt};
 }
-function darkCollectionCard315(ctx,proxy,x,y,w,h){
-    const temp=createCanvas(w,h),tc=temp.getContext('2d');
-    try{
-        tc.drawImage(proxy.img,proxy.pad||0,proxy.pad||0,w,h,0,0,w,h);
-        const img=tc.getImageData(0,0,w,h),data=img.data;
-        for(let i=0;i<data.length;i+=4){
-            const v=Math.round((data[i]*.2126+data[i+1]*.7152+data[i+2]*.0722)*.48);
-            data[i]=data[i+1]=data[i+2]=v;
+function collectionProxyRoot(){return path.join(TCG_PROXIES_DIR,'_Collections');}
+function collectionCardDimensions(def){
+    const cols=Math.min(5,def.cards.length),cellW=1104/cols;
+    const w=Math.min(180,Math.floor(cellW-40)),h=Math.round(w*7/5);
+    return {w,h,cols,cellW};
+}
+function collectionCardJob(card,w,h,obtained){
+    if(!card?.filePath||!card.filename||card.isSecret||!isSetPublic(card.setNumber))return null;
+    const meta=RARITY_META[card.rarity]||RARITY_META.Commune;
+    const fx=obtained?getProxyEffectOptions(w,{targetH:h,glowColor:meta.glow||'rgba(255,255,255,.55)'}):{grayscale:true};
+    return {source:card.filePath,file:path.join(collectionProxyRoot(),obtained?'Couleur':'Gris','Set '+card.setNumber,card.category,card.rarity,w+'x'+h,card.filename),w,h,fx,metrics:collectionProxyMetrics};
+}
+function collectCollectionProxyJobs(){
+    const jobs=new Map(),add=job=>{if(job)jobs.set(job.file,job);};
+    for(const def of P315.COLLECTIONS){
+        const {w,h}=collectionCardDimensions(def);
+        for(const id of def.cards){
+            const base=getCardByIdAny(id);
+            if(!base||base.isSecret||!isSetPublic(base.setNumber))continue;
+            add(collectionCardJob(base,w,h,false));
+            add(collectionCardJob(base,w,h,true));
+            for(const card of cardCatalog){
+                if(!card.isSecret&&isSetPublic(card.setNumber)&&P315.sameCollectionCard315(base,card))add(collectionCardJob(card,w,h,true));
+            }
         }
-        tc.putImageData(img,0,0);ctx.drawImage(temp,x,y);
-    }finally{temp.width=temp.height=0;}
+    }
+    return [...jobs.values()];
+}
+function prepareCollectionProxies(){
+    for(const job of collectCollectionProxyJobs())queueMarketProxy(job);
+}
+function sortedCollectionEntries315(def,state){
+    return def.cards.map(id=>{
+        const base=getCardByIdAny(id),unlocked=getCardByIdAny(state.cards?.[id]);
+        const allowed=c=>c&&!c.isSecret&&isSetPublic(c.setNumber||DEFAULT_SET_NUMBER);
+        const obtained=Boolean(allowed(unlocked));
+        return {id,c:obtained?unlocked:allowed(base)?base:null,obtained};
+    }).sort((a,b)=>{
+        const rank=e=>e.c?((RARITY_ORDER[e.c.rarity]??99)*2+Number(Boolean(e.c.isHolo))):999;
+        return rank(a)-rank(b)||(a.c?.sortIndex??Infinity)-(b.c?.sortIndex??Infinity)||a.id.localeCompare(b.id,'fr',{numeric:true});
+    });
 }
 async function collectionCanvas315(u,def=null){
     const states=P315.ensure(u).collections;
@@ -5796,30 +5845,30 @@ async function collectionCanvas315(u,def=null){
         return finishCanvas315(canvas,'collections315.png');
     }
     const state=states[def.id]||{cards:{}};
-    const count=def.cards.filter(id=>state.cards?.[id]).length,done=count===def.cards.length,cols=Math.min(5,def.cards.length),rows=Math.ceil(def.cards.length/cols),W=1200,H=220+rows*337;
+    const started=Date.now(),entries=sortedCollectionEntries315(def,state);
+    const {w:cardW,h:cardH,cols,cellW}=collectionCardDimensions(def);
+    const count=def.cards.filter(id=>state.cards?.[id]).length,done=count===def.cards.length,rows=Math.ceil(def.cards.length/cols),W=1200,H=220+rows*337;
     const {canvas,ctx,gold,round,txt}=collectionStyle315(W,H,def.name.toUpperCase(),count+'/'+def.cards.length+' CARTES  •  +'+def.reward+'pts'+(state.claimed?'  •  TERMINÉE':''));
     round(48,130,1104,10,5,'#302b42');
     if(count)round(48,130,1104*count/def.cards.length,10,5,gold(48,130,1104,10));
-    const cellW=1104/cols,cardW=Math.min(180,Math.floor(cellW-40)),cardH=Math.round(cardW*7/5);
-    for(let i=0;i<def.cards.length;i++){
-        const base=getCardByIdAny(def.cards[i]),unlocked=getCardByIdAny(state.cards?.[def.cards[i]]),c=unlocked||base;
-        const visible=c&&!c.isSecret&&isSetAccessible(c.setNumber||DEFAULT_SET_NUMBER);
-        const obtained=Boolean(unlocked&&visible);
-        const row=Math.floor(i/cols),rowCount=Math.min(cols,def.cards.length-row*cols),x=(W-rowCount*cellW)/2+(i%cols)*cellW+(cellW-cardW)/2,y=160+row*337;
+    const proxies=[];
+    for(let i=0;i<entries.length;i+=4){
+        proxies.push(...await Promise.all(entries.slice(i,i+4).map(e=>readMarketProxy(collectionCardJob(e.c,cardW,cardH,e.obtained)))));
+    }
+    for(let i=0;i<entries.length;i++){
+        const {id,c,obtained}=entries[i],visible=Boolean(c);
+        const row=Math.floor(i/cols),rowCount=Math.min(cols,entries.length-row*cols),x=(W-rowCount*cellW)/2+(i%cols)*cellW+(cellW-cardW)/2,y=160+row*337;
         round(x-8,y-8,cardW+16,cardH+16,12,obtained?'#17382f':'#191827',obtained?gold(x,y,cardW,cardH):'#49465e',obtained?2:1.5);
-        // Le proxy original reste intact : le gris est appliqué sur une copie temporaire.
-        const proxy=visible?await loadCardProxy(c,cardW,cardH,{glow:true}).catch(()=>null):null;
-        if(proxy?.img){
-            if(obtained)ctx.drawImage(proxy.img,x-proxy.pad,y-proxy.pad);
-            else darkCollectionCard315(ctx,proxy,x,y,cardW,cardH);
-        }else{
-            txt(visible?'VISUEL INDISPONIBLE':'CARTE INDISPONIBLE',x+cardW/2,y+cardH/2,13,'#9b93ab',cardW-12);
-        }
-        txt(visible?c.id:def.cards[i],x+cardW/2,y+cardH+23,16,obtained?'#f3d889':'#9992aa',cellW-12);
+        const proxy=proxies[i];
+        if(proxy?.img)ctx.drawImage(proxy.img,x-proxy.pad,y-proxy.pad);
+        else txt(visible?'IMAGE EN PRÉPARATION':'CARTE INDISPONIBLE',x+cardW/2,y+cardH/2,13,'#9b93ab',cardW-12);
+        txt(visible?c.id:id,x+cardW/2,y+cardH+23,16,obtained?'#f3d889':'#9992aa',cellW-12);
         txt(visible?c.name:'Carte indisponible',x+cardW/2,y+cardH+48,18,obtained?'#f5f7ff':'#b0a9bf',cellW-12);
     }
     txt(done?'COLLECTION COMPLÉTÉE':'OBTIENS LES CARTES POUR COMPLÉTER LA COLLECTION',600,H-35,17,done?gold(250,H-50,700,25):'#d9d4e7');
-    return finishCanvas315(canvas,'collection-'+def.id+'.png');
+    const attachment=finishCanvas315(canvas,'collection-'+def.id+'.png');
+    collectionProxyMetrics.lastRenderMs=Date.now()-started;
+    return attachment;
 }
 
 async function completedCollectionPayload315(u,session){
@@ -12303,12 +12352,14 @@ function collectProxyJobs(targetScope = 'all') {
         jobs,
         mysterySizes: [...mysterySizes.values()],
         logoTargets,
-        marketJobs: scope==='all' ? collectMarketProxyJobs('market') : scope.startsWith('market') ? collectMarketProxyJobs(scope) : []
+        marketJobs: scope==='all' ? collectMarketProxyJobs('market') : scope.startsWith('market') ? collectMarketProxyJobs(scope) : [],
+        collectionJobs: ['all','collections'].includes(scope)?collectCollectionProxyJobs():[]
     };
 }
 
 function proxyScopeLabel(scope) {
-    if(scope==='all')return 'Tout le RegaDex (Sets publics, perso, marché)';
+    if(scope==='all')return 'Tout le RegaDex (Sets publics, perso, marché, collections)';
+    if(scope==='collections')return 'Collections thématiques';
     if(scope==='binder')return 'Classeurs et cartes perso';
     if(scope==='perso')return 'Cartes Perso';
     if(scope==='market')return 'Marché complet';
@@ -12318,12 +12369,12 @@ function proxyScopeLabel(scope) {
     return scope;
 }
 function validProxyScope(scope) {
-    return ['all','binder','perso','market','marketactive'].includes(scope) ||
+    return ['all','binder','perso','market','marketactive','collections'].includes(scope) ||
         getActiveSets().some(set=>scope==='set:'+set.number) ||
         getPublicSets().some(set=>scope==='market:'+set.number);
 }
 function proxyWarmupCount(prep) {
-    return prep.jobs.length+prep.marketJobs.length+prep.logoTargets.length+(assetPaths.mysteryCard?prep.mysterySizes.length:0);
+    return prep.jobs.length+prep.marketJobs.length+prep.collectionJobs.length+prep.logoTargets.length+(assetPaths.mysteryCard?prep.mysterySizes.length:0);
 }
 function clearProxyMemory() {
     proxyRamCache.clear();marketStaticCanvases.clear();
@@ -12336,14 +12387,18 @@ function proxyDashboardPayload(page='home', notice='') {
     const stats=walkProxyStats(TCG_PROXIES_DIR),market=walkProxyStats(marketProxyRoot());
     const mb=n=>(n/1048576).toFixed(2)+' Mo';
     const busy=proxyWarmupRunning;
+    const collectionJobs=collectCollectionProxyJobs();
+    const collectionReady=collectionJobs.filter(marketProxyOnDisk).length;
     const embed=new EmbedBuilder().setColor(lastProxyWriteError?0xe67e22:0x398bd0).setTitle('🗂️ Proxies RegaDex — '+({home:'Tableau de bord',market:'Diagnostic marché',formats:'Formats sur disque',purge:'Maintenance',purgeMarket:'Maintenance marché'}[page]||'Tableau de bord'))
-        .setDescription((notice?notice+'\n\n':'')+(busy?'🔥 **Génération manuelle en cours**':marketProxyWorkerBusy||marketProxyQueue.size?'⚙️ **Préparation automatique du marché en cours**':'✅ Aucune génération manuelle en cours')+'\n-# Les images originales ne sont jamais utilisées par le rendu du marché.');
+        .setDescription((notice?notice+'\n\n':'')+(busy?'🔥 **Génération manuelle en cours**':marketProxyWorkerBusy||marketProxyQueue.size?'⚙️ **Préparation automatique du marché / collections en cours**':'✅ Aucune génération manuelle en cours')+'\n-# Les images originales ne sont jamais utilisées par le rendu du marché ni des collections.');
     embed.addFields(
         {name:'💾 Disque',value:stats.files+' fichiers · '+mb(stats.bytes),inline:true},
         {name:'🧠 RAM',value:proxyRamCache.size+'/'+PROXY_MAX_RAM_ITEMS+' miniatures · TTL 2 min',inline:true},
         {name:'🛍️ Marché',value:market.files+' fichiers · '+mb(market.bytes),inline:true},
         {name:'⚙️ File automatique',value:marketProxyQueue.size+' en attente · '+proxyInFlight.size+' traitement(s)',inline:true},
         {name:'⏱️ Dernier canvas marché',value:marketProxyMetrics.lastRenderMs===null?'Pas encore mesuré':marketProxyMetrics.lastRenderMs+' ms (hors envoi Discord)',inline:true},
+        {name:'📚 Collections',value:collectionReady+' / '+collectionJobs.length+' proxies présents',inline:true},
+        {name:'⏱️ Dernière collection',value:collectionProxyMetrics.lastRenderMs===null?'Pas encore mesuré':collectionProxyMetrics.lastRenderMs+' ms (hors envoi Discord)',inline:true},
         {name:'📦 Volume',value:lastProxyWriteError?'⚠️ '+String(lastProxyWriteError).slice(0,220):'Aucune erreur d’écriture signalée',inline:true}
     );
     if(page==='market'){
@@ -12366,14 +12421,15 @@ function proxyDashboardPayload(page='home', notice='') {
         return {content:null,embeds:[embed],components:[new ActionRowBuilder().addComponents(proxyButton(onlyMarket?'confirmmarket':'confirmall','Confirmer la purge','🗑️',ButtonStyle.Danger,busy),proxyButton('home','Annuler','↩️'),buildCloseButton(EPSYS_ID))]};
     }
     const options=[
-        {label:'Tous les classeurs + cartes perso',value:'binder',description:'Sans le marché'},
+        {label:'Collections thématiques',value:'collections',description:'Miniatures couleur et gris'},
+        {label:'Tous les classeurs + cartes perso',value:'binder',description:'Sans le marché ni les collections'},
         ...getActiveSets().map(set=>({label:set.name,value:'set:'+set.number,description:'Proxies du classeur de ce Set'})),
         ...getPublicSets().map(set=>({label:'Marché · '+set.name,value:'market:'+set.number,description:'Tous les formats du marché de ce Set'})),
         {label:'Cartes Perso',value:'perso',description:'Proxies des cartes personnalisées'}
     ].slice(0,25);
     return {content:null,embeds:[embed],components:[
         new ActionRowBuilder().addComponents(proxyButton('home','Actualiser','🔄'),proxyButton('market','Diagnostic marché','📊',page==='market'?ButtonStyle.Primary:ButtonStyle.Secondary),proxyButton('formats','Formats','📐',page==='formats'?ButtonStyle.Primary:ButtonStyle.Secondary)),
-        new ActionRowBuilder().addComponents(proxyButton('run:marketactive','Offres actuelles','⚡',ButtonStyle.Success,busy),proxyButton('run:market','Marché complet','🛍️',ButtonStyle.Primary,busy),proxyButton('run:all','Tout générer','🔥',ButtonStyle.Success,busy)),
+        new ActionRowBuilder().addComponents(proxyButton('run:marketactive','Offres actuelles','⚡',ButtonStyle.Success,busy),proxyButton('run:market','Marché complet','🛍️',ButtonStyle.Primary,busy),proxyButton('run:collections','Collections','📚',ButtonStyle.Primary,busy),proxyButton('run:all','Tout générer','🔥',ButtonStyle.Success,busy)),
         new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('tcg:proxy:gen:'+EPSYS_ID).setPlaceholder('Générer par Set ou par usage…').setDisabled(busy).addOptions(options)),
         new ActionRowBuilder().addComponents(proxyButton('ram','Vider la RAM','🧠'),proxyButton('purgeMarket','Purger marché','🧹',ButtonStyle.Danger,busy),proxyButton('purge','Tout purger','🗑️',ButtonStyle.Danger,busy),buildCloseButton(EPSYS_ID))
     ]};
@@ -12397,7 +12453,7 @@ async function runProxyWarmup(targetScope, scopeLabel, onProgressEdit) {
         const update=async finished=>{if(onProgressEdit)await onProgressEdit(proxyProgressPayload(scopeLabel,done,total,generated,existing,failed,started,finished));};
         await update(false);
         const work=[
-            ...prep.marketJobs.map(job=>({run:()=>getOrCreateProxyImage(job.source,job.file,job.w,job.h,job.fx),disk:()=>marketProxyOnDisk(job)})),
+            ...[...prep.marketJobs,...prep.collectionJobs].map(job=>({run:()=>getOrCreateProxyImage(job.source,job.file,job.w,job.h,job.fx),disk:()=>marketProxyOnDisk(job)})),
             ...prep.logoTargets.map(lg=>({run:()=>loadAssetProxy(lg.path,184,76,{cacheKey:lg.cacheKey})})),
             ...(assetPaths.mysteryCard?prep.mysterySizes.map(m=>({run:()=>loadAssetProxy(assetPaths.mysteryCard,m.w,m.h,{mysteryShadow:true})})):[]),
             ...prep.jobs.map(job=>({run:()=>loadCardProxy(job.card,job.w,job.h,{glow:job.glow})}))
@@ -12423,6 +12479,7 @@ function purgeProxyFiles(onlyMarket=false) {
     }
     if(!failed)lastProxyWriteError=null;
     prepareActiveMarketProxies();
+    prepareCollectionProxies();
     return {removed,failed};
 }
 

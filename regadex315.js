@@ -12,7 +12,7 @@ const COLLECTIONS = Object.freeze([
     {id:'gosio',name:"Tout dans l'gosio !",emoji:'🍔',reward:175,cards:['1-17','1-30','1-40','1-53','1-13','2-49','2-100','2-115','2-142','1-1']},
     {id:'scp',name:'Secure, Contain, Protect',emoji:'🔒',reward:50,cards:['2-89','2-125','2-120','2-166']},
     {id:'choupi',name:'Trop choupi !',emoji:'🐈',reward:100,cards:['1-34','2-40','2-146','2-51','2-163','2-75','2-107']},
-    {id:'cirque',name:'Cirque numérique',emoji:'🎪',reward:75,cards:['2-39','2-36','2-37','2-58','2-38','2-49']}
+    {id:'cirque',name:'Cirque numérique',emoji:'🎪',reward:75,cards:['2-39','2-36','2-37','2-58','2-38']}
 ]);
 const QUESTS = Object.freeze([
     ['open_boosters','Ouvrir des boosters',2,10,15,40],
@@ -135,6 +135,17 @@ function sameCollectionCard315(a,b){
     const name=collectionName315(a);
     return Boolean(name&&name===collectionName315(b)&&a.category===b.category);
 }
+function reconcileCirque(u,today=dayKey()) {
+    const state=u?.progress315?.collections?.cirque;
+    if(!state?.cards)return {changed:false,awarded:0};
+    const def=COLLECTIONS.find(d=>d.id==='cirque');
+    let changed=false,awarded=0;
+    for(const id of Object.keys(state.cards))if(!def.cards.includes(id)){delete state.cards[id];changed=true;}
+    if(!state.claimed&&def.cards.every(id=>state.cards[id])){
+        state.claimed=true;awarded=credit(u,def.reward,today);changed=true;
+    }
+    return {changed,awarded};
+}
 function acquire(u,cards,lookup,source,today=dayKey()) {
     const p=ensure(u);let points=0, newCount=0;const notes=[],completed=[],discoveries=[];
     for(const card of cards) {
@@ -180,4 +191,4 @@ function syncWishlist(u) {
     for(const id of ids)if(!p.wish[id])p.wish[id]={};
     return p.wish;
 }
-module.exports={DISCOVERY,COLLECTIONS,QUESTS,BP,dayKey,previousMonth,ensure,month,stat,credit,spend,ensureQuests,progress,dayReward,fidelityBoosterReward,expirePause,fidelity,resolvePause,acquire,tradeReward,battlePassReward,syncWishlist};
+module.exports={DISCOVERY,COLLECTIONS,QUESTS,BP,dayKey,previousMonth,ensure,month,stat,credit,spend,ensureQuests,progress,dayReward,fidelityBoosterReward,expirePause,fidelity,resolvePause,sameCollectionCard315,reconcileCirque,acquire,tradeReward,battlePassReward,syncWishlist};
