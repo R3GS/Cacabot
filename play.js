@@ -16,7 +16,7 @@ const REGAIA_GUILD_ID = '720057528351850547';
 const PLAY_CHANNEL_ID = '1575601558458994758';
 const PLAY_TEST_CHANNEL_ID = '1480756332373213275';
 const PLAY_TEST_OWNER_ID = '436218312574107658';
-const TEST_NAMES = ['Moka', 'Pixel', 'Biscotte'];
+const TEST_NAMES = ['Moka', 'Pixel', 'Biscotte', 'Cookie', 'Nugget'];
 const STATE_PATH = process.env.REGADEX_PLAY_STATE_PATH || path.join(__dirname, '.play-schedule.json');
 const PLAY_ROLE_CHANNEL_ID = '1559082682313474059';
 const PARIS_TZ = 'Europe/Paris';
@@ -6205,8 +6205,8 @@ function mockInteraction(session, id, values = [], fields = {}) {
 
 function scheduleTestBots(session, revision, ms) {
     const zoom = session.game === 'cavale' && session.phase === 'game' && session.state?.step === 'guess';
-    if (zoom && (!session.bots.size || ms < 1500)) return;
-    const delay = Math.min(Math.max(1, ms - 50), zoom ? 3500 + randomInt(2001) : 900 + randomInt(1101));
+    if (zoom && (!session.bots.size || ms < 1000)) return;
+    const delay = Math.min(Math.max(1, ms - 50), zoom ? 1500 + randomInt(1001) : 900 + randomInt(1101));
     session.botTimer = setTimeout(() => {
         void enqueue(session, async () => {
             if (sessions.get(session.channel.id) !== session || session.timerRevision !== revision || session.phase === 'closed') return;
@@ -6215,7 +6215,7 @@ function scheduleTestBots(session, revision, ms) {
             // Plusieurs vagues par niveau, sans survivre à un changement de carte, de phase ou à un arrêt.
             if (zoom && sessions.get(session.channel.id) === session && session.timerRevision === revision && session.phase === 'game' && session.state?.step === 'guess' && !session.stopVoteActive) {
                 const remaining = session.deadline - Date.now();
-                if (remaining > 2500) scheduleTestBots(session, revision, remaining);
+                if (remaining > 1800) scheduleTestBots(session, revision, remaining);
             }
         }).catch(error => recoverSession(session, error));
     }, delay);
@@ -6288,7 +6288,7 @@ async function runTestBot(session, id) {
             if (!target) return;
             const tried = state.botGuesses.get(id) || new Set();
             state.botGuesses.set(id, tried);
-            const chance = [2, 3, 5, 8, 13][state.zoom] || 2;
+            const chance = [6, 10, 16, 24, 35][state.zoom] || 6;
             const guess = randomInt(100) < chance ? target : shuffled(state.catalog.filter(card => !tried.has(card.id) && card.id !== target.id && !matchesCavaleCard(card.name, target, state.names)))[0];
             if (!guess) return;
             tried.add(guess.id);
