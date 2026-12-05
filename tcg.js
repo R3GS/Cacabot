@@ -786,8 +786,8 @@ function getMarketDisplayLayout(view) {
 }
 
 function getMarketMenuCards(layout) {
-    // Lecture par colonne, du haut vers le bas, en partant de la droite.
-    return [...layout].sort((a, b) => b.x - a.x || a.row - b.row).map(entry => entry.card);
+    // Le layout suit l'ordre des sets, puis des lignes, de gauche à droite.
+    return layout.map(entry => entry.card);
 }
 
 async function renderMarketCanvas(view, rarity, theme = 'B', user = null, layout = getMarketDisplayLayout(view)) {
