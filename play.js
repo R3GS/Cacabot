@@ -29,7 +29,7 @@ const DEVINE_VOLUNTEER_MS = 30_000;
 const PICK_MS = 90_000;
 const RATE_MS = 15_000;
 const RANKING_PRESENT_MS = 15_000;
-const CAVALE_CARD_COUNT = 7;
+const CAVALE_CARD_COUNT = 8;
 const gameRoundCount = game => game === 'cavale' ? CAVALE_CARD_COUNT : ROUND_COUNT;
 const CAVALE_REVEAL_GAP_MS = 10_000;
 const CAVALE_ZOOM_MS = 30_000;
@@ -59,7 +59,7 @@ const GAME_COLORS = {
 };
 const GAME_META = {
     vitrine: '5 manches • ~8 min',
-    cavale: '7 cartes • ~3-19 min',
+    cavale: '8 cartes • ~3-22 min',
     undercover: 'Enquête secrète • 3 joueurs+',
     devine: 'Enquête • 2 joueurs+',
     classement: 'Top 4 • 1 joueur+',
@@ -85,7 +85,7 @@ const GUIDES = {
     vitrine: ['Blanc Manger Caca', 'Complète la phrase avec 1 ou 2 cartes du TCG.', '🎭',
         'Cinq manches. Chacun reçoit un deck privé de 8 Personnages et 8 Items, sans Holo ni Full Art. Les cartes jouées sont remplacées entre les manches; une même personne ne reçoit jamais deux fois la même carte pendant la session. Chaque phrase autorise les Personnages, les Items ou les deux. Les réponses anonymes défilent 15 secondes chacune.'],
     cavale: ['Cartes zoom', 'Reconnais les illustrations à partir de détails zoomés.', '🔍',
-        'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome toutes les 30 secondes (5 indices). Première bonne réponse gagnante, révélation après 2 min 30 maximum. Sept cartes par partie, dont les Full Art.'],
+        'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome toutes les 30 secondes (5 indices). Première bonne réponse gagnante, révélation après 2 min 30 maximum. Huit cartes par partie, dont les Full Art.'],
     undercover: ['Undercover', 'Donnez chacun un mot sur votre carte et repérez les personnes qui n’ont pas la même.', '🕵️',
         'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chacun a 2 minutes pour donner un mot unique (puis 30 secondes après un rappel). Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer un suspect. À deux survivants, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle n’est révélé qu’à l’élimination.'],
     devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🕵️',
@@ -2238,36 +2238,52 @@ async function cavaleRevealCanvas(session,record,round,total){
 }
 
 async function cavaleFinalCanvas(session,entries,records){
-    const w=1600,shown=entries.slice(0,3),gold='#FFD700';
+    const w=1600,shown=entries.filter(entry=>entry.rank<=3),gold='#FFD700';
     const won=shown.map(entry=>records.filter(record=>record.winner===entry.user).map(record=>record.card));
-    const maxCards=Math.max(0,...won.map(cards=>cards.length)),cols=3,cardW=116,cardH=162,cardRow=210;
-    const base=600,rows=Math.max(1,Math.ceil(maxCards/cols)),floor=base+rows*cardRow+50,h=floor+160;
+    const cols=3,cardW=116,cardH=162,cardRow=210,pw=444;
+    const rankCounts=new Map();
+    for(const entry of shown)rankCounts.set(entry.rank,(rankCounts.get(entry.rank)||0)+1);
+    // Les ex æquo gardent leur vrai rang et tous apparaissent, sur une autre ligne si nécessaire.
+    const panels=[];
+    let offset=0,floor=860;
+    for(let start=0;start<shown.length;start+=3){
+        const group=shown.slice(start,start+3);
+        const centers=group.length===1?[800]:group.length===2?[545,1055]:[800,310,1290];
+        const base=600+offset,rows=Math.max(1,Math.ceil(Math.max(...won.slice(start,start+group.length).map(cards=>cards.length))/cols));
+        floor=base+rows*cardRow+50;
+        group.forEach((entry,i)=>panels.push({entry,index:start+i,cx:centers[i],offset,base,floor}));
+        offset=floor+30-208;
+    }
+    const h=floor+160;
     const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
     cavaleArcadeBackground(ctx,w,h,gold);
     drawGlassCard(ctx,272,37,1056,128,{radius:20,fill:'rgba(13,10,29,.95)',border:gold,glow:'rgba(255,196,45,.35)',lineWidth:3});
     cavaleText(ctx,'REGADEX ARCADE  /  CARTES ZOOM',800,64,23,'#FFFFFF');
     cavaleText(ctx,'PODIUM FINAL',800,117,57,gold,970,true);
     const styles={1:{light:gold,dark:'#694516',y:208},2:{light:'#D8E9FC',dark:'#425575',y:242},3:{light:'#EFB38C',dark:'#70432C',y:266}};
-    const centers=shown.length===1?[800]:shown.length===2?[545,1055]:[800,310,1290];
     const avatars=await Promise.all(shown.map(entry=>loadAvatar(session.people.get(entry.user))));
-    for(let i=0;i<shown.length;i++){
-        const entry=shown[i],player=session.people.get(entry.user),style=styles[i+1],cx=centers[i],y=style.y,pw=444,x=cx-pw/2;
+    for(const {entry,index:i,cx,offset:rowOffset,base,floor:panelFloor} of panels){
+        const player=session.people.get(entry.user),style=styles[entry.rank]||styles[3],y=style.y+rowOffset,x=cx-pw/2;
         // Panneau de classement façon borne Arcade : bord chromé, bandeau, gradins et cartes.
-        const panel=ctx.createLinearGradient(x,y,x+pw,floor);panel.addColorStop(0,'#1C152D');panel.addColorStop(.35,style.dark);panel.addColorStop(1,'#111021');
-        drawGlassCard(ctx,x,y,pw,floor-y,{radius:20,fill:panel,border:style.light,glow:style.light+'55',lineWidth:3,glowBlur:22});
-        drawGlassCard(ctx,x+13,y+13,pw-26,floor-y-26,{radius:20,fill:'rgba(13,11,28,.89)',border:style.light+'55',lineWidth:1});
-        cavaleText(ctx,'#'+entry.rank,cx,y+43,36,style.light,380,true);
-        if(i===0)for(const offset of [-65,65])drawFivePointStar(ctx,cx+offset,y+43,17,8,gold,gold);
+        const panel=ctx.createLinearGradient(x,y,x+pw,panelFloor);panel.addColorStop(0,'#1C152D');panel.addColorStop(.35,style.dark);panel.addColorStop(1,'#111021');
+        drawGlassCard(ctx,x,y,pw,panelFloor-y,{radius:20,fill:panel,border:style.light,glow:style.light+'55',lineWidth:3,glowBlur:22});
+        drawGlassCard(ctx,x+13,y+13,pw-26,panelFloor-y-26,{radius:20,fill:'rgba(13,11,28,.89)',border:style.light+'55',lineWidth:1});
+        const tied=rankCounts.get(entry.rank)>1;
+        cavaleText(ctx,'#'+entry.rank+(tied?' EX ÆQUO':''),cx,y+43,tied?27:36,style.light,380,true);
         drawAvatar(ctx,avatars[i],player,cx,y+137,65,style.light);
         cavaleText(ctx,player?.name||'Participant·e',cx,y+233,30,style.light,392);
         cavaleText(ctx,entry.score+' CARTE'+(entry.score===1?'':'S')+' TROUVÉE'+(entry.score===1?'':'S'),cx,y+282,23,style.light,392,true);
         const cardAreaY=base-4;
-        drawGlassCard(ctx,x+23,cardAreaY-27,pw-46,floor-cardAreaY+5,{radius:20,fill:'rgba(7,8,21,.93)',border:style.light+'55'});
+        drawGlassCard(ctx,x+23,cardAreaY-27,pw-46,panelFloor-cardAreaY+5,{radius:20,fill:'rgba(7,8,21,.93)',border:style.light+'55'});
         cavaleText(ctx,'CARTES TROUVÉES',cx,cardAreaY-8,15,style.light,380);
         const cards=won[i];
+        // Centrer verticalement une rangée unique (image, numéro et nom compris).
+        const cardStart=cardAreaY+10;
+        const contentBottom=panelFloor-22;
+        const singleRowOffset=cards.length<=cols?Math.max(0,(contentBottom-cardStart-(cardH+36))/2):0;
         for(let j=0;j<cards.length;j++){
             const card=cards[j],theme=cardTheme(card),rowIndex=Math.floor(j/cols),col=j%cols;
-            const inRow=Math.min(cols,cards.length-rowIndex*cols),cardX=cx-inRow*(cardW+12)/2+col*(cardW+12)+6,cardY=cardAreaY+10+rowIndex*cardRow;
+            const inRow=Math.min(cols,cards.length-rowIndex*cols),cardX=cx-inRow*(cardW+12)/2+col*(cardW+12)+6,cardY=cardStart+singleRowOffset+rowIndex*cardRow;
             await drawCard(ctx,card,cardX,cardY,cardW,cardH,{border:theme.hex,glow:theme.glow,radius:20});
             cavaleText(ctx,cavaleCardId(card),cardX+cardW/2,cardY+cardH+13,13,theme.hex,cardW);
             cavaleText(ctx,card.name,cardX+cardW/2,cardY+cardH+30,12,theme.hex,cardW+4);
@@ -2276,11 +2292,15 @@ async function cavaleFinalCanvas(session,entries,records){
     if(!shown.length)cavaleText(ctx,'AUCUNE CARTE TROUVÉE',800,480,43,'#FFE5A0',1300);
     const found=records.filter(record=>record.winner),fastest=found.length?found.reduce((best,record)=>record.elapsed<best.elapsed?record:best):null;
     const avg=found.length?found.reduce((sum,record)=>sum+record.elapsed,0)/found.length:null;
-    drawGlassCard(ctx,100,floor+21,1400,112,{radius:20,fill:'rgba(12,10,26,.95)',border:gold,glow:'rgba(255,196,45,.35)',lineWidth:3});
+    const statsX=panels.length?Math.min(...panels.map(panel=>panel.cx-pw/2)):100;
+    const statsRight=panels.length?Math.max(...panels.map(panel=>panel.cx+pw/2)):1500;
+    const statsW=statsRight-statsX,statW=statsW/3;
+    drawGlassCard(ctx,statsX,floor+21,statsW,112,{radius:20,fill:'rgba(12,10,26,.95)',border:gold,glow:'rgba(255,196,45,.35)',lineWidth:3});
     const stats=[['CARTES TROUVÉES',found.length+' / '+records.length],['MEILLEUR TEMPS',fastest?cavaleDuration(fastest.elapsed):'—'],['TEMPS MOYEN',avg===null?'—':cavaleDuration(avg)]];
-    stats.forEach(([label,value],i)=>{const cx=333+i*467;cavaleText(ctx,label,cx,floor+48,18,'#FFE5A0',410);cavaleText(ctx,value,cx,floor+93,38,gold,410,true);});
-    // Losanges lumineux centrés sur le cadre, comme le podium BMC.
-    for(const y of [17,h-17]){
+    stats.forEach(([label,value],i)=>{const cx=statsX+statW*(i+.5);cavaleText(ctx,label,cx,floor+48,statW<200?14:18,'#FFE5A0',statW-16);cavaleText(ctx,value,cx,floor+93,statW<200?28:38,gold,statW-16,true);});
+    // Un seul losange, au centre du bord supérieur.
+    {
+        const y=17;
         ctx.save();ctx.fillStyle='#F5D98E';ctx.shadowColor='rgba(255,199,62,.76)';ctx.shadowBlur=10;
         ctx.beginPath();ctx.moveTo(w/2,y-10);ctx.quadraticCurveTo(w/2+2,y-2,w/2+10,y);
         ctx.quadraticCurveTo(w/2+2,y+2,w/2,y+10);ctx.quadraticCurveTo(w/2-2,y+2,w/2-10,y);
@@ -3954,7 +3974,7 @@ async function cavaleRound(session) {
     const state = session.state;
     if (state.index >= state.cards.length) {
         const entries = ranked([...session.scores].map(([user, score]) => ({ user, score })));
-        const top = entries.filter(entry => entry.rank <= 3).slice(0, 3);
+        const top = entries.filter(entry => entry.rank <= 3);
         await rewardMinigameWinners(session, entries.filter(entry => entry.rank === 1).map(entry => entry.user), entries.filter(entry => entry.rank <= 3).map(entry => entry.user));
         const result = embed('🔍 Cartes Zoom • Podium', gameColor(session.game))
             .setAuthor({ name: 'RegaDex Arcade • Résultats' })
