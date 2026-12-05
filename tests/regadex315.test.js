@@ -6,12 +6,15 @@ const user=()=>({cards:{},inventory:{},points:0,gems:20});
 test('fidélité : 365 jours, paliers de cinq jours et récompenses non cumulables',()=>{
  const u=user();
  for(let i=1;i<=365;i++){
-  const d=new Date(Date.UTC(2026,0,i)),day=d.toISOString().slice(0,10),before=u.inventory.booster||0;
+  const d=new Date(Date.UTC(2026,0,i)),day=d.toISOString().slice(0,10),before=u.inventory.booster||0,pointsBefore=u.points;
+  const expected=[5,10,15,15,15,15,15,15,20,20,20,20,20,20,150][(i-1)%15];
   P.fidelity(u,day,d.getTime(),[{id:'2-S1',name:'Secrète'}]);
+  assert.equal(u.points-pointsBefore,expected);
   assert.equal((u.inventory.booster||0)-before,i%30===0?3:i%5===0?1:0);
   P.fidelity(u,day,d.getTime(),[]);
+  assert.equal(u.points-pointsBefore,expected);
   assert.equal((u.inventory.booster||0)-before,i%30===0?3:i%5===0?1:0);
-  if(i===30){assert.equal(u.points,1350);assert.equal(u.inventory.booster,8);}
+  if(i===30){assert.equal(u.points,750);assert.equal(u.inventory.booster,8);}
  }
  assert.equal(u.cards['2-S1'],1);
 });
