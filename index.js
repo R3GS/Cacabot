@@ -808,6 +808,7 @@ const {
     trackTcgVocalMinute,
     trackTcgRoulettePoint,
     addTcgPointsFromRoulette,
+    addTcgGemsFromRoulette,
     addTcgBoostersFromRoulette,
     reduceTcgBoosterCooldown,
     grantMinigameTcgPoints,
@@ -831,6 +832,7 @@ initRouletteBridge({
     trackTcgRoulettePoint: (uid, member) => trackTcgRoulettePoint(uid, member),
     hasTcgCollectorRole: (member) => hasTcgRole(member),
     addTcgPoints: (uid, pts, member) => addTcgPointsFromRoulette(uid, pts, member),
+    addTcgGems: (uid, amount, member) => addTcgGemsFromRoulette(uid, amount, member),
     addTcgBoosters: (uid, qty, member) => addTcgBoostersFromRoulette(uid, qty, member),
     reduceTcgBoosterCooldown: (uid, ms, member) => reduceTcgBoosterCooldown(uid, ms, member),
     appliquerPurgatoire: (member) => appliquerPurgatoire(member)

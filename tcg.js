@@ -18676,6 +18676,17 @@ function addTcgPointsFromRoulette(userId, points, member) {
     return { applied: true, balance: u.points };
 }
 
+function addTcgGemsFromRoulette(userId, amount, member) {
+    if (!member || member.id !== userId || !hasTcgRole(member) || !Number.isSafeInteger(amount) || amount <= 0) {
+        return { applied: false, balance: null };
+    }
+    const u = getOrCreateTcgUser(userId);
+    u.gems = (Number(u.gems) || 0) + amount;
+    P315.stat(u, 'gemsGained', amount);
+    tcgBridge.demanderSauvegarde();
+    return { applied: true, balance: u.gems };
+}
+
 function addTcgBoostersFromRoulette(userId, qty, member) {
     if (!member || !hasTcgRole(member)) return false;
     const u = getOrCreateTcgUser(userId);
@@ -18976,6 +18987,7 @@ module.exports = {
     trackTcgVocalMinute,
     trackTcgRoulettePoint,
     addTcgPointsFromRoulette,
+    addTcgGemsFromRoulette,
     addTcgBoostersFromRoulette,
     reduceTcgBoosterCooldown,
     grantMinigameTcgPoints,

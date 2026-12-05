@@ -323,6 +323,11 @@ function getRouletteGifForOutcome(outcomeId, texte = '', gifOptions = {}) {
     if (gifOptions?.shieldBlocked) {
         return { file: 'Shield.gif', name: 'rlt_shield.gif' };
     }
+    if (['bonus-tcg-20gems', 'bonus-tcg-50gems'].includes(outcomeId)) {
+        return fs.existsSync(path.join(ROULETTE_GIFS_DIR, 'gem.gif'))
+            ? { file: 'gem.gif', name: 'rlt_gem.gif' }
+            : { file: 'Points.gif', name: 'rlt_gem.gif' };
+    }
     if (outcomeId === 'bonus-elu-roulette') return { file: 'Élu.gif', name: 'rlt_elu.gif' };
     if (outcomeId === 'bonus-epsys-photo') return { file: 'Photo.gif', name: 'rlt_photo.gif' };
     if (outcomeId === 'bonus-epsys-goodies' || outcomeId === 'bonus-partage-bonus') {
@@ -621,6 +626,7 @@ const ROULETTE_NOMS_COMMANDES = {
     plagiat: 'bonus-plagiat', diviseur: 'bonus-diviseur',
     oyez: 'malus-oyez', medieval: 'malus-oyez',
     tcg15: 'bonus-tcg-15pts', tcg50: 'bonus-tcg-50pts', tcg1000: 'bonus-tcg-1000pts',
+    gemmes20: 'bonus-tcg-20gems', gemmes50: 'bonus-tcg-50gems',
     tcg1booster: 'bonus-tcg-1booster', tcg5boosters: 'bonus-tcg-5boosters', tcg10boosters: 'bonus-tcg-10boosters',
     boosterconsolation: 'bonus-booster-consolation', consolation: 'bonus-booster-consolation'
 };
@@ -698,6 +704,8 @@ const ROULETTE_TABLE = [
     { id: 'bonus-tcg-15pts', type: 'bonus', tcgOnly: true, poids: 1/27, nom: '+15 pts RegaDex', desc: '+15 points RegaDex ajoutés à ton solde' },
     { id: 'bonus-tcg-50pts', type: 'bonus', tcgOnly: true, poids: 1/54, nom: '+50 pts RegaDex', desc: '+50 points RegaDex ajoutés à ton solde' },
     { id: 'bonus-tcg-1000pts', type: 'bonus', tcgOnly: true, poids: 1/1456, nom: '+1 000 pts RegaDex', desc: '+1 000 points RegaDex ajoutés à ton solde' },
+    { id: 'bonus-tcg-20gems', type: 'bonus', tcgOnly: true, poids: 1/120, nom: '+20 gemmes RegaDex', desc: '+20 gemmes RegaDex ajoutées à ton solde' },
+    { id: 'bonus-tcg-50gems', type: 'bonus', tcgOnly: true, poids: 1/300, nom: '+50 gemmes RegaDex', desc: '+50 gemmes RegaDex ajoutées à ton solde' },
     { id: 'bonus-tcg-1booster', type: 'bonus', tcgOnly: true, poids: 1/90, nom: '+1 Booster RegaDex', desc: '+1 Booster RegaDex prêt à ouvrir' },
     { id: 'bonus-tcg-5boosters', type: 'bonus', tcgOnly: true, poids: 1/445, nom: '+5 Boosters RegaDex', desc: '+5 Boosters RegaDex prêts à ouvrir' },
     { id: 'bonus-tcg-10boosters', type: 'bonus', tcgOnly: true, poids: 1/1248, nom: '+10 Boosters RegaDex', desc: '+10 Boosters RegaDex prêts à ouvrir' },
@@ -735,6 +743,7 @@ const ROULETTE_EMOJIS_PAR_ID = {
     'bonus-partage-bonus': '🤝',
     'bonus-plagiat': '📋', 'bonus-diviseur': '➗', 'malus-oyez': '📯',
     'bonus-tcg-15pts': '🪙', 'bonus-tcg-50pts': '💰', 'bonus-tcg-1000pts': '💎',
+    'bonus-tcg-20gems': '💎', 'bonus-tcg-50gems': '💎',
     'bonus-tcg-1booster': '🃏', 'bonus-tcg-5boosters': '🎁', 'bonus-tcg-10boosters': '🎁',
     'bonus-booster-consolation': '🔋'
 };
@@ -2667,6 +2676,15 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             }
 
             return `💎 **${auteurNom}** décroche le jackpot RegaDex : **+1 000 points** !\n💰 **Nouveau solde : ${reward.balance} points RegaDex**`;
+        }
+        case 'bonus-tcg-20gems':
+        case 'bonus-tcg-50gems': {
+            const amount = outcomeId === 'bonus-tcg-20gems' ? 20 : 50;
+            const reward = bridge.addTcgGems?.(member.id, amount, member);
+            if (!reward?.applied) {
+                return `💎 **${auteurNom}** a tiré **+${amount} gemmes RegaDex**, mais doit posséder le rôle Collectionneur.euse pour les recevoir !`;
+            }
+            return `💎 **${auteurNom}** remporte **+${amount} gemmes RegaDex** !\n💰 **Nouveau solde : ${reward.balance} gemmes RegaDex**`;
         }
         case 'bonus-tcg-1booster': {
             const recompense = bridge.addTcgBoosters?.(member.id, 1, member);
@@ -7715,7 +7733,7 @@ async function handleRouletteMessage(message, response, client, helpers) {
                 'Laugh.gif', 'Ghost.gif', 'Ban.gif', 'Bandage.gif',
                 'Boost.gif', 'Cadeau.gif', 'Élu.gif', 'Frown.gif',
                 'Name.gif', 'Papayou.gif', 'Peu.gif', 'Photo.gif',
-                'Pin.gif', 'Points.gif', 'Redirection.gif'
+                'Pin.gif', 'Points.gif', 'Redirection.gif', 'gem.gif'
             ];
             const gifsOk = [];
             const gifsManquants = [];
