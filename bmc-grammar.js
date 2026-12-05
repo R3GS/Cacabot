@@ -7,8 +7,8 @@ const CARD_GRAMMAR = Object.freeze({
     "1-1": ["m","pain d’Epsys","definite"],
     "1-12": ["m","pneu"],
     "1-13": ["f","Monster Blanche"],
-    "1-14": ["f","Monster Blanche","definite"], // Holographique : non distribuée en mini-jeu.
-    "1-41": ["f","cravate d’Epsys"],
+    "1-14": ["f","Monster Blanche"], // Holographique : non distribuée en mini-jeu.
+    "1-41": ["f","cravate d’Epsys","definite"],
     "1-58": ["m","PC MASTER RACE ULTRA 3000"],
     "1-40": ["m","couteau à caca"],
     "1-43": ["m","autre pneu"],
