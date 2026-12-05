@@ -7911,6 +7911,12 @@ async function sendPantheonOnce(salon, key, payload, options = {}) {
         // Rechercher aussi une annonce envoyée juste avant un crash, avant sauvegarde.
         const existing = await findPantheonReceiptMessage(salon, key, options.legacyMatch, since, receipts);
         let sent = existing;
+        if (!sent && options.reconcileOnly) {
+            // Un booster restauré n'est jamais une autorisation de publier.
+            // Une sauvegarde ancienne peut précéder un envoi pourtant réussi.
+            console.warn('[TCG] Panthéon : annonce historique non retrouvée, aucun renvoi :', key);
+            return false;
+        }
         if (!sent) {
             for (const embed of payload.embeds || []) {
                 embed.setFooter({ text: 'Panthéon RegaDex • Regaïa • Réf. ' + key });
@@ -7934,12 +7940,13 @@ async function sendPantheonOnce(salon, key, payload, options = {}) {
 function pantheonBoosterOptions(session, legacyMatch) {
     return {
         since: session.message?.createdTimestamp || Date.now() - 7200000,
-        legacyMatch: session.pantheonReceiptVersion !== 1 ? legacyMatch : null
+        legacyMatch: session.pantheonRecoveryOnly || session.pantheonReceiptVersion !== 1 ? legacyMatch : null,
+        reconcileOnly: Boolean(session.pantheonRecoveryOnly)
     };
 }
 async function envoyerPantheonTcg(client, member, card, isNew, luckyUsed = false, session = null, cardIndex = null) {
     if (!card || (card.rarity !== 'Full Art' && card.rarity !== 'Négative')) return;
-    if (!member || isSandboxId(member.id)) return;
+    if (!member || isSandboxId(member.id) || !session?.message?.id || !Number.isInteger(cardIndex)) return;
 
     const c = client || tcgBridge.client;
     if (!c) return;
@@ -8128,15 +8135,16 @@ async function envoyerMaitreDuSetPantheonTcg(client, member, setNumber = DEFAULT
 }
 
 async function triggerSessionPantheonIfNeeded(client, member, session) {
-    if (!session || session.pantheonSent || isSandboxId(session.userId)) return;
+    if (!session || session.pantheonSent || session.pantheonRecoveryChecked || isSandboxId(session.userId)) return;
     const id = session.message?.id;
     if (!id) return;
     if (pantheonSessionInFlight.has(id)) return pantheonSessionInFlight.get(id);
     const task = (async () => {
-        let complete = true;
+        let complete = true, hadAnnouncements = false, lookupFailed = false;
         const publish = async fn => {
+            hadAnnouncements = true;
             try { if (await fn() !== true) complete = false; }
-            catch (err) { complete = false; console.error('[TCG] Annonce Panthéon échouée :', err); }
+            catch (err) { complete = false; lookupFailed = true; console.error('[TCG] Annonce Panthéon échouée :', err); }
         };
         if (session.isGodPack) {
             await publish(() => envoyerGodPackPantheonTcg(client, member, session));
@@ -8155,9 +8163,17 @@ async function triggerSessionPantheonIfNeeded(client, member, session) {
             session.pantheonSent = true;
             session.pantheonReceiptVersion = 1;
         }
-        // Sauvegarder aussi les envois partiels : le reçu de chaque carte
-        // permet de reprendre seulement les annonces encore manquantes.
+        // Pour un ancien booster, conserver les reçus retrouvés sans jamais
+        // transformer une absence de preuve en autorisation de renvoyer.
+        if (session.pantheonRecoveryOnly && !lookupFailed) session.pantheonRecoveryChecked = true;
         persistBoosterSession(session);
+        if (hadAnnouncements) {
+            try { await tcgBridge.saveAll(); }
+            catch (err) {
+                console.error('[TCG] Sauvegarde immédiate des reçus Panthéon :', err);
+                tcgBridge.demanderSauvegarde();
+            }
+        }
     })();
     pantheonSessionInFlight.set(id, task);
     try { await task; }
@@ -8568,7 +8584,7 @@ function persistBoosterSession(session) {
     if (isSandboxId(session.userId)) return;
     const data = getStoreData();
     data.savedBoosterSessions ??= {};
-    const fields = ['userId','setNumber','isNewFlags','firstDiscoveryFlags','ptsEarned','boosterSequence','unlockedMilestones','milestoneBonusPts','pendingMasterSets','milestoneAnnounced','luckyUsed','pityUsed','fiveCardUsed','focusUsed','focusCategory','isGodPack','godBoostUsed','halfCdUsed','secondChanceAvailable','secondChanceUsed','triggeredNextPity','fromHub','step','hasReachedRecap','skipUsed','pantheonSent','pantheonReceiptVersion','restartNotice','progress315Notes','completed315','personalDiscoveries315'];
+    const fields = ['userId','setNumber','isNewFlags','firstDiscoveryFlags','ptsEarned','boosterSequence','unlockedMilestones','milestoneBonusPts','pendingMasterSets','milestoneAnnounced','luckyUsed','pityUsed','fiveCardUsed','focusUsed','focusCategory','isGodPack','godBoostUsed','halfCdUsed','secondChanceAvailable','secondChanceUsed','triggeredNextPity','fromHub','step','hasReachedRecap','skipUsed','pantheonSent','pantheonReceiptVersion','pantheonRecoveryChecked','restartNotice','progress315Notes','completed315','personalDiscoveries315'];
     const record = Object.fromEntries(fields.map(key=>[key,session[key]]));
     data.savedBoosterSessions[session.message.id] = {...record, cardIds:session.cards.map(c=>c.id), channelId:session.message.channelId, expires:session.expires || (session.expires=Date.now()+7200000)};
     tcgBridge.demanderSauvegarde();
@@ -8582,7 +8598,9 @@ async function restoreBoosterSessions(client) {
             const message = await channel.messages.fetch(id);
             const cards = record.cardIds.map(id=>cardById.get(id));
             if (cards.some(c=>!c)) continue;
-            const session = {...record,cards,message,recapBuffer:null,recapTheme:null,inspectTimeout:null,card3AutoRecapTimer:null,milestoneTimer:null,gifTimeout:null};
+            // Verrou inconditionnel pour toutes les sessions issues du JSON,
+            // y compris les anciens backups et les sessions inachevées.
+            const session = {...record,cards,message,pantheonRecoveryOnly:true,recapBuffer:null,recapTheme:null,inspectTimeout:null,card3AutoRecapTimer:null,milestoneTimer:null,gifTimeout:null};
             boosterSessions.set(id,session);
             if (record.hasReachedRecap && !record.pantheonSent) {
                 const member = await message.guild?.members.fetch(record.userId).catch(() => null);
@@ -9095,6 +9113,7 @@ async function runBoosterOpening(
             skipUsed: false,
             pantheonSent: false,
             pantheonReceiptVersion: 1,
+            pantheonRecoveryOnly: false,
             recapBuffer: null,
             recapTheme: null,
             inspectTimeout: null,
@@ -14801,7 +14820,16 @@ async function handleTcgInteraction(interaction) {
             }
         }
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        await envoyerPantheonTcg(client, actorMember, newCard, !newWasDuplicate, false, session, cardIndex).catch(err => console.error('[TCG] Annonce Seconde Chance :', err));
+        // Seconde Chance est un nouveau tirage réel, même depuis un booster
+        // restauré : il possède sa propre carte/emplacement et peut être annoncé.
+        try {
+            const sent = await envoyerPantheonTcg(client, actorMember, newCard, !newWasDuplicate, false,
+                { ...session, pantheonRecoveryOnly:false, pantheonReceiptVersion:1 }, cardIndex);
+            if (sent === true) await tcgBridge.saveAll();
+        } catch (err) {
+            console.error('[TCG] Annonce ou sauvegarde Seconde Chance :', err);
+            tcgBridge.demanderSauvegarde();
+        }
         const payload = await buildBoosterRecapPayload(actorMember, session);
         await interaction.editReply({ content: null, ...payload, attachments: [] });
         await interaction.followUp({
