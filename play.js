@@ -32,6 +32,8 @@ const RANKING_PRESENT_MS = 15_000;
 const CAVALE_CARD_COUNT = 7;
 const gameRoundCount = game => game === 'cavale' ? CAVALE_CARD_COUNT : ROUND_COUNT;
 const CAVALE_REVEAL_GAP_MS = 10_000;
+const CAVALE_ZOOM_MS = 30_000;
+const CAVALE_ZOOM_LEVELS = 5;
 const BMC_DECK_SIZE = 8;
 const UNDERCOVER_WORD_MS = 120_000;
 const UNDERCOVER_EXTENSION_MS = 30_000;
@@ -57,7 +59,7 @@ const GAME_COLORS = {
 };
 const GAME_META = {
     vitrine: '5 manches • ~8 min',
-    cavale: '7 cartes • ~5-15 min',
+    cavale: '7 cartes • ~3-19 min',
     undercover: 'Enquête secrète • 3 joueurs+',
     devine: 'Enquête • 2 joueurs+',
     classement: 'Top 4 • 1 joueur+',
@@ -83,7 +85,7 @@ const GUIDES = {
     vitrine: ['Blanc Manger Caca', 'Complète la phrase avec 1 ou 2 cartes du TCG.', '🎭',
         'Cinq manches. Chacun reçoit un deck privé de 8 Personnages et 8 Items, sans Holo ni Full Art. Les cartes jouées sont remplacées entre les manches; une même personne ne reçoit jamais deux fois la même carte pendant la session. Chaque phrase autorise les Personnages, les Items ou les deux. Les réponses anonymes défilent 15 secondes chacune.'],
     cavale: ['Cartes zoom', 'Reconnais les illustrations à partir de détails zoomés.', '🔍',
-        'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome un peu chaque minute. Première bonne réponse gagnante, révélation au bout de cinq minutes maximum. Sept cartes par partie, dont les Full Art.'],
+        'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome toutes les 30 secondes (5 indices). Première bonne réponse gagnante, révélation après 2 min 30 maximum. Sept cartes par partie, dont les Full Art.'],
     undercover: ['Undercover', 'Donnez chacun un mot sur votre carte et repérez les personnes qui n’ont pas la même.', '🕵️',
         'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chacun a 2 minutes pour donner un mot unique (puis 30 secondes après un rappel). Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer un suspect. À deux survivants, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle n’est révélé qu’à l’élimination.'],
     devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🕵️',
@@ -2157,6 +2159,127 @@ async function stage(ctx, width, height, opts = {}) {
 }
 
 
+
+/** Cartes Zoom : identité Arcade néon, distincte du théâtre BMC. */
+function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A') {
+    const bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, '#100C24'); bg.addColorStop(.48, '#25143E'); bg.addColorStop(1, '#080B1B');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    for (const [x, y, color] of [[w*.16,h*.25,'rgba(108,47,215,.46)'],[w*.82,h*.34,'rgba(0,157,255,.25)'],[w*.5,h*.14,'rgba(255,177,71,.18)']]) {
+        const glow=ctx.createRadialGradient(x,y,0,x,y,w*.46);
+        glow.addColorStop(0,color); glow.addColorStop(1,'rgba(0,0,0,0)');
+        ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
+    }
+    const line = (points,color,width=1) => {
+        ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+    };
+    // Sol quadrillé perspective, panneaux latéraux et motifs de circuits en retrait.
+    const horizon=h*.72;
+    for(let i=-13;i<=13;i++)line([[w/2+i*w*.025,horizon],[w/2+i*w*.12,h-20]],'rgba(151,115,232,.16)');
+    for(let i=1;i<=9;i++){const y=horizon+(h-horizon)*Math.pow(i/9,1.8);line([[22,y],[w-22,y]],'rgba(136,111,225,.15)');}
+    for(const mirror of [false,true]){
+        ctx.save();if(mirror){ctx.translate(w,0);ctx.scale(-1,1);}
+        for(let i=0;i<5;i++){
+            const x=30+i*18,y=120+i*38;
+            line([[x,y],[x+36,y],[x+96,y+60],[x+96,y+126]],'rgba(179,136,255,.22)',2);
+            ctx.fillStyle=i%2?'#8757CE':'#B78ADD';ctx.fillRect(x+92,y+125,8,8);
+        }
+        ctx.save();ctx.translate(w*.12,h*.52);ctx.rotate(-.25);
+        for(let i=0;i<3;i++){drawRoundRect(ctx,-65-i*11,-90-i*15,130+i*22,180+i*30,14);ctx.strokeStyle='rgba(163,119,255,.12)';ctx.lineWidth=2;ctx.stroke();}
+        ctx.restore();ctx.restore();
+    }
+    for(let i=0;i<100;i++){
+        const x=25+(i*197+19)%(w-50),y=25+(i*113+37)%(h-50);
+        ctx.fillStyle=['rgba(255,210,120,.28)','rgba(189,153,255,.28)','rgba(72,201,255,.24)'][i%3];
+        if(i%11===0)drawFivePointStar(ctx,x,y,5,2,ctx.fillStyle);else ctx.fillRect(x,y,2+i%3,2+i%3);
+    }
+    ctx.save();ctx.strokeStyle=accent;ctx.shadowColor=accent;ctx.shadowBlur=15;ctx.lineWidth=3;
+    drawRoundRect(ctx,17,17,w-34,h-34,28);ctx.stroke();ctx.restore();
+    for(const x of [44,w-44])for(const y of [44,h-44])drawFivePointStar(ctx,x,y,12,5,accent,accent);
+}
+
+function cavaleText(ctx,value,x,y,size,color='#F6F2FF',maxW=1200,glow=false){
+    ctx.save();ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=color;
+    if(glow){ctx.shadowColor=color;ctx.shadowBlur=15;}
+    ctx.fillText(cleanCanvasText(String(value)),x,y,maxW);ctx.restore();
+}
+
+async function cavaleRevealCanvas(session,record,round,total){
+    const w=1120,h=790,canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
+    const {card,winner,elapsed,zoom,skipped}=record,theme=cardTheme(card),accent=winner?'#FFD76A':'#B99AEF';
+    cavaleArcadeBackground(ctx,w,h,accent);
+    drawGlassCard(ctx,148,34,w-296,106,{radius:22,fill:'rgba(13,10,29,.92)',border:accent+'AA',lineWidth:2});
+    cavaleText(ctx,'REGADEX ARCADE  /  CARTES ZOOM',w/2,58,18,'#D6C1FF');
+    cavaleText(ctx,'CARTE RÉVÉLÉE  '+round+'/'+total,w/2,105,38,accent,780,true);
+    drawGlassCard(ctx,66,164,420,570,{radius:25,fill:'rgba(11,10,25,.89)',border:theme.hex,glow:theme.glow,lineWidth:2});
+    await drawCard(ctx,card,100,191,352,492,{border:theme.hex,glow:theme.glow,radius:14});
+    cavaleText(ctx,cavaleCardId(card)+'  •  '+card.rarity,276,707,19,theme.hex,382);
+    drawGlassCard(ctx,515,164,540,570,{radius:25,fill:'rgba(13,10,29,.92)',border:accent+'AA',lineWidth:2});
+    drawWrappedLemonMilk(ctx,card.name,785,225,475,92,42,24,theme.hex);
+    const player=winner?session.people.get(winner):null;
+    if(winner){
+        const avatar=await loadAvatar(player);
+        drawFivePointStar(ctx,785,322,24,11,accent,accent);
+        drawAvatar(ctx,avatar,player,785,423,77,accent);
+        cavaleText(ctx,player?.name||'Participant·e',785,530,31,'#FFFFFF',470);
+        cavaleText(ctx,'CARTE TROUVÉE !',785,576,24,accent,470,true);
+    }else{
+        cavaleText(ctx,skipped?'MANCHE PASSÉE':'TEMPS ÉCOULÉ',785,386,37,accent,470,true);
+        cavaleText(ctx,'AUCUN POINT ATTRIBUÉ',785,449,21,'#D6C1FF',470);
+    }
+    drawGlassCard(ctx,554,626,218,78,{radius:14,fill:'#221838',border:'#70569B'});
+    drawGlassCard(ctx,797,626,218,78,{radius:14,fill:'#221838',border:'#70569B'});
+    cavaleText(ctx,'TEMPS',663,644,13,'#D4C1E8');cavaleText(ctx,cavaleDuration(elapsed),663,678,27,accent,190);
+    cavaleText(ctx,'INDICE',906,644,13,'#D4C1E8');cavaleText(ctx,(zoom+1)+' / '+CAVALE_ZOOM_LEVELS,906,678,27,accent,190);
+    return encodeJpeg(canvas,.92);
+}
+
+async function cavaleFinalCanvas(session,entries,records){
+    const w=1600,shown=entries.slice(0,3),gold='#FFD76A';
+    const won=shown.map(entry=>records.filter(record=>record.winner===entry.user).map(record=>record.card));
+    const maxCards=Math.max(0,...won.map(cards=>cards.length)),cols=3,cardW=116,cardH=162,cardRow=210;
+    const base=600,rows=Math.max(1,Math.ceil(maxCards/cols)),floor=base+rows*cardRow+18,h=floor+160;
+    const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
+    cavaleArcadeBackground(ctx,w,h,gold);
+    drawGlassCard(ctx,272,37,1056,128,{radius:24,fill:'rgba(13,10,29,.95)',border:'#DAB665',glow:'rgba(255,185,69,.23)',lineWidth:2});
+    cavaleText(ctx,'REGADEX ARCADE  /  CARTES ZOOM',800,64,23,'#D9BFFF');
+    cavaleText(ctx,'PODIUM FINAL',800,117,57,gold,970,true);
+    const styles={1:{light:'#FFE5A0',dark:'#694516',y:208},2:{light:'#D8E9FC',dark:'#425575',y:242},3:{light:'#EFB38C',dark:'#70432C',y:266}};
+    const centers=shown.length===1?[800]:shown.length===2?[545,1055]:[800,310,1290];
+    const avatars=await Promise.all(shown.map(entry=>loadAvatar(session.people.get(entry.user))));
+    for(let i=0;i<shown.length;i++){
+        const entry=shown[i],player=session.people.get(entry.user),style=styles[entry.rank]||styles[3],cx=centers[i],y=style.y,pw=444,x=cx-pw/2;
+        // Panneau de classement façon borne Arcade : bord chromé, bandeau, gradins et cartes.
+        const panel=ctx.createLinearGradient(x,y,x+pw,floor);panel.addColorStop(0,'#1C152D');panel.addColorStop(.35,style.dark);panel.addColorStop(1,'#111021');
+        drawGlassCard(ctx,x,y,pw,floor-y,{radius:26,fill:panel,border:style.light,glow:style.light+'55',lineWidth:3,glowBlur:22});
+        drawGlassCard(ctx,x+13,y+13,pw-26,floor-y-26,{radius:20,fill:'rgba(13,11,28,.89)',border:style.light+'55',lineWidth:1});
+        cavaleText(ctx,'#'+entry.rank,cx,y+43,36,style.light,380,true);
+        if(entry.rank===1)drawFivePointStar(ctx,cx+136,y+43,17,8,style.light,style.light);
+        drawAvatar(ctx,avatars[i],player,cx,y+137,65,style.light);
+        cavaleText(ctx,player?.name||'Participant·e',cx,y+233,30,'#FFFFFF',392);
+        cavaleText(ctx,entry.score+' CARTE'+(entry.score===1?'':'S')+' TROUVÉE'+(entry.score===1?'':'S'),cx,y+282,23,style.light,392,true);
+        const cardAreaY=base-4;
+        drawGlassCard(ctx,x+23,cardAreaY-27,pw-46,floor-cardAreaY+5,{radius:18,fill:'rgba(7,8,21,.93)',border:style.light+'55'});
+        cavaleText(ctx,'CARTES TROUVÉES',cx,cardAreaY-8,15,style.light,380);
+        const cards=won[i];
+        for(let j=0;j<cards.length;j++){
+            const card=cards[j],theme=cardTheme(card),rowIndex=Math.floor(j/cols),col=j%cols;
+            const inRow=Math.min(cols,cards.length-rowIndex*cols),cardX=cx-inRow*(cardW+12)/2+col*(cardW+12)+6,cardY=cardAreaY+10+rowIndex*cardRow;
+            await drawCard(ctx,card,cardX,cardY,cardW,cardH,{border:theme.hex,glow:theme.glow,radius:7});
+            cavaleText(ctx,cavaleCardId(card),cardX+cardW/2,cardY+cardH+13,13,theme.hex,cardW);
+            cavaleText(ctx,card.name,cardX+cardW/2,cardY+cardH+30,12,theme.hex,cardW+4);
+        }
+    }
+    if(!shown.length)cavaleText(ctx,'AUCUNE CARTE TROUVÉE',800,480,43,'#D9C6FF',1300);
+    const found=records.filter(record=>record.winner),fastest=found.length?found.reduce((best,record)=>record.elapsed<best.elapsed?record:best):null;
+    const avg=found.length?found.reduce((sum,record)=>sum+record.elapsed,0)/found.length:null;
+    drawGlassCard(ctx,100,floor+21,1400,112,{radius:22,fill:'rgba(12,10,26,.95)',border:'#C9A660',lineWidth:2});
+    const stats=[['CARTES TROUVÉES',found.length+' / '+records.length],['MEILLEUR TEMPS',fastest?cavaleDuration(fastest.elapsed):'—'],['TEMPS MOYEN',avg===null?'—':cavaleDuration(avg)]];
+    stats.forEach(([label,value],i)=>{const cx=333+i*467;cavaleText(ctx,label,cx,floor+48,18,'#D9C6FF',410);cavaleText(ctx,value,cx,floor+93,38,gold,410,true);});
+    if(fastest)cavaleText(ctx,fastest.card.name,800,floor+116,13,cardTheme(fastest.card).hex,400);
+    return encodeJpeg(canvas,.92);
+}
+
 /** Podium final dédié au BMC : scène entièrement dessinée en Canvas, sans nouvel asset. */
 async function bmcFinalPodiumCanvas(session, entries, options = {}) {
     const width = 1600, floor = 805;
@@ -3362,6 +3485,9 @@ async function resumeFromStopVote(session) {
     }
 
     session.phase = saved.phase;
+    if (saved.phase === 'game' && session.game === 'cavale' && session.state?.step === 'guess') {
+        return cavaleZoom(session, Math.max(1000, saved.deadlineRemaining));
+    }
     if (saved.advancePhase) {
         session.deadline = saved.hadDeadline ? Date.now() + saved.deadlineRemaining : 0;
         phaseTimer(session, Math.max(1000, saved.deadlineRemaining), saved.advancePhase);
@@ -3782,8 +3908,19 @@ function matchesCavaleCard(query, target, names) {
 function cavaleStandingsLine(session) {
     const entries = ranked([...session.scores].map(([user, score]) => ({ user, score })));
     return entries.length
-        ? entries.slice(0, 6).map(item => '**#' + item.rank + '** ' + escapeText(session.people.get(item.user)?.name || 'Enquêteur') + ' (`' + item.score + '`)').join(' · ')
-        : '*Aucun point pour l’instant*';
+        ? entries.slice(0, 10).map(item => '**#' + item.rank + '** · ' + escapeText(session.people.get(item.user)?.name || 'Participant·e') + ' — **' + item.score + '** carte' + (item.score === 1 ? '' : 's')).join('\n')
+        : '*Aucune carte trouvée pour l’instant*';
+}
+
+const cavaleCardId = card => String(card.id || (card.setNumber + '-' + card.numCode));
+const cavaleDuration = ms => (Math.max(0, ms) / 1000).toFixed(1).replace('.', ',') + ' s';
+
+function cavaleTestControls(session, reveal = false, last = false) {
+    if (!session.test) return [];
+    return [row(
+        ...(!reveal ? [gameButton(session, 'cavaleNextZoom', session.state.zoom + 1 < CAVALE_ZOOM_LEVELS ? 'Prochain zoom' : 'Révéler la carte', ButtonStyle.Primary, '', '🔍')] : []),
+        gameButton(session, 'cavaleNextRound', last ? 'Voir le podium' : 'Prochaine manche', ButtonStyle.Success, '', '⏩')
+    )];
 }
 
 async function startCavale(session) {
@@ -3791,8 +3928,10 @@ async function startCavale(session) {
     const catalog = playCatalog(session, true);
     state.cards = sampleCards(CAVALE_CARD_COUNT, new Set(), true, null, catalog);
     if (!state.cards.length) return finishGame(session, 'Aucune carte disponible dans le catalogue.');
+    state.catalog = catalog;
     state.names = new Set(catalog.flatMap(card => [...nameKeys(card)]));
     state.wonCards = new Map();
+    state.records = [];
     state.index = Math.min(Math.max(0, state.cards.length - 1), Math.max(0, (session.startRound || 1) - 1));
     await cavaleRound(session);
 }
@@ -3801,43 +3940,65 @@ async function cavaleRound(session) {
     const state = session.state;
     if (state.index >= state.cards.length) {
         const entries = ranked([...session.scores].map(([user, score]) => ({ user, score })));
-        if (entries.length) {
-            const top = entries.filter(entry => entry.rank <= 3).slice(0, 3);
-            const championCards = state.wonCards?.get(top[0]?.user) || [];
-            await sendResult(session, '🔍 Cartes zoom • Podium', top, {
-                podium: true,
-                unit: 'carte(s)',
-                accent: '#e67e22',
-                standings: entries,
-                bonusCards: championCards,
-                bonusLabel: 'CARTES DU CHAMPION'
-            });
-        }
-        await rewardMinigameWinners(session, entries.filter(entry => entry.rank === 1).map(entry => entry.user),entries.filter(entry=>entry.rank<=3).map(entry=>entry.user));
-        const text = entries.length
-            ? entries.map(item => '**#' + item.rank + '** · **' + escapeText(session.people.get(item.user)?.name || 'Enquêteur') + '** — `' + item.score + ' carte(s)`').join('\n')
-            : 'Personne n’a trouvé de carte sur cette manche.';
-        session.board = null;
-        return finishGame(session, '**🏁 Fin de l’enquête**\n\n' + text);
+        const top = entries.filter(entry => entry.rank <= 3).slice(0, 3);
+        await rewardMinigameWinners(session, entries.filter(entry => entry.rank === 1).map(entry => entry.user), entries.filter(entry => entry.rank <= 3).map(entry => entry.user));
+        const result = embed('🔍 Cartes Zoom • Podium', gameColor(session.game))
+            .setAuthor({ name: 'RegaDex Arcade • Résultats' })
+            .setDescription(cut(entries.length ? entries.map(entry => (['🥇','🥈','🥉'][entry.rank-1] || '**#'+entry.rank+'**') + ' · **' + escapeText(session.people.get(entry.user)?.name || 'Participant·e') + '** — ' + entry.score + ' carte' + (entry.score === 1 ? '' : 's')).join('\n') : 'Aucune carte trouvée pendant la partie.', 4096));
+        const found = state.records.filter(record => record.winner);
+        const best = found.length ? Math.min(...found.map(record => record.elapsed)) : null;
+        const mean = found.length ? found.reduce((sum, record) => sum + record.elapsed, 0) / found.length : null;
+        result.addFields({ name: 'Cartes trouvées', value: found.length + ' / ' + state.records.length, inline: true },
+            { name: 'Meilleur temps', value: best === null ? '—' : cavaleDuration(best), inline: true },
+            { name: 'Temps moyen', value: mean === null ? '—' : cavaleDuration(mean), inline: true });
+        const image = await cavaleFinalCanvas(session, top, state.records).catch(error => { console.warn('[PLAY] Podium Cartes Zoom :', error); return null; });
+        if (image) result.setImage('attachment://zoom-podium.jpg');
+        return finishGame(session, result, image ? new AttachmentBuilder(image, { name: 'zoom-podium.jpg' }) : null);
     }
     const joined = [...new Set([...(session._freshJoined || []), ...promotePending(session)])];
     session._freshJoined = null;
     state.lateJoined = joined;
     gameStep(session, 'guess');
     state.zoom = 0;
-    state.roundStarted = Date.now();
+    state.botGuesses = new Map();
     try {
         state.image = await loadImage(state.cards[state.index].filePath);
     } catch (error) {
         console.warn('[PLAY] Illustration de Cartes zoom indisponible :', error);
         state.index++;
+        session._freshJoined = joined;
         return cavaleRound(session);
     }
+    state.roundStarted = Date.now();
     await cavaleZoom(session);
 }
 
-async function cavaleZoom(session) {
+async function advanceCavaleZoom(session) {
     const state = session.state;
+    if (session.phase !== 'game' || state.step !== 'guess' || session.stopVoteActive) return;
+    if (state.zoom + 1 >= CAVALE_ZOOM_LEVELS) return revealCavale(session);
+    state.zoom++;
+    return cavaleZoom(session);
+}
+
+async function cavaleAction(interaction, session, op) {
+    if (!session.test || interaction.user.id !== session.host) return privateResponse(interaction, 'Cette action est réservée au mode test.');
+    const state = session.state;
+    if (op === 'cavaleNextZoom' && state.step === 'guess') {
+        await interaction.deferUpdate();
+        return advanceCavaleZoom(session);
+    }
+    if (op === 'cavaleNextRound' && ['guess','reveal'].includes(state.step)) {
+        await interaction.deferUpdate();
+        if (state.step === 'guess') return revealCavale(session, null, true);
+        return cavaleRound(session);
+    }
+    return privateResponse(interaction, 'Cette action a expiré.');
+}
+
+async function cavaleZoom(session, duration = CAVALE_ZOOM_MS) {
+    const state = session.state;
+    gameStep(session, 'guess');
     const source = state.image;
     const sourceSide = Math.min(source.width, source.height);
     const side = sourceSide * (0.10 + state.zoom * 0.09);
@@ -3855,7 +4016,7 @@ async function cavaleZoom(session) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#e0f7fa';
     ctx.font = 'bold 22px "LemonMilk", "Sans"';
-    ctx.fillText('CARTE ' + (state.index + 1) + '/' + state.cards.length + '  •  INDICE ' + (state.zoom + 1) + '/5', canvas.width / 2, 45);
+    ctx.fillText('CARTE ' + (state.index + 1) + '/' + state.cards.length + '  •  INDICE ' + (state.zoom + 1) + '/' + CAVALE_ZOOM_LEVELS, canvas.width / 2, 45);
 
     const frameX = 48;
     const frameY = 92;
@@ -3878,61 +4039,62 @@ async function cavaleZoom(session) {
     const contentPrefix = (realJoined.length && !session.test)
         ? '🔔 Nouvelle manche ! ' + realJoined.map(id => playerRef(session, id)).join(' ') + ' rejoint la partie !'
         : null;
+    const deadline = Date.now() + duration;
     await gameBoard(
         session,
         'Écris directement le nom de la carte dans le salon *(fautes légères tolérées)*.\n' +
-        'Prochain dézoom : ' + expiry(state.roundStarted + (state.zoom + 1) * 60_000),
-        [],
+        'Temps écoulé : **' + cavaleDuration(Date.now() - state.roundStarted) + '**\n' +
+        (state.zoom + 1 < CAVALE_ZOOM_LEVELS ? 'Prochain dézoom : ' : 'Révélation : ') + expiry(deadline),
+        cavaleTestControls(session),
         new AttachmentBuilder(png, { name: 'indice.png' }),
         realJoined,
         '🔍 Cartes zoom · Carte ' + (state.index + 1) + '/' + state.cards.length,
         [
-            { name: 'Niveau de zoom', value: progressBar(state.zoom + 1, 5, 5) + ' **Indice ' + (state.zoom + 1) + '/5**', inline: true },
-            { name: 'Scores actuels', value: cavaleStandingsLine(session), inline: true }
+            { name: 'Niveau de zoom', value: progressBar(state.zoom + 1, CAVALE_ZOOM_LEVELS, CAVALE_ZOOM_LEVELS) + ' **Indice ' + (state.zoom + 1) + '/' + CAVALE_ZOOM_LEVELS + '**', inline: true },
+            { name: 'Scores actuels', value: cavaleStandingsLine(session), inline: false }
         ],
-        contentPrefix ? { contentPrefix } : {}
+        { ...(contentPrefix ? { contentPrefix } : {}), inPlace: state.zoom > 0 || duration !== CAVALE_ZOOM_MS }
     );
-    phaseTimer(session, Math.max(1, state.roundStarted + (state.zoom + 1) * 60_000 - Date.now()), async () => {
-        if (++state.zoom === 5) await revealCavale(session);
-        else await cavaleZoom(session);
-    });
+    phaseTimer(session, Math.max(1, deadline - Date.now()), () => advanceCavaleZoom(session));
 }
 
 async function cavaleGuess(session, message) {
     if (session.stopVoteActive || session.phase !== 'game' || session.state.step !== 'guess' || !session.players.has(message.author.id)) return false;
     const state = session.state;
-    if (Date.now() >= state.roundStarted + 300_000 || !matchesCavaleCard(message.content, state.cards[state.index], state.names)) return false;
+    if (session.deadline <= Date.now() || !matchesCavaleCard(message.content, state.cards[state.index], state.names)) return false;
     await revealCavale(session, message.author.id);
     return true;
 }
 
-async function revealCavale(session, winner = null) {
+async function revealCavale(session, winner = null, skipped = false) {
     const state = session.state;
+    if (session.phase !== 'game' || state.step !== 'guess') return;
+    const elapsed = Math.max(0, Date.now() - state.roundStarted);
     gameStep(session, 'reveal');
-    const card = state.cards[state.index];
-    const theme = cardTheme(card);
+    const card = state.cards[state.index], theme = cardTheme(card);
+    const last = state.index === state.cards.length - 1;
+    const record = { card, winner, elapsed, zoom: state.zoom, skipped };
+    state.records.push(record);
     if (winner) {
         session.scores.set(winner, (session.scores.get(winner) || 0) + 1);
-        if (!state.wonCards) state.wonCards = new Map();
         const list = state.wonCards.get(winner) || [];
         list.push(card);
         state.wonCards.set(winner, list);
     }
-    await gameBoard(
-        session,
-        (winner ? '🎉 ' + playerRef(session, winner) + ' remporte la carte !' : '⌛ Temps écoulé ! Voici la carte cachée.') + '\n' + SEP + '\n' +
-        '**' + escapeText(card.name) + '** · `N° ' + card.numCode + '`\n' +
-        theme.emoji + ' *' + escapeText(card.rarity) + '* · ' + escapeText(cardSetLabel(card)),
-        [],
-        cardFile(card),
-        [],
-        '🔍 Carte révélée · ' + (state.index + 1) + '/' + state.cards.length,
-        [{ name: 'Scores', value: cavaleStandingsLine(session), inline: false }],
-        { footer: 'Prochaine carte dans 10 secondes' }
-    );
+    const image = await cavaleRevealCanvas(session, record, state.index + 1, state.cards.length).catch(error => {
+        console.warn('[PLAY] Canvas révélation Cartes Zoom :', error); return null;
+    });
+    const text = winner ? '🎉 ' + playerRef(session, winner) + ' **remporte la carte !**\n⏱️ **' + cavaleDuration(elapsed) + '** · Indice ' + (state.zoom+1) + '/' + CAVALE_ZOOM_LEVELS
+        : skipped ? '⏩ Manche passée en mode test.' : '⌛ Temps écoulé ! Personne n’a trouvé la carte.';
+    await gameBoard(session, text + '\n' + SEP + '\n**' + escapeText(card.name) + '** · `' + cavaleCardId(card) + '`\n' + theme.emoji + ' *' + escapeText(card.rarity) + '* · ' + escapeText(cardSetLabel(card)),
+        skipped ? [] : cavaleTestControls(session, true, last),
+        image ? new AttachmentBuilder(image, { name: 'zoom-revelation.jpg' }) : cardFile(card),
+        [], '🔍 Carte révélée · ' + (state.index + 1) + '/' + state.cards.length,
+        [{ name: 'Classement provisoire', value: cavaleStandingsLine(session), inline: false }],
+        { noLateJoin: skipped, footer: skipped ? 'Manche passée' : last ? 'Dernière carte • Podium dans 10 secondes' : 'Prochaine carte dans 10 secondes' });
     state.image = null;
     state.index++;
-    session.board = null;
+    if (skipped) return cavaleRound(session);
     phaseTimer(session, CAVALE_REVEAL_GAP_MS, () => cavaleRound(session));
 }
 
@@ -5951,6 +6113,7 @@ async function gameInteraction(interaction, session, [lobby, revision, op, argum
     if (!state || session.phase !== 'game' || session.lobbyId !== Number(lobby) ||
         (!isDevineSecretView && (state.revision !== Number(revision) || (session.deadline > 0 && Date.now() >= session.deadline))))
         return privateResponse(interaction, 'Cette action a expiré.');
+    if (session.game === 'cavale') return cavaleAction(interaction, session, op);
     if (session.game === 'devine') return devineAction(interaction, session, op, argument);
     if (session.game === 'undercover') return undercoverAction(interaction, session, op, argument);
     if (session.game === 'classement' || session.game === 'fmk') return socialAction(interaction, session, op);
@@ -6039,11 +6202,19 @@ function mockInteraction(session, id, values = [], fields = {}) {
 }
 
 function scheduleTestBots(session, revision, ms) {
-    const delay = Math.min(Math.max(1, ms - 50), 900 + randomInt(1101));
+    const zoom = session.game === 'cavale' && session.phase === 'game' && session.state?.step === 'guess';
+    if (zoom && (!session.bots.size || ms < 1500)) return;
+    const delay = Math.min(Math.max(1, ms - 50), zoom ? 3500 + randomInt(2001) : 900 + randomInt(1101));
     session.botTimer = setTimeout(() => {
         void enqueue(session, async () => {
             if (sessions.get(session.channel.id) !== session || session.timerRevision !== revision || session.phase === 'closed') return;
+            if (zoom && (session.stopVoteActive || session.state?.step !== 'guess' || Date.now() >= session.deadline)) return;
             await runTestBots(session, revision);
+            // Plusieurs vagues par niveau, sans survivre à un changement de carte, de phase ou à un arrêt.
+            if (zoom && sessions.get(session.channel.id) === session && session.timerRevision === revision && session.phase === 'game' && session.state?.step === 'guess' && !session.stopVoteActive) {
+                const remaining = session.deadline - Date.now();
+                if (remaining > 2500) scheduleTestBots(session, revision, remaining);
+            }
         }).catch(error => recoverSession(session, error));
     }, delay);
     session.botTimer.unref();
@@ -6110,9 +6281,15 @@ async function runTestBot(session, id) {
     const state = session.state;
     switch (state.step) {
         case 'guess': {
+            if (session.game !== 'cavale' || Date.now() >= session.deadline) return;
             const target = state.cards[state.index];
-            const guess = randomInt(6) <= state.zoom ? target : shuffled(getPlayCatalog().filter(card => card.id !== target.id))[0];
+            if (!target) return;
+            const tried = state.botGuesses.get(id) || new Set();
+            state.botGuesses.set(id, tried);
+            const chance = [2, 3, 5, 8, 13][state.zoom] || 2;
+            const guess = randomInt(100) < chance ? target : shuffled(state.catalog.filter(card => !tried.has(card.id) && card.id !== target.id && !matchesCavaleCard(card.name, target, state.names)))[0];
             if (!guess) return;
+            tried.add(guess.id);
             await session.channel.send({
                 content: '🤖 **' + escapeText(session.bots.get(id).name) + '** propose **' + escapeText(guess.name) + '**.',
                 allowedMentions: { parse: [] }
