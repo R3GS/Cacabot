@@ -2298,9 +2298,9 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
     const canvas = createCanvas(width, height), ctx = canvas.getContext('2d');
     const gold = '#FFD700';
     const palette = {
-        1: { light: '#FFF0BA', mid: '#D9A54A', dark: '#61401B', edge: '#FFE09A', top: 530 },
-        2: { light: '#E8F4FF', mid: '#91A7C2', dark: '#34445C', edge: '#D5E8FF', top: 590 },
-        3: { light: '#FFD4A8', mid: '#B97950', dark: '#593326', edge: '#F4BD91', top: 640 }
+        1: { light: '#FFF2A6', mid: '#FFD700', dark: '#805006', edge: '#FFD700', top: 530 },
+        2: { light: '#F4F9FF', mid: '#B9D2F2', dark: '#40567D', edge: '#D8E9FC', top: 590 },
+        3: { light: '#FFD7B3', mid: '#E69558', dark: '#784322', edge: '#EFB38C', top: 640 }
     };
     const gradient = (x1, y1, x2, y2, stops) => {
         const g = ctx.createLinearGradient(x1, y1, x2, y2);
@@ -2319,6 +2319,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         ctx.font = (bold ? 'bold ' : '') + size + 'px "LemonMilk", "Sans"';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = color;
         if (color === gold) { ctx.shadowColor = 'rgba(255,196,45,.85)'; ctx.shadowBlur = 18; }
+        else if (color === '#F4F9FF' || color === '#FFD7B3') { ctx.shadowColor = color; ctx.shadowBlur = 10; }
         ctx.fillText(cleanCanvasText(String(value)), x, y, maxW);
         ctx.restore();
     };
@@ -2331,12 +2332,14 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         ctx.strokeStyle = stroke; ctx.lineWidth = weight; ctx.stroke();
     };
     // Éclairage du théâtre et dégradé de fond.
-    ctx.fillStyle = gradient(0, 0, 0, height, [[0, '#100D23'], [0.42, '#281943'], [0.75, '#120D20'], [1, '#090812']]);
+    ctx.fillStyle = gradient(0, 0, width, height, [[0, '#100C24'], [0.42, '#28134C'], [0.75, '#111B36'], [1, '#080B1B']]);
     ctx.fillRect(0, 0, width, height);
-    const halo = ctx.createRadialGradient(800, 360, 40, 800, 360, 640);
-    halo.addColorStop(0, 'rgba(126,77,174,0.42)');
-    halo.addColorStop(1, 'rgba(36,15,57,0)');
-    ctx.fillStyle = halo; ctx.fillRect(0, 0, width, floor);
+    // Halos violets et bleu nuit issus de la palette de Cartes Zoom.
+    for (const [x,y,r,color] of [[250,300,770,'rgba(108,47,215,.48)'],[1300,360,760,'rgba(0,157,255,.28)'],[800,220,650,'rgba(181,71,244,.23)']]) {
+        const halo=ctx.createRadialGradient(x,y,0,x,y,r);
+        halo.addColorStop(0,color);halo.addColorStop(1,'rgba(0,0,0,0)');
+        ctx.fillStyle=halo;ctx.fillRect(0,0,width,floor);
+    }
     // Rideaux en velours : plis et liserés dessinés directement.
     for (const side of [0, 1]) {
         ctx.save();
@@ -2346,47 +2349,46 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         ctx.bezierCurveTo(146, 520, 195, 632, 210, 760);
         ctx.lineTo(0, 760); ctx.closePath();
         ctx.save(); ctx.clip();
-        ctx.fillStyle = gradient(0, 0, 290, 0, [[0, '#13091F'], [0.28, '#59305D'], [0.60, '#2B163F'], [1, '#865076']]);
+        ctx.fillStyle = gradient(0, 0, 290, 0, [[0, '#1A0935'], [0.28, '#7829AB'], [0.60, '#34145F'], [1, '#A44CDE']]);
         ctx.fillRect(0, 0, 290, 760);
         for (let i = 0; i < 10; i++) {
             const x = 14 + i * 31;
-            ctx.fillStyle = gradient(x - 9, 0, x + 17, 0, [[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.38)'], [1, 'rgba(255,185,228,0.06)']]);
+            ctx.fillStyle = gradient(x - 9, 0, x + 17, 0, [[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.38)'], [1, 'rgba(219,168,255,0.16)']]);
             ctx.fillRect(x - 9, 0, 26, 760);
         }
         // L'attache s'arrête sur le contour du velours, même avec son épaisseur.
-        line(0, 390, 101, 390, '#C29761', 5);
+        line(0, 390, 101, 390, '#E7B853', 5);
         ctx.restore();
         // Le cordon change le chemin courant : retracer seulement le bord intérieur.
         ctx.beginPath(); ctx.moveTo(290, 0);
         ctx.bezierCurveTo(270, 162, 163, 295, 101, 390);
         ctx.bezierCurveTo(146, 520, 195, 632, 210, 760);
-        ctx.strokeStyle = '#9F6A70'; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.strokeStyle = '#AC65DC'; ctx.lineWidth = 2.5; ctx.stroke();
         ctx.restore();
     }
     // Projecteurs, sol brillant et géométrie de scène.
-    for (const [source, target, spread, opacity] of [[315, 450, 220, .16], [800, 800, 320, .24], [1285, 1150, 220, .16]]) {
-        const beam = gradient(source, 125, target, floor, [[0, 'rgba(255,226,177,' + opacity + ')'], [1, 'rgba(255,226,177,0)']]);
+    for (const [source,target,spread,rgb,opacity] of [[315,450,220,'170,92,255',.36],[800,800,320,'255,216,110',.32],[1285,1150,220,'70,161,255',.34]]) {
+        const beam = gradient(source, 125, target, floor, [[0, 'rgba('+rgb+','+opacity+')'], [.62,'rgba('+rgb+','+(opacity*.36)+')'], [1, 'rgba('+rgb+',0)']]);
         pathFill([[source - 11, 140], [source + 11, 140], [target + spread, floor], [target - spread, floor]], beam);
     }
-    ctx.fillStyle = gradient(0, 670, 0, 875, [[0, 'rgba(18,12,32,0)'], [0.45, '#21162D'], [1, '#100C19']]);
+    ctx.fillStyle = gradient(0, 670, 0, 875, [[0, 'rgba(18,12,32,0)'], [0.45, '#241741'], [1, '#0B0B20']]);
     ctx.fillRect(0, 670, width, 205);
-    for (let i = -5; i <= 5; i++) line(800 + i * 26, 686, 800 + i * 275, 875, 'rgba(217,174,136,0.09)');
-    for (const y of [730, 780, 840]) line(95, y, 1505, y, 'rgba(217,174,136,0.09)');
+    for (let i = -5; i <= 5; i++) line(800 + i * 26, 686, 800 + i * 275, 875, 'rgba(149,112,235,0.19)');
+    for (const y of [730, 780, 840]) line(95, y, 1505, y, 'rgba(149,112,235,0.19)');
     // Confettis déterministes pour ne pas modifier le rendu à chaque affichage.
-    for (let i = 0; i < 86; i++) {
+    for (let i = 0; i < 112; i++) {
         const x = 105 + ((i * 197 + 31) % 1390), y = 172 + ((i * 113 + 17) % 545);
         ctx.save(); ctx.translate(x, y); ctx.rotate((i * 1.37) % Math.PI);
-        ctx.globalAlpha = 0.19 + (i % 5) * 0.07;
-        ctx.fillStyle = [gold, '#C194F7', '#72D9DB', '#E8BFDA'][i % 4];
-        ctx.fillRect(-2, -5, 3 + i % 3, 8 + i % 6); ctx.restore();
+        ctx.globalAlpha = 0.27 + (i % 5) * 0.08;
+        ctx.fillStyle = [gold, '#B65CFF', '#33C9FF', '#F58BDA'][i % 4];
+        if(i%9===0){ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=9;drawFivePointStar(ctx,0,0,5,2,ctx.fillStyle);}
+        else ctx.fillRect(-2, -5, 3 + i % 3, 8 + i % 6);
+        ctx.restore();
     }
     // Cartouche titre, logo typographique et filet doré.
-    drawGlassCard(ctx, 282, 29, 1036, 124, { radius: 25, fill: 'rgba(15,11,30,0.94)', border: 'rgba(255,216,139,0.60)', lineWidth: 2 });
-    text('REGADEX ARCADE  /  BLANC MANGER CACA', 800, 58, 21, '#D4B9EB');
+    drawGlassCard(ctx, 282, 29, 1036, 124, { radius: 20, fill: 'rgba(15,11,30,0.94)', border: gold, glow: 'rgba(255,196,45,.35)', lineWidth: 3 });
+    text('REGADEX ARCADE  /  BLANC MANGER CACA', 800, 58, 21, '#FFFFFF');
     text('PODIUM FINAL', 800, 108, 57, gold);
-    line(370, 168, 690, 168, '#886344', 2);
-    line(910, 168, 1230, 168, '#886344', 2);
-    text('FIN DE SESSION', 800, 168, 16, '#F0D8B9', 205);
     // Rang réel, même hauteur pour les ex æquo ; premier au centre à trois joueurs.
     const shown = entries.slice(0, 3);
     const centers = shown.length === 1 ? [800] : shown.length === 2 ? [550, 1050] : [800, 325, 1275];
@@ -2410,36 +2412,39 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         pathFill([[x,top],[x+depth,top-18],[x+w+depth,top-18],[x+w,top]], gradient(x,top,x+w,top-18,[[0,style.mid],[.52,style.light],[1,style.mid]]), style.edge, 1.7);
         ctx.fillStyle = gradient(x, top, x+w, floor, [[0,style.dark],[.45,style.mid],[.48,style.mid],[1,style.dark]]);
         ctx.fillRect(x, top, w, h);
-        ctx.strokeStyle = style.edge; ctx.lineWidth = 2; ctx.strokeRect(x, top, w, h);
-        ctx.fillStyle = 'rgba(12,9,21,0.76)'; ctx.fillRect(x+12, top+15, w-24, h-30);
+        ctx.save();ctx.strokeStyle=style.edge;ctx.lineWidth=2.5;ctx.shadowColor=style.edge;ctx.shadowBlur=12;ctx.strokeRect(x,top,w,h);ctx.restore();
+        ctx.fillStyle = gradient(x, top, x+w, floor, [[0,'rgba(11,10,26,.94)'],[.48,'rgba(12,9,24,.76)'],[1,'rgba(11,10,26,.94)']]); ctx.fillRect(x+12, top+15, w-24, h-30);
         line(x+22, top+21, x+w-22, top+21, style.edge, 1.5);
         line(x+22, floor-19, x+w-22, floor-19, style.edge, 1.5);
         text('#' + entry.rank, cx, top + h * .30, entry.rank === 1 ? 66 : 51, entry.rank === 1 ? gold : style.light);
         text(entry.score + ' ' + (options.unit || 'pts'), cx, top + h * .72, 36, '#FFFFFF', w - 45);
         // Anneau lumineux, couronne vectorielle et nom indépendant du score.
         const aura = ctx.createRadialGradient(plateCX, avY, avR*.75, plateCX, avY, avR+45);
-        aura.addColorStop(0, style.mid + '88'); aura.addColorStop(1, style.mid + '00');
+        aura.addColorStop(0, style.mid + 'AA'); aura.addColorStop(1, style.mid + '00');
         ctx.fillStyle = aura; ctx.fillRect(plateCX-avR-46,avY-avR-46,(avR+46)*2,(avR+46)*2);
-        ring(plateCX, avY, avR+12, style.edge, 1.5);
-        ring(plateCX, avY, avR+19, style.mid+'77', 1);
+        ctx.save();ctx.shadowColor=style.edge;ctx.shadowBlur=13;
+        ring(plateCX, avY, avR+12, style.edge, 1.8);
+        ctx.restore();
+        ring(plateCX, avY, avR+19, style.mid+'99', 1);
         drawAvatar(ctx, avatars[i], player, plateCX, avY, avR, style.edge);
         if (entry.rank === 1) {
             const cy = avY - avR - 36;
-            pathFill([[plateCX-31,cy+14],[plateCX-38,cy-15],[plateCX-16,cy-2],[plateCX,cy-23],[plateCX+16,cy-2],[plateCX+38,cy-15],[plateCX+31,cy+14]], gradient(plateCX-35,cy,plateCX+35,cy,[[0,'#BC883B'],[.5,'#FFF1BE'],[1,'#C89448']]), '#FFE8AA', 1.5);
-            line(plateCX-29,cy+19,plateCX+29,cy+19,gold,3);
+            ctx.save();ctx.shadowColor='rgba(255,196,45,.78)';ctx.shadowBlur=14;
+            pathFill([[plateCX-31,cy+14],[plateCX-38,cy-15],[plateCX-16,cy-2],[plateCX,cy-23],[plateCX+16,cy-2],[plateCX+38,cy-15],[plateCX+31,cy+14]], gradient(plateCX-35,cy,plateCX+35,cy,[[0,'#D99B12'],[.5,'#FFF4B0'],[1,'#FFD700']]), '#FFE8AA', 1.5);
+            line(plateCX-29,cy+19,plateCX+29,cy+19,gold,3);ctx.restore();
         }
-        drawGlassCard(ctx, plateCX-nameW/2, nameY, nameW, nameH, { radius: 14, fill: 'rgba(14,11,27,0.92)', border: style.edge+'88', lineWidth: 1.5 });
+        drawGlassCard(ctx, plateCX-nameW/2, nameY, nameW, nameH, { radius: 20, fill: 'rgba(14,11,27,0.92)', border: style.edge, lineWidth: 1.5 });
         text(player?.name || 'Participant·e', plateCX, nameY+nameH/2, 28, '#FFFFFF', nameW-24);
     }
     if (!shown.length) text('AUCUN CLASSEMENT DISPONIBLE', 800, 470, 32, '#E2D6F1');
     // La meilleure réponse est affichée dans un panneau indépendant ; l’embed garde tous les ex æquo.
     if (showcase) {
         const y = 848, h = 212;
-        drawGlassCard(ctx, 80, y, 1440, h, { radius: 24, fill: 'rgba(15,12,28,0.96)', border: '#D6AF69', lineWidth: 2.2 });
+        drawGlassCard(ctx, 80, y, 1440, h, { radius: 20, fill: 'rgba(15,12,28,0.96)', border: gold, glow: 'rgba(255,196,45,.35)', lineWidth: 3 });
         drawFivePointStar(ctx, 120, y+36, 15, 7, gold);
         drawFivePointStar(ctx, 1480, y+36, 15, 7, gold);
         text(best.length > 1 ? 'MEILLEURES RÉPONSES EX ÆQUO  •  '+best.length+' RÉPONSES' : 'MEILLEURE RÉPONSE DE LA SESSION', 800, y+34, 24, gold, 1300);
-        line(190, y+59, 1410, y+59, 'rgba(214,175,105,0.30)');
+        line(190, y+59, 1410, y+59, 'rgba(255,215,0,0.30)');
         drawBmcPhrase(ctx, bmcPhraseSegments(showcase.prompt, showcase.cards), 800, y+112, 1320, 88, 29, 17);
         const author = session.people.get(showcase.user)?.name || 'Participant·e';
         text(author+'  •  '+showcase.score+' '+(options.unit || 'pts')+(best.length>1?'  •  Autres réponses dans le classement':''), 800, y+180, 19, '#D7C2E8', 1320, false);
@@ -2449,7 +2454,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
     // Même double contour et halo doré que la notification Wishlist du marché.
     ctx.save(); ctx.strokeStyle = gold; ctx.lineWidth = 3;
     ctx.shadowColor = 'rgba(255,190,67,.78)'; ctx.shadowBlur = 17;
-    drawRoundRect(ctx, 19, 16, width-38, height-32, 30); ctx.stroke(); ctx.restore();
+    drawRoundRect(ctx, 19, 16, width-38, height-32, 20); ctx.stroke(); ctx.restore();
     for (const y of [16, height-16]) {
         ctx.save(); ctx.fillStyle = '#F5D98E'; ctx.shadowColor = 'rgba(255,199,62,.76)'; ctx.shadowBlur = 10;
         ctx.beginPath(); ctx.moveTo(800,y-10); ctx.quadraticCurveTo(802,y-2,810,y);
