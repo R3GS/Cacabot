@@ -817,7 +817,10 @@ const rouletteNotifs = new Map();
 const rouletteNotifTimers = new Map();
 const rouletteNotifRepeat = new Map();
 const rouletteNotifTarget = new Map();
-const notifsEnvoyeesRecent = new Set();
+// Échéances et reçus persistants, enregistrés dans le JSON de la Roulette.
+const rouletteNotifEcheances = new Map();
+const rouletteNotifReceipts = new Map();
+const rouletteNotifInFlight = new Set();
 let dernierEnvoiHappyHour = null;
 const rouletteVoteRedirectCharges = new Map();
 const rouletteVoteVotants = new Map();
@@ -1005,6 +1008,8 @@ const ROULETTE_ETATS = {
     notifs: rouletteNotifs,
     notifRepeat: rouletteNotifRepeat,
     notifTarget: rouletteNotifTarget,
+    notifEcheances: rouletteNotifEcheances,
+    notifReceipts: rouletteNotifReceipts,
     malusConsecutifs: rouletteMalusConsecutifs,
     antiFeurDodges: rouletteAntiFeurDodges,
     malusDifferents: rouletteMalusDifferents,
@@ -1383,6 +1388,7 @@ function desarmerNotifRoulette(userId) {
     }
     if (rouletteNotifs.has(userId)) {
         rouletteNotifs.delete(userId);
+        rouletteNotifEcheances.delete(userId);
         bridge.demanderSauvegarde();
     }
 }
@@ -1393,162 +1399,149 @@ function aUneNotifRouletteActive(userId) {
 }
 
 
+// Vérifier l'historique avant de renvoyer une alerte récupérée du JSON.
+function isRouletteCooldownMessage(message, client, userId, since) {
+    if (message.author?.id !== client.user?.id || message.createdTimestamp < since) return false;
+    const prefix = '🎰 <@' + userId + '>, ton cooldown roulette';
+    return typeof message.content === 'string' && (
+        message.content.startsWith(prefix + ' est terminé !') ||
+        message.content.startsWith(prefix + ' sur **Regaïa** est terminé !')
+    );
+}
+async function findRouletteCooldownMessage(channel, client, userId, since) {
+    let before;
+    for (let page = 0; page < 10; page++) {
+        const batch = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+        if (!batch.size) return null;
+        let oldest = Infinity;
+        for (const message of batch.values()) {
+            oldest = Math.min(oldest, message.createdTimestamp);
+            if (isRouletteCooldownMessage(message, client, userId, since)) return message;
+        }
+        if (batch.size < 100 || oldest < since) return null;
+        before = batch.last()?.id;
+        if (!before) return null;
+    }
+    // Ne pas renvoyer à l'aveugle si l'historique n'a pas pu être couvert.
+    throw new Error('Historique des notifications trop volumineux');
+}
+function rouletteNotifDestinationUnavailable(error) {
+    return [10003, 10013, 50001, 50007, 50013].includes(Number(error?.code));
+}
 function armerNotifRoulette(userId, channelId, client) {
     const ancienTimer = rouletteNotifTimers.get(userId);
-    if (ancienTimer) {
-        clearTimeout(ancienTimer);
-        rouletteNotifTimers.delete(userId);
-    }
-
-    if (!client || !channelId) {
-        console.warn(`[ROULETTE NOTIF] Client ou destination absent pour ${userId}`);
-        return;
-    }
+    if (ancienTimer) clearTimeout(ancienTimer);
+    rouletteNotifTimers.delete(userId);
+    if (!client || !channelId) return;
 
     const fin = rouletteCooldowns.get(userId) ?? 0;
+    // Si le cooldown a été effacé, garder la référence déjà enregistrée.
+    const reference = fin > 0 ? fin : rouletteNotifEcheances.get(userId) || 0;
+    if (reference > 0 && rouletteNotifEcheances.get(userId) !== reference) {
+        rouletteNotifEcheances.set(userId, reference);
+        bridge.demanderSauvegarde();
+    }
     const delai = Math.max(fin - Date.now(), 1000);
-
     const timer = setTimeout(async () => {
-        // Ne pas exécuter un ancien timer remplacé.
         if (rouletteNotifTimers.get(userId) !== timer) return;
         rouletteNotifTimers.delete(userId);
-
-        // Notification désactivée ou remplacée entre-temps.
         if (rouletteNotifs.get(userId) !== channelId) return;
 
         const finActuelle = rouletteCooldowns.get(userId) ?? 0;
-
-        // Le cooldown a changé : on attend la nouvelle échéance.
         if (Date.now() < finActuelle) {
             armerNotifRoulette(userId, channelId, client);
             return;
         }
-
-        const row = new ActionRowBuilder().addComponents(
-            new ButtonBuilder()
-                .setCustomId(`roulette_tenter_${userId}`)
-                .setLabel('🎰 Tenter sa chance')
-                .setStyle(ButtonStyle.Primary)
-        );
-
-        let envoiReussi = false;
-
-        const envoyerDansSalon = async (salonId, secours = false) => {
-            try {
-                const salon = client.channels.cache.get(salonId)
-                    || await client.channels.fetch(salonId);
-
-                if (!salon || typeof salon.send !== 'function') {
-                    throw new Error('Salon introuvable ou non accessible');
-                }
-
-                await salon.send({
-                    content: secours
-                        ? `🎰 <@${userId}>, ton cooldown roulette est terminé ! *(Notification envoyée ici car la destination initiale est indisponible.)*`
-                        : `🎰 <@${userId}>, ton cooldown roulette est terminé ! Clique ci-dessous pour relancer immédiatement :`,
-                    components: [row],
-                    allowedMentions: { users: [userId] }
-                });
-
-                return true;
-            } catch (error) {
-                console.warn(
-                    `[ROULETTE NOTIF] Échec salon ${salonId} pour ${userId} :`,
-                    error.message
-                );
-                return false;
-            }
+        const echeance = finActuelle || rouletteNotifEcheances.get(userId) || reference;
+        const encoreActive = () => rouletteNotifs.get(userId) === channelId &&
+            !rouletteNotifTimers.has(userId) &&
+            (rouletteCooldowns.get(userId) ?? 0) === finActuelle &&
+            (rouletteNotifEcheances.get(userId) || 0) === (echeance || 0);
+        const retry = () => {
+            if (!encoreActive()) return;
+            const retryTimer = setTimeout(() => {
+                if (rouletteNotifTimers.get(userId) !== retryTimer) return;
+                rouletteNotifTimers.delete(userId);
+                if (rouletteNotifs.get(userId) === channelId) armerNotifRoulette(userId, channelId, client);
+            }, 60000);
+            rouletteNotifTimers.set(userId, retryTimer);
         };
-
+        if (rouletteNotifInFlight.has(userId)) { retry(); return; }
+        rouletteNotifInFlight.add(userId);
         try {
-            if (channelId === 'MP') {
-                try {
-                    const user = client.users.cache.get(userId)
-                        || await client.users.fetch(userId);
-
-                    const rowMp = new ActionRowBuilder().addComponents(
-                        new ButtonBuilder()
-                            .setLabel('🎰 Aller au salon #roulette')
-                            .setStyle(ButtonStyle.Link)
-                            .setURL('https://discord.com/channels/720057528351850547/1553954760900608091')
-                    );
-
-                    await user.send({
-                        content: `🎰 <@${userId}>, ton cooldown roulette sur **Regaïa** est terminé ! Tu peux relancer ton tirage dès maintenant :`,
-                        components: [rowMp]
-                    });
-
-                    envoiReussi = true;
-                } catch (error) {
-                    console.warn(
-                        `[ROULETTE NOTIF] MP impossible pour ${userId} :`,
-                        error.message
-                    );
+            // Les anciens JSON peuvent contenir une alerte sans cooldown (purgé).
+            // Dans ce seul cas, utiliser le dernier reçu si disponible, sinon une fenêtre courte.
+            const saved = rouletteNotifReceipts.get(userId);
+            let sent = saved?.messageId && (echeance > 0 ? saved.echeance === echeance : Date.now() - saved.at < 7200000) ? saved : null;
+            const since = echeance > 0 && finActuelle > 0 ? echeance - 2000 : Math.min(echeance || Date.now(), Date.now()) - 7200000;
+            const destinations = [...new Set([channelId, ROULETTE_SALON_ID])];
+            const accessible = [];
+            if (!sent) {
+                // Toujours vérifier les deux destinations AVANT un nouvel envoi :
+                // le rappel a pu être envoyé dans le salon de secours.
+                for (const target of destinations) {
+                    try {
+                        let channel;
+                        if (target === 'MP') {
+                            const user = client.users.cache.get(userId) || await client.users.fetch(userId);
+                            channel = await user.createDM();
+                        } else {
+                            channel = client.channels.cache.get(target) || await client.channels.fetch(target);
+                        }
+                        if (!channel?.messages?.fetch || typeof channel.send !== 'function') continue;
+                        const existing = await findRouletteCooldownMessage(channel, client, userId, since);
+                        if (existing) { sent = { messageId: existing.id, channelId: channel.id }; break; }
+                        accessible.push({ channel, target });
+                    } catch (error) {
+                        if (!rouletteNotifDestinationUnavailable(error)) throw error;
+                    }
                 }
-            } else {
-                envoiReussi = await envoyerDansSalon(channelId);
             }
-
-            // Destination indisponible : secours dans #roulette.
-            if (!envoiReussi && channelId !== ROULETTE_SALON_ID) {
-                envoiReussi = await envoyerDansSalon(
-                    ROULETTE_SALON_ID,
-                    true
-                );
+            if (!sent) {
+                if (!encoreActive()) return;
+                const nonce = require('node:crypto').createHash('sha256')
+                    .update('roulette:' + userId + ':' + (echeance || since)).digest('hex').slice(0, 25);
+                for (const { channel, target } of accessible) {
+                    if (!encoreActive()) return;
+                    const isMp = target === 'MP', secours = target !== channelId;
+                    const row = new ActionRowBuilder().addComponents(
+                        isMp ? new ButtonBuilder().setLabel('🎰 Aller au salon #roulette').setStyle(ButtonStyle.Link)
+                            .setURL('https://discord.com/channels/720057528351850547/1553954760900608091')
+                            : new ButtonBuilder().setCustomId('roulette_tenter_' + userId).setLabel('🎰 Tenter sa chance').setStyle(ButtonStyle.Primary)
+                    );
+                    const content = isMp
+                        ? `🎰 <@${userId}>, ton cooldown roulette sur **Regaïa** est terminé ! Tu peux relancer ton tirage dès maintenant :`
+                        : secours
+                            ? `🎰 <@${userId}>, ton cooldown roulette est terminé ! *(Notification envoyée ici car la destination initiale est indisponible.)*`
+                            : `🎰 <@${userId}>, ton cooldown roulette est terminé ! Clique ci-dessous pour relancer immédiatement :`;
+                    try {
+                        const message = await channel.send({ content, components: [row], allowedMentions: { users: [userId] }, nonce, enforceNonce: true });
+                        if (!message?.id) throw new Error('Envoi non confirmé');
+                        sent = { messageId: message.id, channelId: channel.id };
+                        break;
+                    } catch (error) {
+                        // Une erreur réseau ambiguë peut cacher un envoi réussi.
+                        // Attendre la prochaine vérification plutôt que doubler le MP dans le salon.
+                        if (!rouletteNotifDestinationUnavailable(error)) throw error;
+                    }
+                }
             }
-
-            // Une autre notification a pu être créée pendant l'envoi.
-            // Ne jamais supprimer ou reprogrammer la nouvelle.
-            if (rouletteNotifs.get(userId) !== channelId) return;
-            if (rouletteNotifTimers.has(userId)) return;
-
-            if (envoiReussi) {
-                // Suppression UNIQUEMENT après confirmation d'envoi.
+            if (!sent) throw new Error('Aucune destination disponible');
+            rouletteNotifReceipts.set(userId, { echeance, messageId: sent.messageId, channelId: sent.channelId, at: Date.now() });
+            // Le reçu et le retrait de l'alerte figurent dans la même sauvegarde.
+            if (encoreActive()) {
                 rouletteNotifs.delete(userId);
-                bridge.demanderSauvegarde();
-
-                console.log(
-                    `[ROULETTE NOTIF] Notification envoyée à ${userId}`
-                );
-            } else {
-                // Aucun envoi réussi : conserver l'alerte.
-                console.error(
-                    `[ROULETTE NOTIF] Échec total pour ${userId}. Nouvelle tentative dans 60 secondes.`
-                );
-
-                const retryTimer = setTimeout(() => {
-                    if (rouletteNotifTimers.get(userId) !== retryTimer) return;
-                    rouletteNotifTimers.delete(userId);
-
-                    if (rouletteNotifs.get(userId) === channelId) {
-                        armerNotifRoulette(userId, channelId, client);
-                    }
-                }, 60 * 1000);
-
-                rouletteNotifTimers.set(userId, retryTimer);
+                rouletteNotifEcheances.delete(userId);
             }
+            bridge.demanderSauvegarde();
+            console.log('[ROULETTE NOTIF] Notification confirmée pour ' + userId);
         } catch (error) {
-            console.error(
-                `[ROULETTE NOTIF] Erreur inattendue pour ${userId} :`,
-                error
-            );
-
-            if (rouletteNotifs.get(userId) === channelId &&
-                !rouletteNotifTimers.has(userId)) {
-                const retryTimer = setTimeout(() => {
-                    if (rouletteNotifTimers.get(userId) !== retryTimer) return;
-                    rouletteNotifTimers.delete(userId);
-
-                    if (rouletteNotifs.get(userId) === channelId) {
-                        armerNotifRoulette(userId, channelId, client);
-                    }
-                }, 60 * 1000);
-
-                rouletteNotifTimers.set(userId, retryTimer);
-            }
+            console.warn('[ROULETTE NOTIF] Vérification/envoi à reprendre pour ' + userId, error?.message);
+            retry();
+        } finally {
+            rouletteNotifInFlight.delete(userId);
         }
     }, Math.min(delai, 2 ** 31 - 1));
-
     rouletteNotifTimers.set(userId, timer);
 }
 
