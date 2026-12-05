@@ -2200,63 +2200,65 @@ function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A') {
 
 function cavaleText(ctx,value,x,y,size,color='#F6F2FF',maxW=1200,glow=false){
     ctx.save();ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=color;
-    if(glow){ctx.shadowColor=color;ctx.shadowBlur=15;}
+    if(glow){ctx.shadowColor=color==='#FFD700'?'rgba(255,196,45,.85)':color;ctx.shadowBlur=color==='#FFD700'?18:15;}
     ctx.fillText(cleanCanvasText(String(value)),x,y,maxW);ctx.restore();
 }
 
 async function cavaleRevealCanvas(session,record,round,total){
     const w=1120,h=790,canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
-    const {card,winner,elapsed,zoom,skipped}=record,theme=cardTheme(card),accent=winner?'#FFD76A':'#B99AEF';
+    const {card,winner,elapsed,zoom,skipped}=record,theme=cardTheme(card),gold='#FFD700',accent=winner?gold:'#B99AEF';
     cavaleArcadeBackground(ctx,w,h,accent);
     drawGlassCard(ctx,148,34,w-296,106,{radius:22,fill:'rgba(13,10,29,.92)',border:accent+'AA',lineWidth:2});
-    cavaleText(ctx,'REGADEX ARCADE  /  CARTES ZOOM',w/2,58,18,'#D6C1FF');
-    cavaleText(ctx,'CARTE RÉVÉLÉE  '+round+'/'+total,w/2,105,38,accent,780,true);
+    cavaleText(ctx,'REGADEX ARCADE  /  CARTES ZOOM',w/2,58,18,'#FFE5A0');
+    cavaleText(ctx,'CARTE RÉVÉLÉE  '+round+'/'+total,w/2,105,38,gold,780,true);
     drawGlassCard(ctx,66,164,420,570,{radius:25,fill:'rgba(11,10,25,.89)',border:theme.hex,glow:theme.glow,lineWidth:2});
-    await drawCard(ctx,card,100,191,352,492,{border:theme.hex,glow:theme.glow,radius:14});
+    await drawCard(ctx,card,100,191,352,492,{border:theme.hex,glow:theme.glow,radius:25});
     cavaleText(ctx,cavaleCardId(card)+'  •  '+card.rarity,276,707,19,theme.hex,382);
     drawGlassCard(ctx,515,164,540,570,{radius:25,fill:'rgba(13,10,29,.92)',border:accent+'AA',lineWidth:2});
     drawWrappedLemonMilk(ctx,card.name,785,225,475,92,42,24,theme.hex);
     const player=winner?session.people.get(winner):null;
     if(winner){
         const avatar=await loadAvatar(player);
-        drawFivePointStar(ctx,785,322,24,11,accent,accent);
-        drawAvatar(ctx,avatar,player,785,423,77,accent);
-        cavaleText(ctx,player?.name||'Participant·e',785,530,31,'#FFFFFF',470);
-        cavaleText(ctx,'CARTE TROUVÉE !',785,576,24,accent,470,true);
+        // Groupe centré sur l’axe du panneau, avec un espace net entre étoile, avatar et pseudo.
+        const cx=515+540/2;
+        drawFivePointStar(ctx,cx,304,22,10,gold,gold);
+        drawAvatar(ctx,avatar,player,cx,412,77,gold);
+        cavaleText(ctx,player?.name||'Participant·e',cx,520,31,gold,470,true);
+        cavaleText(ctx,'CARTE TROUVÉE !',cx,567,24,gold,470,true);
     }else{
-        cavaleText(ctx,skipped?'MANCHE PASSÉE':'TEMPS ÉCOULÉ',785,386,37,accent,470,true);
-        cavaleText(ctx,'AUCUN POINT ATTRIBUÉ',785,449,21,'#D6C1FF',470);
+        cavaleText(ctx,skipped?'MANCHE PASSÉE':'TEMPS ÉCOULÉ',785,386,37,gold,470,true);
+        cavaleText(ctx,'AUCUN POINT ATTRIBUÉ',785,449,21,'#FFE5A0',470);
     }
     drawGlassCard(ctx,554,626,218,78,{radius:14,fill:'#221838',border:'#70569B'});
     drawGlassCard(ctx,797,626,218,78,{radius:14,fill:'#221838',border:'#70569B'});
-    cavaleText(ctx,'TEMPS',663,644,13,'#D4C1E8');cavaleText(ctx,cavaleDuration(elapsed),663,678,27,accent,190);
-    cavaleText(ctx,'INDICE',906,644,13,'#D4C1E8');cavaleText(ctx,(zoom+1)+' / '+CAVALE_ZOOM_LEVELS,906,678,27,accent,190);
+    cavaleText(ctx,'TEMPS',663,644,13,'#FFE5A0');cavaleText(ctx,cavaleDuration(elapsed),663,678,27,gold,190);
+    cavaleText(ctx,'INDICE',906,644,13,'#FFE5A0');cavaleText(ctx,(zoom+1)+' / '+CAVALE_ZOOM_LEVELS,906,678,27,gold,190);
     return encodeJpeg(canvas,.92);
 }
 
 async function cavaleFinalCanvas(session,entries,records){
-    const w=1600,shown=entries.slice(0,3),gold='#FFD76A';
+    const w=1600,shown=entries.slice(0,3),gold='#FFD700';
     const won=shown.map(entry=>records.filter(record=>record.winner===entry.user).map(record=>record.card));
     const maxCards=Math.max(0,...won.map(cards=>cards.length)),cols=3,cardW=116,cardH=162,cardRow=210;
     const base=600,rows=Math.max(1,Math.ceil(maxCards/cols)),floor=base+rows*cardRow+18,h=floor+160;
     const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
     cavaleArcadeBackground(ctx,w,h,gold);
     drawGlassCard(ctx,272,37,1056,128,{radius:24,fill:'rgba(13,10,29,.95)',border:'#DAB665',glow:'rgba(255,185,69,.23)',lineWidth:2});
-    cavaleText(ctx,'REGADEX ARCADE  /  CARTES ZOOM',800,64,23,'#D9BFFF');
+    cavaleText(ctx,'REGADEX ARCADE  /  CARTES ZOOM',800,64,23,'#FFE5A0');
     cavaleText(ctx,'PODIUM FINAL',800,117,57,gold,970,true);
-    const styles={1:{light:'#FFE5A0',dark:'#694516',y:208},2:{light:'#D8E9FC',dark:'#425575',y:242},3:{light:'#EFB38C',dark:'#70432C',y:266}};
+    const styles={1:{light:gold,dark:'#694516',y:208},2:{light:'#D8E9FC',dark:'#425575',y:242},3:{light:'#EFB38C',dark:'#70432C',y:266}};
     const centers=shown.length===1?[800]:shown.length===2?[545,1055]:[800,310,1290];
     const avatars=await Promise.all(shown.map(entry=>loadAvatar(session.people.get(entry.user))));
     for(let i=0;i<shown.length;i++){
-        const entry=shown[i],player=session.people.get(entry.user),style=styles[entry.rank]||styles[3],cx=centers[i],y=style.y,pw=444,x=cx-pw/2;
+        const entry=shown[i],player=session.people.get(entry.user),style=styles[i+1],cx=centers[i],y=style.y,pw=444,x=cx-pw/2;
         // Panneau de classement façon borne Arcade : bord chromé, bandeau, gradins et cartes.
         const panel=ctx.createLinearGradient(x,y,x+pw,floor);panel.addColorStop(0,'#1C152D');panel.addColorStop(.35,style.dark);panel.addColorStop(1,'#111021');
         drawGlassCard(ctx,x,y,pw,floor-y,{radius:26,fill:panel,border:style.light,glow:style.light+'55',lineWidth:3,glowBlur:22});
         drawGlassCard(ctx,x+13,y+13,pw-26,floor-y-26,{radius:20,fill:'rgba(13,11,28,.89)',border:style.light+'55',lineWidth:1});
         cavaleText(ctx,'#'+entry.rank,cx,y+43,36,style.light,380,true);
-        if(entry.rank===1)drawFivePointStar(ctx,cx+136,y+43,17,8,style.light,style.light);
+        if(i===0)drawFivePointStar(ctx,cx+136,y+43,17,8,style.light,style.light);
         drawAvatar(ctx,avatars[i],player,cx,y+137,65,style.light);
-        cavaleText(ctx,player?.name||'Participant·e',cx,y+233,30,'#FFFFFF',392);
+        cavaleText(ctx,player?.name||'Participant·e',cx,y+233,30,style.light,392);
         cavaleText(ctx,entry.score+' CARTE'+(entry.score===1?'':'S')+' TROUVÉE'+(entry.score===1?'':'S'),cx,y+282,23,style.light,392,true);
         const cardAreaY=base-4;
         drawGlassCard(ctx,x+23,cardAreaY-27,pw-46,floor-cardAreaY+5,{radius:18,fill:'rgba(7,8,21,.93)',border:style.light+'55'});
@@ -2265,18 +2267,18 @@ async function cavaleFinalCanvas(session,entries,records){
         for(let j=0;j<cards.length;j++){
             const card=cards[j],theme=cardTheme(card),rowIndex=Math.floor(j/cols),col=j%cols;
             const inRow=Math.min(cols,cards.length-rowIndex*cols),cardX=cx-inRow*(cardW+12)/2+col*(cardW+12)+6,cardY=cardAreaY+10+rowIndex*cardRow;
-            await drawCard(ctx,card,cardX,cardY,cardW,cardH,{border:theme.hex,glow:theme.glow,radius:7});
+            await drawCard(ctx,card,cardX,cardY,cardW,cardH,{border:theme.hex,glow:theme.glow,radius:25});
             cavaleText(ctx,cavaleCardId(card),cardX+cardW/2,cardY+cardH+13,13,theme.hex,cardW);
             cavaleText(ctx,card.name,cardX+cardW/2,cardY+cardH+30,12,theme.hex,cardW+4);
         }
     }
-    if(!shown.length)cavaleText(ctx,'AUCUNE CARTE TROUVÉE',800,480,43,'#D9C6FF',1300);
+    if(!shown.length)cavaleText(ctx,'AUCUNE CARTE TROUVÉE',800,480,43,'#FFE5A0',1300);
     const found=records.filter(record=>record.winner),fastest=found.length?found.reduce((best,record)=>record.elapsed<best.elapsed?record:best):null;
     const avg=found.length?found.reduce((sum,record)=>sum+record.elapsed,0)/found.length:null;
     drawGlassCard(ctx,100,floor+21,1400,112,{radius:22,fill:'rgba(12,10,26,.95)',border:'#C9A660',lineWidth:2});
     const stats=[['CARTES TROUVÉES',found.length+' / '+records.length],['MEILLEUR TEMPS',fastest?cavaleDuration(fastest.elapsed):'—'],['TEMPS MOYEN',avg===null?'—':cavaleDuration(avg)]];
-    stats.forEach(([label,value],i)=>{const cx=333+i*467;cavaleText(ctx,label,cx,floor+48,18,'#D9C6FF',410);cavaleText(ctx,value,cx,floor+93,38,gold,410,true);});
-    if(fastest)cavaleText(ctx,fastest.card.name,800,floor+116,13,cardTheme(fastest.card).hex,400);
+    stats.forEach(([label,value],i)=>{const cx=333+i*467;cavaleText(ctx,label,cx,floor+48,18,'#FFE5A0',410);cavaleText(ctx,value,cx,floor+(i===1&&fastest?80:93),38,gold,410,true);});
+    if(fastest)cavaleText(ctx,fastest.card.name,800,floor+119,13,cardTheme(fastest.card).hex,400);
     return encodeJpeg(canvas,.92);
 }
 
