@@ -764,7 +764,33 @@ function getShowcaseCards() {
     return getMarketShowcase().ids.map(id => cardById.get(id)).filter(Boolean);
 }
 
-async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
+// Une seule liste de positions pour le canvas et le menu d'achat.
+function getMarketDisplayLayout(view) {
+    const compareRarity = (a, b) => MARKET_RARITY_ORDER.indexOf(a.rarity) - MARKET_RARITY_ORDER.indexOf(b.rarity);
+    if (view === 0) {
+        const cards = getShowcaseCards();
+        return [1, 2].flatMap(setNumber => cards.filter(card => Number(card.setNumber) === setNumber)
+            .sort(compareRarity).slice(0, 4)
+            .map((card, index) => ({
+                card, row: Math.floor(index / 2),
+                x: (setNumber === 1 ? 400 : 1200) + (index % 2 === 0 ? -130 : 130)
+            })));
+    }
+    const cards = marketCards(marketViewSet(view), 'Toutes', true).slice(0, MARKET_PAGE_SIZE)
+        .sort((a, b) => compareRarity(a, b) || a.sortIndex - b.sortIndex);
+    return cards.map((card, index) => {
+        const row = Math.floor(index / 5), col = index % 5;
+        const rowCount = Math.min(5, cards.length - row * 5);
+        return { card, row, x: 800 - (rowCount - 1) * 282 / 2 + col * 282 };
+    });
+}
+
+function getMarketMenuCards(layout) {
+    // Lecture par colonne, du haut vers le bas, en partant de la droite.
+    return [...layout].sort((a, b) => b.x - a.x || a.row - b.row).map(entry => entry.card);
+}
+
+async function renderMarketCanvas(view, rarity, theme = 'B', user = null, layout = getMarketDisplayLayout(view)) {
     const W = 1600, H = 1100, canvas = createCanvas(W, H), ctx = canvas.getContext('2d');
     const setNumber = marketViewSet(view);
     const backgroundName = view === 0 ? 'Vitrine.png' : (setNumber === 1 ? 'Set 1.png' : 'Set 2.png');
@@ -867,17 +893,14 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
     };
 
     if (view === 0) {
-        drawHeader('VITRINE DU JOUR • SÉLECTION REGADEX');
-        const cards = getShowcaseCards();
+        drawHeader('VITRINE DU JOUR');
         for (let setIndex = 0; setIndex < 2; setIndex++) {
             const setNumberForRow = setIndex + 1;
-            const rowCards = cards.filter(card => Number(card.setNumber) === setNumberForRow)
-                .sort((a, b) => MARKET_RARITY_ORDER.indexOf(a.rarity) - MARKET_RARITY_ORDER.indexOf(b.rarity)).slice(0, 4);
+            const rowCards = layout.filter(entry => Number(entry.card.setNumber) === setNumberForRow);
             const sideCenterX = setIndex === 0 ? 400 : 1200;
             await drawSetLogo(setNumberForRow, sideCenterX, 142, 560, 92);
-            for (let i = 0; i < rowCards.length; i++) {
-                const card = rowCards[i], row = Math.floor(i / 2), col = i % 2;
-                const cx = sideCenterX + (col === 0 ? -130 : 130), cardY = row === 0 ? 205 : 635;
+            for (const { card, row, x: cx } of rowCards) {
+                const cardY = row === 0 ? 205 : 635;
                 const cardW = 230, cardH = 322;
                 const x = Math.round(cx - cardW / 2), proxy = await loadCardProxy(card, cardW, cardH, { glow: true });
                 if (proxy?.img) ctx.drawImage(proxy.img, x - proxy.pad, cardY - proxy.pad);
@@ -893,19 +916,14 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null) {
             }
         }
     } else {
-        const cards = marketCards(setNumber, rarity, true).slice(0, MARKET_PAGE_SIZE)
-            .sort((a, b) => MARKET_RARITY_ORDER.indexOf(a.rarity) - MARKET_RARITY_ORDER.indexOf(b.rarity) || a.sortIndex - b.sortIndex);
         await drawSetLogo(setNumber, W / 2, 115, 850, 190);
         const cols = 5, cellStep = 282, cardW = 210, cardH = 294;
         const showcaseIds = new Set(getMarketShowcase().ids);
         const outlineText = setNumber === 1;
-        const rowCountTotal = Math.ceil(cards.length / cols);
+        const rowCountTotal = Math.ceil(layout.length / cols);
         const gridTop = 225, gridBottom = 1068, rowBlockHeight = 400;
         const rowGap = rowCountTotal ? Math.max(12, (gridBottom - gridTop - rowCountTotal * rowBlockHeight) / (rowCountTotal + 1)) : 0;
-        for (let index = 0; index < cards.length; index++) {
-            const card = cards[index], row = Math.floor(index / cols), col = index % cols;
-            const rowCount = Math.min(cols, cards.length - row * cols);
-            const centerX = W / 2 - (rowCount - 1) * cellStep / 2 + col * cellStep;
+        for (const { card, row, x: centerX } of layout) {
             const cardY = gridTop + rowGap + row * (rowBlockHeight + rowGap);
             const x = Math.round(centerX - cardW / 2), proxy = await loadCardProxy(card, cardW, cardH, { glow: true });
             if (proxy?.img) ctx.drawImage(proxy.img, x - proxy.pad, cardY - proxy.pad);
@@ -932,13 +950,15 @@ async function buildMarketPayload(userId, view = 0, rarity = 'Toutes') {
     view = Math.max(0, Math.min(2, Number(view) || 0));
     const setNumber = marketViewSet(view);
     const u = getOrCreateTcgUser(userId);
-    const showcase = getShowcaseCards();
-    const cards = view === 0 ? showcase : marketCards(setNumber, rarity, true).slice(0, MARKET_PAGE_SIZE);
-    const rendered = await renderMarketCanvas(view, rarity, u.theme, u);
+    // Les anciens boutons de filtrage restent compatibles, mais ouvrent la vue complète.
+    rarity = 'Toutes';
+    const layout = getMarketDisplayLayout(view);
+    const cards = getMarketMenuCards(layout);
+    const rendered = await renderMarketCanvas(view, rarity, u.theme, u, layout);
     const title = view === 0 ? '💎 Vitrine du jour · Marché RegaDex' : `💎 Marché RegaDex · ${getSetConfig(setNumber).name}`;
     const description = view === 0
         ? `Solde : **${u.gems || 0} 💎**\nChoisis une offre pour acheter une carte, ou passe au marché classique. Les prix et stocks sont indiqués sur le canvas.`
-        : `Solde : **${u.gems || 0} 💎**\nCatalogue du Set : **${cards.length} cartes** · Filtre par rareté puis choisis une carte pour voir son aperçu et confirmer l’achat.`;
+        : `Solde : **${u.gems || 0} 💎**\nCatalogue du Set : **${cards.length} cartes** · Choisis une carte pour voir son aperçu et confirmer l’achat.`;
     const embed = new EmbedBuilder().setColor(0x398bd0).setTitle(title).setDescription(description)
         .setImage('attachment://regadex_market.jpg')
         .setFooter({ text: view === 0 ? '4 offres par Set • La vitrine est renouvelée chaque jour' : `${MARKET_STOCK_LIMIT} exemplaires par carte • Réassort le 1er du mois après rupture` });
@@ -949,12 +969,6 @@ async function buildMarketPayload(userId, view = 0, rarity = 'Toutes') {
         new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:${Math.min(2, view + 1)}:${rarity}:next`).setLabel('Suivant').setEmoji('➡️').setStyle(ButtonStyle.Secondary).setDisabled(view === 2)
     );
     const rows = [pageNav];
-    if (view !== 0) {
-        const rarityMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketrarity:${userId}:${view}`)
-            .setPlaceholder(`Filtrer par rareté · ${rarity}`)
-            .addOptions(MARKET_RARITIES.map(value => ({ label: value, value, default: value === rarity })));
-        rows.push(new ActionRowBuilder().addComponents(rarityMenu));
-    }
     if (cards.length) {
         const cardMenu = new StringSelectMenuBuilder().setCustomId(`tcg:marketcard:${userId}:${view}:${rarity}`)
             .setPlaceholder(view === 0 ? 'Choisir une carte de la vitrine' : 'Choisir une carte du catalogue')
