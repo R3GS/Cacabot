@@ -5635,7 +5635,7 @@ async function wishlistMarketCanvas315(card,quote){
     ctx.save();ctx.font='bold 34px "LemonMilk", "Sans"';ctx.fillStyle=gold;
     ctx.shadowColor='rgba(255,196,45,.85)';ctx.shadowBlur=18;
     ctx.fillText('Carte de ta wishlist au marché !',W/2,61,W-100);ctx.restore();
-    ctx.font='21px Sans';ctx.fillStyle='#E8DDF5';ctx.fillText('Set '+card.setNumber,W/2,105);
+    ctx.font='21px "LemonMilk", "Sans"';ctx.fillStyle='#E8DDF5';ctx.fillText('Set '+card.setNumber,W/2,105);
     const sideLine=(x1,x2)=>{
         ctx.strokeStyle='rgba(245,217,142,.48)';ctx.lineWidth=1;
         ctx.beginPath();ctx.moveTo(x1,105);ctx.lineTo(x2,105);ctx.stroke();
@@ -5660,25 +5660,25 @@ async function wishlistMarketCanvas315(card,quote){
     ctx.strokeStyle='rgba(245,217,142,.46)';ctx.lineWidth=1.5;
     drawRoundRect(ctx,475,nameBoxY,560,nameBoxH,16);ctx.stroke();
     star(475,nameBoxY+nameBoxH/2,6);star(1035,nameBoxY+nameBoxH/2,6);
-    ctx.font='bold 33px Sans';ctx.fillStyle='#FFF6E7';ctx.fillText(card.name,cx,nameBoxY+30,518);
-    ctx.font='bold 19px Sans';ctx.fillStyle='#DCCEEF';ctx.fillText(String(card.id),cx,nameBoxY+66,518);
+    ctx.font='bold 33px "LemonMilk", "Sans"';ctx.fillStyle='#FFF6E7';ctx.fillText(card.name,cx,nameBoxY+30,518);
+    ctx.font='bold 19px "LemonMilk", "Sans"';ctx.fillStyle='#DCCEEF';ctx.fillText(String(card.id),cx,nameBoxY+66,518);
     // Prix réel et ancien prix du marché, jamais le prix de base du catalogue.
     const oldPrice=quote.discounted?getMarketEntry(card).price:quote.price;
     const onSale=quote.discounted&&oldPrice>quote.price;
     if(onSale){
         const oldText=String(oldPrice);
-        ctx.font='bold 25px Sans';ctx.fillStyle='#F396A4';
+        ctx.font='bold 25px "LemonMilk", "Sans"';ctx.fillStyle='#F396A4';
         const oldWidth=ctx.measureText(oldText).width;
         ctx.fillText(oldText,cx-44,286);
         ctx.strokeStyle='#FF6479';ctx.lineWidth=2.5;
         ctx.beginPath();ctx.moveTo(cx-44-oldWidth/2-3,286);ctx.lineTo(cx-44+oldWidth/2+3,286);ctx.stroke();
         const discountText='−'+Math.round((1-quote.price/oldPrice)*100)+' %';
-        ctx.font='bold 18px Sans';ctx.fillStyle='rgba(114,39,65,.72)';
+        ctx.font='bold 18px "LemonMilk", "Sans"';ctx.fillStyle='rgba(114,39,65,.72)';
         drawRoundRect(ctx,cx+3,269,92,34,10);ctx.fill();
         ctx.fillStyle='#FFC2CC';ctx.fillText(discountText,cx+49,286);
     }
     const priceY=onSale?365:345,priceText=String(quote.price);
-    ctx.font='bold 76px Sans';
+    ctx.font='bold 76px "LemonMilk", "Sans"';
     const priceWidth=ctx.measureText(priceText).width,gemSize=25,gap=20;
     const priceX=cx-(priceWidth+gap+gemSize*2)/2;
     halo(cx,priceY,126,'rgba(113,64,185,.11)');
@@ -5702,7 +5702,7 @@ async function wishlistMarketCanvas315(card,quote){
     ctx.fillStyle='rgba(16,11,28,.73)';drawRoundRect(ctx,cx-145,stockBoxY,290,stockBoxH,14);ctx.fill();
     ctx.strokeStyle='rgba(245,217,142,.38)';ctx.lineWidth=1.2;
     drawRoundRect(ctx,cx-145,stockBoxY,290,stockBoxH,14);ctx.stroke();
-    ctx.font='22px Sans';ctx.fillStyle='#F0E7FA';ctx.fillText('Stock '+stock+'/'+MARKET_STOCK_LIMIT,cx,stockBoxY+24);
+    ctx.font='22px "LemonMilk", "Sans"';ctx.fillStyle='#F0E7FA';ctx.fillText('Stock '+stock+'/'+MARKET_STOCK_LIMIT,cx,stockBoxY+24);
     const barX=cx-95,barY=stockBoxY+46,barW=190,barH=7;
     ctx.fillStyle='rgba(255,255,255,.12)';drawRoundRect(ctx,barX,barY,barW,barH,4);ctx.fill();
     if(stock>0){
