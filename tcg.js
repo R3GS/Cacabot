@@ -5718,6 +5718,10 @@ async function wishlistMarketCanvas315(card,quote){
     }
     return finishCanvas315(canvas,'wishlist-market315.png');
 }
+async function buildWishlistMarketNotification315(card,quote){
+    const file=await wishlistMarketCanvas315(card,quote);
+    return {embeds:[new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Ta Wishlist au marché !').setImage('attachment://'+file.name)],files:[file]};
+}
 let verifier315EnCours=false;
 async function verifierRegaDex315(client){
     if(verifier315EnCours||!client||!cardCatalog.length)return;
@@ -5740,7 +5744,7 @@ async function verifierRegaDex315(client){
                 const guild=client.guilds.cache.get(GUILD_ID),recipient=guild&&(guild.members.cache.get(uid)||await guild.members.fetch(uid).catch(()=>null));
                 if(!recipient||!hasTcgRole(recipient))continue;
                 state.marketActive=true;tcgBridge.demanderSauvegarde();
-                try{const user=recipient.user,file=await wishlistMarketCanvas315(card,quote);await user.send({embeds:[new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Ta Wishlist au marché !').setImage('attachment://'+file.name)],files:[file]});}catch(err){console.warn('[RegaDex] Notification marché non délivrée :',err?.code||err.message);}
+                try{const user=recipient.user;await user.send(await buildWishlistMarketNotification315(card,quote));}catch(err){console.warn('[RegaDex] Notification marché non délivrée :',err?.code||err.message);}
             }
         }
     }finally{verifier315EnCours=false;}
@@ -12790,6 +12794,34 @@ async function handleTcgMessage(message) {
                 `-# Tous les critères d'échange (rareté, dernière copie, dons à sens unique, confirmation déséquilibrée) sont temporairement supprimés sans rien afficher aux membres dans les échanges.`
             );
         }
+        return true;
+    }
+
+    if (/^!mpmarkettest(?:\s|$)/i.test(raw)) {
+        if (message.author.id !== EPSYS_ID) return true;
+        const mode = raw.slice('!mpmarkettest'.length).trim().toLowerCase();
+        if (mode && !['promo', 'normal'].includes(mode)) {
+            await replySilent(message, '🧪 Utilisation : `!mpmarkettest [promo|normal]`');
+            return true;
+        }
+        // Même sélection que les notifications réelles ; aucun achat ni changement de Wishlist.
+        const listed = new Map([
+            ...getShowcaseCards(),
+            ...getPublicSets().flatMap(set => marketCards(set.number, 'Toutes', true))
+        ].map(card => [card.id, card]));
+        const available = [...listed.values()].map(card => ({card, quote: quoteMarketCard(card)}))
+            .filter(({card, quote}) => {
+                if (quote.entry.stock <= 0) return false;
+                const onSale = quote.discounted && getMarketEntry(card).price > quote.price;
+                return mode === 'promo' ? onSale : mode === 'normal' ? !onSale : true;
+            });
+        if (!available.length) {
+            await replySilent(message, '❌ Aucune carte en stock ne correspond à ce test sur le marché actuel.');
+            return true;
+        }
+        const {card, quote} = available[Math.floor(Math.random() * available.length)];
+        const payload = await buildWishlistMarketNotification315(card, quote);
+        await sendSilent(message.channel, {content: '🧪 **Test de notification Wishlist — aucun MP envoyé.**', ...payload});
         return true;
     }
 
