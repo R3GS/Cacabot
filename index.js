@@ -385,119 +385,46 @@ let arretEnCours = false;
 // Structure : { [channelId]: messageId }
 let avertissementsRedemarrageMinijeux = {};
 
-async function envoyerAvertissementsRedemarrageMinijeux() {
-    const maintenant = Date.now();
-
-    const salonsActifs = [
-        {
-            channelId: MOTUS_CHANNEL_ID,
-            actif: Boolean(
-                motusData?.mot &&
-                !motusData.termine &&
-                motusData.expireAt > maintenant
-            )
-        },
-        {
-            channelId: PENDU_CHANNEL_ID,
-            actif: Boolean(
-                penduData?.mot &&
-                !penduData.termine &&
-                penduData.expireAt > maintenant
-            )
-        },
-        {
-            channelId: REBUS_CHANNEL_ID,
-            actif: Boolean(
-                rebusSessionData?.active &&
-                rebusSessionData.limite16hTimestamp > maintenant
-            )
-        }
-    ];
-
-    for (const { channelId, actif } of salonsActifs) {
-        if (!actif) continue;
-
-        try {
-            const salon = await client.channels.fetch(channelId);
-
-            if (!salon?.isTextBased()) continue;
-
-            const avertissement = await salon.send({
-                content:
-                    '🔄 **Redémarrage imminent de Cacabot !** ' +
-                    'Veuillez patienter quelques secondes avant de reprendre la partie.',
-                allowedMentions: { parse: [] }
-            });
-
-            avertissementsRedemarrageMinijeux[channelId] = avertissement.id;
-        } catch (error) {
-            console.error(
-                `[MINI-JEUX] Impossible de prévenir le salon ${channelId} :`,
-                error
-            );
-        }
-    }
-}
-
+// Ne plus publier d'annonce au redémarrage : supprimer uniquement les anciens
+// messages de service de Cacabot, y compris ceux dont l'identifiant a été perdu.
 async function restaurerAvertissementsRedemarrageMinijeux() {
-    const avertissements = {
-        ...avertissementsRedemarrageMinijeux
-    };
-
-    for (const [channelId, messageId] of Object.entries(avertissements)) {
+    const isOldNotice = message => message?.author?.id === client.user?.id && (
+        message.content === '🔄 **Redémarrage imminent de Cacabot !** Veuillez patienter quelques secondes avant de reprendre la partie.' ||
+        message.content === '✅ **Cacabot est de retour !** La session a été restaurée, vous pouvez reprendre la partie.' ||
+        message.content === '✅ **Cacabot est de retour !** La session précédente est terminée.'
+    );
+    for (const channelId of new Set([MOTUS_CHANNEL_ID, PENDU_CHANNEL_ID, REBUS_CHANNEL_ID])) {
         try {
             const salon = await client.channels.fetch(channelId);
-
-            if (!salon?.isTextBased()) continue;
-
-            const ancienMessage = await salon.messages
-                .fetch(messageId)
-                .catch(() => null);
-
-
-
-            const maintenant = Date.now();
-
-            const sessionActive =
-                (
-                    channelId === MOTUS_CHANNEL_ID &&
-                    motusData?.mot &&
-                    !motusData.termine &&
-                    motusData.expireAt > maintenant
-                ) ||
-                (
-                    channelId === PENDU_CHANNEL_ID &&
-                    penduData?.mot &&
-                    !penduData.termine &&
-                    penduData.expireAt > maintenant
-                ) ||
-                (
-                    channelId === REBUS_CHANNEL_ID &&
-                    rebusSessionData?.active &&
-                    rebusSessionData.limite16hTimestamp > maintenant
-                );
-
-            const contenu = sessionActive
-                ? '✅ **Cacabot est de retour !** La session a été restaurée, vous pouvez reprendre la partie.'
-                : '✅ **Cacabot est de retour !** La session précédente est terminée.';
-
-            const payload = { content: contenu, allowedMentions: { parse: [] } };
-            const retour = ancienMessage ? await ancienMessage.edit(payload) : await salon.send(payload);
-
-            setTimeout(() => {
-                retour.delete().catch(() => {});
-            }, 30 * 1000);
-
-            delete avertissementsRedemarrageMinijeux[channelId];
-
+            if (!salon?.isTextBased() || !salon.messages) continue;
+            const savedId = avertissementsRedemarrageMinijeux[channelId];
+            if (savedId) {
+                try {
+                    const message = await salon.messages.fetch(savedId);
+                    if (isOldNotice(message)) await message.delete();
+                    delete avertissementsRedemarrageMinijeux[channelId];
+                } catch (error) {
+                    if (error?.code === 10008) delete avertissementsRedemarrageMinijeux[channelId];
+                    else console.warn('[MINI-JEUX] Nettoyage du message enregistré :', error?.message);
+                }
+            }
+            // Recherche bornée pour retrouver les annonces orphelines des anciens redémarrages.
+            let before;
+            for (let page = 0; page < 3; page++) {
+                const messages = await salon.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+                for (const message of messages.values()) {
+                    if (isOldNotice(message)) await message.delete().catch(error => {
+                        if (error?.code !== 10008) console.warn('[MINI-JEUX] Suppression ancienne annonce :', error?.message);
+                    });
+                }
+                if (messages.size < 100) break;
+                before = messages.last()?.id;
+                if (!before) break;
+            }
         } catch (error) {
-            console.error(
-                `[MINI-JEUX] Erreur lors du retour dans ${channelId} :`,
-                error
-            );
+            console.warn('[MINI-JEUX] Nettoyage des annonces :', channelId, error?.message);
         }
     }
-
     demanderSauvegarde();
 }
 
@@ -508,7 +435,7 @@ async function arreterAvecSauvegarde(signal) {
     console.log(`🛑 ${signal} reçu, sauvegarde avant arrêt...`);
 
     if (donneesChargees && client.isReady()) {
-        await Promise.allSettled([envoyerAvertissementsRedemarrageMinijeux(), prepareBoosterShutdown()]);
+        await Promise.allSettled([prepareBoosterShutdown()]);
     }
 
     if (saveEnAttente) {
@@ -2688,8 +2615,7 @@ client.once('clientReady', async () => {
         });
     }
 
-    // Supprime les avertissements de l'arrêt précédent
-    // et annonce le retour uniquement dans les salons concernés.
+    // Supprime les anciennes annonces sans publier de message de retour.
     await restaurerAvertissementsRedemarrageMinijeux();
 
     const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
