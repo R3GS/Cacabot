@@ -203,7 +203,7 @@ function article(g, mode) {
     return (f ? 'une ' : 'un ') + n;
 }
 
-function completePhrase(phrase, cards, definition) {
+function completePhrase(phrase, cards, definition, withSegments = false) {
     const parts = String(phrase || '').split(BLANK);
     const grammars = Array.from({ length: Math.max(0, parts.length - 1) }, (_, i) => cards?.[i] ? cardGrammar(cards[i]) : null);
     const modes = definition?.slots || [];
@@ -223,6 +223,7 @@ function completePhrase(phrase, cards, definition) {
         parts[1] = parts[1].replace(/^ obligatoire/u, ' obligatoire' + (plural(first) ? 's' : ''));
     }
     let out = parts[0] || '';
+    const spans = [];
     for (let i = 0; i < grammars.length; i++) {
         const g = grammars[i], mode = modes[i] || 'ind';
         if (!g) { out += BLANK + (parts[i+1] || ''); continue; }
@@ -235,9 +236,22 @@ function completePhrase(phrase, cards, definition) {
         }
         if (vowel(value)) out = out.replace(/\bque\s+$/iu, m => /^Q/u.test(m) ? 'Qu’' : 'qu’');
         if (!out.trim() || /[.!?]\s+$/u.test(out)) value = upperFirst(value);
+        if (withSegments && g.noun) {
+            const at = value.toLocaleLowerCase('fr').lastIndexOf(g.noun.toLocaleLowerCase('fr'));
+            if (at >= 0) spans.push({ start: out.length + at, end: out.length + at + g.noun.length, cardIndex: i });
+        }
         out += value + (parts[i+1] || '');
     }
-    return out;
+    if (!withSegments) return out;
+    const segments = [];
+    let cursor = 0;
+    for (const span of spans) {
+        if (span.start > cursor) segments.push({ text: out.slice(cursor, span.start) });
+        segments.push({ text: out.slice(span.start, span.end), cardIndex: span.cardIndex });
+        cursor = span.end;
+    }
+    if (cursor < out.length) segments.push({ text: out.slice(cursor) });
+    return segments;
 }
 
 module.exports = { completePhrase, cardGrammar, CARD_GRAMMAR };
