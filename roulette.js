@@ -1295,7 +1295,12 @@ function finitParUnEmoji(texte) {
 function estMessageExempte(texte) {
     const t = texte.trim();
     if (/^[!\/]/.test(t)) return true;
-    if (/^https?:\/\/\S+$/i.test(t) && /(tenor\.com|giphy\.com|klipy\.com|\.gif(\?|$))/i.test(t)) return true;
+    // Un message contenant un lien doit rester intact : texte, URL et aperçu Discord.
+    if (/(?:https?:\/\/|ftp:\/\/|www\.)[^\s<>]+/iu.test(t)) return true;
+    // Liens nus avec chemin, y compris les extensions moins courantes.
+    if (/(?:^|[^\p{L}\p{N}_.@-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}]{2,}(?::\d{1,5})?\/[^\s<>]*/iu.test(t)) return true;
+    // Domaines nus courants. Éviter notamment « participant.es ».
+    if (/(?:^|[^\p{L}\p{N}_.@-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(?:com|org|net|fr|eu|be|ch|ca|gg|io|me|tv|co|uk|de|nl|info|dev|app|ai|xyz|link|social|online|site|ly|edu|gov|mil|ru|jp|fm|us)(?=$|[^\p{L}\p{N}_-])/iu.test(t)) return true;
     if (/^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3|[\uFE0F\u200D\u20E3]|<a?:\w+:\d+>|\s)+$/u.test(t)) return true;
     return false;
 }
