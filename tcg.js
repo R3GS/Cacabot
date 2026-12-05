@@ -18950,6 +18950,9 @@ function isPlayEligibleCard(card, allowFullArt = false) {
         !card.isPerso &&
         !card.isHolo &&
         !card.isNegative &&
+        !card.isSecret &&
+        card.rarity !== 'Secrète' &&
+        card.id !== '1-42' && // Hein : exclue de tous les mini-jeux.
         (allowFullArt || card.rarity !== 'Full Art') &&
         card.rarity !== 'Négative'
     );
