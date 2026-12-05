@@ -320,6 +320,10 @@ async function rewardMotusParticipation(data,winner,key){
 }
 // L'attribution RegaDex filtre déjà le rôle Collectionneur et les récompenses déjà versées.
 // Ne jamais annoncer une récompense à partir de la seule liste des personnes ayant joué.
+async function rewardExpiredMotus315(data){
+    if(!data?.dateKey||!data.mot||!data.expireAt||data.expireAt>Date.now()||data.vainqueurId||data.enAttenteManche2)return [];
+    return rewardMotusParticipation(data,null,'motus:'+data.dateKey+':'+data.heureSession+':'+(data.manche||1));
+}
 function formatMotusParticipation(rewarded){
     const ids=[...new Set(Array.isArray(rewarded)?rewarded:[])];
     if(!ids.length)return '';
@@ -542,10 +546,7 @@ async function envoyerMotusQuotidien(guild, heureSession = 10) {
     const sessionKey = `${dateKey}_${heureSession}h`;
     const motusData = minijeuxBridge.getMotusData() || {};
     void prepareMotusEmojis(guild.client);
-    if(motusData.dateKey&&motusData.expireAt<=Date.now()&&!motusData.vainqueurId&&!motusData.enAttenteManche2){
-        const key='motus:'+motusData.dateKey+':'+motusData.heureSession+':'+(motusData.manche||1);
-        await rewardMotusParticipation(motusData,null,key).catch(console.error);
-    }
+    await rewardExpiredMotus315(motusData);
 
     let mot;
     let longueur;
@@ -3061,7 +3062,7 @@ function isRebusSessionActive() {
 }
 
 module.exports = {
-    prepareMotusEmojis,
+    prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation,
     buildJeuPtsEmbed, buildJeuPtsComponents,
     MOTUS_CHANNEL_ID,
     REBUS_CHANNEL_ID,

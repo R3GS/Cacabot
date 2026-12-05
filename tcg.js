@@ -5580,9 +5580,9 @@ async function notifyWishlistDuplicates315(client,openerId,cards,name){
         const guild=client.guilds.cache.get(GUILD_ID),recipient=guild&&(guild.members.cache.get(uid)||await guild.members.fetch(uid).catch(()=>null));
         if(!recipient||!hasTcgRole(recipient))continue;
         for(const c of cards){
-            const state=wish[c.id];if(!state||state.duplicateNotified)continue;
+            const state=P315.syncWishlist(u)[c.id];if(!state||state.duplicateNotified||p.duplicateNotifications===false)continue;
             state.duplicateNotified=true;tcgBridge.demanderSauvegarde();
-            try{const user=recipient.user;await user.send({embeds:[new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Un doublon de ta Wishlist !').setDescription('**'+name+'** vient de tirer un doublon de **'+c.name+'** ('+c.id+'). Tu peux lui proposer un échange sur Regaïa.')],allowedMentions:{parse:[]}});}catch(err){console.warn('[RegaDex] Notification Wishlist doublon non délivrée :',err?.code||err.message);}
+            try{const user=recipient.user;await user.send({embeds:[new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Un doublon de ta Wishlist !').setDescription('**'+name+'** vient de tirer un doublon de **'+c.name+'** ('+c.id+'). Nombre d’exemplaires possédés : **'+(getOrCreateTcgUser(openerId).cards[c.id]||0)+'**. Tu peux lui proposer un échange sur Regaïa.')],allowedMentions:{parse:[]}});}catch(err){console.warn('[RegaDex] Notification Wishlist doublon non délivrée :',err?.code||err.message);}
         }
     }
 }
@@ -10601,8 +10601,7 @@ async function executeTradeIfBothLocked(thread, trade, client) {
         const acquiredB = P315.acquire(uB, Object.keys(needA).map(getCardByIdAny), getCardByIdAny, 'trade');
         trade.progress315Notes = [...acquiredA.notes.map(n=>'<@'+idA+'> '+n), ...acquiredB.notes.map(n=>'<@'+idB+'> '+n)];
         P315.stat(uA,'trades'); P315.stat(uB,'trades');
-        progress315(idA,uA,[{type:'new_cards',amount:acquiredA.newCount}]);
-        progress315(idB,uB,[{type:'new_cards',amount:acquiredB.newCount}]);
+        trade.progress315Notes.push(...progress315(idA,uA,[{type:'new_cards',amount:acquiredA.newCount}]).notes.map(n=>'<@'+idA+'> '+n),...progress315(idB,uB,[{type:'new_cards',amount:acquiredB.newCount}]).notes.map(n=>'<@'+idB+'> '+n));
     }
     trade.unfairConfirm = null;
     uA.stats.tradesCompleted = (uA.stats.tradesCompleted || 0) + 1;
@@ -10762,7 +10761,7 @@ async function executeTradeIfBothLocked(thread, trade, client) {
             ? `\n\n🪙 **Bonus de trade :** chacun a reçu **+${POINTS_PER_TRADE} points RegaDex**.`
             : recList.length === 1
                 ? `\n\n🪙 **Bonus de trade :** <@${recList[0]}> a reçu **+${POINTS_PER_TRADE} points RegaDex** *(non accordé au bénéficiaire d'un transfert de points)*.`
-                : `\n\n🪙 **Bonus de trade :** aucun point bonus accordé *(les deux offres contenaient des points)*.`)
+                : `\n\n🪙 **Bonus de trade :** aucun point bonus accordé *(plafond quotidien atteint ou transfert de points non éligible)*.`)
         : '';
 
     const recapEmbed = new EmbedBuilder()
@@ -10772,6 +10771,7 @@ async function executeTradeIfBothLocked(thread, trade, client) {
             `**${nameA}** (<@${idA}>) a donné :\n${formatOfferLines(offerA, null, ptsA)}\n\n` +
             `**${nameB}** (<@${idB}>) a donné :\n${formatOfferLines(offerB, null, ptsB)}` +
             bonusTradeLine +
+            (trade.progress315Notes?.length ? '\n\n'+trade.progress315Notes.join('\n').slice(0,1600) : '') +
             (tradeMilestones.length > 0 ? `\n\n🏆 **Palier(s) de complétion atteint(s) :**\n${tradeMilestones.map(l => `• ${l}`).join('\n')}` : '')
         )
         .setImage('attachment://trade_recap.jpg')
@@ -12534,7 +12534,7 @@ async function handleWishlistCommand(targetResponder, authorMember, rawArg) {
     }
 
     if (/^(?:clear|vider|reset)$/i.test(arg)) {
-        u.wishlist = [];
+        u.wishlist = []; P315.syncWishlist(u);
         if (!isSandboxId(authorMember.id)) tcgBridge.demanderSauvegarde();
         return replyPanelSilent(targetResponder, buildWishlistPayload(authorMember, authorMember.id, false, false, '🧹 *Wishlist vidée.*'), authorMember.id);
     }
@@ -12577,7 +12577,7 @@ async function handleWishlistCommand(targetResponder, authorMember, rawArg) {
         if (u.wishlist.length >= MAX_WISHLIST) {
             return replySilent(targetResponder, `⚠️ Ta Wishlist est pleine (**${MAX_WISHLIST}/${MAX_WISHLIST}**). Retire d'abord une carte via \`!wishlist\`.`);
         }
-        u.wishlist.push(res.card.id);
+        u.wishlist.push(res.card.id); P315.syncWishlist(u);
         if (!isSandboxId(authorMember.id)) tcgBridge.demanderSauvegarde();
         return replySilent(targetResponder, buildWishlistPayload(authorMember, authorMember.id, false, false, `❤️ \`${res.card.id}\` ajoutée à ta Wishlist !`));
     }
@@ -12588,7 +12588,7 @@ async function handleWishlistCommand(targetResponder, authorMember, rawArg) {
         if (!res.card || !u.wishlist.includes(res.card.id)) {
             return replySilent(targetResponder, `❌ Cette carte n'est pas dans ta Wishlist.`);
         }
-        u.wishlist = u.wishlist.filter(id => id !== res.card.id);
+        u.wishlist = u.wishlist.filter(id => id !== res.card.id); P315.syncWishlist(u);
         if (!isSandboxId(authorMember.id)) tcgBridge.demanderSauvegarde();
         return replySilent(targetResponder, buildWishlistPayload(authorMember, authorMember.id, false, false, `💔 \`${res.card.id}\` retirée de ta Wishlist.`));
     }
@@ -12600,14 +12600,14 @@ async function handleWishlistCommand(targetResponder, authorMember, rawArg) {
             return replyPanelSilent(targetResponder, `❌ Les cartes personnalisées (\`${cardRes.card.id}\`) sont **uniques et non échangeables**, impossible de les ajouter à la Wishlist.`, authorMember.id);
         }
         if (u.wishlist.includes(cardRes.card.id)) {
-            u.wishlist = u.wishlist.filter(id => id !== cardRes.card.id);
+            u.wishlist = u.wishlist.filter(id => id !== cardRes.card.id); P315.syncWishlist(u);
             if (!isSandboxId(authorMember.id)) tcgBridge.demanderSauvegarde();
             return replyPanelSilent(targetResponder, buildWishlistPayload(authorMember, authorMember.id, false, false, `💔 \`${cardRes.card.id}\` retirée de ta Wishlist.`), authorMember.id);
         }
         if (u.wishlist.length >= MAX_WISHLIST) {
             return replyPanelSilent(targetResponder, `⚠️ Ta Wishlist est pleine (**${MAX_WISHLIST}/${MAX_WISHLIST}**).`, authorMember.id);
         }
-        u.wishlist.push(cardRes.card.id);
+        u.wishlist.push(cardRes.card.id); P315.syncWishlist(u);
         if (!isSandboxId(authorMember.id)) tcgBridge.demanderSauvegarde();
         return replyPanelSilent(targetResponder, buildWishlistPayload(authorMember, authorMember.id, false, false, `❤️ \`${cardRes.card.id}\` ajoutée à ta Wishlist !`), authorMember.id);
     }
@@ -14029,7 +14029,8 @@ async function handleTcgInteraction(interaction) {
             session.progress315Notes=[...(session.progress315Notes||[]),...acq.notes,...quests.notes];
             session.completed315=[...new Set([...(session.completed315||[]),...acq.completed])];
             if(newWasDuplicate)void notifyWishlistDuplicates315(client,ownerId,[newCard],interaction.member?.displayName||interaction.user.username).catch(console.error);
-            if(newCard.isHolo)void progressCommunityQuest(client,[{type:'pull_holo',amount:1}],ownerId).catch(console.error);
+            const rerollEvents=[...cardQuestEvents315(newCard),{type:'pull_holo',amount:Number(Boolean(newCard.isHolo))}];
+            void progressCommunityQuest(client,rerollEvents,rerollEvents.some(e=>e.amount>0&&e.type===getOrEnsureCommunityQuest().type)?ownerId:null).catch(console.error);
         }
         const duplicateDelta = Number(newWasDuplicate) - Number(oldWasDuplicate);
         u.stats.duplicatesObtained = Math.max(
@@ -16336,13 +16337,13 @@ async function handleTcgInteraction(interaction) {
             u.wishlist = getSanitizedWishlist(u);
             let feedback;
             if (u.wishlist.includes(cardId)) {
-                u.wishlist = u.wishlist.filter(id => id !== cardId);
+                u.wishlist = u.wishlist.filter(id => id !== cardId); P315.syncWishlist(u);
                 feedback = `💔 \`${cardId}\` retirée de ta Wishlist.`;
             } else if (u.wishlist.length >= MAX_WISHLIST) {
                 await interaction.reply({ content: `⚠️ Ta Wishlist est déjà pleine (**${MAX_WISHLIST}/${MAX_WISHLIST}**).`, flags: 64 });
                 return true;
             } else {
-                u.wishlist.push(cardId);
+                u.wishlist.push(cardId); P315.syncWishlist(u);
                 feedback = `❤️ \`${cardId}\` ajoutée à ta Wishlist !`;
             }
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
@@ -16418,7 +16419,7 @@ async function handleTcgInteraction(interaction) {
                 await interaction.reply({ content: `⚠️ Ta Wishlist est déjà pleine (**${MAX_WISHLIST}/${MAX_WISHLIST}**).`, flags: 64 });
                 return true;
             }
-            u.wishlist.push(card.id);
+            u.wishlist.push(card.id); P315.syncWishlist(u);
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
             await interaction.update({
                 content: null,
@@ -16527,7 +16528,7 @@ async function handleTcgInteraction(interaction) {
                 await interaction.reply({ content: `⚠️ Ta Wishlist est déjà pleine (**${MAX_WISHLIST}/${MAX_WISHLIST}**).`, flags: 64 });
                 return true;
             }
-            u.wishlist.push(res.card.id);
+            u.wishlist.push(res.card.id); P315.syncWishlist(u);
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
             const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
             const payload = buildWishlistPayload(actorMember, ownerId, fromHub, fromProfile, `❤️ \`${res.card.id}\` ajoutée à ta Wishlist !`);
@@ -16549,7 +16550,7 @@ async function handleTcgInteraction(interaction) {
             }
             const cardId = interaction.values[0];
             const u = getOrCreateTcgUser(ownerId);
-            u.wishlist = getSanitizedWishlist(u).filter(id => id !== cardId);
+            u.wishlist = getSanitizedWishlist(u).filter(id => id !== cardId); P315.syncWishlist(u);
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
             const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
             await interaction.update({
@@ -16570,7 +16571,7 @@ async function handleTcgInteraction(interaction) {
                 return true;
             }
             const u = getOrCreateTcgUser(ownerId);
-            u.wishlist = [];
+            u.wishlist = []; P315.syncWishlist(u);
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
             const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
             await interaction.update({
@@ -18046,7 +18047,6 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
 
             const u = getOrCreateTcgUser(uid);
             P315.credit(u, points);
-            progress315(uid, u, [{type:'minigame',amount:1}]);
 
             if (operationId) {
                 data.minigameRewardLedger[operationId] = {
@@ -18057,6 +18057,7 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
             }
 
             rewarded.push(uid);
+            progress315(uid, u, [{type:'minigame',amount:1}]);
             rewarded.balances[uid] = u.points;
             } finally {
                 if (operationId) {

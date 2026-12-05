@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
+const P315 = require('../regadex315.js');
 
 function createHarness({ failSaveOnce = false, failFetchOnce = false, state = null } = {}) {
     const source = fs.readFileSync(path.join(__dirname, '..', 'tcg.js'), 'utf8');
@@ -45,16 +46,25 @@ function createHarness({ failSaveOnce = false, failFetchOnce = false, state = nu
             }
         }
     };
+    const today='2026-12-04', week='2026-11-30';
     const context = {
+        P315, isSandboxId:()=>false, parisDateKey:()=>today,
+        getCurrentQuestWeekInfoParis:()=>({weekKey:week}),
         GUILD_ID: 'test-guild',
         tcgBridge, console,
         getStoreData: () => data,
         hasTcgRole: () => true,
         getOrCreateTcgUser(uid) {
-            return users[uid] ||= { points: 0 };
+            const u=users[uid] ||= { points: 0, cards:{}, inventory:{} };
+            const p=P315.ensure(u);
+            if(!p.quests.daily)p.quests.daily={key:today,items:[{type:'minigame',target:100,reward:5,progress:0,claimed:false}]};
+            if(!p.quests.weekly)p.quests.weekly={key:week,items:[]};
+            return u;
         }
     };
-    vm.runInNewContext(source.slice(begin, end) + '\nthis.grant = grantMinigameTcgPoints;', context);
+    const pb=source.indexOf('function progress315('), pe=source.indexOf('\nfunction cardQuestEvents315(',pb);
+    assert.ok(pb>=0&&pe>pb,'progression 3.15 introuvable');
+    vm.runInNewContext(source.slice(pb,pe)+'\n'+source.slice(begin, end) + '\nthis.grant = grantMinigameTcgPoints;', context);
     return { grant: context.grant, users, data, get saves() { return saves; } };
 }
 
@@ -66,6 +76,9 @@ test('recompenses : deux appels concurrents avec la meme cle ne creditent qu une
     ]);
     assert.equal(h.users.a.points, 2);
     assert.equal(h.users.b.points, 2);
+    assert.equal(h.users.a.progress315.quests.daily.items[0].progress,1);
+    assert.equal(h.users.b.progress315.quests.daily.items[0].progress,1);
+    assert.equal(Object.values(h.users.a.progress315.months).reduce((n,m)=>n+(m.pointsGained||0),0),2);
     assert.equal(Object.keys(h.data.minigameRewardLedger).length, 2);
 });
 

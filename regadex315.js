@@ -124,6 +124,17 @@ function resolvePause(u,today,now,restore) {
     }else{f.day=0;f.last=null;}
     f.pauseUntil=0;return null;
 }
+function collectionName315(card){
+    return String(card?.normalizedBaseName||card?.baseName||card?.name||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/\b(full\s*art|negatives?|holographique|holo)\b/g,'').replace(/\s+/g,' ').trim();
+}
+function sameCollectionCard315(a,b){
+    if(!a||!b)return false;
+    if(a.id===b.id)return true;
+    if(Number(a.setNumber)!==Number(b.setNumber))return false;
+    if(a.baseCounterpartId===b.id||b.baseCounterpartId===a.id||a.holoCounterpartId===b.id||b.holoCounterpartId===a.id||a.negativeCounterpartId===b.id||b.negativeCounterpartId===a.id)return true;
+    const name=collectionName315(a);
+    return Boolean(name&&name===collectionName315(b)&&a.category===b.category);
+}
 function acquire(u,cards,lookup,source,today=dayKey()) {
     const p=ensure(u);let points=0, newCount=0;const notes=[],completed=[],discoveries=[];
     for(const card of cards) {
@@ -133,7 +144,7 @@ function acquire(u,cards,lookup,source,today=dayKey()) {
         if(!known){newCount++;if(source==='booster'){const value=DISCOVERY[card.rarity]||0;points+=credit(u,value,today);if(value){discoveries.push({id:card.id,name:card.name,points:value});notes.push('🃏 **Découverte personnelle :** '+card.name+' — **+'+value+' pts**');}}}
         if(!['booster','trade','market'].includes(source))continue;
         for(const def of COLLECTIONS) {
-            const base=def.cards.find(id=>{const b=lookup(id);return b&&(b.id===card.id||Number(b.setNumber)===Number(card.setNumber)&&b.normalizedBaseName===card.normalizedBaseName);});
+            const base=def.cards.find(id=>sameCollectionCard315(lookup(id),card));
             if(!base)continue;
             const state=p.collections[def.id]||={cards:{},claimed:false};
             const prior=state.cards[base];

@@ -632,7 +632,7 @@ const {
     REBUS_CHANNEL_ID,
     isRebusSessionActive,
     initMinijeuxState,
-    prepareMotusEmojis,
+    prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation,
     envoyerMotusQuotidien,
     lancerSessionRebus,
     restaurerSessionRebus,
@@ -2614,19 +2614,26 @@ client.once('clientReady', async () => {
     // tout fonctionnement sans données validées.
     try {
         await loadAll();
-        if(!tcgData.migration315){
-            // Sauvegarde historique intacte avant l’ajout de nouvelles propriétés.
-            await saveAll();
-            migrateRegaDex315();
-            await saveAll();
-        }
-        void prepareMotusEmojis(client);
     } catch (error) {
         donneesChargees = false;
         console.error('🚨 ARRÊT DE SÉCURITÉ : restauration impossible.', error);
         process.exit(1);
         return;
     }
+
+    try {
+        if(!tcgData.migration315){
+            await saveAll();
+            migrateRegaDex315();
+            await saveAll();
+        }
+    } catch (error) {
+        donneesChargees = false;
+        console.error('🚨 ARRÊT DE SÉCURITÉ : migration RegaDex impossible.', error);
+        process.exit(1);
+        return;
+    }
+    void prepareMotusEmojis(client).catch(error=>console.error('[MOTUS] Initialisation des emojis :',error));
 
     // Retrouver d'abord une éventuelle publication Discord
     // effectuée avant la dernière confirmation de sauvegarde.
@@ -2868,7 +2875,6 @@ client.once('clientReady', async () => {
 
         // 1. Lancement du Motus du matin à 10h00 (6 lettres)
         if (h === 10 && m >= 0 && m < 5 && motusData.dateKey !== `${dateKey}_10h`) {
-            motusData.dateKey = `${dateKey}_10h`;
             if (guildRegaia) await envoyerMotusQuotidien(guildRegaia, 10);
             await saveAll().catch(err => console.error('[INDEX] Sauvegarde quotidienne échouée :', err));
         }
@@ -2891,7 +2897,6 @@ client.once('clientReady', async () => {
 
         // 3. Lancement du Motus du soir à 19h00 (7 lettres - Difficile)
         if (h === 19 && m >= 0 && m < 5 && motusData.dateKey !== `${dateKey}_19h`) {
-            motusData.dateKey = `${dateKey}_19h`;
             if (guildRegaia) await envoyerMotusQuotidien(guildRegaia, 19);
             await saveAll().catch(err => console.error('[INDEX] Sauvegarde quotidienne échouée :', err));
         }
@@ -2943,6 +2948,7 @@ client.once('clientReady', async () => {
 
         // Arrêt automatique après 1h de jeu si le mot n'a pas été trouvé
         if (motusData.mot && !motusData.termine && motusData.expireAt && Date.now() >= motusData.expireAt) {
+            const rewarded = await rewardExpiredMotus315(motusData);
             motusData.termine = true;
             const salon = client.channels.cache.get(MOTUS_CHANNEL_ID);
             if (salon) {
@@ -2955,7 +2961,7 @@ client.once('clientReady', async () => {
                     .setTitle('⏰ TEMPS ÉCOULÉ ! (Fin du Motus)')
                     .setDescription(
                         `L'heure de jeu est terminée et personne n'a trouvé le mot !\n\n` +
-                        `🔤 **Le mot était :** \`${motusData.mot}\`\n\n` +
+                        `🔤 **Le mot était :** \`${motusData.mot}\`` + formatMotusParticipation(rewarded) + '\n\n' +
                         `Rendez-vous ${prochainTxt} pour une nouvelle session !`
                     )
                     .setFooter({ text: 'Motus Quotidien • 1 heure de jeu par session' });

@@ -32,6 +32,8 @@ const fichiers = [
   "quotes.js",
   "tools.js",
   "tcg.js",
+  "regadex315.js",
+  "play.js",
   "battlepass.js",
   "activity.js",
   "watcher.js"
@@ -182,6 +184,11 @@ test('demarrage : echec de restauration provoque un arret explicite', () => {
     assert.match(source, /ARRÊT DE SÉCURITÉ : restauration impossible/);
     assert.match(source, /donneesChargees = false;\s*console\.error\('🚨 ARRÊT DE SÉCURITÉ/);
     assert.match(source, /process\.exit\(1\)/);
+});
+
+test('migration 3.15 : sauvegarde avant et après, arrêt en cas d’échec', () => {
+    const source=fs.readFileSync(path.join(__dirname,'..','index.js'),'utf8');
+    assert.match(source,/try\s*\{\s*if\(!tcgData\.migration315\)\s*\{\s*await saveAll\(\);\s*migrateRegaDex315\(\);\s*await saveAll\(\);\s*\}\s*\}\s*catch \(error\)\s*\{\s*donneesChargees = false;[\s\S]*?migration RegaDex impossible[\s\S]*?process\.exit\(1\)/);
 });
 
 test('arret : sauvegarde finale reessayee et echec signale', () => {
