@@ -313,7 +313,7 @@ async function announceTomorrow(channel) {
         .setFooter({ text: 'Rendez-vous dans le salon des mini-jeux à 17 h • !play pour le programme' })] }))
         .catch(error => console.warn('[PLAY] Annonce du prochain rendez-vous :', error));
 }
-async function makeSession(channel, { host, game, test = false, invited = null, botCount = 0, startRound = 1, scheduled = false, sunday = false } = {}) {
+async function makeSession(channel, { host, game, test = false, invited = null, botCount = 0, startRound = 1, scheduled = false, sunday = false, forced = false } = {}) {
     const id = channel.id;
     const existing = sessions.get(id);
     if (existing && existing.phase !== 'closed') return existing;
@@ -329,7 +329,7 @@ async function makeSession(channel, { host, game, test = false, invited = null, 
         channel, host: hostPlayer.id, game, invited, test, bots, allowLate: !test, queue: Promise.resolve(),
         players, people: new Map(players), pending: new Map(), optedOut: new Set(), results: new Map(),
         timer: null, botTimer: null, curfewTimer: null, round: 0, startRound: safeStartRound, roundStarted: false,
-        scheduled, sunday, scheduleDate: scheduled ? localDateKey(localParisParts()) : null,
+        scheduled, sunday, forced, scheduleDate: scheduled ? localDateKey(localParisParts()) : null,
         runId: Date.now().toString(36) + '-' + randomInt(1_000_000_000).toString(36)
     };
     sessions.set(id, session);
@@ -656,7 +656,7 @@ async function handlePlayMessage(message) {
             await message.reply(silent({ content: 'Jeu inconnu. Choix : undercover, blanc, zoom, devine, classement ou fmk.' }));
             return true;
         }
-        const session = await makeSession(message.channel, { host: message.author.id, game });
+        const session = await makeSession(message.channel, { host: message.author.id, game, forced: true });
         await openLobby(session);
         await message.reply(silent({ content: '🧪 Session de test forcée : **' + GUIDES[game][0] + '**.' }));
         return true;
@@ -851,7 +851,8 @@ function sessionButtons(session, joinLabel = 'Rejoindre') {
                 button(controlId(session, 'late', session.lobbyId), 'Arrivées : ' + (session.allowLate ? 'ON' : 'OFF'), ButtonStyle.Secondary, '🔓').setDisabled(session.test),
                 button(controlId(session, 'settings', session.lobbyId), 'Paramètres', ButtonStyle.Secondary, '⚙️'),
                 button(controlId(session, 'cancel', session.lobbyId), 'Annuler', ButtonStyle.Danger, '✖️')
-            )
+            ),
+            ...(session.forced && !session.scheduled ? [row(button(controlId(session, 'forceStart', session.lobbyId, session.runId), 'Démarrer maintenant (Epsys)', ButtonStyle.Primary, '⏩').setDisabled(session.players.size < MIN_PLAYERS[session.game]))] : [])
         ];
     }
     if (session.scheduled) return [];
@@ -884,7 +885,8 @@ function lobbyPayload(session, joined = []) {
             iconURL: hostPlayer?.avatar || undefined
         })
         .setDescription(desc + '\n' + SEP + '\n' +
-            (session.test ? '🤖 **Bots :** `' + session.bots.size + '` • 🎯 **Manche choisie :** `' + chosenRound + '/' + totalRounds + '`\n' : '') + timing)
+            (session.test ? '🤖 **Bots :** `' + session.bots.size + '` • 🎯 **Manche choisie :** `' + chosenRound + '/' + totalRounds + '`\n' : '') + timing +
+            (session.forced && !session.scheduled ? '\n⏩ Epsys peut démarrer immédiatement dès que le minimum est atteint.' : ''))
         .addFields(
             { name: '👥 Participant·es (' + session.players.size + ')', value: cut(list, 1024), inline: true },
             {
@@ -982,6 +984,25 @@ async function checkLobbyDeadline(session) {
     session.deadline = session.lobbyHardDeadline;
     await updateLobby(session);
     phaseTimer(session, Math.max(1, session.lobbyHardDeadline - Date.now()), () => checkLobbyDeadline(session));
+}
+
+async function forceLobbyStart(interaction, session, parts) {
+    if (interaction.user.id !== PLAY_TEST_OWNER_ID)
+        return privateResponse(interaction, 'Ce bouton est réservé à Epsys.');
+    if (!session.forced || session.scheduled || session.phase !== 'lobby' ||
+        Number(parts[0]) !== session.lobbyId || parts[1] !== session.runId ||
+        interaction.message?.id !== session.lobby?.id)
+        return privateResponse(interaction, 'Ce bouton de démarrage a expiré.');
+    if (session.stopVoteActive)
+        return privateResponse(interaction, 'La partie est en pause.');
+    if (session.players.size < MIN_PLAYERS[session.game])
+        return privateResponse(interaction, 'Il faut encore ' + (MIN_PLAYERS[session.game] - session.players.size) + ' participant·e(s).');
+    await interaction.deferUpdate();
+    clearTimeout(session.timer);
+    clearTimeout(session.botTimer);
+    session.timerRevision = (session.timerRevision || 0) + 1;
+    session.advancePhase = null;
+    return prepareGameStart(session);
 }
 
 async function prepareGameStart(session) {
@@ -2906,6 +2927,7 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (action === 'rankrecap') return rankingRecapPages(interaction, session, parts);
     if (session.phase === 'closed') return privateResponse(interaction, 'Cette partie est terminée.');
     if (action === 'ballot') return voteBallot(interaction, session, parts);
+    if (action === 'forceStart') return forceLobbyStart(interaction, session, parts);
     if (session.stopVoteActive && !['cancel', 'quit'].includes(action) && !(session.test && ['settings', 'skipClock'].includes(action))) {
         return privateResponse(interaction, '⏸️ La partie est en pause pendant le vote d’arrêt (`!stop`).');
     }
@@ -3032,7 +3054,7 @@ async function handlePlayInteraction(interaction) {
         console.error('[PLAY] Interaction :', error);
         if (!interaction.deferred && !interaction.replied) await privateResponse(interaction, 'Le mini-jeu a rencontré une erreur.').catch(() => {});
         else await interaction.followUp({ content: 'Le mini-jeu a rencontré une erreur.', flags: MessageFlags.Ephemeral }).catch(() => {});
-        if (session && ['lock', 'join', 'late', 'cancel', 'quit', 'yes', 'leave', 'gameaction', 'ballot', 'skipClock'].includes(action))
+        if (session && ['lock', 'join', 'late', 'cancel', 'quit', 'yes', 'leave', 'gameaction', 'ballot', 'skipClock', 'forceStart'].includes(action))
             await recoverSession(session, error);
     }
     return true;
