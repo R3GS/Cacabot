@@ -1078,7 +1078,7 @@ function buildMarketPurchasePayload(card, userId, view = (Number(card?.setNumber
             `Carte **${card.id}** · ${card.rarity}${card.isHolo ? ' · Holographique' : ''}`,
             `Prix : ${priceText}`,
             `Ton solde : **${balance} 💎**`,
-            affordable ? `Solde après achat : **${balance - quote.price} 💎**` : `⚠️ Gemmes manquantes : **${quote.price - balance} 💎**`,
+            ...(!available ? [] : affordable ? [`Solde après achat : **${balance - quote.price} 💎**`] : [`⚠️ Gemmes manquantes : **${quote.price - balance} 💎**`]),
             `Stock : **${quote.entry.stock}/${MARKET_STOCK_LIMIT}**`,
             ...(!available ? ['⛔ En rupture de stock jusqu’au prochain réassort.'] : [])
         ].join('\n'));
@@ -1125,8 +1125,10 @@ async function renderMarketHistoryCanvas(card, rows, allRows, quote, days) {
     if (rows.length) {
         const values = rows.flatMap(p => p.promo === null ? [p.normal] : [p.normal, p.promo]);
         const min = Math.min(...values), max = Math.max(...values);
-        const step = Math.max(1, Math.ceil((max - min + Math.max(2, max * .06)) / 4));
-        const lo = Math.max(0, Math.floor(min - step * .5)), hi = lo + step * 4;
+        const padding = Math.max(1, Math.ceil((max - min) * .08), Math.ceil(max * .025));
+        const lo = Math.max(0, min - padding);
+        const step = Math.max(1, Math.ceil((max + padding - lo) / 4));
+        const hi = lo + step * 4;
         const yFor = n => bottom - (n - lo) / (hi - lo) * (bottom - top);
         const timeFor = d => Date.parse(d + 'T00:00:00Z');
         const first = timeFor(rows[0].day), last = timeFor(rows[rows.length - 1].day);
@@ -5959,7 +5961,8 @@ async function verifierRegaDex315(client){
     try{
         const data=getStoreData(),date=parisDateKey(),month=date.slice(0,7);
         // Relevé quotidien mis à jour si les prix évoluent, sauvegardé avec le marché.
-        recordMarketPriceHistory(date);
+        try { recordMarketPriceHistory(date); }
+        catch (error) { console.error('[RegaDex] Historique des prix du marché :', error); }
         if(wrappedAvailable315()&&data.wrapped315Announced!==month){
             const channel=client.channels.cache.get(TCG_CHANNEL_ID)||await client.channels.fetch(TCG_CHANNEL_ID).catch(()=>null);
             if(channel){await channel.send({content:'<@&'+TCG_ROLE_ID+'> ⭐ **TON REGADEX WRAPPED EST DISPONIBLE !**\nDécouvre ton bilan du mois précédent avec \u0060!wrapped\u0060 ou le bouton ⭐ du hub. Disponible jusqu’au 7 inclus !',allowedMentions:{parse:[],roles:[TCG_ROLE_ID]}});data.wrapped315Announced=month;tcgBridge.demanderSauvegarde();}
