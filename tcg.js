@@ -7862,6 +7862,8 @@ async function buildBoosterStepPayload(member, session) {
  // deux vrais tirages identiques restent deux exploits distincts.
 const pantheonInFlight = new Map();
 const pantheonSessionInFlight = new Map();
+// Une ancienne annonce sans référence ne peut être attribuée à deux boosters.
+let pantheonLegacyQueue = Promise.resolve();
 function pantheonReceipts() {
     const data = getStoreData();
     if (!data.pantheonReceipts || typeof data.pantheonReceipts !== 'object' || Array.isArray(data.pantheonReceipts)) data.pantheonReceipts = {};
@@ -7877,13 +7879,13 @@ async function findPantheonReceiptMessage(salon, key, legacyMatch, since, receip
     let before;
     const claimed = new Set(Object.values(receipts).map(entry => entry?.messageId).filter(Boolean));
     const marker = ' • Réf. ' + key;
+    let legacy = null;
     // Les boosters restaurables durent deux heures. Limiter la recherche réseau,
     // mais parcourir plusieurs pages si le salon est très actif.
     for (let page = 0; page < 10; page++) {
         const batch = await salon.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
-        if (!batch.size) break;
+        if (!batch.size) return legacy;
         let oldest = Infinity;
-        let legacy = null;
         for (const message of batch.values()) {
             oldest = Math.min(oldest, message.createdTimestamp);
             if (message.author?.id !== salon.client.user?.id || message.createdTimestamp < since) continue;
@@ -7891,12 +7893,11 @@ async function findPantheonReceiptMessage(salon, key, legacyMatch, since, receip
             if (embed?.footer?.text?.endsWith(marker)) return message;
             if (legacyMatch && !claimed.has(message.id) && embed?.footer?.text === 'Panthéon RegaDex • Regaïa' && legacyMatch(embed)) legacy = message;
         }
-        if (legacy) return legacy;
-        if (batch.size < 100 || oldest < since) break;
+        if (batch.size < 100 || oldest < since) return legacy;
         before = batch.last()?.id;
-        if (!before) break;
+        if (!before) return legacy;
     }
-    return null;
+    throw new Error('Historique du Panthéon trop volumineux pour vérifier le tirage');
 }
 async function sendPantheonOnce(salon, key, payload, options = {}) {
     if (!key) throw new Error('Annonce Panthéon sans identifiant');
@@ -7904,7 +7905,8 @@ async function sendPantheonOnce(salon, key, payload, options = {}) {
     prunePantheonReceipts(receipts);
     if (receipts[key]?.messageId) return true;
     if (pantheonInFlight.has(key)) return pantheonInFlight.get(key);
-    const task = (async () => {
+    const publish = async () => {
+        if (receipts[key]?.messageId) return true;
         const since = Number(options.since) || Date.now() - 7200000;
         // Rechercher aussi une annonce envoyée juste avant un crash, avant sauvegarde.
         const existing = await findPantheonReceiptMessage(salon, key, options.legacyMatch, since, receipts);
@@ -7920,7 +7922,11 @@ async function sendPantheonOnce(salon, key, payload, options = {}) {
         receipts[key] = { messageId: sent.id, at: Date.now() };
         tcgBridge.demanderSauvegarde();
         return true;
-    })();
+    };
+    const task = options.legacyMatch
+        ? pantheonLegacyQueue.catch(() => {}).then(publish)
+        : publish();
+    if (options.legacyMatch) pantheonLegacyQueue = task;
     pantheonInFlight.set(key, task);
     try { return await task; }
     finally { if (pantheonInFlight.get(key) === task) pantheonInFlight.delete(key); }
