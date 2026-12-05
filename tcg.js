@@ -5641,12 +5641,12 @@ async function wishlistMarketCanvas315(card,quote){
         ctx.beginPath();ctx.moveTo(x1,105);ctx.lineTo(x2,105);ctx.stroke();
     };
     sideLine(365,496);sideLine(604,735);
-    // Cadre arrondi à 50 px, sans cercles ni socle décoratif.
+    // Cadre arrondi à 25 px, sans cercles ni socle décoratif.
     ctx.save();ctx.fillStyle='#110C1C';ctx.shadowColor='rgba(255,196,68,.65)';ctx.shadowBlur=21;
-    drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,50);ctx.fill();ctx.restore();
+    drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,25);ctx.fill();ctx.restore();
     const proxy=await loadCardProxy(card,cardW,cardH,{glow:false}).catch(()=>null);
     // Masquer uniquement les coins de l'image pour éviter qu'ils dépassent du cadre.
-    ctx.save();drawRoundRect(ctx,cardX,cardY,cardW,cardH,42);ctx.clip();
+    ctx.save();drawRoundRect(ctx,cardX,cardY,cardW,cardH,17);ctx.clip();
     if(proxy?.img)ctx.drawImage(proxy.img,cardX-proxy.pad,cardY-proxy.pad);
     else if(card.filePath){
         const original=await loadImage(card.filePath).catch(()=>null);
@@ -5654,7 +5654,7 @@ async function wishlistMarketCanvas315(card,quote){
     }
     ctx.restore();
     ctx.save();ctx.strokeStyle=softGold;ctx.lineWidth=2;ctx.shadowColor='rgba(255,196,68,.55)';ctx.shadowBlur=8;
-    drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,50);ctx.stroke();ctx.restore();
+    drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,25);ctx.stroke();ctx.restore();
     // Cartouche agrandi en hauteur, nom et numéro officiel de carte (X-Y).
     ctx.fillStyle='rgba(16,11,28,.76)';drawRoundRect(ctx,475,nameBoxY,560,nameBoxH,16);ctx.fill();
     ctx.strokeStyle='rgba(245,217,142,.46)';ctx.lineWidth=1.5;
