@@ -21,7 +21,7 @@ const CARD_GRAMMAR = Object.freeze({
     "1-17": ["fp","pâtes de la hess"],
     "1-20": ["f","piscine de jus de Feldup"],
     "1-51": ["m","iceberg d’Epsys"],
-    "1-66": ["fp","lunettes de Pepys"],
+    "1-66": ["fp","lunettes de Pepys","definite"],
     "2-10": ["f","Tails Doll"],
     "2-127": ["m","RER B"],
     "2-128": ["m","strapontin"],
@@ -66,7 +66,7 @@ const CARD_GRAMMAR = Object.freeze({
     "1-3": ["proper","Shin","u"],
     "1-47": ["proper","Jordan Bardella","m"],
     "1-5": ["proper","Pepys","u"],
-    "1-7": ["m","compte abandonné d’Epsys"],
+    "1-7": ["m","compte abandonné d’Epsys","definite"],
     "1-15": ["proper","Philippe Poutou","m"],
     "1-23": ["proper","Eric Sandoval","m"],
     "1-35": ["proper","Cacabot","m"],
@@ -178,6 +178,8 @@ const vowel = s => /^[aeiouyàâäéèêëîïôöùûüÿœæ]/iu.test(s) || /^
 function upperFirst(s) { return s.replace(/^\p{L}/u, c => c.toLocaleUpperCase('fr')); }
 function article(g, mode) {
     const n = g.noun, pl = plural(g), f = feminine(g);
+    // Ces cartes désignent un objet précis : article défini par défaut.
+    if (g.special === 'definite' && mode === 'ind') mode = 'def';
     if (mode === 'raw') return n;
     if (g.type === 'quote') {
         const q = '« ' + n + ' »';

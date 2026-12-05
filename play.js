@@ -1277,7 +1277,7 @@ async function sendBmcDeckEphemeral(session, id, newCards = []) {
     await user?.send(payload).catch(() => {});
 }
 
-async function replenishBmcDecks(session) {
+async function replenishBmcDecks(session, notify = true) {
     const newByPlayer = new Map();
     for (const id of session.players.keys()) {
         const answer = session.answers.get(id);
@@ -1292,7 +1292,7 @@ async function replenishBmcDecks(session) {
         }
         newByPlayer.set(id, added);
     }
-    await Promise.all([...newByPlayer].map(([id, cards]) => sendBmcDeckEphemeral(session, id, cards)));
+    if (notify) await Promise.all([...newByPlayer].map(([id, cards]) => sendBmcDeckEphemeral(session, id, cards)));
 }
 
 async function pickPayload(session, joined = []) {
@@ -1592,7 +1592,9 @@ function ranked(entries) {
 
 async function finishRound(session) {
     session.phase = 'reveal';
-    await replenishBmcDecks(session);
+    // La dernière manche ne nécessite aucune notification de deck.
+    // Le renouvellement interne reste intact pour la consultation manuelle et la suite.
+    await replenishBmcDecks(session, session.round < ROUND_COUNT);
     await restoreSlowmode(session);
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
 
@@ -2266,7 +2268,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         const plateCX = cx + depth / 2, plateCY = top - rise / 2;
         const nameW = w - 24, nameH = 50;
         const nameY = plateCY - nameH;
-        const avR = entry.rank === 1 ? 78 : 67, avY = nameY - avR - 12;
+        const avR = entry.rank === 1 ? 78 : 67, avY = nameY - avR - 26;
         // Reflet et podium à trois faces : face avant, tranche, plateau.
         ctx.save(); ctx.translate(cx, floor + 12); ctx.scale(1, 0.2);
         const shadow = ctx.createRadialGradient(0, 0, 5, 0, 0, w * .63);
