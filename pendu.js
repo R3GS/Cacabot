@@ -842,6 +842,20 @@ function buildTop10GlobalEmbed(guild, authorId) {
 //  GESTION DES MESSAGES (!)
 // ==========================================
 
+async function envoyerSolutionPrivee(message, titre, description, couleur) {
+    if (message.author.id !== EPSYS_ID) return true;
+    try {
+        await message.author.send({
+            embeds: [new EmbedBuilder().setColor(couleur).setTitle(titre)
+                .setDescription(description).setFooter({ text: 'Epsys-only • Consultation sans modification de la partie' })],
+            allowedMentions: { parse: [] }
+        });
+    } catch {
+        if (message.guild) await message.reply({ content: '🔒 Impossible de t’envoyer la solution en MP. Vérifie tes paramètres de confidentialité.', allowedMentions: { repliedUser: false } }).catch(() => {});
+    }
+    return true;
+}
+
 async function handlePenduMessage(message, response, client, helpers) {
     const session = penduBridge.getPenduData();
     const penduStats = penduBridge.getPenduStats();
@@ -849,6 +863,17 @@ async function handlePenduMessage(message, response, client, helpers) {
     const rawContent = message.content.trim();
     const cmd = rawContent.split(/\s+/)[0]?.toLowerCase();
     const command = cmd;
+
+    if (cmd === '!pendusolve') {
+        if (message.author.id !== EPSYS_ID) return true;
+        const test = rawContent.split(/\s+/)[1]?.toLowerCase() === 'test';
+        const current = test ? penduTestSessions.get(message.channel.id) : session;
+        const active = current?.mot && !current.termine && Number.isFinite(current.expireAt) && now < current.expireAt;
+        const description = active
+            ? '🔤 **Réponse :** ' + current.mot + '\n⏳ **Fin :** <t:' + Math.floor(current.expireAt / 1000) + ':R>' + (test ? '\n🧪 Partie de test' : '')
+            : 'Aucune partie de Pendu ' + (test ? 'test dans ce salon' : 'officielle') + ' n’est actuellement active.';
+        return envoyerSolutionPrivee(message, '🔐 Solution du Pendu', description, 0x3498db);
+    }
 
     // 0. Commande de test Pendu (Epsys-only)
     if (cmd === '!pendutest') {

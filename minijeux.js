@@ -623,12 +623,39 @@ function tempsAvantProchainMotus() {
     return { jourStr, heures, minutes, sessionNom, timestamp: Math.floor((Date.now() + diff) / 1000) };
 }
 
+async function envoyerSolutionPrivee(message, titre, description, couleur) {
+    if (message.author.id !== EPSYS_ID) return true;
+    try {
+        await message.author.send({
+            embeds: [new EmbedBuilder().setColor(couleur).setTitle(titre)
+                .setDescription(description).setFooter({ text: 'Epsys-only • Consultation sans modification de la partie' })],
+            allowedMentions: { parse: [] }
+        });
+    } catch {
+        if (message.guild) await message.reply({ content: '🔒 Impossible de t’envoyer la solution en MP. Vérifie tes paramètres de confidentialité.', allowedMentions: { repliedUser: false } }).catch(() => {});
+    }
+    return true;
+}
+
 async function handleMotusMessage(message, response, client, helpers) {
     const motusData = minijeuxBridge.getMotusData();
     const motusStats = minijeuxBridge.getMotusStats();
     const rawContent = message.content.trim();
     const args = rawContent.split(/\s+/);
     const cmd = args[0]?.toLowerCase();
+
+    if (cmd === '!motussolve') {
+        if (message.author.id !== EPSYS_ID) return true;
+        const test = args[1]?.toLowerCase() === 'test';
+        const session = test ? motusTestSessions.get(message.channel.id) : motusData;
+        const active = session?.mot && !session.termine && Number.isFinite(session.expireAt) && Date.now() < session.expireAt;
+        const description = active
+            ? '🔤 **Réponse :** ' + session.mot + '\n' +
+              (test ? '🧪 Partie de test' : '🎯 **Manche :** ' + (session.manche || 1) + '/' + (session.totalManches || 2)) +
+              '\n⏳ **Fin :** <t:' + Math.floor(session.expireAt / 1000) + ':R>'
+            : 'Aucune manche de Motus ' + (test ? 'test dans ce salon' : 'officielle') + ' n’est actuellement active.';
+        return envoyerSolutionPrivee(message, '🔐 Solution du Motus', description, 0x2ecc71);
+    }
 
     // Commande Epsys pour décider manuellement du mot de la prochaine session
     if (cmd === '!motus' && (args[1]?.toLowerCase() === 'set' || args[1]?.toLowerCase() === 'force')) {
@@ -2190,6 +2217,33 @@ async function handleRebusMessage(message, response, client, helpers) {
     const rawContent = message.content.trim();
     const args = rawContent.split(/\s+/);
     const cmd = args[0]?.toLowerCase();
+
+    if (cmd === '!rebussolve') {
+        if (message.author.id !== EPSYS_ID) return true;
+        const test = args[1]?.toLowerCase() === 'test';
+        if (test) {
+            const sessionTest = rebusTestSessions.get(message.channel.id);
+            const item = sessionTest?.item;
+            const active = Array.isArray(item) && item.length > 1 && Date.now() < sessionTest.expireAt;
+            return envoyerSolutionPrivee(message, '🔐 Solution du Rébus · Test',
+                active ? item[0] + '\n**Réponse :** ' + item.slice(1).map(String).join(' / ') : 'Aucun Rébus test actif dans ce salon.', 0xf39c12);
+        }
+        const items = rebusSession.items;
+        if (!rebusSession.active || !Array.isArray(items) || !items.length || (rebusSession.limite16hTimestamp && Date.now() >= rebusSession.limite16hTimestamp)) {
+            return envoyerSolutionPrivee(message, '🔐 Solutions du Rébus', 'Aucune session officielle de Rébus n’est actuellement active.', 0xf39c12);
+        }
+        const manche = Number(rebusSession.manche) || 0;
+        const current = Boolean(rebusSession.currentItem && !rebusSession.enPause && Date.now() < rebusSession.expireAt);
+        const lines = items.map((item, index) => {
+            const n = index + 1;
+            const status = n > manche ? '⏳ À venir' : n === manche && current ? '🟢 En cours' : '✅ Passée';
+            const answer = Array.isArray(item) ? item.slice(1).map(String).join(' / ') : '';
+            return '**Manche ' + n + '/' + items.length + ' — ' + status + '**\n' +
+                (Array.isArray(item) ? String(item[0]) + '\n' : '') + '**Réponse :** ' + (answer || 'Indisponible');
+        });
+        return envoyerSolutionPrivee(message, '🔐 Solutions du Rébus', '🎭 **Thème :** ' + (rebusSession.themeNom || 'Inconnu') +
+            (rebusSession.enPause ? '\n⏸️ Session en pause' : '') + '\n\n' + lines.join('\n\n'), rebusSession.themeCouleur || 0xf39c12);
+    }
 
     // Commande Epsys pour donner un indice immédiatement
     if (cmd === '!rebus' && args[1]?.toLowerCase() === 'indice') {

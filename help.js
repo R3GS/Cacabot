@@ -103,7 +103,11 @@ function buildHelpxCategoryEmbed(category, user, botAvatarUrl = null) {
                 `\`!play\` dans <#1575601558458994758> • Calendrier des mini-jeux publics de 17 h, lobbys plus longs et notifications depuis la fin de session.\n` +
                 `\`!playx\` dans <#1480756332373213275> • Choisir un jeu et 1 à 3 bots (Epsys uniquement). Le bouton **Tester le dimanche** simule les votes aléatoires.\n\`!playx next\` avance le chrono, \`!playx stop\` arrête le test.\n` +
                 `\`!tcgforce [undercover|blanc|zoom|devine|classement|fmk]\` • Forcer un jeu public dans le salon dédié (Epsys uniquement, lobby jusqu’à 20 min).\n\n` +
-                `\`!motustest [6/7]\` • \`!rebustest\` • \`!pendutest\` • Parties de test dans le salon actuel`
+                `\`!motustest [6/7]\` • \`!rebustest\` • \`!pendutest\` • Parties de test dans le salon actuel\n\n` +
+                `### 🔐 Solutions privées\n` +
+                `\`!motussolve\` • \`!pendusolve\` • Mot secret en cours, envoyé en MP.\n` +
+                `\`!rebussolve\` • Les 5 réponses de la session, y compris les manches à venir, en MP.\n` +
+                `Ajoute \`test\` à ces commandes pour consulter un test actif dans le salon.`
             );
     }
 
