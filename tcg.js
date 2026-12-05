@@ -5587,12 +5587,135 @@ async function notifyWishlistDuplicates315(client,openerId,cards,name){
     }
 }
 async function wishlistMarketCanvas315(card,quote){
-    const {canvas,ctx}=canvas315(850,430,'TA WISHLIST AU MARCHÉ','Set '+card.setNumber);
-    const proxy=await loadCardProxy(card,180,252,{glow:true}).catch(()=>null);
-    if(proxy?.img)ctx.drawImage(proxy.img,65-proxy.pad,125-proxy.pad);
-    ctx.fillStyle='#fff';ctx.font='bold 25px Sans';ctx.fillText(card.name,545,157,510);
-    ctx.fillStyle='#85ceff';ctx.font='bold 45px Sans';ctx.fillText(quote.price+' gemmes',545,231,510);
-    ctx.fillStyle='#e3dcef';ctx.font='20px Sans';ctx.fillText('Stock '+quote.entry.stock+'/'+MARKET_STOCK_LIMIT+(quote.discounted?' · −25 %':''),545,300,510);
+    const W=1100,H=590,canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
+    const gold='#FFD700',softGold='#F5D98E',cx=755;
+    const cardW=250,cardH=350,cardX=139,cardY=177;
+    // Fond violet profond, halos localisés et vignette.
+    const bg=ctx.createLinearGradient(0,0,W,H);
+    bg.addColorStop(0,'#100D1C');bg.addColorStop(.52,'#211335');bg.addColorStop(1,'#100B1D');
+    ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+    const halo=(x,y,r,color)=>{
+        const g=ctx.createRadialGradient(x,y,0,x,y,r);
+        g.addColorStop(0,color);g.addColorStop(1,'rgba(0,0,0,0)');
+        ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+    };
+    halo(264,365,340,'rgba(127,53,206,.34)');
+    halo(745,335,295,'rgba(101,38,172,.23)');
+    halo(264,512,180,'rgba(255,185,59,.13)');
+    const vignette=ctx.createRadialGradient(W/2,H/2,120,W/2,H/2,640);
+    vignette.addColorStop(0,'rgba(0,0,0,0)');vignette.addColorStop(1,'rgba(0,0,0,.62)');
+    ctx.fillStyle=vignette;ctx.fillRect(0,0,W,H);
+    // Particules déterministes, derrière le contenu.
+    for(let i=0;i<78;i++){
+        const x=38+((i*137+59)%1024),y=112+((i*83+29)%430);
+        ctx.fillStyle=i%4===0?'rgba(255,213,122,.42)':'rgba(190,141,255,.21)';
+        ctx.beginPath();ctx.arc(x,y,i%6===0?1.7:.75,0,Math.PI*2);ctx.fill();
+    }
+    const star=(x,y,r,color=softGold)=>{
+        ctx.save();ctx.fillStyle=color;ctx.shadowColor='rgba(255,199,62,.76)';ctx.shadowBlur=10;
+        ctx.beginPath();ctx.moveTo(x,y-r);ctx.quadraticCurveTo(x+2,y-2,x+r,y);
+        ctx.quadraticCurveTo(x+2,y+2,x,y+r);ctx.quadraticCurveTo(x-2,y+2,x-r,y);
+        ctx.quadraticCurveTo(x-2,y-2,x,y-r);ctx.closePath();ctx.fill();ctx.restore();
+    };
+    const separator=(x,y,w)=>{
+        const g=ctx.createLinearGradient(x-w/2,y,x+w/2,y);
+        g.addColorStop(0,'rgba(245,217,142,0)');g.addColorStop(.5,'rgba(245,217,142,.83)');g.addColorStop(1,'rgba(245,217,142,0)');
+        ctx.strokeStyle=g;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x-w/2,y);ctx.lineTo(x+w/2,y);ctx.stroke();star(x,y,6);
+    };
+    // Double contour lumineux, or uni (pas de texture métallique).
+    ctx.save();ctx.strokeStyle=gold;ctx.lineWidth=2.7;
+    ctx.shadowColor='rgba(255,190,67,.78)';ctx.shadowBlur=17;
+    drawRoundRect(ctx,16,16,W-32,H-32,26);ctx.stroke();ctx.restore();
+    ctx.strokeStyle='rgba(245,217,142,.35)';ctx.lineWidth=1;
+    drawRoundRect(ctx,23,23,W-46,H-46,21);ctx.stroke();
+    star(W/2,16,10);star(W/2,H-16,9);
+    // Titre : même couleur et esprit que les God Packs.
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.save();ctx.font='bold 34px "LemonMilk", "Sans"';ctx.fillStyle=gold;
+    ctx.shadowColor='rgba(255,196,45,.85)';ctx.shadowBlur=18;
+    ctx.fillText('Carte de ta wishlist au marché !',W/2,61,W-100);ctx.restore();
+    ctx.font='21px Sans';ctx.fillStyle='#E8DDF5';ctx.fillText('Set '+card.setNumber,W/2,105);
+    const sideLine=(x1,x2)=>{
+        ctx.strokeStyle='rgba(245,217,142,.48)';ctx.lineWidth=1;
+        ctx.beginPath();ctx.moveTo(x1,105);ctx.lineTo(x2,105);ctx.stroke();
+    };
+    sideLine(365,496);sideLine(604,735);
+    // Cercles décoratifs et socle lumineux derrière la vraie carte.
+    ctx.save();ctx.strokeStyle='rgba(245,217,142,.22)';ctx.lineWidth=1.2;
+    for(const radius of [171,181]){
+        ctx.beginPath();ctx.arc(264,352,radius,0,Math.PI*2);ctx.stroke();
+    }
+    ctx.strokeStyle='rgba(245,217,142,.45)';
+    ctx.beginPath();ctx.arc(264,352,184,-2.62,-1.92);ctx.stroke();
+    ctx.beginPath();ctx.arc(264,352,184,.52,1.22);ctx.stroke();
+    ctx.shadowColor='rgba(255,181,62,.75)';ctx.shadowBlur=17;
+    ctx.beginPath();ctx.ellipse(264,526,155,23,0,0,Math.PI*2);ctx.stroke();ctx.restore();
+    star(102,269,7);star(426,435,7);star(410,216,5);
+    // Cadre indépendant de la rareté ; ne jamais modifier l'illustration.
+    ctx.save();ctx.fillStyle='#110C1C';ctx.shadowColor='rgba(255,196,68,.65)';ctx.shadowBlur=21;
+    drawRoundRect(ctx,cardX-5,cardY-5,cardW+10,cardH+10,13);ctx.fill();ctx.restore();
+    const proxy=await loadCardProxy(card,cardW,cardH,{glow:false}).catch(()=>null);
+    if(proxy?.img)ctx.drawImage(proxy.img,cardX-proxy.pad,cardY-proxy.pad);
+    else if(card.filePath){
+        const original=await loadImage(card.filePath).catch(()=>null);
+        if(original)ctx.drawImage(original,cardX,cardY,cardW,cardH);
+    }
+    ctx.save();ctx.strokeStyle=softGold;ctx.lineWidth=2;ctx.shadowColor='rgba(255,196,68,.55)';ctx.shadowBlur=8;
+    drawRoundRect(ctx,cardX-4,cardY-4,cardW+8,cardH+8,12);ctx.stroke();ctx.restore();
+    star(cardX-4,cardY-4,5);star(cardX+cardW+4,cardY+cardH+4,5);
+    // Cartouche du nom, suffisamment large pour les noms longs.
+    ctx.fillStyle='rgba(16,11,28,.76)';drawRoundRect(ctx,475,176,560,71,16);ctx.fill();
+    ctx.strokeStyle='rgba(245,217,142,.46)';ctx.lineWidth=1.5;
+    drawRoundRect(ctx,475,176,560,71,16);ctx.stroke();
+    star(475,211,6);star(1035,211,6);
+    ctx.font='bold 33px Sans';ctx.fillStyle='#FFF6E7';ctx.fillText(card.name,cx,212,518);
+    // Prix réel et ancien prix du marché, jamais le prix de base du catalogue.
+    const oldPrice=quote.discounted?getMarketEntry(card).price:quote.price;
+    const onSale=quote.discounted&&oldPrice>quote.price;
+    if(onSale){
+        const oldText=String(oldPrice);
+        ctx.font='bold 25px Sans';ctx.fillStyle='#F396A4';
+        const oldWidth=ctx.measureText(oldText).width;
+        ctx.fillText(oldText,cx-44,276);
+        ctx.strokeStyle='#FF6479';ctx.lineWidth=2.5;
+        ctx.beginPath();ctx.moveTo(cx-44-oldWidth/2-3,276);ctx.lineTo(cx-44+oldWidth/2+3,276);ctx.stroke();
+        const discountText='−'+Math.round((1-quote.price/oldPrice)*100)+' %';
+        ctx.font='bold 18px Sans';ctx.fillStyle='rgba(114,39,65,.72)';
+        drawRoundRect(ctx,cx+3,259,92,34,10);ctx.fill();
+        ctx.fillStyle='#FFC2CC';ctx.fillText(discountText,cx+49,276);
+    }
+    const priceY=onSale?355:337,priceText=String(quote.price);
+    ctx.font='bold 76px Sans';
+    const priceWidth=ctx.measureText(priceText).width,gemSize=25,gap=20;
+    const priceX=cx-(priceWidth+gap+gemSize*2)/2;
+    halo(cx,priceY,126,'rgba(113,64,185,.11)');
+    ctx.save();ctx.textAlign='left';ctx.fillStyle='#E9F5FF';
+    ctx.shadowColor='rgba(115,192,255,.78)';ctx.shadowBlur=15;
+    ctx.fillText(priceText,priceX,priceY);ctx.restore();
+    ctx.save();ctx.shadowColor='rgba(83,184,255,.87)';ctx.shadowBlur=15;
+    const gemX=priceX+priceWidth+gap+gemSize;
+    drawMarketDiamond(ctx,gemX,priceY,gemSize,'#53b8ff');ctx.restore();
+    // Facettes discrètes, sur la même forme que l'icône du marché.
+    ctx.save();ctx.strokeStyle='rgba(235,249,255,.75)';ctx.lineWidth=1.2;
+    ctx.beginPath();ctx.moveTo(gemX-gemSize*.82,priceY-gemSize*.12);
+    ctx.lineTo(gemX+gemSize*.82,priceY-gemSize*.12);
+    ctx.moveTo(gemX,priceY-gemSize);ctx.lineTo(gemX-gemSize*.34,priceY-gemSize*.12);
+    ctx.lineTo(gemX,priceY+gemSize);ctx.lineTo(gemX+gemSize*.34,priceY-gemSize*.12);
+    ctx.lineTo(gemX,priceY-gemSize);ctx.stroke();ctx.restore();
+    star(gemX+gemSize-3,priceY-gemSize+1,5,'#D6F1FF');
+    separator(cx,418,460);
+    // Stock lisible, accompagné d'une jauge proportionnelle.
+    const stock=Math.max(0,Math.min(MARKET_STOCK_LIMIT,Number(quote.entry.stock)||0));
+    ctx.fillStyle='rgba(16,11,28,.73)';drawRoundRect(ctx,cx-145,442,290,73,14);ctx.fill();
+    ctx.strokeStyle='rgba(245,217,142,.38)';ctx.lineWidth=1.2;
+    drawRoundRect(ctx,cx-145,442,290,73,14);ctx.stroke();
+    ctx.font='22px Sans';ctx.fillStyle='#F0E7FA';ctx.fillText('Stock '+stock+'/'+MARKET_STOCK_LIMIT,cx,466);
+    const barX=cx-95,barY=488,barW=190,barH=7;
+    ctx.fillStyle='rgba(255,255,255,.12)';drawRoundRect(ctx,barX,barY,barW,barH,4);ctx.fill();
+    if(stock>0){
+        ctx.fillStyle=stock<=2?'#FF8799':'#A6E5BC';
+        drawRoundRect(ctx,barX,barY,barW*stock/MARKET_STOCK_LIMIT,barH,4);ctx.fill();
+    }
     return finishCanvas315(canvas,'wishlist-market315.png');
 }
 let verifier315EnCours=false;
