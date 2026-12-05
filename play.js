@@ -2088,7 +2088,161 @@ async function stage(ctx, width, height, opts = {}) {
     }
 }
 
+
+/** Podium final dédié au BMC : scène entièrement dessinée en Canvas, sans nouvel asset. */
+async function bmcFinalPodiumCanvas(session, entries, options = {}) {
+    const width = 1600, floor = 805;
+    const best = Array.isArray(options.best) ? options.best : [];
+    const showcase = best[0];
+    const height = showcase ? 1090 : 900;
+    const canvas = createCanvas(width, height), ctx = canvas.getContext('2d');
+    const gold = '#FFD88B';
+    const palette = {
+        1: { light: '#FFF0BA', mid: '#D9A54A', dark: '#61401B', edge: '#FFE09A', top: 530 },
+        2: { light: '#E8F4FF', mid: '#91A7C2', dark: '#34445C', edge: '#D5E8FF', top: 590 },
+        3: { light: '#FFD4A8', mid: '#B97950', dark: '#593326', edge: '#F4BD91', top: 640 }
+    };
+    const gradient = (x1, y1, x2, y2, stops) => {
+        const g = ctx.createLinearGradient(x1, y1, x2, y2);
+        stops.forEach(([at, color]) => g.addColorStop(at, color));
+        return g;
+    };
+    const pathFill = (points, fill, stroke = null, lineWidth = 1) => {
+        ctx.beginPath();
+        points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+        ctx.closePath();
+        ctx.fillStyle = fill; ctx.fill();
+        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
+    };
+    const text = (value, x, y, size, color = '#FFFFFF', maxW = 1400, bold = true) => {
+        ctx.save();
+        ctx.font = (bold ? 'bold ' : '') + size + 'px "LemonMilk", "Sans"';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = color;
+        ctx.fillText(cleanCanvasText(String(value)), x, y, maxW);
+        ctx.restore();
+    };
+    const line = (x1, y1, x2, y2, color, size = 1) => {
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+        ctx.strokeStyle = color; ctx.lineWidth = size; ctx.stroke();
+    };
+    const ring = (x, y, radius, stroke, weight = 2) => {
+        ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = stroke; ctx.lineWidth = weight; ctx.stroke();
+    };
+    // Éclairage du théâtre et dégradé de fond.
+    ctx.fillStyle = gradient(0, 0, 0, height, [[0, '#100D23'], [0.42, '#281943'], [0.75, '#120D20'], [1, '#090812']]);
+    ctx.fillRect(0, 0, width, height);
+    const halo = ctx.createRadialGradient(800, 360, 40, 800, 360, 640);
+    halo.addColorStop(0, 'rgba(126,77,174,0.42)');
+    halo.addColorStop(1, 'rgba(36,15,57,0)');
+    ctx.fillStyle = halo; ctx.fillRect(0, 0, width, floor);
+    // Rideaux en velours : plis et liserés dessinés directement.
+    for (const side of [0, 1]) {
+        ctx.save();
+        if (side) { ctx.translate(width, 0); ctx.scale(-1, 1); }
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(290, 0);
+        ctx.bezierCurveTo(270, 162, 163, 295, 101, 390);
+        ctx.bezierCurveTo(146, 520, 195, 632, 210, 760);
+        ctx.lineTo(0, 760); ctx.closePath();
+        ctx.save(); ctx.clip();
+        ctx.fillStyle = gradient(0, 0, 290, 0, [[0, '#13091F'], [0.28, '#59305D'], [0.60, '#2B163F'], [1, '#865076']]);
+        ctx.fillRect(0, 0, 290, 760);
+        for (let i = 0; i < 10; i++) {
+            const x = 14 + i * 31;
+            ctx.fillStyle = gradient(x - 9, 0, x + 17, 0, [[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.38)'], [1, 'rgba(255,185,228,0.06)']]);
+            ctx.fillRect(x - 9, 0, 26, 760);
+        }
+        ctx.restore();
+        ctx.strokeStyle = '#9F6A70'; ctx.lineWidth = 2.5; ctx.stroke();
+        line(1, 392, 110, 388, '#C29761', 5);
+        ctx.restore();
+    }
+    // Projecteurs, sol brillant et géométrie de scène.
+    for (const [source, target, spread, opacity] of [[315, 450, 220, .16], [800, 800, 320, .24], [1285, 1150, 220, .16]]) {
+        const beam = gradient(source, 125, target, floor, [[0, 'rgba(255,226,177,' + opacity + ')'], [1, 'rgba(255,226,177,0)']]);
+        pathFill([[source - 11, 140], [source + 11, 140], [target + spread, floor], [target - spread, floor]], beam);
+    }
+    ctx.fillStyle = gradient(0, 670, 0, 875, [[0, 'rgba(18,12,32,0)'], [0.45, '#21162D'], [1, '#100C19']]);
+    ctx.fillRect(0, 670, width, 205);
+    for (let i = -5; i <= 5; i++) line(800 + i * 26, 686, 800 + i * 275, 875, 'rgba(217,174,136,0.09)');
+    for (const y of [730, 780, 840]) line(95, y, 1505, y, 'rgba(217,174,136,0.09)');
+    // Confettis déterministes pour ne pas modifier le rendu à chaque affichage.
+    for (let i = 0; i < 86; i++) {
+        const x = 105 + ((i * 197 + 31) % 1390), y = 172 + ((i * 113 + 17) % 545);
+        ctx.save(); ctx.translate(x, y); ctx.rotate((i * 1.37) % Math.PI);
+        ctx.globalAlpha = 0.19 + (i % 5) * 0.07;
+        ctx.fillStyle = [gold, '#C194F7', '#72D9DB', '#E8BFDA'][i % 4];
+        ctx.fillRect(-2, -5, 3 + i % 3, 8 + i % 6); ctx.restore();
+    }
+    // Cartouche titre, logo typographique et filet doré.
+    drawGlassCard(ctx, 282, 29, 1036, 124, { radius: 25, fill: 'rgba(15,11,30,0.94)', border: 'rgba(255,216,139,0.60)', lineWidth: 2 });
+    text('REGADEX ARCADE  /  BLANC MANGER CACA', 800, 58, 21, '#D4B9EB');
+    text('PODIUM FINAL', 800, 108, 57, gold);
+    line(370, 168, 690, 168, '#886344', 2);
+    line(910, 168, 1230, 168, '#886344', 2);
+    text('FIN DE SESSION', 800, 168, 16, '#F0D8B9', 205);
+    // Rang réel, même hauteur pour les ex æquo ; premier au centre à trois joueurs.
+    const shown = entries.slice(0, 3);
+    const centers = shown.length === 1 ? [800] : shown.length === 2 ? [550, 1050] : [800, 325, 1275];
+    const avatars = await Promise.all(shown.map(entry => loadAvatar(session.people.get(entry.user))));
+    for (let i = 0; i < shown.length; i++) {
+        const entry = shown[i], player = session.people.get(entry.user);
+        const style = palette[entry.rank] || palette[3];
+        const cx = centers[i], top = style.top, w = shown.length === 1 ? 450 : 390;
+        const x = cx - w / 2, h = floor - top, depth = 26;
+        const avR = entry.rank === 1 ? 78 : 67, avY = top - 163;
+        // Reflet et podium à trois faces : face avant, tranche, plateau.
+        ctx.save(); ctx.translate(cx, floor + 12); ctx.scale(1, 0.2);
+        const shadow = ctx.createRadialGradient(0, 0, 5, 0, 0, w * .63);
+        shadow.addColorStop(0, 'rgba(0,0,0,0.62)'); shadow.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = shadow; ctx.fillRect(-w, -w, 2*w, 2*w); ctx.restore();
+        pathFill([[x+w,top],[x+w+depth,top-18],[x+w+depth,floor-18],[x+w,floor]], gradient(x+w,0,x+w+depth,0,[[0,style.dark],[1,'#170F1D']]), style.dark);
+        pathFill([[x,top],[x+depth,top-18],[x+w+depth,top-18],[x+w,top]], gradient(x,top,x+w,top-18,[[0,style.mid],[.52,style.light],[1,style.mid]]), style.edge, 1.7);
+        ctx.fillStyle = gradient(x, top, x+w, floor, [[0,style.dark],[.45,style.mid],[.48,style.mid],[1,style.dark]]);
+        ctx.fillRect(x, top, w, h);
+        ctx.strokeStyle = style.edge; ctx.lineWidth = 2; ctx.strokeRect(x, top, w, h);
+        ctx.fillStyle = 'rgba(12,9,21,0.76)'; ctx.fillRect(x+12, top+15, w-24, h-30);
+        line(x+22, top+21, x+w-22, top+21, style.edge, 1.5);
+        line(x+22, floor-19, x+w-22, floor-19, style.edge, 1.5);
+        text('#' + entry.rank, cx, top + h * .30, entry.rank === 1 ? 66 : 51, style.light);
+        text(entry.score + ' ' + (options.unit || 'pts'), cx, top + h * .72, 36, '#FFFFFF', w - 45);
+        // Anneau lumineux, couronne vectorielle et nom indépendant du score.
+        const aura = ctx.createRadialGradient(cx, avY, avR*.75, cx, avY, avR+45);
+        aura.addColorStop(0, style.mid + '88'); aura.addColorStop(1, style.mid + '00');
+        ctx.fillStyle = aura; ctx.fillRect(cx-avR-46,avY-avR-46,(avR+46)*2,(avR+46)*2);
+        ring(cx, avY, avR+12, style.edge, 1.5);
+        ring(cx, avY, avR+19, style.mid+'77', 1);
+        drawAvatar(ctx, avatars[i], player, cx, avY, avR, style.edge);
+        if (entry.rank === 1) {
+            const cy = avY - avR - 36;
+            pathFill([[cx-31,cy+14],[cx-38,cy-15],[cx-16,cy-2],[cx,cy-23],[cx+16,cy-2],[cx+38,cy-15],[cx+31,cy+14]], gradient(cx-35,cy,cx+35,cy,[[0,'#BC883B'],[.5,'#FFF1BE'],[1,'#C89448']]), '#FFE8AA', 1.5);
+            line(cx-29,cy+19,cx+29,cy+19,gold,3);
+        }
+        drawGlassCard(ctx, cx-w/2+12, top-73, w-24, 50, { radius: 14, fill: 'rgba(14,11,27,0.92)', border: style.edge+'88', lineWidth: 1.5 });
+        text(player?.name || 'Participant·e', cx, top-48, 28, '#FFFFFF', w-48);
+    }
+    if (!shown.length) text('AUCUN CLASSEMENT DISPONIBLE', 800, 470, 32, '#E2D6F1');
+    // La meilleure réponse est affichée dans un panneau indépendant ; l’embed garde tous les ex æquo.
+    if (showcase) {
+        const y = 848, h = 212;
+        drawGlassCard(ctx, 80, y, 1440, h, { radius: 24, fill: 'rgba(15,12,28,0.96)', border: '#D6AF69', lineWidth: 2.2 });
+        drawFivePointStar(ctx, 120, y+36, 15, 7, gold);
+        drawFivePointStar(ctx, 1480, y+36, 15, 7, gold);
+        text(best.length > 1 ? 'MEILLEURES RÉPONSES EX ÆQUO  •  '+best.length+' RÉPONSES' : 'MEILLEURE RÉPONSE DE LA SESSION', 800, y+34, 24, gold, 1300);
+        line(190, y+59, 1410, y+59, 'rgba(214,175,105,0.30)');
+        drawWrappedLemonMilk(ctx, completePhrase(showcase.prompt, showcase.cards), 800, y+112, 1320, 88, 29, 17);
+        const author = session.people.get(showcase.user)?.name || 'Participant·e';
+        text(author+'  •  '+showcase.score+' '+(options.unit || 'pts')+(best.length>1?'  •  Autres réponses dans le classement':''), 800, y+180, 19, '#D7C2E8', 1320, false);
+    } else {
+        text('MERCI D’AVOIR JOUÉ !', 800, 861, 22, '#D7C2E8');
+    }
+    drawRoundRect(ctx, 19, 13, width-38, height-26, 30);
+    ctx.strokeStyle = 'rgba(255,216,139,0.40)'; ctx.lineWidth = 2; ctx.stroke();
+    return encodeJpeg(canvas, 0.92);
+}
+
 async function resultsCanvas(session, title, entries, options = {}) {
+    if (session.game === 'vitrine' && options.podium && !options.cards) return bmcFinalPodiumCanvas(session, entries, options);
     const width = 1600;
     const stageHeight = 900;
     const showcase = options.podium && options.best?.length === 1 ? options.best[0] : null;
