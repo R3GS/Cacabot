@@ -91,61 +91,63 @@ const GUIDES = {
 };
 const MIN_PLAYERS = { vitrine: 2, cavale: 1, undercover: 3, devine: 2, classement: 1, fmk: 1 };
 const PROMPT_BLANK = '〔…〕';
-const PROMPTS = [
-    'Jordan Bardella a été remplacé par 〔…〕 pendant son congé maladie, et c’est un excellent choix.',
-    'Le serveur allait bien, jusqu’au jour où 〔…〕 est devenu modo.',
-    'La seule bonne raison de voter RN, ce serait 〔…〕.',
-    'La pire chose qu’on a retrouvée dans les archives du serveur : 〔…〕.',
-    'La commu attendait la nouvelle vidéo d’Epsys. À la place, elle a sorti 〔…〕.',
-    'La raison officielle du retard de la prochaine vidéo d’Epsys : 〔…〕.',
-    '〔…〕 et 〔…〕 ont décidé de refaire tout le serveur à 4 h du matin.',
-    'Le duo le moins crédible pour sauver le pays : 〔…〕 et 〔…〕.',
-    'Pour demander conseil sur mes hémorroïdes, j’ai demandé de l’aide à 〔…〕.',
-    'J’ai croisé 〔…〕 à KFC. Je savais pas si je devais m’enfuir ou rester sur place.',
-    'Le premier débat de la soirée oppose 〔…〕 à 〔…〕.',
-    'Maman, pourquoi t’as mis 〔…〕 dans mon sandwich ?',
-    'Rien n’a jamais autant sali mon esprit que 〔…〕',
-    'Ce qui a définitivement foutu en l’air mes examens, c’est 〔…〕',
-    'À l’enterrement de mamie, on a tous trouvé 〔…〕 dans son cercueil.',
-    'Le truc le plus dégueulasse que j’ai jamais goûté, c’est 〔…〕',
-    'Quand je me sens vraiment pas bien, je me console en pensant à 〔…〕.',
-    'Le jour où j’ai découvert que papa collectionnait des photos de 〔…〕, mon innocence a été foutue en l’air.',
-    '〔…〕 = le problème. 〔…〕 = la solution.',
-    'Je pense que 〔…〕 ferait un.e excellent.e président.e',
-    'Marre des wokistes ! Je voterai pour 〔…〕 aux prochaines présidentielles.',
-    'Quand quelqu’un m’énerve, j’ai envie de lui mettre 〔…〕 dans la gueule.',
-    'Si le monde pensait un peu plus à 〔…〕, les choses seraient sans doute meilleures...',
-    'Je pensais avoir contracté un cancer, mais finalement, on m’a annoncé que j’avais 〔…〕...',
-    'Maman m’a annoncé un secret... Elle trompe mon père avec 〔…〕.',
-    'La seule chose que j’ai ramenée de la crémation de papa, c’est 〔…〕.',
-    'J’ai ouvert l’urne de mamie pour voir. Franchement, je m’attendais à autre chose que 〔…〕.',
-    'Le médecin m’a dit qu’il me restait six mois. J’ai demandé si je pouvais les passer avec 〔…〕.',
-    'Sur sa carte de donneur d’organes, papa avait écrit à la main « je garde 〔…〕 ».',
-    'Le psy m’a proposé de donner un nom à mon traumatisme. J’ai choisi 〔…〕.',
-    'Le premier mot de mon enfant, c’était « 〔…〕 ». Depuis, on pense à le faire adopter.',
-    'Le pire, dans le divorce, c’est que le juge m’a laissé la garde de 〔…〕.',
-    'Dans son exposé sur le petit Grégory, mon fils avait mis 〔…〕 dans son PowerPoint, tout le monde était choqué.',
-    'Papi refuse de parler de l’Occupation allemande depuis qu’on a retrouvé une photo de lui avec 〔…〕.',
-    'Le Débarquement aurait duré vingt minutes si les Alliés avaient pensé à emmener 〔…〕 avec eux.',
-    'C’était un buffet à volonté, et pourtant, je n’ai pas arrêté de prendre du 〔…〕.',
-    'Le Premier ministre a promis de réduire la dette en vendant 〔…〕 sur Leboncoin.',
-    'On m’a dit « votez bien », alors j’ai voté 〔…〕.',
-    'Mon secret pour garder jeunesse éternelle ? C’est 〔…〕.',
-    'J’ai acheté 〔…〕 dans votre magasin. J’aimerais me faire rembourser immédiatement s’il vous plaît.',
-    'Si j’ai un enfant un jour, j’aimerais l’appeler 〔…〕. C’est le nom de sa grand-mère.',
-    'Ok, j’avoue tout, j’avais un crush sur 〔…〕 y a quelques années.',
-    'Qui c’est qui me fournit ma coke ? 〔…〕.',
-    '〔…〕, la meilleure solution contre les mycoses de pied ! Seulement 29,99€ dans votre pharmacie préférée !',
-    'Si je devais remplacer mes deux parents, je prendrais 〔…〕 et 〔…〕.',
-    'Quand j’ai appris le décès de 〔…〕, j’ai énormément pleuré...',
-    'On oublie GTA VI, ce soir c’est 〔…〕 Simulator.',
-    '« Vous voulez une inhumation ou une crémation ? » Maman a répondu « 〔…〕 ».',
-    'Sur l’acte de décès, le médecin a écrit « 〔…〕 ». Sur Facebook, maman a préféré écrire « 〔…〕 ».',
-    'Pour le petit Grégory, j’ai pris 〔…〕 comme illustration. La prof m’a demandé de rester après le cours.',
-    'Le sujet du bac, c’était « Expliquez les causes de la Seconde Guerre mondiale ». J’ai écrit « 〔…〕 ».',
-    'Mon programme pour 2027 tient en deux mesures. Rendre 〔…〕 obligatoire et rembourser 〔…〕 à 100 %.',
-    'Je suis en train de mater une série en ce moment, c’est « La Légende de 〔…〕 », c’est pas mal !'
+const BMC_PROMPT_DEFS = [
+    { text: 'Jordan Bardella a été remplacé par 〔…〕 pendant son congé maladie, et c’est un excellent choix.', deck: 'Personnages' },
+    { text: 'Le serveur allait bien, jusqu’au jour où 〔…〕 est devenu modo.', deck: 'Personnages' },
+    { text: 'La seule bonne raison de voter RN, ce serait 〔…〕.', deck: 'both' },
+    { text: 'La pire chose qu’on a retrouvée dans les archives du serveur : 〔…〕.', deck: 'both' },
+    { text: 'La commu attendait la nouvelle vidéo d’Epsys. À la place, elle a sorti 〔…〕.', deck: 'both' },
+    { text: 'La raison officielle du retard de la prochaine vidéo d’Epsys : 〔…〕.', deck: 'both' },
+    { text: '〔…〕 et 〔…〕 ont décidé de refaire tout le serveur à 4 h du matin.', deck: 'Personnages' },
+    { text: 'Le duo le moins crédible pour sauver le pays : 〔…〕 et 〔…〕.', deck: 'Personnages' },
+    { text: 'Pour demander conseil sur mes hémorroïdes, j’ai demandé de l’aide à 〔…〕.', deck: 'Personnages' },
+    { text: 'J’ai croisé 〔…〕 à KFC. Je savais pas si je devais m’enfuir ou rester sur place.', deck: 'Personnages' },
+    { text: 'Le premier débat de la soirée oppose 〔…〕 à 〔…〕.', deck: 'Personnages' },
+    { text: 'Maman, pourquoi t’as mis 〔…〕 dans mon sandwich ?', deck: 'Items' },
+    { text: 'Rien n’a jamais autant sali mon esprit que 〔…〕', deck: 'both' },
+    { text: 'Ce qui a définitivement foutu en l’air mes examens, c’est 〔…〕', deck: 'both' },
+    { text: 'À l’enterrement de mamie, on a tous trouvé 〔…〕 dans son cercueil.', deck: 'both' },
+    { text: 'Le truc le plus dégueulasse que j’ai jamais goûté, c’est 〔…〕', deck: 'Items' },
+    { text: 'Quand je me sens vraiment pas bien, je me console en pensant à 〔…〕.', deck: 'both' },
+    { text: 'Le jour où j’ai découvert que papa collectionnait des photos de 〔…〕, mon innocence a été foutue en l’air.', deck: 'both' },
+    { text: '〔…〕 = le problème. 〔…〕 = la solution.', deck: 'both' },
+    { text: 'Je pense que 〔…〕 ferait un.e excellent.e président.e', deck: 'Personnages' },
+    { text: 'Marre des wokistes ! Je voterai pour 〔…〕 aux prochaines présidentielles.', deck: 'Personnages' },
+    { text: 'Quand quelqu’un m’énerve, j’ai envie de lui mettre 〔…〕 dans la gueule.', deck: 'Items' },
+    { text: 'Si le monde pensait un peu plus à 〔…〕, les choses seraient sans doute meilleures...', deck: 'both' },
+    { text: 'Je pensais avoir contracté un cancer, mais finalement, on m’a annoncé que j’avais 〔…〕...', deck: 'Items' },
+    { text: 'Maman m’a annoncé un secret... Elle trompe mon père avec 〔…〕.', deck: 'Personnages' },
+    { text: 'La seule chose que j’ai ramenée de la crémation de papa, c’est 〔…〕.', deck: 'Items' },
+    { text: 'J’ai ouvert l’urne de mamie pour voir. Franchement, je m’attendais à autre chose que 〔…〕.', deck: 'Items' },
+    { text: 'Le médecin m’a dit qu’il me restait six mois. J’ai demandé si je pouvais les passer avec 〔…〕.', deck: 'Personnages' },
+    { text: 'Sur sa carte de donneur d’organes, papa avait écrit à la main « je garde 〔…〕 ».', deck: 'Items' },
+    { text: 'Le psy m’a proposé de donner un nom à mon traumatisme. J’ai choisi 〔…〕.', deck: 'both' },
+    { text: 'Le premier mot de mon enfant, c’était « 〔…〕 ». Depuis, on pense à le faire adopter.', deck: 'both' },
+    { text: 'Le pire, dans le divorce, c’est que le juge m’a laissé la garde de 〔…〕.', deck: 'both' },
+    { text: 'Dans son exposé sur le petit Grégory, mon fils avait mis 〔…〕 dans son PowerPoint, tout le monde était choqué.', deck: 'both' },
+    { text: 'Papi refuse de parler de l’Occupation allemande depuis qu’on a retrouvé une photo de lui avec 〔…〕.', deck: 'Personnages' },
+    { text: 'Le Débarquement aurait duré vingt minutes si les Alliés avaient pensé à emmener 〔…〕 avec eux.', deck: 'both' },
+    { text: 'C’était un buffet à volonté, et pourtant, je n’ai pas arrêté de prendre du 〔…〕.', deck: 'Items' },
+    { text: 'Le Premier ministre a promis de réduire la dette en vendant 〔…〕 sur Leboncoin.', deck: 'Items' },
+    { text: 'On m’a dit « votez bien », alors j’ai voté 〔…〕.', deck: 'Personnages' },
+    { text: 'Mon secret pour garder jeunesse éternelle ? C’est 〔…〕.', deck: 'both' },
+    { text: 'J’ai acheté 〔…〕 dans votre magasin. J’aimerais me faire rembourser immédiatement s’il vous plaît.', deck: 'Items' },
+    { text: 'Si j’ai un enfant un jour, j’aimerais l’appeler 〔…〕. C’est le nom de sa grand-mère.', deck: 'Personnages' },
+    { text: 'Ok, j’avoue tout, j’avais un crush sur 〔…〕 y a quelques années.', deck: 'Personnages' },
+    { text: 'Qui c’est qui me fournit ma coke ? 〔…〕.', deck: 'Personnages' },
+    { text: '〔…〕, la meilleure solution contre les mycoses de pied ! Seulement 29,99€ dans votre pharmacie préférée !', deck: 'Items' },
+    { text: 'Si je devais remplacer mes deux parents, je prendrais 〔…〕 et 〔…〕.', deck: 'Personnages' },
+    { text: 'Quand j’ai appris le décès de 〔…〕, j’ai énormément pleuré...', deck: 'Personnages' },
+    { text: 'On oublie GTA VI, ce soir c’est 〔…〕 Simulator.', deck: 'both' },
+    { text: '« Vous voulez une inhumation ou une crémation ? » Maman a répondu « 〔…〕 ».', deck: 'both' },
+    { text: 'Sur l’acte de décès, le médecin a écrit « 〔…〕 ». Sur Facebook, maman a préféré écrire « 〔…〕 ».', deck: 'both' },
+    { text: 'Pour le petit Grégory, j’ai pris 〔…〕 comme illustration. La prof m’a demandé de rester après le cours.', deck: 'both' },
+    { text: 'Le sujet du bac, c’était « Expliquez les causes de la Seconde Guerre mondiale ». J’ai écrit « 〔…〕 ».', deck: 'both' },
+    { text: 'Mon programme pour 2027 tient en deux mesures. Rendre 〔…〕 obligatoire et rembourser 〔…〕 à 100 %.', deck: 'both' },
+    { text: 'Je suis en train de mater une série en ce moment, c’est « La Légende de 〔…〕 », c’est pas mal !', deck: 'both' }
 ];
+const PROMPTS = BMC_PROMPT_DEFS.map(def => def.text);
+const BMC_PROMPT_DECKS = new Map(BMC_PROMPT_DEFS.map(def => [def.text, def.deck]));
 const STEP_TIPS = {
     volunteer: 'Être volontaire t’ajoute au tirage du maître du jeu.',
     mjReady: 'Ouvrir la carte secrète est réservé au MJ. La carte reste cachée aux enquêteurs.',
@@ -1103,35 +1105,53 @@ async function ensureBmcDecks(session, ids) {
     }
 }
 
-async function bmcDeckCanvas(session, id, newCards = []) {
-    const W = 1240, H = 510;
+// Un type explicite par phrase ; les sujets ouverts gardent les deux mains.
+function bmcPromptCategories(session) {
+    const category = BMC_PROMPT_DECKS.get(session?.prompt);
+    return BMC_CATEGORIES.includes(category) ? [category] : [...BMC_CATEGORIES];
+}
+
+function bmcDeckCategories(session, newCards = []) {
+    const replenished = BMC_CATEGORIES.filter(category => newCards.some(card => card.category === category));
+    return replenished.length ? replenished : bmcPromptCategories(session);
+}
+
+async function bmcDeckCanvas(session, id, newCards = [], categories = bmcDeckCategories(session, newCards)) {
+    const panelW = 576, gap = 28, margin = 30;
+    const W = margin * 2 + categories.length * panelW + (categories.length - 1) * gap, H = 510;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
     await stage(ctx, W, H, { accent: '#9b59b6', noCornerStars: true });
-    const hand = session.bmcDecks.get(id);
+    const hand = session.bmcDecks?.get(id);
     const newIds = new Set(newCards.map(card => card.id));
-    for (let categoryIndex = 0; categoryIndex < BMC_CATEGORIES.length; categoryIndex++) {
-        const category = BMC_CATEGORIES[categoryIndex];
+    for (const [categoryIndex, category] of categories.entries()) {
         const cards = hand?.[category] || [];
-        const baseX = 44 + categoryIndex * 608;
-        drawGlassCard(ctx, baseX, 22, 576, 42, { radius: 12, fill: 'rgba(12, 15, 26, 0.88)', border: '#9b59b6' });
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 20px "LemonMilk", "Sans"';
+        const baseX = margin + categoryIndex * (panelW + gap);
+        drawGlassCard(ctx, baseX, 22, panelW, 42, { radius: 12, fill: 'rgba(12, 15, 26, 0.88)', border: '#9b59b6' });
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 22px "LemonMilk", "Sans"';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(category.toUpperCase() + ' · ' + cards.length + '/' + BMC_DECK_SIZE, baseX + 288, 43);
+        ctx.fillText(category.toUpperCase() + ' · ' + cards.length + '/' + BMC_DECK_SIZE, baseX + panelW / 2, 43);
+        if (!cards.length) {
+            drawWrappedLemonMilk(ctx, 'Aucune carte restante', baseX + panelW / 2, 255, panelW - 40, 50, 20, 14);
+            continue;
+        }
+        const cellW = panelW / 4, cardW = 102, cardH = 143;
         for (const [index, card] of cards.entries()) {
             const col = index % 4, rowIndex = Math.floor(index / 4);
-            const x = baseX + 7 + col * 140, y = 82 + rowIndex * 194;
+            const rowCount = Math.min(4, cards.length - rowIndex * 4);
+            const centerX = baseX + (panelW - rowCount * cellW) / 2 + (col + 0.5) * cellW;
+            const y = 81 + rowIndex * 205;
             const isNew = newIds.has(card.id);
-            await drawCard(ctx, card, x + 17, y, 92, 130, {
+            await drawCard(ctx, card, centerX - cardW / 2, y, cardW, cardH, {
                 glow: isNew ? 'rgba(255,255,255,0.98)' : cardTheme(card).glow,
                 border: isNew ? '#FFFFFF' : cardTheme(card).hex, radius: 8
             });
-            ctx.fillStyle = '#fff'; ctx.font = 'bold 11px Sans';
-            ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-            ctx.fillText(cleanCanvasText(card.name), x, y + 135, 130);
+            drawWrappedLemonMilk(ctx, card.name, centerX, y + cardH + 17, cellW - 12, 32, 13, 10);
             if (isNew) {
-                ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 11px "LemonMilk", "Sans"';
-                ctx.fillText('Nouvelle carte', x, y + 158, 130);
+                ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 10px "LemonMilk", "Sans"';
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText('NOUVELLE CARTE', centerX, y + cardH + 42, cellW - 12);
             }
         }
     }
@@ -1139,11 +1159,18 @@ async function bmcDeckCanvas(session, id, newCards = []) {
 }
 
 async function bmcDeckPayload(session, id, newCards = []) {
-    const image = await bmcDeckCanvas(session, id, newCards);
-    const page = embed('🃏 Ton deck · Blanc Manger Caca', gameColor('vitrine'))
-        .setDescription('Tes deux mains sont privées. Les cartes jouées quittent ton deck; les nouvelles sont signalées par une lueur blanche.')
+    const categories = bmcDeckCategories(session, newCards);
+    const image = await bmcDeckCanvas(session, id, newCards, categories);
+    const scope = categories.length === 1 ? ' · ' + categories[0] : '';
+    const description = newCards.length
+        ? 'Tes nouvelles cartes sont signalées par une lueur blanche. Les cartes jouées quittent ton deck.'
+        : categories.length === 1
+            ? 'Voici ton deck **' + categories[0] + '**, adapté à la phrase de cette manche.'
+            : 'Cette phrase est ouverte aux deux catégories : voici tes deux mains privées.';
+    const page = embed('🃏 Ton deck' + scope + ' · Blanc Manger Caca', gameColor('vitrine'))
+        .setDescription(description)
         .setImage('attachment://deck.png')
-        .setFooter({ text: '8 Personnages et 8 Items au départ • Sans Holo ni Full Art' });
+        .setFooter({ text: (categories.length === 1 ? '8 ' + categories[0] : '8 Personnages et 8 Items') + ' au départ' });
     return { embeds: [page], files: [new AttachmentBuilder(image, { name: 'deck.png' })], components: [] };
 }
 
@@ -2770,7 +2797,7 @@ async function pickInteraction(interaction, session, action, parts) {
 
     if (action === 'pick') {
         if (session.answers.has(id)) return privateResponse(interaction, 'Ta réponse est déjà verrouillée pour cette manche.');
-        draft.category ||= 'Personnages';
+        draft.category ||= bmcPromptCategories(session)[0];
         return interaction.reply({ ...await draftPayload(session, id, draft), flags: MessageFlags.Ephemeral });
     }
     if (action === 'deckcategory') {
@@ -2845,8 +2872,11 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (action === 'bmcdeck') {
         if (session.game !== 'vitrine' || Number(parts[0]) !== session.lobbyId || session.phase === 'closed')
             return privateResponse(interaction, 'Ce deck n’est plus disponible.');
+        if (!session.players.has(user) || !session.bmcDecks?.has(user))
+            return privateResponse(interaction, 'Tu n’as pas encore de deck pour cette partie.');
         session.bmcInteractions?.set(user, interaction);
-        return interaction.reply({ ...await bmcDeckPayload(session, user), flags: MessageFlags.Ephemeral });
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        return interaction.editReply(await bmcDeckPayload(session, user));
     }
     if (action === 'standing') {
         const [lobby, page] = parts.map(Number);
