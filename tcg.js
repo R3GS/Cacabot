@@ -6905,7 +6905,7 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
 
 async function showSetSelectionPublic(interaction, member, boosterType) {
     const payload = await buildSetSelectionPayload(member, boosterType);
-    const wasEphemeral = interaction.message?.ephemeral === true;
+    const wasEphemeral = interaction.message?.flags?.has?.(MessageFlags.Ephemeral) === true;
     await interaction.deferUpdate();
     const sent = await sendSilent(interaction.channel, payload).catch(() => null);
     if (!sent?.id) {
@@ -8429,7 +8429,8 @@ async function showHalfCooldownChoice(
             boosterType,
             focusCategory,
             false,
-            setNumber
+            setNumber,
+            publicFlow
         );
     }
 
@@ -8665,7 +8666,8 @@ async function runBoosterOpening(
     boosterType = 'normal',
     focusCategory = null,
     useHalfCooldown = false,
-    setNumber = DEFAULT_SET_NUMBER
+    setNumber = DEFAULT_SET_NUMBER,
+    publicFlow = false
 ) {
     const userId = member.id;
     if (boosterShutdown) return replySilent(targetResponder, '🔄 Cacabot redémarre. Réessaie après son retour.');
@@ -8781,30 +8783,41 @@ async function runBoosterOpening(
                 )
             );
 
-            if (!targetResponder.channel) {
-                throw new Error('Impossible de trouver le salon pour publier le booster.');
-            }
+            const canReusePublicPanel = publicFlow && !isExistingRecap &&
+                targetResponder.message?.id &&
+                !targetResponder.message.flags?.has?.(MessageFlags.Ephemeral);
 
-            // Toute ouverture déclenchée par bouton devient un nouveau message public.
-            sentMsg = await sendSilent(targetResponder.channel, { embeds: [gifEmbed], files });
+            if (canReusePublicPanel) {
+                // Le choix du Set, les bonus, le GIF et les cartes partagent le même message public.
+                sentMsg = await targetResponder.editReply({
+                    content: null,
+                    embeds: [gifEmbed],
+                    components: [],
+                    attachments: [],
+                    files
+                });
+                cancelPanelAutoDelete(sentMsg.id);
+            } else {
+                if (!targetResponder.channel) {
+                    throw new Error('Impossible de trouver le salon pour publier le booster.');
+                }
 
-            // « Ouvrir un autre » conserve le récap précédent sans le modifier.
-            if (!isExistingRecap) {
-                try {
-                    void targetResponder.editReply({
+                // Un récapitulatif ou un panneau éphémère ne doit jamais devenir le nouveau booster.
+                sentMsg = await sendSilent(targetResponder.channel, { embeds: [gifEmbed], files });
+
+                if (isExistingRecap) {
+                    disableBoosterOpenButtonOnMessage(targetResponder.message).catch(() => {});
+                } else if (targetResponder.message?.flags?.has?.(MessageFlags.Ephemeral)) {
+                    // Le message privé ne peut pas devenir public : le retirer, sans confirmation superflue.
+                    await targetResponder.deleteReply().catch(err => console.warn('[RegaDex] Fermeture du menu privé :', err));
+                } else {
+                    await targetResponder.editReply({
                         content: '✅ Ton booster a été publié dans le salon.',
                         embeds: [],
                         components: [],
                         attachments: []
-                    }).catch(err => console.warn('[RegaDex] Fermeture du menu :',err));
-                } catch (panelUpdateError) {
-                    console.warn(
-                        `[RegaDex] Impossible de fermer le menu d'ouverture de ${userId} :`,
-                        panelUpdateError
-                    );
+                    }).catch(err => console.warn('[RegaDex] Fermeture du menu :', err));
                 }
-            } else {
-                disableBoosterOpenButtonOnMessage(targetResponder.message).catch(() => {});
             }
         } else if (targetResponder.isRepliable?.()) {
             if (targetResponder.deferred || targetResponder.replied) {
@@ -14256,7 +14269,7 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        const publicFlow = interaction.message?.ephemeral !== true;
+        const publicFlow = Boolean(interaction.message?.id && !interaction.message.flags?.has?.(MessageFlags.Ephemeral));
         await showFocusChoice(interaction, actorMember, false, boosterType, setNumber, publicFlow);
         return true;
     }
@@ -14278,7 +14291,8 @@ async function handleTcgInteraction(interaction) {
         if (isSandboxId(ownerId) || getPublicSets().length > 1 || parts.includes('another')) {
             await showSetSelectionPublic(interaction, actorMember, 'normal');
         } else {
-            await showFocusChoice(interaction, actorMember, fromHub, 'normal');
+            const publicFlow = !fromHub && interaction.message?.embeds?.[0]?.title === `🃏 Booster ${SET1_NAME} — RegaDex` && !interaction.message.flags?.has?.(MessageFlags.Ephemeral);
+            await showFocusChoice(interaction, actorMember, fromHub, 'normal', DEFAULT_SET_NUMBER, publicFlow);
         }
 
         return true;
@@ -14301,7 +14315,8 @@ async function handleTcgInteraction(interaction) {
         if (isSandboxId(ownerId) || getPublicSets().length > 1) {
             await showSetSelectionPublic(interaction, actorMember, 'five');
         } else {
-            await showFocusChoice(interaction, actorMember, fromHub, 'five');
+            const publicFlow = !fromHub && interaction.message?.embeds?.[0]?.title === `🃏 Booster ${SET1_NAME} — RegaDex` && !interaction.message.flags?.has?.(MessageFlags.Ephemeral);
+            await showFocusChoice(interaction, actorMember, fromHub, 'five', DEFAULT_SET_NUMBER, publicFlow);
         }
 
         return true;
@@ -14508,7 +14523,8 @@ async function handleTcgInteraction(interaction) {
                 pending.boosterType,
                 pending.focusCategory,
                 choice === 'activate',
-                pending.setNumber || DEFAULT_SET_NUMBER
+                pending.setNumber || DEFAULT_SET_NUMBER,
+                pending.publicFlow || false
             );
         } finally {
             focusConfirmationsEnCours.delete(ownerId);
