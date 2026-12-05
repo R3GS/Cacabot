@@ -180,6 +180,7 @@ function buildHelpxCategoryEmbed(category, user, botAvatarUrl = null) {
                 `### 🧪 Mode Test & Cache Proxies (Coolify)\n` +
                 `\`!tcgx [sous-cmd]\` *(hub, open, store, claim, classeur, carte, flex, top, reset)* • Bac à sable isolé *(109/109 cartes x5, 999k pts)*\n` +
                 `\`!tcgmastertest\` • \`!tcggodpacktest\` • \`!tcgtradetest [1-3]\` • Tester les visuels Maître du Set, God Pack & Trade\n` +
+                `\`!mpmarkettest [promo|normal]\` • Tester la notification Wishlist du marché dans le salon, sans MP\n` +
                 `\`!tcgopenlast\` *(ou \`!tcglastopen\`)* • Voir le récap des 20 dernières ouvertures + détail par sélection\n` +
                 `\`!rgdxproxies\` *(ou \`!tcgproxies\`)* • Diagnostic \`TCG/Proxies\` + boutons de génération par Set, Cartes Perso ou tout\n` +
                 `\`!rgdxproxies warmup [1|2|perso|all]\` • Pré-génère les miniatures & lueurs sur le volume *(ou via le menu)*\n` +
