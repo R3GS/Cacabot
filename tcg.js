@@ -5589,7 +5589,9 @@ async function notifyWishlistDuplicates315(client,openerId,cards,name){
 async function wishlistMarketCanvas315(card,quote){
     const W=1100,H=590,canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
     const gold='#FFD700',softGold='#F5D98E',cx=755;
-    const cardW=250,cardH=350,cardX=139,cardY=177;
+    const nameBoxY=164,nameBoxH=96,stockBoxY=452,stockBoxH=73;
+    const cardW=250,cardH=350,cardX=139;
+    const cardY=Math.round((nameBoxY+stockBoxY+stockBoxH-cardH)/2);
     // Fond violet profond, halos localisés et vignette.
     const bg=ctx.createLinearGradient(0,0,W,H);
     bg.addColorStop(0,'#100D1C');bg.addColorStop(.52,'#211335');bg.addColorStop(1,'#100B1D');
@@ -5599,9 +5601,8 @@ async function wishlistMarketCanvas315(card,quote){
         g.addColorStop(0,color);g.addColorStop(1,'rgba(0,0,0,0)');
         ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
     };
-    halo(264,365,340,'rgba(127,53,206,.34)');
+    halo(cardX+cardW/2,cardY+cardH/2,320,'rgba(127,53,206,.26)');
     halo(745,335,295,'rgba(101,38,172,.23)');
-    halo(264,512,180,'rgba(255,185,59,.13)');
     const vignette=ctx.createRadialGradient(W/2,H/2,120,W/2,H/2,640);
     vignette.addColorStop(0,'rgba(0,0,0,0)');vignette.addColorStop(1,'rgba(0,0,0,.62)');
     ctx.fillStyle=vignette;ctx.fillRect(0,0,W,H);
@@ -5640,35 +5641,27 @@ async function wishlistMarketCanvas315(card,quote){
         ctx.beginPath();ctx.moveTo(x1,105);ctx.lineTo(x2,105);ctx.stroke();
     };
     sideLine(365,496);sideLine(604,735);
-    // Cercles décoratifs et socle lumineux derrière la vraie carte.
-    ctx.save();ctx.strokeStyle='rgba(245,217,142,.22)';ctx.lineWidth=1.2;
-    for(const radius of [171,181]){
-        ctx.beginPath();ctx.arc(264,352,radius,0,Math.PI*2);ctx.stroke();
-    }
-    ctx.strokeStyle='rgba(245,217,142,.45)';
-    ctx.beginPath();ctx.arc(264,352,184,-2.62,-1.92);ctx.stroke();
-    ctx.beginPath();ctx.arc(264,352,184,.52,1.22);ctx.stroke();
-    ctx.shadowColor='rgba(255,181,62,.75)';ctx.shadowBlur=17;
-    ctx.beginPath();ctx.ellipse(264,526,155,23,0,0,Math.PI*2);ctx.stroke();ctx.restore();
-    star(102,269,7);star(426,435,7);star(410,216,5);
-    // Cadre indépendant de la rareté ; ne jamais modifier l'illustration.
+    // Cadre arrondi à 50 px, sans cercles ni socle décoratif.
     ctx.save();ctx.fillStyle='#110C1C';ctx.shadowColor='rgba(255,196,68,.65)';ctx.shadowBlur=21;
-    drawRoundRect(ctx,cardX-5,cardY-5,cardW+10,cardH+10,13);ctx.fill();ctx.restore();
+    drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,50);ctx.fill();ctx.restore();
     const proxy=await loadCardProxy(card,cardW,cardH,{glow:false}).catch(()=>null);
+    // Masquer uniquement les coins de l'image pour éviter qu'ils dépassent du cadre.
+    ctx.save();drawRoundRect(ctx,cardX,cardY,cardW,cardH,42);ctx.clip();
     if(proxy?.img)ctx.drawImage(proxy.img,cardX-proxy.pad,cardY-proxy.pad);
     else if(card.filePath){
         const original=await loadImage(card.filePath).catch(()=>null);
         if(original)ctx.drawImage(original,cardX,cardY,cardW,cardH);
     }
+    ctx.restore();
     ctx.save();ctx.strokeStyle=softGold;ctx.lineWidth=2;ctx.shadowColor='rgba(255,196,68,.55)';ctx.shadowBlur=8;
-    drawRoundRect(ctx,cardX-4,cardY-4,cardW+8,cardH+8,12);ctx.stroke();ctx.restore();
-    star(cardX-4,cardY-4,5);star(cardX+cardW+4,cardY+cardH+4,5);
-    // Cartouche du nom, suffisamment large pour les noms longs.
-    ctx.fillStyle='rgba(16,11,28,.76)';drawRoundRect(ctx,475,176,560,71,16);ctx.fill();
+    drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,50);ctx.stroke();ctx.restore();
+    // Cartouche agrandi en hauteur, nom et numéro officiel de carte (X-Y).
+    ctx.fillStyle='rgba(16,11,28,.76)';drawRoundRect(ctx,475,nameBoxY,560,nameBoxH,16);ctx.fill();
     ctx.strokeStyle='rgba(245,217,142,.46)';ctx.lineWidth=1.5;
-    drawRoundRect(ctx,475,176,560,71,16);ctx.stroke();
-    star(475,211,6);star(1035,211,6);
-    ctx.font='bold 33px Sans';ctx.fillStyle='#FFF6E7';ctx.fillText(card.name,cx,212,518);
+    drawRoundRect(ctx,475,nameBoxY,560,nameBoxH,16);ctx.stroke();
+    star(475,nameBoxY+nameBoxH/2,6);star(1035,nameBoxY+nameBoxH/2,6);
+    ctx.font='bold 33px Sans';ctx.fillStyle='#FFF6E7';ctx.fillText(card.name,cx,nameBoxY+30,518);
+    ctx.font='bold 19px Sans';ctx.fillStyle='#DCCEEF';ctx.fillText(String(card.id),cx,nameBoxY+66,518);
     // Prix réel et ancien prix du marché, jamais le prix de base du catalogue.
     const oldPrice=quote.discounted?getMarketEntry(card).price:quote.price;
     const onSale=quote.discounted&&oldPrice>quote.price;
@@ -5676,15 +5669,15 @@ async function wishlistMarketCanvas315(card,quote){
         const oldText=String(oldPrice);
         ctx.font='bold 25px Sans';ctx.fillStyle='#F396A4';
         const oldWidth=ctx.measureText(oldText).width;
-        ctx.fillText(oldText,cx-44,276);
+        ctx.fillText(oldText,cx-44,286);
         ctx.strokeStyle='#FF6479';ctx.lineWidth=2.5;
-        ctx.beginPath();ctx.moveTo(cx-44-oldWidth/2-3,276);ctx.lineTo(cx-44+oldWidth/2+3,276);ctx.stroke();
+        ctx.beginPath();ctx.moveTo(cx-44-oldWidth/2-3,286);ctx.lineTo(cx-44+oldWidth/2+3,286);ctx.stroke();
         const discountText='−'+Math.round((1-quote.price/oldPrice)*100)+' %';
         ctx.font='bold 18px Sans';ctx.fillStyle='rgba(114,39,65,.72)';
-        drawRoundRect(ctx,cx+3,259,92,34,10);ctx.fill();
-        ctx.fillStyle='#FFC2CC';ctx.fillText(discountText,cx+49,276);
+        drawRoundRect(ctx,cx+3,269,92,34,10);ctx.fill();
+        ctx.fillStyle='#FFC2CC';ctx.fillText(discountText,cx+49,286);
     }
-    const priceY=onSale?355:337,priceText=String(quote.price);
+    const priceY=onSale?365:345,priceText=String(quote.price);
     ctx.font='bold 76px Sans';
     const priceWidth=ctx.measureText(priceText).width,gemSize=25,gap=20;
     const priceX=cx-(priceWidth+gap+gemSize*2)/2;
@@ -5703,14 +5696,14 @@ async function wishlistMarketCanvas315(card,quote){
     ctx.lineTo(gemX,priceY+gemSize);ctx.lineTo(gemX+gemSize*.34,priceY-gemSize*.12);
     ctx.lineTo(gemX,priceY-gemSize);ctx.stroke();ctx.restore();
     star(gemX+gemSize-3,priceY-gemSize+1,5,'#D6F1FF');
-    separator(cx,418,460);
+    separator(cx,428,460);
     // Stock lisible, accompagné d'une jauge proportionnelle.
     const stock=Math.max(0,Math.min(MARKET_STOCK_LIMIT,Number(quote.entry.stock)||0));
-    ctx.fillStyle='rgba(16,11,28,.73)';drawRoundRect(ctx,cx-145,442,290,73,14);ctx.fill();
+    ctx.fillStyle='rgba(16,11,28,.73)';drawRoundRect(ctx,cx-145,stockBoxY,290,stockBoxH,14);ctx.fill();
     ctx.strokeStyle='rgba(245,217,142,.38)';ctx.lineWidth=1.2;
-    drawRoundRect(ctx,cx-145,442,290,73,14);ctx.stroke();
-    ctx.font='22px Sans';ctx.fillStyle='#F0E7FA';ctx.fillText('Stock '+stock+'/'+MARKET_STOCK_LIMIT,cx,466);
-    const barX=cx-95,barY=488,barW=190,barH=7;
+    drawRoundRect(ctx,cx-145,stockBoxY,290,stockBoxH,14);ctx.stroke();
+    ctx.font='22px Sans';ctx.fillStyle='#F0E7FA';ctx.fillText('Stock '+stock+'/'+MARKET_STOCK_LIMIT,cx,stockBoxY+24);
+    const barX=cx-95,barY=stockBoxY+46,barW=190,barH=7;
     ctx.fillStyle='rgba(255,255,255,.12)';drawRoundRect(ctx,barX,barY,barW,barH,4);ctx.fill();
     if(stock>0){
         ctx.fillStyle=stock<=2?'#FF8799':'#A6E5BC';
