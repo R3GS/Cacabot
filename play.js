@@ -1962,9 +1962,9 @@ function cardTheme(card) {
 
 const ARCADE_CORNER_RADIUS = 22;
 
-function drawRoundRect(ctx, x, y, w, h, r = ARCADE_CORNER_RADIUS) {
-    // Rayon commun à tous les canvas Arcade ; les petits éléments restent bornés par leur taille.
-    const radius = Math.min(ARCADE_CORNER_RADIUS, w / 2, h / 2);
+function drawRoundRect(ctx, x, y, w, h, r = ARCADE_CORNER_RADIUS, exactRadius = false) {
+    // Les miniatures FMK seules peuvent demander un rayon réduit ; ailleurs, 22 px.
+    const radius = Math.min(exactRadius ? Math.max(0,r) : ARCADE_CORNER_RADIUS, w / 2, h / 2);
     ctx.beginPath();
     ctx.moveTo(x + radius, y);
     ctx.lineTo(x + w - radius, y);
@@ -1978,9 +1978,9 @@ function drawRoundRect(ctx, x, y, w, h, r = ARCADE_CORNER_RADIUS) {
     ctx.closePath();
 }
 
-function drawGlassCard(ctx, x, y, w, h, { radius = ARCADE_CORNER_RADIUS, fill = 'rgba(17, 14, 29, 0.78)', border = 'rgba(255, 255, 255, 0.14)', lineWidth = 1.5, glow = null, glowBlur = 24 } = {}) {
+function drawGlassCard(ctx, x, y, w, h, { radius = ARCADE_CORNER_RADIUS, fill = 'rgba(17, 14, 29, 0.78)', border = 'rgba(255, 255, 255, 0.14)', lineWidth = 1.5, glow = null, glowBlur = 24, exactRadius = false } = {}) {
     ctx.save();
-    drawRoundRect(ctx, x, y, w, h, radius);
+    drawRoundRect(ctx, x, y, w, h, radius, exactRadius);
     if (glow) {
         ctx.save();
         ctx.shadowColor = glow;
@@ -2218,8 +2218,10 @@ async function drawVoteCards(cards, options = {}) {
 
 async function drawCard(ctx, card, x, y, width, height, options = {}) {
     const image=await loadArcadeCardProxy(card,width);
+    const radius=options.fmkFinalThumbnail?6:ARCADE_CORNER_RADIUS;
+    const exactRadius=Boolean(options.fmkFinalThumbnail);
     if(!image){
-        drawGlassCard(ctx,x,y,width,height,{radius:ARCADE_CORNER_RADIUS,fill:'#161225',border:options.border||cardTheme(card).hex,glow:options.glow});
+        drawGlassCard(ctx,x,y,width,height,{radius,exactRadius,fill:'#161225',border:options.border||cardTheme(card).hex,glow:options.glow});
         if(options.placeholderLabel!==false)drawWrappedLemonMilk(ctx,card.name,x+width/2,y+height/2,width-10,height-12,16,8,cardTheme(card).hex);
         return;
     }
@@ -2228,7 +2230,6 @@ async function drawCard(ctx, card, x, y, width, height, options = {}) {
     const h = image.height * scale;
     const dx = x + (width - w) / 2;
     const dy = y + (height - h) / 2;
-    const radius = ARCADE_CORNER_RADIUS;
 
     ctx.save();
     if (options.angle) {
@@ -2248,20 +2249,20 @@ async function drawCard(ctx, card, x, y, width, height, options = {}) {
         ctx.shadowBlur = 14;
         ctx.shadowOffsetY = 5;
     }
-    drawRoundRect(ctx, dx, dy, w, h, radius);
+    drawRoundRect(ctx, dx, dy, w, h, radius, exactRadius);
     ctx.fillStyle = '#120d22';
     ctx.fill();
     ctx.restore();
 
     ctx.save();
-    drawRoundRect(ctx, dx, dy, w, h, radius);
+    drawRoundRect(ctx, dx, dy, w, h, radius, exactRadius);
     ctx.clip();
     ctx.drawImage(image, dx, dy, w, h);
     ctx.restore();
 
     if (options.border) {
         ctx.save();
-        drawRoundRect(ctx, dx, dy, w, h, radius);
+        drawRoundRect(ctx, dx, dy, w, h, radius, exactRadius);
         ctx.strokeStyle = options.border;
         ctx.lineWidth = 2.5;
         ctx.stroke();
@@ -2560,6 +2561,7 @@ async function cavaleFinalCanvas(session,entries,records){
 /** Podium final dédié au BMC : scène entièrement dessinée en Canvas, sans nouvel asset. */
 async function bmcFinalPodiumCanvas(session, entries, options = {}) {
     const width = 1600, floor = 805;
+    const fmk=Boolean(options.fmk);
     const best = Array.isArray(options.best) ? options.best : [];
     const showcase = best[0];
     const height = showcase ? 1090 : 900;
@@ -2600,10 +2602,10 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         ctx.strokeStyle = stroke; ctx.lineWidth = weight; ctx.stroke();
     };
     // Éclairage du théâtre et dégradé de fond.
-    ctx.fillStyle = gradient(0, 0, width, height, [[0, '#100C24'], [0.42, '#28134C'], [0.75, '#111B36'], [1, '#080B1B']]);
+    ctx.fillStyle = gradient(0, 0, width, height, fmk?[[0,'#1D160E'],[.42,'#493318'],[.75,'#211A18'],[1,'#0B0B13']]:[[0, '#100C24'], [0.42, '#28134C'], [0.75, '#111B36'], [1, '#080B1B']]);
     ctx.fillRect(0, 0, width, height);
     // Halos violets et bleu nuit issus de la palette de Cartes Zoom.
-    for (const [x,y,r,color] of [[250,300,770,'rgba(108,47,215,.48)'],[1300,360,760,'rgba(0,157,255,.28)'],[800,220,650,'rgba(181,71,244,.23)']]) {
+    for (const [x,y,r,color] of (fmk?[[250,300,770,'rgba(193,124,39,.32)'],[1300,360,760,'rgba(245,174,67,.28)'],[800,220,650,'rgba(255,215,100,.32)']]:[[250,300,770,'rgba(108,47,215,.48)'],[1300,360,760,'rgba(0,157,255,.28)'],[800,220,650,'rgba(181,71,244,.23)']])) {
         const halo=ctx.createRadialGradient(x,y,0,x,y,r);
         halo.addColorStop(0,color);halo.addColorStop(1,'rgba(0,0,0,0)');
         ctx.fillStyle=halo;ctx.fillRect(0,0,width,height);
@@ -2618,7 +2620,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         ctx.bezierCurveTo(220, 840, 240, height-60, 250, height);
         ctx.lineTo(0, height); ctx.closePath();
         ctx.save(); ctx.clip();
-        ctx.fillStyle = gradient(0, 0, 290, 0, [[0, '#1A0935'], [0.28, '#7829AB'], [0.60, '#34145F'], [1, '#A44CDE']]);
+        ctx.fillStyle = gradient(0, 0, 290, 0, (fmk?[[0,'#1D1209'],[.28,'#86551C'],[.60,'#33200E'],[1,'#C7973C']]:[[0, '#1A0935'], [0.28, '#7829AB'], [0.60, '#34145F'], [1, '#A44CDE']]));
         ctx.fillRect(0, 0, 290, height);
         for (let i = 0; i < 10; i++) {
             const x = 14 + i * 31;
@@ -2633,31 +2635,31 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         ctx.bezierCurveTo(270, 162, 163, 295, 101, 390);
         ctx.bezierCurveTo(146, 520, 195, 632, 210, 760);
         ctx.bezierCurveTo(220, 840, 240, height-60, 250, height);
-        ctx.strokeStyle = '#AC65DC'; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.strokeStyle = fmk?'#D8AE56':'#AC65DC'; ctx.lineWidth = 2.5; ctx.stroke();
         ctx.restore();
     }
     // Projecteurs, sol brillant et géométrie de scène.
-    for (const [source,target,spread,rgb,opacity] of [[315,450,220,'170,92,255',.36],[800,800,320,'255,216,110',.32],[1285,1150,220,'70,161,255',.34]]) {
+    for (const [source,target,spread,rgb,opacity] of (fmk?[[315,450,220,'255,186,75',.36],[800,800,320,'255,216,110',.40],[1285,1150,220,'255,186,75',.34]]:[[315,450,220,'170,92,255',.36],[800,800,320,'255,216,110',.32],[1285,1150,220,'70,161,255',.34]])) {
         const beam = gradient(source, 125, target, floor, [[0, 'rgba('+rgb+','+opacity+')'], [.62,'rgba('+rgb+','+(opacity*.36)+')'], [1, 'rgba('+rgb+',0)']]);
         pathFill([[source - 11, 140], [source + 11, 140], [target + spread, floor], [target - spread, floor]], beam);
     }
-    ctx.fillStyle = gradient(0, 670, 0, height, [[0, 'rgba(18,12,32,0)'], [0.45, '#241741'], [1, '#0B0B20']]);
+    ctx.fillStyle = gradient(0, 670, 0, height, (fmk?[[0,'rgba(24,18,12,0)'],[.45,'#33251B'],[1,'#100E14']]:[[0, 'rgba(18,12,32,0)'], [0.45, '#241741'], [1, '#0B0B20']]));
     ctx.fillRect(0, 670, width, height-670);
-    for (let i = -5; i <= 5; i++) line(800 + i * 26, 686, 800 + i * 275*(height-686)/189, height, 'rgba(149,112,235,0.19)');
-    for (let y=730;y<height;y+=55) line(95, y, 1505, y, 'rgba(149,112,235,0.19)');
+    for (let i = -5; i <= 5; i++) line(800 + i * 26, 686, 800 + i * 275*(height-686)/189, height, (fmk?'rgba(234,184,89,.19)':'rgba(149,112,235,0.19)'));
+    for (let y=730;y<height;y+=55) line(95, y, 1505, y, (fmk?'rgba(234,184,89,.19)':'rgba(149,112,235,0.19)'));
     // Confettis déterministes pour ne pas modifier le rendu à chaque affichage.
     for (let i = 0; i < 112; i++) {
         const x = 105 + ((i * 197 + 31) % 1390), y = 172 + ((i * 113 + 17) % 545);
         ctx.save(); ctx.translate(x, y); ctx.rotate((i * 1.37) % Math.PI);
         ctx.globalAlpha = 0.27 + (i % 5) * 0.08;
-        ctx.fillStyle = [gold, '#B65CFF', '#33C9FF', '#F58BDA'][i % 4];
+        ctx.fillStyle = (fmk?[gold,'#ec4899','#34d399','#a78bfa']:[gold,'#B65CFF','#33C9FF','#F58BDA'])[i % 4];
         if(i%9===0){ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=9;drawFivePointStar(ctx,0,0,5,2,ctx.fillStyle);}
         else ctx.fillRect(-2, -5, 3 + i % 3, 8 + i % 6);
         ctx.restore();
     }
     // Cartouche titre, logo typographique et filet doré.
     drawGlassCard(ctx, 282, 29, 1036, 124, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(15,11,30,0.94)', border: gold, glow: 'rgba(255,196,45,.35)', lineWidth: 3 });
-    text('REGADEX ARCADE  /  BLANC MANGER CACA', 800, 58, 21, '#FFFFFF');
+    text(fmk?'REGADEX ARCADE  /  FUCK • MARRY • KILL':'REGADEX ARCADE  /  BLANC MANGER CACA', 800, 58, 21, '#FFFFFF');
     text('PODIUM FINAL', 800, 108, 57, gold);
     // Rang réel, même hauteur pour les ex æquo ; premier au centre à trois personnes.
     const shown = entries.slice(0, 3);
@@ -2705,7 +2707,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         const author = session.people.get(showcase.user)?.name || 'Membre';
         text(author+'  •  '+showcase.score+' '+(options.unit || 'pts')+(best.length>1?'  •  Autres réponses dans l’embed':''), 800, y+180, 19, '#D7C2E8', 1320, false);
     } else {
-        text('MERCI D’AVOIR JOUÉ !', 800, 861, 22, '#D7C2E8');
+        text(fmk&&entries.length>shown.length?'CLASSEMENT COMPLET ET EX ÆQUO DANS LE RÉCAPITULATIF':'MERCI D’AVOIR JOUÉ !', 800, 861, 22, fmk?'#F5D98E':'#D7C2E8');
     }
     // Même double contour et halo doré que la notification Wishlist du marché.
     ctx.save(); ctx.strokeStyle = gold; ctx.lineWidth = 3;
@@ -2717,7 +2719,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         ctx.quadraticCurveTo(802,y+2,800,y+10); ctx.quadraticCurveTo(798,y+2,790,y);
         ctx.quadraticCurveTo(798,y-2,800,y-10); ctx.closePath(); ctx.fill(); ctx.restore();
     }
-    return encodeJpeg(canvas, 0.92);
+    return fmk?exportPng(canvas):encodeJpeg(canvas, 0.92);
 }
 
 
@@ -4009,7 +4011,7 @@ async function rewardMinigameWinners(session, userIds, podiumIds=userIds) {
     }
 }
 
-async function finishGame(session, text, attachment = null, components = [], reuseBoard = false, extraAttachment = null) {
+async function finishGame(session, text, attachment = null, components = [], reuseBoard = false, extraAttachment = null, leadingEmbed = null) {
     if (session.game === 'undercover' && typeof text === 'string' && /^\*\*Les (civils|Undercover) gagnent !\*\*/.test(text) && session.state?.roles) {
         const role = text.startsWith('**Les civils') ? 'civil' : 'undercover';
         const winners = [...session.state.roles].filter(([id, value]) => value === role && !session.bots.has(id)).map(([id]) => id);
@@ -4017,7 +4019,7 @@ async function finishGame(session, text, attachment = null, components = [], reu
     }
     gameStep(session, 'finished');
     if (text instanceof EmbedBuilder) {
-        const payload = { embeds: [text], components, files: [attachment, extraAttachment].filter(Boolean), attachments: [], allowedMentions: { parse: [] } };
+        const payload = { embeds: [leadingEmbed,text].filter(Boolean), components, files: [attachment, extraAttachment].filter(Boolean), attachments: [], allowedMentions: { parse: [] } };
         if (reuseBoard && session.board) {
             const updated = await editPlayMessage(session, session.board, payload);
             if (updated) session.board = updated;
@@ -6209,11 +6211,52 @@ function fmkCumulative(history){
     return rankFmkScores([...totals.values()]);
 }
 
+function fmkBonusRows(snapshot,focus,ctx,maxWidth){
+    if(!focus)return [];
+    const rounds=snapshot.round?[{...focus,round:snapshot.round}]:(focus.rounds||[]);
+    const bonuses=[0,1,2].map(i=>rounds.reduce((sum,e)=>sum+(e.bonuses?.[i]||0),0));
+    const names=['Même longueur d’onde','Unanimité','Esprit collectif'];
+    const descriptions=['Au moins une autre personne a fait exactement les mêmes trois choix que toi.','Tout le monde a fait les mêmes choix pour les cartes suivantes :','Tes trois choix sont les plus populaires de la manche.'];
+    ctx.save();ctx.font='bold 22px "LemonMilk", "Sans"';
+    const wrap=value=>{
+        const lines=[];let current='';
+        for(const word of cleanCanvasText(value).split(/\s+/u)){
+            const next=current?current+' '+word:word;
+            if(current&&ctx.measureText(next).width>maxWidth){lines.push(current);current=word;}
+            else current=next;
+        }
+        if(current)lines.push(current);
+        return lines;
+    };
+    const rows=[];
+    for(const [i,value] of bonuses.entries()){
+        if(!value)continue;
+        const lines=wrap(descriptions[i]);
+        if(i===1){
+            for(const e of rounds){
+                if(!e.eligible||e.n<2||!e.bonuses?.[1])continue;
+                const choices=e.slot.order.flatMap((id,j)=>{
+                    if(e.matches[j]!==e.n)return [];
+                    const card=e.slot.cards.find(c=>c.id===id);
+                    return [FMK_LABELS[j].toUpperCase()+' : '+(card?.name||id)];
+                });
+                if(choices.length)lines.push(...wrap((snapshot.round?'':'MANCHE '+e.round+' — ')+choices.join('  •  ')));
+            }
+        }
+        rows.push({name:names[i]+(i===1?' ×'+value/25:''),value,lines});
+    }
+    ctx.restore();return rows;
+}
+
 async function fmkScoreCanvas(snapshot,selected,page=0){
-    const W=2400,H=1510,canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
+    const W=2400,canvas=createCanvas(W,1510),ctx=canvas.getContext('2d');
     const final=!snapshot.round,personal=Boolean(snapshot.personal);
     const pink='#ec4899',gold='#ffd76a',white='#fff7e9',muted='#c3b9d1',colors=[pink,'#34d399','#a78bfa'];
     const entries=snapshot.entries,focus=entries.find(e=>e.id===selected)||entries[0],player=snapshot.people.get(focus?.id);
+    const bonusRows=fmkBonusRows(snapshot,focus,ctx,1336);
+    const bonusH=Math.max(322,100+bonusRows.reduce((h,b)=>h+40+b.lines.length*29,0)+22);
+    const H=Math.max(1510,1100+bonusH+88);
+    canvas.height=H;
     const rankColor=rank=>rank===1?gold:rank===2?'#d2d7e5':rank===3?'#d89b72':muted;
     const frame=(x,y,w,h,border='rgba(255,255,255,.16)',fill='rgba(14,12,26,.94)')=>drawGlassCard(ctx,x,y,w,h,{radius:ARCADE_CORNER_RADIUS,fill,border,lineWidth:3});
     const text=(v,x,y,size,c=white,align='center',mw=1000,lemon=true)=>{
@@ -6278,24 +6321,21 @@ async function fmkScoreCanvas(snapshot,selected,page=0){
                     for(let j=0;j<3;j++){
                         const card=e.slot.cards.find(c=>c.id===e.slot.order[j]),cx=right+650+j*138;
                         text(FMK_LABELS[j].toUpperCase(),cx,y+21,19,colors[j]);
-                        if(card)await drawCard(ctx,card,cx-51,y+38,102,143,{border:cardTheme(card).hex});
+                        if(card)await drawCard(ctx,card,cx-51,y+38,102,143,{border:cardTheme(card).hex,fmkFinalThumbnail:true});
                     }
                 }
                 text(e.total+' PTS',right+rightW-58,y+96,55,gold,'right',300);
             }
         }else{text('CHOIX NON VALIDÉS',right+rightW/2,620,48,muted);text('Aucun point pour cette manche.',right+rightW/2,700,34,white,'center',rightW-80,false);}
-        const bonuses=snapshot.round?focus.bonuses:[0,1,2].map(i=>(focus.rounds||[]).reduce((n,e)=>n+e.bonuses[i],0));
-        frame(right+24,1100,rightW-48,322,'#a78843','rgba(37,28,26,.96)');
+        frame(right+24,1100,rightW-48,bonusH,'#a78843','rgba(37,28,26,.96)');
         text('BONUS OBTENUS',right+58,1142,36,gold,'left');text('+'+focus.bonus+' PTS',right+rightW-56,1142,43,gold,'right');
-        const names=['Même longueur d’onde','Unanimité','Esprit collectif'];
-        const descriptions=['Au moins une autre personne a fait exactement les mêmes trois choix que toi.','Tout le monde a attribué la même catégorie à cette carte.','Tes trois choix sont les plus populaires de la manche.'];
-        const earned=bonuses.map((v,i)=>({v,i})).filter(b=>b.v>0);
-        if(!earned.length)text('Aucun bonus obtenu',right+58,1250,32,muted,'left',rightW-100,false);
-        for(const [j,b] of earned.entries()){
-            const y=1198+j*72;
-            text(names[b.i]+(b.i===1?' ×'+(b.v/25):''),right+58,y,28,white,'left',rightW-260);
-            text(descriptions[b.i],right+58,y+29,22,'#B9B2C7','left',rightW-260);
-            text('+'+b.v,right+rightW-56,y+10,34,gold,'right');
+        if(!bonusRows.length)text('Aucun bonus obtenu',right+58,1250,32,muted,'left',rightW-100);
+        let y=1198;
+        for(const bonus of bonusRows){
+            text(bonus.name,right+58,y,28,white,'left',rightW-260);
+            text('+'+bonus.value,right+rightW-56,y+10,34,gold,'right');
+            for(const [i,line] of bonus.lines.entries())text(line,right+58,y+29+i*29,22,'#B9B2C7','left',rightW-260);
+            y+=40+bonus.lines.length*29;
         }
         return exportPng(canvas);
     }catch(error){canvas.width=canvas.height=0;throw error;}
@@ -6374,7 +6414,10 @@ async function finishFmkCombined(session){
     const winners=final.entries.filter(e=>e.rank===1).map(e=>e.id),podium=final.entries.filter(e=>e.rank&&e.rank<=3).map(e=>e.id);
     await rewardMinigameWinners(session,winners,podium);
     session.board=null;
-    return finishGame(session,finalPayload.embeds[0],finalPayload.files[0]||null,finalPayload.components);
+    const podiumArt=await bmcFinalPodiumCanvas({people:final.people},final.entries.filter(e=>e.rank!==null&&e.rank<=3).map(e=>({user:e.id,rank:e.rank,score:e.total})),{fmk:true,unit:'PTS'}).catch(error=>{console.warn('[PLAY] Podium FMK :',error);return null;});
+    const podiumAttachment=podiumArt?new AttachmentBuilder(podiumArt,{name:'fmk-podium.png'}):null;
+    const podiumEmbed=podiumAttachment?new EmbedBuilder().setColor(0xffd700).setImage('attachment://fmk-podium.png'):null;
+    return finishGame(session,finalPayload.embeds[0],finalPayload.files[0]||null,finalPayload.components,false,podiumAttachment,podiumEmbed);
 }
 
 async function finishSocialChoices(session) {
