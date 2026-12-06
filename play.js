@@ -1383,6 +1383,8 @@ async function startRound(session) {
     const starting = !session.roundStarted;
     session.roundStarted = true;
     session.round = session.round === 0 ? (session.startRound || 1) : session.round + 1;
+    // Chaque joueur (bots compris) retrouve son J’adore ! au début de la manche.
+    session.loveUsed = new Set();
     const selected = selectBmcRoundPrompt(session);
     if (!selected) return closeSession(session, 'Il ne reste aucune phrase adaptée aux cartes disponibles.');
     session.prompt = selected.prompt;
@@ -1649,7 +1651,7 @@ async function showRating(session) {
         (session.voteIndex + 1) + '/' + session.entries.length, gameColor('vitrine'))
         .setAuthor({ name: 'RegaDex Arcade • Vote anonyme' })
         .setDescription(bmcRatingDescription(session,entry))
-        .setFooter({ text: '❤️ J’adore ! est utilisable une fois par session • Tu ne notes que les réponses des autres' });
+        .setFooter({ text: '❤️ J’adore ! est utilisable une fois par manche • Tu ne notes que les réponses des autres' });
     if (cardImage) page.setImage('attachment://reponse.png');
     session.ratingPage=page;
     session.board = await session.channel.send(silent({
@@ -3328,7 +3330,7 @@ async function rateResponse(interaction, session, parts) {
     if (session.game === 'vitrine') session.bmcInteractions?.set(id, interaction);
     const note = RATINGS.find(item => item[0] === rating);
     if (!note) return respond('Note inconnue.');
-    if (rating === 'love' && session.loveUsed.has(id)) return respond('Tu as déjà utilisé **J’adore !** pendant cette session.');
+    if (rating === 'love' && session.loveUsed.has(id)) return respond('Tu as déjà utilisé **J’adore !** pendant cette manche.');
     if (rating === 'love') session.loveUsed.add(id);
     entry.votes.set(id, note[2]);
     touchInteraction(session, interaction);
