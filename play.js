@@ -42,7 +42,6 @@ const UNDERCOVER_EXTENSION_MS = 30_000;
 const UNDERCOVER_VOTE_MS = 180_000;
 const UNDERCOVER_FINAL_VOTE_MS = 60_000;
 const FMK_PRESENT_MS = 10_000;
-const FMK_RECAP_GAP_MS = 10_000;
 const CONTINUE_MS = 60_000;
 const WEEKDAY_SESSION_LIMIT = 3;
 const SUNDAY_CUTOFF_HOUR = 18;
@@ -6118,15 +6117,13 @@ async function gameResultPages(interaction, session, [rawLobby, rawPage]) {
     const page = Math.max(0, Math.min(Number(rawPage) || 0, pages - 1));
     const selected = items.slice(page * 4, page * 4 + 4);
     const display = embed('💌 FMK · Choix des participant·es', gameColor('fmk'))
-        .setDescription(selected.map(([id, slot]) =>
-            '**' + escapeText(session.people.get(id)?.name || 'Participant·e') + '**\n' +
-            (slot.locked ? socialLines({ kind: 'fmk' }, slot) : '*Vote nul*')).join('\n\n'))
         .setFooter({ text: 'Page ' + (page + 1) + '/' + pages });
     const canvas = await fmkPeopleCanvas(session, selected, page, pages).catch(error => {
         console.warn('[PLAY] Canvas FMK des choix :', error);
         return null;
     });
-    if (canvas) {display.setImage('attachment://fmk-choix.png');display.setDescription(null);}
+    if(canvas)display.setImage('attachment://fmk-choix.png');
+    else display.setDescription(selected.map(([id,slot])=>'**'+escapeText(session.people.get(id)?.name||'Participant·e')+'**\n'+(slot.locked?socialLines({kind:'fmk'},slot):'*Vote nul*')).join('\n\n')||'Aucun choix.');
     await interaction.editReply({
         embeds: [display], attachments: [], files: canvas ? [new AttachmentBuilder(canvas, { name: 'fmk-choix.png' })] : [],
         components: pages > 1 ? [row(
