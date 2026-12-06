@@ -1341,8 +1341,7 @@ async function pickPayload(session, joined = []) {
         });
 
     const components = withLateJoin(session, [
-        row(button(controlId(session, 'pick', session.lobbyId, session.round), 'Choisir ma réponse', ButtonStyle.Primary, '🃏'),
-            button(controlId(session, 'bmcdeck', session.lobbyId), 'Voir mon deck', ButtonStyle.Secondary, '📦'))
+        row(button(controlId(session, 'pick', session.lobbyId, session.round), 'Choisir ma réponse', ButtonStyle.Primary, '🃏'))
     ]);
     const realJoined = joined.filter(id => !session.bots.has(id));
     if (realJoined.length && !session.test) {
@@ -1659,7 +1658,7 @@ async function showRating(session) {
         components: withLateJoin(session, [row(...RATINGS.map(([key, label, points, style, emoji]) => button(
             controlId(session, 'rate', session.lobbyId, session.round, session.voteIndex, key),
             label + ' (' + (points > 0 ? '+' : '') + points + ')', style, emoji
-        ))), ...(session.game === 'vitrine' ? [row(button(controlId(session, 'bmcdeck', session.lobbyId), 'Voir mon deck', ButtonStyle.Secondary, '📦'))] : [])])
+        )))])
     }));
     session.phase = 'rating';
     phaseTimer(session, RATE_MS, () => finishBmcRating(session,entry));
@@ -1693,13 +1692,7 @@ async function finishRound(session) {
             ? 'Podium final dans 10 secondes !'
             : 'Début de la manche ' + (session.round + 1) + '/' + ROUND_COUNT + ' dans 10 secondes !')
         : undefined;
-    for (let i = 0; i < top.length; i += 3) {
-        await sendResult(session, 'Manche ' + session.round + ' • Résultats', top.slice(i, i + 3), {
-            prompt: session.prompt,
-            cards: true,
-            footer: i + 3 >= top.length ? footer : undefined
-        });
-    }
+    if (top.length) await sendBmcRoundResults(session, top, footer);
 
     if (top.length) {
         session.phase = 'intermission';
@@ -2584,6 +2577,85 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
     return encodeJpeg(canvas, 0.92);
 }
 
+
+// Résultats de manche BMC : fenêtres Arcade autonomes, textes natifs et illustrations proxy.
+async function bmcRoundResultsCanvas(session, entries, { continuation=false, tiedRanks=new Set(), page=0, pages=1 }={}){
+    const width=1600, gold='#FFD700', margin=48, gap=24, panelH=720;
+    const headerH=continuation?112:230, rowGap=24;
+    const rows=Math.max(1,Math.ceil(entries.length/3));
+    const height=headerH+rows*panelH+(rows-1)*rowGap+36;
+    const canvas=createCanvas(width,height),ctx=canvas.getContext('2d');
+    const bg=ctx.createLinearGradient(0,0,width,height);
+    bg.addColorStop(0,'#100C24');bg.addColorStop(.47,'#28134C');bg.addColorStop(1,'#080B1B');
+    ctx.fillStyle=bg;ctx.fillRect(0,0,width,height);
+    for(const [x,y,r,color] of [[230,260,850,'rgba(108,47,215,.46)'],[1370,380,850,'rgba(0,157,255,.25)'],[800,120,630,'rgba(255,196,45,.13)']]){
+        const halo=ctx.createRadialGradient(x,y,0,x,y,r);halo.addColorStop(0,color);halo.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=halo;ctx.fillRect(0,0,width,height);
+    }
+    ctx.save();ctx.beginPath();ctx.rect(21,21,width-42,height-42);ctx.clip();
+    for(const [source,target,rgb] of [[315,430,'170,92,255'],[800,800,'255,216,110'],[1285,1170,'70,161,255']]){
+        const beam=ctx.createLinearGradient(source,100,target,height);
+        beam.addColorStop(0,'rgba('+rgb+',.24)');beam.addColorStop(1,'rgba('+rgb+',0)');
+        ctx.beginPath();ctx.moveTo(source-10,100);ctx.lineTo(source+10,100);ctx.lineTo(target+300,height);ctx.lineTo(target-300,height);ctx.closePath();ctx.fillStyle=beam;ctx.fill();
+    }
+    const confettiCount=Math.min(240,Math.round(height/10));
+    for(let i=0;i<confettiCount;i++){
+        const x=30+(i*197+31)%(width-60),y=30+(i*113+17)%(height-60);
+        ctx.save();ctx.translate(x,y);ctx.rotate(i*1.37);ctx.globalAlpha=.22+(i%5)*.07;ctx.fillStyle=[gold,'#B65CFF','#33C9FF','#F58BDA'][i%4];
+        ctx.fillRect(-2,-4,3+i%3,6+i%5);ctx.restore();
+    }
+    ctx.restore();
+    ctx.save();ctx.strokeStyle=gold;ctx.lineWidth=3;ctx.shadowColor='rgba(255,196,45,.78)';ctx.shadowBlur=15;
+    drawRoundRect(ctx,17,17,width-34,height-34,20);ctx.stroke();ctx.restore();
+    drawGlassCard(ctx,margin,34,width-2*margin,continuation?62:176,{radius:20,fill:'rgba(13,11,28,.94)',border:gold,glow:'rgba(255,196,45,.30)',lineWidth:3});
+    if(continuation){
+        cavaleText(ctx,'MANCHE '+session.round+' • RÉSULTATS ('+(page+1)+'/'+pages+')',width/2,65,28,gold,width-140,true);
+    }else{
+        cavaleText(ctx,'REGADEX ARCADE / BLANC MANGER CACA',width/2,61,22,'#FFFFFF',width-160);
+        cavaleText(ctx,'MANCHE '+session.round+' • RÉSULTATS',width/2,103,43,gold,width-160,true);
+        drawWrappedLemonMilk(ctx,session.prompt,width/2,165,width-190,70,26,17);
+    }
+    const styles={
+        1:{edge:gold,text:gold,fill:'#33250D'},
+        2:{edge:'#D8E9FC',text:'#D8E9FC',fill:'#26334B'},
+        3:{edge:'#EFB38C',text:'#FFD7B3',fill:'#41291F'}
+    };
+    const avatars=await Promise.all(entries.map(e=>loadAvatar(session.people.get(e.user))));
+    for(let i=0;i<entries.length;i++){
+        const entry=entries[i],player=session.people.get(entry.user),cards=entry.cards||[];
+        const style=styles[entry.rank]||{edge:'#A78BFA',text:'#E0D3FF',fill:'#2A2041'};
+        const rowIndex=Math.floor(i/3),col=i%3,cols=Math.min(3,entries.length-rowIndex*3);
+        // Une ou deux fenêtres centrées, sans étirer inutilement les cartes.
+        const panelW=cols===1?720:cols===2?660:(width-2*margin-2*gap)/3;
+        const x=(width-cols*panelW-(cols-1)*gap)/2+col*(panelW+gap);
+        const y=headerH+rowIndex*(panelH+rowGap),cx=x+panelW/2;
+        const panel=ctx.createLinearGradient(x,y,x+panelW,y+panelH);
+        panel.addColorStop(0,'#171326');panel.addColorStop(.35,style.fill);panel.addColorStop(1,'#0E0D1D');
+        drawGlassCard(ctx,x,y,panelW,panelH,{radius:20,fill:panel,border:style.edge,glow:style.edge+'55',glowBlur:16,lineWidth:2.5});
+        drawGlassCard(ctx,x+12,y+12,panelW-24,panelH-24,{radius:20,fill:'rgba(13,11,28,.88)',border:style.edge+'55'});
+        const tied=tiedRanks.has(entry.rank);
+        cavaleText(ctx,'#'+entry.rank+(tied?' EX ÆQUO':''),cx,y+40,tied?27:34,style.text,panelW-48,true);
+        const avR=48,avY=y+108;
+        drawAvatar(ctx,avatars[i],player,cx,avY,avR,style.edge);
+        cavaleText(ctx,player?.name||'Participant·e',cx,y+177,27,'#FFFFFF',panelW-52);
+        drawGlassCard(ctx,cx-128,y+203,256,57,{radius:20,fill:style.fill,border:style.edge+'AA'});
+        cavaleText(ctx,entry.score+' PTS',cx,y+232,33,style.text,232,true);
+        // La réponse complète dispose de sa propre fenêtre, avec les noms colorés.
+        const phraseX=x+24,phraseW=panelW-48;
+        drawGlassCard(ctx,phraseX,y+282,phraseW,126,{radius:20,fill:'rgba(8,10,23,.94)',border:style.edge+'80'});
+        drawBmcPhrase(ctx,bmcPhraseSegments(session.prompt,cards),cx,y+345,phraseW-28,100,26,15);
+        const count=cards.length,cardW=count===1?184:Math.min(170,(panelW-80-(count-1)*18)/Math.max(1,count));
+        const cardH=Math.round(cardW*1.4),cardGap=18;
+        // Images et légendes centrées dans la moitié inférieure du cartouche.
+        const cardY=y+425+(258-cardH)/2;
+        for(const [j,card] of cards.entries()){
+            const cardX=cx+(j-(count-1)/2)*(cardW+cardGap),theme=cardTheme(card);
+            await drawCard(ctx,card,cardX-cardW/2,cardY,cardW,cardH,{glow:theme.glow,border:theme.hex,radius:20});
+            cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,cardX,cardY+cardH+18,15,theme.hex,cardW+12);
+        }
+    }
+    return encodeJpeg(canvas,.92);
+}
+
 async function resultsCanvas(session, title, entries, options = {}) {
     if (session.game === 'vitrine' && options.podium && !options.cards) return bmcFinalPodiumCanvas(session, entries, options);
     const width = 1600;
@@ -3058,6 +3130,38 @@ async function fmkVictoryCanvas(session, leaders, votes) {
     return encodeJpeg(canvas, 0.92);
 }
 
+
+async function sendBmcRoundResults(session,entries,footer){
+    if(!entries.length)return;
+    const counts=new Map();
+    for(const entry of entries)counts.set(entry.rank,(counts.get(entry.rank)||0)+1);
+    const tiedRanks=new Set([...counts].filter(([,n])=>n>1).map(([rank])=>rank));
+    // Discord accepte au plus dix embeds/pièces jointes par message.
+    // Les groupes dépassant 30 joueurs utilisent plusieurs lignes par canvas.
+    const groupSize=Math.max(3,Math.ceil(entries.length/10));
+    const groups=[];
+    for(let i=0;i<entries.length;i+=groupSize)groups.push(entries.slice(i,i+groupSize));
+    const medals=['🥇','🥈','🥉'];
+    const line=entry=>(medals[entry.rank-1]||'**#'+entry.rank+'**')+' · **'+escapeText(session.people.get(entry.user)?.name||'Participant·e')+'** — \x60'+entry.score+' pts\x60';
+    const result=embed('Manche '+session.round+' • Résultats',gameColor('vitrine')).setAuthor({name:'RegaDex Arcade • Résultats'});
+    // Un seul bloc de texte, au-dessus du premier canvas.
+    result.setDescription(cut(entries.map(line).join('\n'),4096));
+    if(footer)result.setFooter({text:footer});
+    const embeds=[result],files=[];
+    for(const [page,group] of groups.entries()){
+        const image=await bmcRoundResultsCanvas(session,group,{continuation:page>0,tiedRanks,page,pages:groups.length}).catch(error=>{
+            console.warn('[PLAY] Canvas résultats de manche BMC :',error);return null;
+        });
+        if(!image)continue;
+        const name='bmc-resultats-'+(page+1)+'.jpg';
+        const visual=page===0?result:new EmbedBuilder().setColor(gameColor('vitrine'));
+        visual.setImage('attachment://'+name);
+        if(page>0)embeds.push(visual);
+        files.push(new AttachmentBuilder(image,{name}));
+    }
+    await session.channel.send({...silent({embeds,files,components:[]}),allowedMentions:{parse:[]}});
+}
+
 async function sendResult(session, title, entries, options = {}) {
     const unit = options.unit || 'pts';
     const result = embed(title, gameColor(session.game))
@@ -3074,7 +3178,6 @@ async function sendResult(session, title, entries, options = {}) {
     });
     if (image) result.setImage('attachment://resultats.jpg');
     const components = [...(options.components || [])];
-    if (session.game === 'vitrine') components.push(row(button(controlId(session, 'bmcdeck', session.lobbyId), 'Voir mon deck', ButtonStyle.Secondary, '📦')));
     await session.channel.send({
         ...silent({
             embeds: [result],
@@ -3319,7 +3422,6 @@ async function pickInteraction(interaction, session, action, parts) {
                 .setImage('attachment://phrase.png')],
             components: [], attachments: [], files: [new AttachmentBuilder(confirmImage, { name: 'phrase.png' })]
         };
-        confirmPayload.components = [row(button(controlId(session, 'bmcdeck', session.lobbyId), 'Voir mon deck', ButtonStyle.Secondary, '📦'))];
         if (isEphemeralMsg) await interaction.update(confirmPayload);
         else await interaction.reply({ ...confirmPayload, flags: MessageFlags.Ephemeral });
         if (session.answers.size >= session.roundPlayers.size) await startRatings(session);
@@ -3334,15 +3436,7 @@ async function pickInteraction(interaction, session, action, parts) {
 async function sessionInteraction(interaction, session, action, parts) {
     const player = readPlayer(interaction);
     const user = player.id;
-    if (action === 'bmcdeck') {
-        if (session.game !== 'vitrine' || Number(parts[0]) !== session.lobbyId || session.phase === 'closed')
-            return privateResponse(interaction, 'Ce deck n’est plus disponible.');
-        if (!session.players.has(user) || !session.bmcDecks?.has(user))
-            return privateResponse(interaction, 'Tu n’as pas encore de deck pour cette partie.');
-        session.bmcInteractions?.set(user, interaction);
-        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        return interaction.editReply(await bmcDeckPayload(session, user));
-    }
+    if (action === 'bmcdeck') return privateResponse(interaction, 'Le deck est désormais intégré au visuel de sélection privé.');
     if (action === 'standing') {
         const [lobby, page] = parts.map(Number);
         if (!session.results.has(lobby)) return privateResponse(interaction, 'Ce classement a expiré.');
