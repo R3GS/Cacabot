@@ -83,7 +83,7 @@ const RATINGS = [
 ];
 const GUIDES = {
     vitrine: ['Blanc Manger Caca', 'Complète la phrase avec 1 ou 2 cartes du TCG.', '🎭',
-        'Cinq manches. Chacun reçoit un deck privé de 8 Personnages et 8 Items, sans Holo ni Full Art. Les cartes jouées sont remplacées entre les manches; une même personne ne reçoit jamais deux fois la même carte pendant la session. Chaque phrase autorise les Personnages, les Items ou les deux. Les réponses anonymes défilent 15 secondes chacune.'],
+        'Cinq manches. Chacun reçoit un deck privé de 8 Personnages et 8 Items, sans Holo ni Full Art. Les cartes jouées sont remplacées entre les manches; une même personne ne reçoit jamais deux fois la même carte pendant la session. Chaque manche autorise une seule catégorie : Personnages ou Items. Pour les phrases compatibles avec les deux, la catégorie est tirée au sort à 50/50 et reste identique pour tout le monde, même avec deux cartes à placer. Les réponses anonymes défilent 15 secondes chacune.'],
     cavale: ['Cartes zoom', 'Reconnais les illustrations à partir de détails zoomés.', '🔍',
         'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome toutes les 30 secondes (5 indices). Première bonne réponse gagnante, révélation après 2 min 30 maximum. Huit cartes par partie, dont les Full Art.'],
     undercover: ['Undercover', 'Donnez chacun un mot sur votre carte et repérez les personnes qui n’ont pas la même.', '🕵️',
@@ -100,9 +100,9 @@ const PROMPT_BLANK = '〔…〕';
 const BMC_PROMPT_DEFS = [
     { text: 'Jordan Bardella a été remplacé par 〔…〕 pendant son congé maladie, et c’est un excellent choix.', deck: 'Personnages', slots: ["ind"] },
     { text: 'Le serveur allait bien, jusqu’au jour où 〔…〕 est devenu modo.', deck: 'Personnages', slots: ["ind"], agreement: 'modo' },
-    { text: 'La seule bonne raison de voter RN, ce serait 〔…〕.', deck: 'both', slots: ["ind"] },
-    { text: 'La pire chose qu’on a retrouvée dans les archives du serveur : 〔…〕.', deck: 'both', slots: ["ind"] },
-    { text: 'La commu attendait la nouvelle vidéo d’Epsys. À la place, elle a sorti 〔…〕.', deck: 'both', slots: ["ind"] },
+    { text: 'La seule bonne raison de voter RN, ce serait 〔…〕.', deck: 'Personnages', slots: ["ind"] },
+    { text: 'La pire chose qu’on a retrouvée dans les archives du serveur : 〔…〕.', deck: 'Items', slots: ["ind"] },
+    { text: 'La commu attendait la nouvelle vidéo d’Epsys. À la place, elle a sorti 〔…〕.', deck: 'Items', slots: ["ind"] },
     { text: 'La raison officielle du retard de la prochaine vidéo d’Epsys : 〔…〕.', deck: 'both', slots: ["ind"] },
     { text: '〔…〕 et 〔…〕 ont décidé de refaire tout le serveur à 4 h du matin.', deck: 'Personnages', slots: ["ind","ind"] },
     { text: 'Le duo le moins crédible pour sauver le pays : 〔…〕 et 〔…〕.', deck: 'Personnages', slots: ["ind","ind"] },
@@ -110,12 +110,12 @@ const BMC_PROMPT_DEFS = [
     { text: 'J’ai croisé 〔…〕 à KFC. Je savais pas si je devais m’enfuir ou rester sur place.', deck: 'Personnages', slots: ["ind"] },
     { text: 'Le premier débat de la soirée oppose 〔…〕 à 〔…〕.', deck: 'Personnages', slots: ["ind","a"] },
     { text: 'Maman, pourquoi t’as mis 〔…〕 dans mon sandwich ?', deck: 'Items', slots: ["ind"] },
-    { text: 'Rien n’a jamais autant sali mon esprit que 〔…〕', deck: 'both', slots: ["ind"] },
+    { text: 'Rien n’a jamais autant sali mon esprit que 〔…〕', deck: 'Personnages', slots: ["ind"] },
     { text: 'Ce qui a définitivement foutu en l’air mes examens, c’est 〔…〕', deck: 'both', slots: ["ind"] },
     { text: 'À l’enterrement de mamie, on a tous trouvé 〔…〕 dans son cercueil.', deck: 'both', slots: ["ind"] },
     { text: 'Le truc le plus dégueulasse que j’ai jamais goûté, c’est 〔…〕', deck: 'Items', slots: ["ind"] },
     { text: 'Quand je me sens vraiment pas bien, je me console en pensant à 〔…〕.', deck: 'both', slots: ["a"] },
-    { text: 'Le jour où j’ai découvert que papa collectionnait des photos de 〔…〕, mon innocence a été foutue en l’air.', deck: 'both', slots: ["de"] },
+    { text: 'Le jour où j’ai découvert que papa collectionnait des photos de 〔…〕, mon innocence a été foutue en l’air.', deck: 'Personnages', slots: ["de"] },
     { text: '〔…〕 = le problème. 〔…〕 = la solution.', deck: 'both', slots: ["ind","ind"] },
     { text: 'Je pense que 〔…〕 ferait un.e excellent.e président.e', deck: 'Personnages', slots: ["ind"], agreement: 'president' },
     { text: 'Marre des wokistes ! Je voterai pour 〔…〕 aux prochaines présidentielles.', deck: 'Personnages', slots: ["ind"] },
@@ -129,7 +129,7 @@ const BMC_PROMPT_DEFS = [
     { text: 'Sur sa carte de donneur d’organes, papa avait écrit à la main « je garde 〔…〕 ».', deck: 'Items', slots: ["def"] },
     { text: 'Le psy m’a proposé de donner un nom à mon traumatisme. J’ai choisi 〔…〕.', deck: 'both', slots: ["ind"] },
     { text: 'Le premier mot de mon enfant, c’était « 〔…〕 ». Depuis, on pense à le faire adopter.', deck: 'both', slots: ["raw"] },
-    { text: 'Le pire, dans le divorce, c’est que le juge m’a laissé la garde de 〔…〕.', deck: 'both', slots: ["de"] },
+    { text: 'Le pire, dans le divorce, c’est que le juge m’a laissé la garde de 〔…〕.', deck: 'Personnages', slots: ["de"] },
     { text: 'Dans son exposé sur le petit Grégory, mon fils avait mis 〔…〕 dans son PowerPoint, tout le monde était choqué.', deck: 'both', slots: ["ind"] },
     { text: 'Papi refuse de parler de l’Occupation allemande depuis qu’on a retrouvé une photo de lui avec 〔…〕.', deck: 'Personnages', slots: ["ind"] },
     { text: 'Le Débarquement aurait duré vingt minutes si les Alliés avaient pensé à emmener 〔…〕 avec eux.', deck: 'both', slots: ["ind"] },
@@ -146,11 +146,9 @@ const BMC_PROMPT_DEFS = [
     { text: 'Quand j’ai appris le décès de 〔…〕, j’ai énormément pleuré...', deck: 'Personnages', slots: ["de"] },
     { text: 'On oublie GTA VI, ce soir c’est 〔…〕 Simulator.', deck: 'both', slots: ["raw"] },
     { text: '« Vous voulez une inhumation ou une crémation ? » Maman a répondu « 〔…〕 ».', deck: 'both', slots: ["raw"] },
-    { text: 'Sur l’acte de décès, le médecin a écrit « 〔…〕 ». Sur Facebook, maman a préféré écrire « 〔…〕 ».', deck: 'both', slots: ["raw","raw"] },
-    { text: 'Pour le petit Grégory, j’ai pris 〔…〕 comme illustration. La prof m’a demandé de rester après le cours.', deck: 'both', slots: ["ind"] },
     { text: 'Le sujet du bac, c’était « Expliquez les causes de la Seconde Guerre mondiale ». J’ai écrit « 〔…〕 ».', deck: 'both', slots: ["raw"] },
-    { text: 'Mon programme pour 2027 tient en deux mesures. Rendre 〔…〕 obligatoire et rembourser 〔…〕 à 100 %.', deck: 'both', slots: ["def","def"], agreement: 'programme' },
-    { text: 'Je suis en train de mater une série en ce moment, c’est « La Légende de 〔…〕 », c’est pas mal !', deck: 'both', slots: ["de"] }
+    { text: 'Mon programme pour 2027 tient en deux mesures. Rendre 〔…〕 obligatoire et rembourser 〔…〕 à 100 %.', deck: 'Items', slots: ["def","def"], agreement: 'programme' },
+    { text: 'Je suis en train de mater une série en ce moment, c’est « La Légende de 〔…〕 », c’est pas mal !', deck: 'Personnages', slots: ["de"] }
 ];
 const PROMPTS = BMC_PROMPT_DEFS.map(def => def.text);
 const BMC_PROMPT_DECKS = new Map(BMC_PROMPT_DEFS.map(def => [def.text, def]));
@@ -1193,10 +1191,18 @@ async function ensureBmcDecks(session, ids) {
     }
 }
 
-// Un type explicite par phrase ; les sujets ouverts gardent les deux mains.
+// Une seule catégorie pour toute la manche, y compris les phrases à deux trous.
+function chooseBmcPromptCategory(prompt) {
+    const deck = BMC_PROMPT_DECKS.get(prompt)?.deck;
+    if (BMC_CATEGORIES.includes(deck)) return deck;
+    return deck === 'both' ? BMC_CATEGORIES[randomInt(2)] : null;
+}
+
 function bmcPromptCategories(session, prompt = session?.prompt) {
-    const category = BMC_PROMPT_DECKS.get(prompt)?.deck;
-    return BMC_CATEGORIES.includes(category) ? [category] : [...BMC_CATEGORIES];
+    const deck = BMC_PROMPT_DECKS.get(prompt)?.deck;
+    if (BMC_CATEGORIES.includes(deck)) return [deck];
+    const selected = session?.bmcRoundCategory;
+    return deck === 'both' && prompt === session?.prompt && BMC_CATEGORIES.includes(selected) ? [selected] : [];
 }
 
 function bmcCardsForPrompt(session, id, prompt = session.prompt) {
@@ -1205,8 +1211,7 @@ function bmcCardsForPrompt(session, id, prompt = session.prompt) {
 }
 
 function bmcDeckCategories(session, newCards = []) {
-    const replenished = BMC_CATEGORIES.filter(category => newCards.some(card => card.category === category));
-    return replenished.length ? replenished : bmcPromptCategories(session);
+    return bmcPromptCategories(session);
 }
 
 function bmcDeckLayout(categories,scale=1){
@@ -1269,17 +1274,18 @@ async function bmcDeckCanvas(session,id,newCards=[],categories=bmcDeckCategories
 
 async function bmcDeckPayload(session, id, newCards = []) {
     const categories = bmcDeckCategories(session, newCards);
+    if (!categories.length) return { embeds: [embed('🃏 Ton deck · Blanc Manger Caca', gameColor('vitrine')).setDescription('La catégorie de la prochaine manche n’est pas encore définie.')], components: [] };
     const image = await bmcDeckCanvas(session, id, newCards, categories);
     const scope = categories.length === 1 ? ' · ' + categories[0] : '';
     const description = newCards.length
         ? 'Tes nouvelles cartes sont signalées par une lueur blanche. Les cartes jouées quittent ton deck.'
         : categories.length === 1
             ? 'Voici ton deck **' + categories[0] + '**, adapté à la phrase de cette manche.'
-            : 'Cette phrase est ouverte aux deux catégories : voici tes deux mains privées.';
+            : 'Aucune catégorie de manche disponible pour le moment.';
     const page = embed('🃏 Ton deck' + scope + ' · Blanc Manger Caca', gameColor('vitrine'))
         .setDescription(description)
         .setImage('attachment://deck.png')
-        .setFooter({ text: (categories.length === 1 ? '8 ' + categories[0] : '8 Personnages et 8 Items') + ' au départ' });
+        .setFooter({ text: '8 ' + categories[0] + ' au départ' });
     return { embeds: [page], files: [new AttachmentBuilder(image, { name: 'deck.png' })], components: [] };
 }
 
@@ -1355,6 +1361,22 @@ async function pickPayload(session, joined = []) {
     });
 }
 
+function selectBmcRoundPrompt(session) {
+    for (const prompt of session.prompts) {
+        if (session.usedPrompts.has(prompt)) continue;
+        const holes = prompt.split(PROMPT_BLANK).length - 1;
+        const category = chooseBmcPromptCategory(prompt);
+        if (!category || holes < 1) continue;
+        // Si la catégorie tirée manque de cartes, on passe à une autre phrase,
+        // sans ajouter l'autre catégorie ni changer le tirage pour cette phrase.
+        const eligible = [...session.players.keys()].filter(id =>
+            (session.bmcDecks?.get(id)?.[category]?.length || 0) >= holes
+        );
+        if (eligible.length >= 2) return { prompt, category };
+    }
+    return null;
+}
+
 async function startRound(session) {
     const joined = [...new Set([...(session._freshJoined || []), ...promotePending(session)])];
     session._freshJoined = null;
@@ -1362,12 +1384,10 @@ async function startRound(session) {
     const starting = !session.roundStarted;
     session.roundStarted = true;
     session.round = session.round === 0 ? (session.startRound || 1) : session.round + 1;
-    session.prompt = session.prompts.find(prompt => {
-        if (session.usedPrompts.has(prompt)) return false;
-        const holes = prompt.split(PROMPT_BLANK).length - 1;
-        return [...session.players.keys()].filter(id => bmcCardsForPrompt(session, id, prompt).length >= holes).length >= 2;
-    });
-    if (!session.prompt) return closeSession(session, 'Il ne reste aucune phrase adaptée aux cartes disponibles.');
+    const selected = selectBmcRoundPrompt(session);
+    if (!selected) return closeSession(session, 'Il ne reste aucune phrase adaptée aux cartes disponibles.');
+    session.prompt = selected.prompt;
+    session.bmcRoundCategory = selected.category;
     session.usedPrompts.add(session.prompt);
     session.holes = session.prompt.split(PROMPT_BLANK).length - 1;
     session.roundPlayers = new Set([...session.players.keys()].filter(id => bmcCardsForPrompt(session, id).length >= session.holes));
