@@ -42,6 +42,7 @@ const UNDERCOVER_EXTENSION_MS = 30_000;
 const UNDERCOVER_VOTE_MS = 180_000;
 const UNDERCOVER_FINAL_VOTE_MS = 60_000;
 const FMK_COOLDOWN_MS = 60_000;
+const FMK_RECAP_GAP_MS = 10_000;
 const CONTINUE_MS = 60_000;
 const WEEKDAY_SESSION_LIMIT = 3;
 const SUNDAY_CUTOFF_HOUR = 18;
@@ -64,8 +65,8 @@ const GAME_META = {
     cavale: '8 cartes • ~3-22 min',
     undercover: 'Enquête secrète • 3 joueurs+',
     devine: 'Déduction • 2 joueurs+',
-    classement: 'Top 4 • 1 joueur+',
-    fmk: 'Trio + justifs • 1 joueur+'
+    classement: 'Top 4 • 2 joueurs+',
+    fmk: 'Trio + justifs • 2 joueurs+'
 };
 const RARITY_STYLE = {
     Commune: { emoji: '⚪', hex: '#E6D5B8', glow: 'rgba(230, 213, 184, 0.50)' },
@@ -91,13 +92,13 @@ const GUIDES = {
     undercover: ['Undercover', 'Donnez chacun un mot sur votre carte et repérez les personnes qui n’ont pas la même.', '🕵️',
         'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chacun a 2 minutes pour donner un mot inédit lié à sa carte (puis 30 secondes après un rappel). Le nom de la carte est interdit. Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer un suspect; si au moins la moitié des joueurs choisit de continuer, personne n’est éliminé. Un second tour départage les suspects si nécessaire; le choix de continuer reste disponible. En cas d’égalité persistante, nouvelle manche. À deux survivants, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle et la carte sont révélés à l’élimination. La carte privée est accessible via Ma carte, sans MP.'],
     devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🎯',
-        'Le MJ est tiré parmi les volontaires. Tu peux poser une question, proposer une carte en privé ou passer sans dépenser ton quota. Après deux tours expirés, tu peux revenir avec Reprendre ma place. Une dernière minute trente s’ouvre quand les questions sont épuisées.'],
+        'Le MJ est tiré parmi les volontaires. Tu peux poser une question, proposer une carte en privé ou passer sans dépenser ton quota. Après deux tours expirés, tu peux revenir avec Reprendre ma place. Une dernière minute s’ouvre quand les questions sont épuisées.'],
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
         'Tout le monde reçoit les mêmes quatre cartes (Personnages ou Items) et une consigne préparée. Classe-les en privé, puis chaque classement défile 15 secondes avec des votes D’accord (+50) et Pas d’accord (-50).'],
     fmk: ['Fuck, Marry, Kill', 'Le jeu à la con parfait pour les cartes du TCG.', '💌',
         'Place les trois cartes Personnage, valide le trio puis explique chaque choix. Tu as 4 min 30. Chacun présente son trio (60 s), puis le récapitulatif global s’affiche avant le vote final.']
 };
-const MIN_PLAYERS = { vitrine: 2, cavale: 1, undercover: 3, devine: 2, classement: 1, fmk: 1 };
+const MIN_PLAYERS = { vitrine: 2, cavale: 2, undercover: 3, devine: 2, classement: 2, fmk: 2 };
 const PROMPT_BLANK = '〔…〕';
 const BMC_PROMPT_DEFS = [
     { text: 'Jordan Bardella a été remplacé par 〔…〕 pendant son congé maladie, et c’est un excellent choix.', deck: 'Personnages', slots: ["ind"] },
@@ -230,6 +231,21 @@ function localParisParts(date = new Date()) {
     return parts;
 }
 function localDateKey(parts) { return parts.year + '-' + parts.month + '-' + parts.day; }
+function isScheduledPublic(session) { return session.scheduled && !session.test; }
+function publicCutoff(session, now = Date.now()) {
+    if (session.publicCutoffAt != null) return session.publicCutoffAt;
+    const date = new Date(now), parts = localParisParts(date);
+    const remaining = ((18 * 60 - Number(parts.hour) * 60 - Number(parts.minute)) * 60 - date.getUTCSeconds()) * 1000 - date.getUTCMilliseconds();
+    return session.publicCutoffAt = now + remaining;
+}
+function publicWindowOpen(session, now = Date.now()) {
+    return !isScheduledPublic(session) || now < publicCutoff(session, now);
+}
+function publicDayLimitReached(session) {
+    return isScheduledPublic(session) && !session.sunday &&
+        (scheduleState.daily[session.scheduleDate]?.sessions || 0) >= WEEKDAY_SESSION_LIMIT;
+}
+const PUBLIC_CLOSED_REASON = 'Les inscriptions et votes publics ferment à 18 h. Rendez-vous demain à 17 h !';
 function mondayOf(dateKey) {
     const [year, month, day] = dateKey.split('-').map(Number);
     const date = new Date(Date.UTC(year, month - 1, day));
@@ -272,10 +288,11 @@ function weekdayGame(dateKey) {
 }
 function nextPlayInfo(now = new Date()) {
     const parts = localParisParts(now), today = localDateKey(parts);
-    const hour = Number(parts.hour), minute = Number(parts.minute);
+    const hour = Number(parts.hour);
     const dow = new Date(today + 'T00:00:00Z').getUTCDay();
-    if (dow === 0 && hour < SUNDAY_CUTOFF_HOUR) return { date: today, sunday: true, game: null };
-    if (dow !== 0 && (hour < 17 || (hour === 17 && minute === 0))) return { date: today, sunday: false, game: weekdayGame(today) };
+    const active = sessions.get(PLAY_CHANNEL_ID);
+    const availableToday = hour < 18 && (!scheduleState.started[today] || (active && active.phase !== 'closed' && active.scheduleDate === today));
+    if (availableToday) return { date: today, sunday: dow === 0, game: dow === 0 ? null : weekdayGame(today) };
     const date = new Date(today + 'T00:00:00Z');
     date.setUTCDate(date.getUTCDate() + 1);
     const key = date.toISOString().slice(0, 10);
@@ -296,8 +313,8 @@ function playInfoEmbed(activeSession = null) {
     return embed('🎮 RegaDex Arcade · Les mini-jeux', 0x9b59b6)
         .setAuthor({ name: 'Les rendez-vous RegaDex' })
         .setDescription(
-            'Chaque jour à **17 h (heure de Paris)**, Cacabot ouvre une session publique dans <#' + PLAY_CHANNEL_ID + '>. Aucun nouveau lobby public ne démarre après **18 h**.\n' +
-            'Les inscriptions durent jusqu’à **10 minutes** (jusqu’à **20 minutes** si le minimum n’est pas atteint). Dès que le minimum est atteint, le départ est annoncé **5 minutes à l’avance**.\n\n' +
+            'Chaque jour à **17 h (heure de Paris)**, Cacabot ouvre une session publique dans <#' + PLAY_CHANNEL_ID + '>. Les inscriptions et les votes de sélection restent accessibles jusqu’à **18 h**. Une partie lancée peut se terminer après 18 h.\n' +
+            'Dès que le minimum est atteint, départ dans **5 minutes maximum** (plus tôt à l’approche de 18 h). Sans assez de joueurs, le lobby reste ouvert jusqu’à 18 h.\n\n' +
             '### 🎲 Au programme\n' +
             Object.entries(GUIDES).map(([id, [name, summary, icon]]) => icon + ' **' + name + '** — ' + summary).join('\n') +
             '\n\n' + SEP + '\n\n### ⏰ Prochaine session\n' + chosen +
@@ -333,7 +350,7 @@ async function makeSession(channel, { host, game, test = false, invited = null, 
     const bots = new Map(test ? TEST_NAMES.slice(0, botCount).map((name, i) => ['bot-' + i, { id: 'bot-' + i, name: name + ' [bot]' }]) : []);
     const players = new Map(host && !scheduled ? [[host, hostPlayer], ...bots] : [...bots]);
     const session = {
-        channel, host: hostPlayer.id, game, invited, test, bots, allowLate: !test, queue: Promise.resolve(),
+        channel, host: hostPlayer.id, game, invited, test, bots, allowLate: !test && game !== 'undercover', queue: Promise.resolve(),
         players, people: new Map(players), pending: new Map(), optedOut: new Set(), results: new Map(),
         timer: null, botTimer: null, curfewTimer: null, round: 0, startRound: safeStartRound, roundStarted: false,
         scheduled, sunday, forced, scheduleDate: scheduled ? localDateKey(localParisParts()) : null,
@@ -348,31 +365,8 @@ async function launchScheduledSession(client, { game = null, sunday = false, dat
     if (sessions.get(channel.id)?.phase && sessions.get(channel.id).phase !== 'closed') return;
     const session = await makeSession(channel, { host: client.user.id, game: game || 'vitrine', scheduled: true, sunday });
     session.scheduleDate = dateKey;
-    if (sunday) {
-        const voters = new Set([...channel.guild.members.cache.values()].filter(member => !member.user.bot).map(member => member.id));
-        session.players.clear(); session.people.clear(); session.phase = 'ballot';
-        await openBallot(session, {
-            title: '🗳️ Dimanche RegaDex · Choisissez le jeu',
-            description: 'Votez pour le mini-jeu de cette session. Le vote se ferme dès que tout le monde a voté ou après une minute. En cas d’égalité, Cacabot tire au sort.',
-            voters, options: Object.entries(GUIDES).map(([value, [label, , emoji]]) => ({ value, label, emoji })), ms: 60_000,
-            choose: async (leaders, votes) => {
-                if (!leaders.length || Number(localParisParts().hour) >= SUNDAY_CUTOFF_HOUR) {
-                    return closeSession(session, 'Le vote est clos. La session dominicale s’arrête à 18 h.');
-                }
-                session.game = leaders[randomInt(leaders.length)];
-                const counts = new Map();
-                for (const value of votes.values()) counts.set(value, (counts.get(value) || 0) + 1);
-                const stats = Object.entries(GUIDES).map(([id, [name, , icon]]) => icon + ' **' + name + '** — ' + (counts.get(id) || 0) + ' vote(s)').join('\n');
-                await channel.send(silent({ embeds: [embed('📊 Résultat du vote dominical', gameColor(session.game))
-                    .setDescription('Le prochain jeu est **' + GUIDES[session.game][0] + '**.\n\n' + stats)] }));
-                await openLobby(session);
-            }
-        });
-        await channel.send(silent({ embeds: [embed('☀️ Dimanche RegaDex · Le salon choisit', 0xf1c40f)
-            .setDescription('Vote public ouvert pendant **1 minute maximum**. Le vote est dans le message précédent. Après chaque partie, un nouveau vote déterminera la suite jusqu’à 18 h.')
-            .setFooter({ text: 'Égalité : tirage au sort • Cacabot ne vote pas' })] }));
-        return;
-    }
+    publicCutoff(session);
+    if (sunday) return openPublicGameVote(session, true);
     await openLobby(session);
 }
 async function tickPlaySchedule(client) {
@@ -400,7 +394,7 @@ async function tickPlaySchedule(client) {
     const game = weekdayGame(dateKey);
     if (!game) return;
     scheduleState.started[dateKey] = true;
-    scheduleState.daily[dateKey] = { sessions: 1, game };
+    scheduleState.daily[dateKey] = { sessions: 0, game };
     saveScheduleState();
     return launchScheduledSession(client, { game, dateKey });
 }
@@ -716,14 +710,18 @@ async function handlePlayNotification(interaction, choice) {
     return interaction.update({ content: confirmation, embeds: [], components: [] });
 }
 
-async function notifyPlaySubscribers(session) {
+async function notifyPlaySubscribers(session, selection = false) {
     if (!session || session.test || session.invited) return;
+    if (isScheduledPublic(session)) {
+        if (session.publicNotified) return;
+        session.publicNotified = true;
+    }
     const prefs = scheduleState.notificationPrefs || {};
     const channelUsers = Object.entries(prefs).filter(([, route]) => route === 'channel').map(([id]) => id);
     const dmUsers = Object.entries(prefs).filter(([, route]) => route === 'dm').map(([id]) => id);
     for (let i = 0; i < channelUsers.length; i += 50) {
         const users = channelUsers.slice(i, i + 50);
-        const content = '🔔 Nouveau lobby public : **' + GUIDES[session.game][0] + '**. Les inscriptions sont ouvertes. ' +
+        const content = (selection ? '🔔 Dimanche RegaDex : le vote pour choisir le mini-jeu est ouvert ! ' : '🔔 Nouveau lobby public : **' + GUIDES[session.game][0] + '**. Les inscriptions sont ouvertes. ') +
             users.map(id => '<@' + id + '>').join(' ');
         await session.channel.send({ content, allowedMentions: { parse: [], users } })
             .catch(error => console.warn('[PLAY] Notification salon échouée :', error?.message || error));
@@ -734,7 +732,7 @@ async function notifyPlaySubscribers(session) {
                 const user = await session.channel.client.users.fetch(userId);
                 await user.send({
                     embeds: [embed('🔔 Nouveau lobby RegaDex Arcade', gameColor(session.game))
-                        .setDescription('**' + GUIDES[session.game][0] + '** ouvre ses inscriptions. Tu peux rejoindre le lobby dans <#' + session.channel.id + '>.')
+                        .setDescription(selection ? 'Le vote du dimanche est ouvert ! Choisis le prochain mini-jeu dans <#' + session.channel.id + '>.' : '**' + GUIDES[session.game][0] + '** ouvre ses inscriptions. Tu peux rejoindre le lobby dans <#' + session.channel.id + '>.')
                         .setFooter({ text: 'Les notifications se règlent depuis le dernier message de fin de session.' })],
                     allowedMentions: { parse: [] }
                 });
@@ -897,6 +895,7 @@ function lobbyPayload(session, joined = []) {
     const [name, desc, icon, guide] = GUIDES[session.game];
     const minP = MIN_PLAYERS[session.game];
     const isUndercover = session.game === 'undercover';
+    const isPublic = isScheduledPublic(session);
     const totalRounds = (session.game === 'vitrine' || session.game === 'cavale') ? gameRoundCount(session.game) : 1;
     const chosenRound = Math.min(totalRounds, Math.max(1, session.startRound || 1));
     const hostPlayer = session.people.get(session.host);
@@ -905,6 +904,7 @@ function lobbyPayload(session, joined = []) {
         ? (isUndercover ? '🧪 **Lancement automatique du test**' : '⏱️ **Lancement du test :** ' + expiry(session.deadline))
         : session.lobbyCountdownStarted
             ? '⏳ **Départ automatique :** ' + expiry(session.deadline) + ' • Les inscriptions restent ouvertes jusque-là.'
+            : isPublic ? '📝 **Inscriptions ouvertes :** jusqu’à ' + expiry(session.lobbyHardDeadline) + '. Le compte à rebours commence dès que le minimum est atteint.'
             : Date.now() < session.signupDeadline
                 ? '📝 **Inscriptions ouvertes :** jusqu’à ' + expiry(session.signupDeadline) + '. Si le minimum n’est pas atteint, elles restent ouvertes jusqu’à ' + expiry(session.lobbyHardDeadline) + '.'
                 : '📝 **Minimum pas encore atteint :** les inscriptions sont prolongées jusqu’à ' + expiry(session.lobbyHardDeadline) + '.';
@@ -930,8 +930,8 @@ function lobbyPayload(session, joined = []) {
             },
             { name: '📘 Comment jouer', value: isUndercover ? UNDERCOVER_LOBBY_GUIDE : cut(guide, 1024), inline: false }
         )
-        .setFooter({ text: isUndercover ? 'RegaDex Arcade • Undercover' : 'RegaDex Arcade • Inscriptions 10 min • départ 5 min après le minimum • lobby fermé au plus tard après 20 min' });
-    if (isUndercover && !session.test) page.addFields({ name: '⏳ Départ', value: '5 min après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
+        .setFooter({ text: isUndercover ? 'RegaDex Arcade • Undercover' : isPublic ? 'RegaDex Arcade • Inscriptions jusqu’à 18 h • départ dans 5 min maximum après le minimum' : 'RegaDex Arcade • Inscriptions 10 min • départ 5 min après le minimum • lobby fermé au plus tard après 20 min' });
+    if (isUndercover && !session.test) page.addFields({ name: '⏳ Départ', value: isPublic ? '5 min maximum après avoir atteint le minimum. Les inscriptions ferment à 18 h.' : '5 min maximum après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
     const art = isUndercover ? undercoverLobbyArt(page) : {};
     const realJoined = joined.filter(id => !session.bots.has(id));
     if (realJoined.length && !session.test) {
@@ -946,6 +946,10 @@ function lobbyPayload(session, joined = []) {
 }
 
 async function openLobby(session) {
+    if (!publicWindowOpen(session)) return closeSession(session, PUBLIC_CLOSED_REASON);
+    if (publicDayLimitReached(session)) return closeSession(session, 'Vous avez atteint les trois parties du jour.');
+    clearTimeout(session.lobbyReminderTimer);
+    if (isScheduledPublic(session)) { session.allowLate = session.game !== 'undercover'; session.optedOut.clear(); }
     clearTimeout(session.curfewTimer);
     session.curfewTimer = null;
     if (session.lobby) await editPlayMessage(session, session.lobby, { components: [] });
@@ -960,26 +964,13 @@ async function openLobby(session) {
     session.prompts = shuffled(PROMPTS); session.usedPrompts = new Set();
     const openedAt = Date.now();
     session.lobbyOpenedAt = openedAt;
-    session.signupDeadline = openedAt + JOIN_MS;
-    session.lobbyHardDeadline = openedAt + LOBBY_MAX_MS;
+    session.lobbyHardDeadline = isScheduledPublic(session) ? publicCutoff(session) : openedAt + LOBBY_MAX_MS;
+    session.signupDeadline = isScheduledPublic(session) ? session.lobbyHardDeadline : openedAt + JOIN_MS;
     session.lobbyCountdownStarted = false;
-    session.deadline = openedAt + (session.test ? 1_000 : JOIN_MS);
-    if (session.scheduled && session.sunday && !session.test) {
-        const day = session.scheduleDate || localDateKey(localParisParts());
-        const daily = scheduleState.daily[day] || { sessions: 0, game: session.game };
-        daily.sessions++; daily.game = session.game; scheduleState.daily[day] = daily; saveScheduleState();
-    }
+    session.deadline = session.test ? openedAt + 1_000 : session.signupDeadline;
     const lobby = lobbyPayload(session, joined);
     delete lobby.attachments;
     session.lobby = await session.channel.send(lobby);
-    if (session.scheduled && !session.sunday) {
-        const parisNow = new Date(new Date().toLocaleString('en-US', { timeZone: PARIS_TZ }));
-        const cutoff = new Date(parisNow); cutoff.setHours(18, 0, 0, 0);
-        session.curfewTimer = setTimeout(() => {
-            if (session.phase === 'lobby') void closeSession(session, 'Les inscriptions ferment à 18 h. La session publique reprendra demain à 17 h.');
-        }, Math.max(0, cutoff.getTime() - parisNow.getTime()));
-        session.curfewTimer.unref?.();
-    }
     void notifyPlaySubscribers(session);
     if (session.test) {
         phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => startSelectedGame(session));
@@ -988,37 +979,60 @@ async function openLobby(session) {
     phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => checkLobbyDeadline(session));
     await maybeStartLobbyCountdown(session);
 }
+function lobbyCountdownDuration(session, now = Date.now()) {
+    return Math.max(0, Math.min(LOBBY_START_COUNTDOWN_MS, session.lobbyHardDeadline - now));
+}
+
+function armLobbyReminder(session) {
+    clearTimeout(session.lobbyReminderTimer);
+    const delay = session.deadline - Date.now() - 60_000, revision = session.timerRevision;
+    if (!isScheduledPublic(session) || delay <= 0) return;
+    session.lobbyReminderTimer = setTimeout(() => {
+        void enqueue(session, async () => {
+            if (session.phase !== 'lobby' || session.timerRevision !== revision || !session.lobbyCountdownStarted || session.stopVoteActive) return;
+            const ids = [...session.players.keys()].filter(id => !session.bots.has(id));
+            for (let i = 0; i < ids.length; i += 50) {
+                const users = ids.slice(i, i + 50);
+                await session.channel.send({content: '⏰ La partie commence dans une minute ! ' + users.map(id => '<@' + id + '>').join(' '), allowedMentions: {parse: [], users}}).catch(() => {});
+            }
+        }).catch(error => console.warn('[PLAY] Rappel lobby :', error));
+    }, delay);
+    session.lobbyReminderTimer.unref?.();
+}
+
 async function maybeStartLobbyCountdown(session) {
-    if (session.phase !== 'lobby') return;
-    if (session.test) return;
+    if (session.phase !== 'lobby' || session.test) return;
     const enoughPlayers = session.players.size >= MIN_PLAYERS[session.game];
     if (session.lobbyCountdownStarted && !enoughPlayers) {
         session.lobbyCountdownStarted = false;
+        clearTimeout(session.lobbyReminderTimer);
         const nextDeadline = Date.now() < session.signupDeadline ? session.signupDeadline : session.lobbyHardDeadline;
-        clearTimeout(session.timer);
-        session.timerRevision++;
-        session.deadline = nextDeadline;
+        if (nextDeadline <= Date.now()) return checkLobbyDeadline(session);
+        phaseTimer(session, nextDeadline - Date.now(), () => checkLobbyDeadline(session));
         await updateLobby(session);
-        phaseTimer(session, Math.max(1, nextDeadline - Date.now()), () => checkLobbyDeadline(session));
         return;
     }
     if (session.lobbyCountdownStarted || !enoughPlayers) return;
     session.lobbyCountdownStarted = true;
-    session.deadline = Date.now() + LOBBY_START_COUNTDOWN_MS;
-    phaseTimer(session, LOBBY_START_COUNTDOWN_MS, () => prepareGameStart(session));
+    const ms = lobbyCountdownDuration(session);
+    if (ms <= 0) return prepareGameStart(session);
+    phaseTimer(session, ms, () => prepareGameStart(session));
+    armLobbyReminder(session);
     await updateLobby(session);
-    await session.channel.send(silent({ content: '⏳ Le minimum de participant·es est atteint. **Départ dans 5 minutes** ; les inscriptions restent ouvertes jusque-là.' })).catch(() => {});
+    await session.channel.send(silent({ content: '⏳ Le minimum de participant·es est atteint. **Départ ' + expiry(session.deadline) + '** ; les inscriptions restent ouvertes jusque-là.' })).catch(() => {});
 }
 
 async function checkLobbyDeadline(session) {
     if (session.phase !== 'lobby') return;
-    if (session.players.size >= MIN_PLAYERS[session.game]) return maybeStartLobbyCountdown(session);
-    if (Date.now() >= session.lobbyHardDeadline) {
-        return closeSession(session, 'Le lobby est fermé : le nombre minimum de participant·es n’a pas été atteint en 20 minutes.');
+    if (session.players.size >= MIN_PLAYERS[session.game]) {
+        if (Date.now() >= session.lobbyHardDeadline || session.lobbyCountdownStarted) return prepareGameStart(session);
+        return maybeStartLobbyCountdown(session);
     }
-    session.deadline = session.lobbyHardDeadline;
-    await updateLobby(session);
+    if (Date.now() >= session.lobbyHardDeadline) {
+        return closeSession(session, isScheduledPublic(session) ? PUBLIC_CLOSED_REASON : 'Le lobby est fermé : le nombre minimum de participant·es n’a pas été atteint en 20 minutes.');
+    }
     phaseTimer(session, Math.max(1, session.lobbyHardDeadline - Date.now()), () => checkLobbyDeadline(session));
+    await updateLobby(session);
 }
 
 async function forceLobbyStart(interaction, session, parts) {
@@ -1042,7 +1056,13 @@ async function forceLobbyStart(interaction, session, parts) {
 
 async function prepareGameStart(session) {
     if (session.phase !== 'lobby') return;
-    if (session.players.size < MIN_PLAYERS[session.game]) return maybeStartLobbyCountdown(session);
+    if (session.players.size < MIN_PLAYERS[session.game]) {
+        if (Date.now() >= session.lobbyHardDeadline) return checkLobbyDeadline(session);
+        return maybeStartLobbyCountdown(session);
+    }
+    clearTimeout(session.lobbyReminderTimer);
+    if (publicDayLimitReached(session)) return closeSession(session, 'Vous avez atteint les trois parties du jour.');
+    session.phase = 'starting';
     await editPlayMessage(session, session.lobby, { components: [] });
     const ids = session.test ? [] : [...session.players.keys()].filter(id => !session.bots.has(id));
     for (let i = 0; i < ids.length; i += 50) {
@@ -1759,12 +1779,7 @@ async function showPodium(session) {
     await sendResult(session, 'Blanc Manger Caca • Podium final', standings, {
         podium: true, description: best, best: session.best
     });
-    session.continuing = new Set();
-    session.leaving = new Set();
-    session.deadline = Date.now() + CONTINUE_MS;
-    if (session.sunday) return nextGamePoll(session, await sessionVoters(session, true));
-    session.continueMessage = await session.channel.send(continuePayload(session));
-    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishContinue(session));
+    return offerNextPublicRound(session);
 }
 
 function continuePayload(session) {
@@ -1794,6 +1809,11 @@ async function finishContinue(session) {
         if (!session.continuing.has(user) && !(session.test && session.bots.has(user))) session.players.delete(user);
     }
     for (const user of session.leaving || []) session.optedOut.add(user);
+    if (isScheduledPublic(session)) {
+        if (!publicWindowOpen(session)) return closeSession(session, PUBLIC_CLOSED_REASON);
+        if (publicDayLimitReached(session)) return closeSession(session, 'Vous avez atteint les trois parties du jour.');
+        return openLobby(session);
+    }
     if (!session.players.size || (session.test && !session.continuing.has(PLAY_TEST_OWNER_ID))) {
         await closeSession(session, 'La session est terminée. Merci d’avoir joué !');
         return;
@@ -1826,7 +1846,7 @@ async function finishContinue(session) {
 async function closeSession(session, reason) {
     if (session.phase === 'closed') return;
     session.phase = 'closed'; session.stopVoteActive = false; session.pausedState = null;
-    clearTimeout(session.timer); clearTimeout(session.botTimer); clearTimeout(session.curfewTimer);
+    clearTimeout(session.timer); clearTimeout(session.botTimer); clearTimeout(session.curfewTimer); clearTimeout(session.lobbyReminderTimer);
     await restoreSlowmode(session);
     const promptMsg = session.state?.turnPromptMsg;
     if (session.state) session.state.turnPromptMsg = null;
@@ -3546,10 +3566,10 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'lock', 'pback'].includes(action))
         return pickInteraction(interaction, session, action === 'pback' ? 'back' : action, parts);
     if (action === 'join') {
-        if (session.test || session.optedOut.has(user) || (session.invited && !session.invited.has(user)))
+        if (session.test || (session.optedOut.has(user) && !isScheduledPublic(session)) || (session.invited && !session.invited.has(user)))
             return privateResponse(interaction, 'Cette partie ne t’est pas ouverte.');
         if (session.players.has(user) || session.pending.has(user)) return privateResponse(interaction, 'Tu es déjà inscrit·e.');
-        if (session.phase === 'lobby' && Date.now() >= session.deadline) return privateResponse(interaction, 'Les inscriptions viennent de se terminer.');
+        if (session.phase === 'starting' || (session.phase === 'lobby' && (Date.now() >= session.deadline || !publicWindowOpen(session)))) return privateResponse(interaction, 'Les inscriptions viennent de se terminer.');
         if (session.phase !== 'lobby' && !session.allowLate) return privateResponse(interaction, 'Les arrivées en cours sont fermées.');
         const target = session.phase === 'lobby' ? session.players : session.pending;
         target.set(user, player);
@@ -3586,7 +3606,7 @@ async function sessionInteraction(interaction, session, action, parts) {
             session.host = session.players.keys().next().value || session.pending.keys().next().value || null;
         }
         if (session.phase === 'lobby') {
-            if (!session.players.size && !session.pending.size) {
+            if (!isScheduledPublic(session) && !session.players.size && !session.pending.size) {
                 await interaction.deferUpdate();
                 await closeSession(session, 'Tous les participant·es ont quitté la partie.');
                 return;
@@ -3712,6 +3732,10 @@ const nameKeys = card => new Set([answerKey(card.name), answerKey(card.baseName)
 
 async function triggerStopVote(session, message) {
     if (session.phase === 'closed') return true;
+    if (isScheduledPublic(session) && (['lobby', 'continue', 'starting'].includes(session.phase) || session.ballot?.publicGameVote && session.phase === 'ballot')) {
+        await message.reply(silent({ content: 'Les inscriptions et votes publics restent accessibles jusqu’à 18 h. Tu peux te retirer du lobby sans le fermer.' })).catch(() => {});
+        return true;
+    }
     const uid = message.author.id;
     if (!session.players.has(uid) && !session.pending.has(uid) && session.host !== uid) {
         await message.reply(silent({ content: '🛑 Seul·es les participant·es peuvent proposer d’arrêter la partie.' })).catch(() => {});
@@ -3890,6 +3914,11 @@ async function startSelectedGame(session) {
     await Promise.all([getPlayBgCanvas(true),getVitrineBg(false,true),getVitrineBg(true,true)]);
     await Promise.all([...session.players.values()].map(loadAvatar));
     session.participants315=new Set([...session.players.keys()]);
+    if (isScheduledPublic(session)) {
+        const day = session.scheduleDate || localDateKey(localParisParts());
+        const daily = scheduleState.daily[day] || { sessions: 0, game: session.game };
+        daily.sessions++; daily.game = session.game; scheduleState.daily[day] = daily; saveScheduleState();
+    }
     if (session.game === 'vitrine') {
         session._freshJoined = joined;
         session.bmcDecks ||= new Map();
@@ -3969,31 +3998,32 @@ async function finishGame(session, text, attachment = null, components = [], reu
             await gameBoard(session, text, components, attachment, [], gameTitle(session), [], { noLateJoin: true });
         }
     }
-    if (session.sunday) {
-        if (session.scheduled && Number(localParisParts().hour) >= SUNDAY_CUTOFF_HOUR) {
-            await closeSession(session, 'La session est terminée. Le rendez-vous du dimanche se termine à 18 h.');
-            return;
-        }
-        return nextGamePoll(session, await sessionVoters(session, true));
-    }
+    return offerNextPublicRound(session);
+}
+
+async function offerNextPublicRound(session) {
+    if (!publicWindowOpen(session)) return closeSession(session, PUBLIC_CLOSED_REASON);
+    if (publicDayLimitReached(session)) return closeSession(session, 'Vous avez atteint les trois parties du jour.');
+    if (session.sunday) return isScheduledPublic(session) ? openPublicGameVote(session) : nextGamePoll(session, await sessionVoters(session, true));
     session.phase = 'continue';
     session.continuing = new Set();
     session.leaving = new Set();
-    session.deadline = Date.now() + CONTINUE_MS;
+    const ms = isScheduledPublic(session) ? Math.min(CONTINUE_MS, Math.max(1, publicCutoff(session) - Date.now())) : CONTINUE_MS;
+    session.deadline = Date.now() + ms;
     session.continueMessage = await session.channel.send(continuePayload(session));
-    phaseTimer(session, CONTINUE_MS, () => finishContinue(session));
+    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishContinue(session));
 }
 
-async function openBallot(session, { title, description, voters, options, choose, ms = CONTINUE_MS, canFinishEarly = () => true, allowPendingVoter = false }) {
+async function openBallot(session, { title, description, voters, options, choose, ms = CONTINUE_MS, canFinishEarly = () => true, allowPendingVoter = false, publicGameVote = false }) {
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
     session.phase = 'ballot';
     const ballot = {
         id: session.ballotId = (session.ballotId || 0) + 1,
-        voters, options, votes: new Map(), choose, title, description, canFinishEarly, allowPendingVoter
+        voters, options, votes: new Map(), choose, title, description, canFinishEarly, allowPendingVoter, publicGameVote, publicVoteStarted: false
     };
     session.ballot = ballot;
-    session.deadline = Date.now() + ms;
+    session.deadline = publicGameVote ? publicCutoff(session) : Date.now() + ms;
     ballot.message = await session.channel.send(silent(ballotPayload(session, ballot)));
     phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishBallot(session, ballot));
 }
@@ -4013,7 +4043,7 @@ function ballotPayload(session, ballot) {
             .setAuthor({ name: 'Urne RegaDex · Vote en cours' })
             .setDescription(
                 ballot.description + '\n' + SEP + '\n' +
-                progressBar(ballot.votes.size, ballot.voters.size) + ' **' + ballot.votes.size + '/' + ballot.voters.size + '** vote(s) · Clôture ' + expiry(session.deadline)
+                (ballot.publicGameVote ? '**' + ballot.votes.size + '** vote(s) · ' + (ballot.publicVoteStarted ? 'Clôture ' : 'En attente du premier vote · limite ') + expiry(session.deadline) : progressBar(ballot.votes.size, ballot.voters.size) + ' **' + ballot.votes.size + '/' + ballot.voters.size + '** vote(s) · Clôture ' + expiry(session.deadline))
             )
             .setFooter({ text: 'Ton choix reste anonyme jusqu’à la clôture' })],
         components,
@@ -4027,12 +4057,17 @@ async function voteBallot(interaction, session, [id]) {
     const value = interaction.values?.[0];
     if (session.phase !== 'ballot' || ballot?.id !== Number(id) || Date.now() >= session.deadline)
         return privateResponse(interaction, 'Ce vote est clos.');
-    if (!ballot.voters.has(user)) return privateResponse(interaction, 'Ce vote ne t’est pas ouvert.');
+    if (ballot.publicGameVote ? interaction.user.bot : !ballot.voters.has(user)) return privateResponse(interaction, 'Ce vote ne t’est pas ouvert.');
     if (!ballot.options.some(option => option.value === value)) return privateResponse(interaction, 'Ce choix ne fait pas partie du vote.');
     ballot.votes.set(user, value);
+    if (ballot.publicGameVote && !ballot.publicVoteStarted) {
+        ballot.publicVoteStarted = true;
+        const remaining = Math.max(1, publicCutoff(session) - Date.now());
+        phaseTimer(session, Math.min(CONTINUE_MS, Math.max(1, Math.floor(remaining / 2))), () => finishBallot(session, ballot));
+    }
     touchInteraction(session, interaction);
     await privateResponse(interaction, '✅ Ton vote est enregistré.');
-    if (ballot.votes.size >= ballot.voters.size && ballot.canFinishEarly(ballot.votes)) await finishBallot(session, ballot);
+    if (!ballot.publicGameVote && ballot.votes.size >= ballot.voters.size && ballot.canFinishEarly(ballot.votes)) await finishBallot(session, ballot);
     else await editPlayMessage(session, ballot.message, ballotPayload(session, ballot));
 }
 
@@ -4061,6 +4096,26 @@ async function finishBallot(session, ballot) {
         components: []
     });
     await ballot.choose(leaders, ballot.votes);
+}
+
+async function openPublicGameVote(session, first = false) {
+    if (!publicWindowOpen(session)) return closeSession(session, PUBLIC_CLOSED_REASON);
+    if (first) { session.players.clear(); session.people.clear(); }
+    await openBallot(session, {
+        title: first ? '☀️ Dimanche RegaDex · Choisissez le jeu' : '🎮 Prochain mini-jeu',
+        description: 'Choisis parmi les six mini-jeux. Le vote attend le premier choix jusqu’à 18 h, puis laisse une minute maximum pour voter (moins à l’approche de 18 h). En cas d’égalité, Cacabot tire au sort. Une partie lancée peut se terminer après 18 h.',
+        voters: new Set(), publicGameVote: true,
+        options: Object.entries(GUIDES).map(([value, [label, , emoji]]) => ({ value, label, emoji })),
+        choose: async (leaders, votes) => {
+            if (!leaders.length || !publicWindowOpen(session)) return closeSession(session, PUBLIC_CLOSED_REASON);
+            session.game = leaders[randomInt(leaders.length)];
+            if (!first) for (const id of session.players.keys()) if (!votes.has(id)) session.players.delete(id);
+            await session.channel.send(silent({ embeds: [embed('📊 Résultat du vote dominical', gameColor(session.game))
+                .setDescription('Le prochain jeu est **' + GUIDES[session.game][0] + '**. Les inscriptions ouvrent maintenant.')] }));
+            return openLobby(session);
+        }
+    });
+    if (first) void notifyPlaySubscribers(session, true);
 }
 
 async function nextGamePoll(session, voters) {
@@ -6071,13 +6126,13 @@ async function fmkPreRecapCooldown(session) {
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
     session.board = null;
     gameStep(session, 'fmkCooldown');
-    session.deadline = Date.now() + FMK_COOLDOWN_MS;
+    session.deadline = Date.now() + FMK_RECAP_GAP_MS;
     await gameBoard(
         session,
         '⏳ **Toutes les présentations FMK sont terminées !**\nLe récapitulatif global et le vote final arrivent ' + expiry(session.deadline) + '.',
         [], null, [], '💌 FMK · Récapitulatif imminent'
     );
-    phaseTimer(session, FMK_COOLDOWN_MS, async () => {
+    phaseTimer(session, FMK_RECAP_GAP_MS, async () => {
         if (session.board) await editPlayMessage(session, session.board, { components: [] });
         session.board = null;
         await publishFmk(session, state);
