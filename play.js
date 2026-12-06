@@ -3224,83 +3224,14 @@ async function rankingVictoryCanvas(session, leaders, votes) {
 }
 
 async function fmkVictoryCanvas(session, leaders, votes) {
-    const state = session.state;
-    const W = 1600, H = 900;
-    const canvas = createCanvas(W, H);
-    const ctx = canvas.getContext('2d');
-    await stage(ctx, W, H, { accent: '#ec4899', noCornerStars: true });
-
-    drawGlassCard(ctx, 48, 28, W - 96, 92, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(12, 15, 26, 0.88)', border: '#ec4899', lineWidth: 2.5 });
-    drawFivePointStar(ctx, 90, 74, 11, 5, '#ec4899', '#ec4899');
-    drawFivePointStar(ctx, W - 90, 74, 11, 5, '#ec4899', '#ec4899');
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#f472b6';
-    ctx.font = 'bold 32px "LemonMilk", "Sans"';
-    ctx.fillText('FUCK  •  MARRY  •  KILL  —  MEILLEURE JUSTIFICATION', W / 2, 74, W - 220);
-
-    const voteCounts = new Map();
-    for (const v of votes.values()) voteCounts.set(v, (voteCounts.get(v) || 0) + 1);
-    const mainWinner = leaders[0];
-    const winPlayer = session.people.get(mainWinner);
-    const av = await loadAvatar(winPlayer);
-
-    drawGlassCard(ctx, 48, 144, W - 96, 128, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(28, 14, 30, 0.88)', border: '#FFD700', lineWidth: 2.5 });
-    drawAvatar(ctx, av, winPlayer, 136, 208, 44, '#FFD700');
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#FFD700';
-    ctx.font = 'bold 18px "LemonMilk", "Sans"';
-    ctx.fillText(leaders.length > 1 ? 'EX ÆQUO' : 'JUSTIFICATION GAGNANTE', 206, 184);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 30px "LemonMilk", "Sans"';
-    ctx.fillText(cleanCanvasText(leaders.map(id => session.people.get(id)?.name || 'Participant').join(' & ')), 206, 224, 960);
-
-    const wVotes = voteCounts.get(mainWinner) || 0;
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#f472b6';
-    ctx.font = 'bold 28px "LemonMilk", "Sans"';
-    ctx.fillText(wVotes + ' VOTE' + (wVotes > 1 ? 'S' : ''), W - 86, 208);
-
-    const slot = state.slots.get(mainWinner);
-    const colors = ['#ec4899', '#34d399', '#a78bfa'];
-    for (let i = 0; i < 3; i++) {
-        const colX = 48 + i * 512;
-        const colW = 480;
-        const cx = colX + colW / 2;
-        const card = slot?.cards.find(c => c.id === slot.order[i]);
-        const reason = cleanCanvasText(slot?.reasons?.[i] || 'Aucune justification');
-
-        drawGlassCard(ctx, colX, 296, colW, 560, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(14, 17, 30, 0.86)', border: colors[i], lineWidth: 2.2 });
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = colors[i];
-        ctx.font = 'bold 24px "LemonMilk", "Sans"';
-        ctx.fillText(FMK_LABELS[i].toUpperCase(), cx, 336);
-
-        if (card) {
-            await drawCard(ctx, card, cx - 102, 368, 204, 286, { glow: cardTheme(card).glow, border: cardTheme(card).hex, radius: ARCADE_CORNER_RADIUS });
-            ctx.fillStyle = '#FFFFFF';
-            ctx.font = 'bold 20px "LemonMilk", "Sans"';
-            ctx.fillText(cleanCanvasText(card.name), cx, 678, colW - 40);
-        }
-
-        drawGlassCard(ctx, colX + 22, 704, colW - 44, 132, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(255,255,255,0.05)', border: 'rgba(255,255,255,0.12)', lineWidth: 1 });
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = '18px Sans';
-        const words = reason.split(' ');
-        const lines = [];
-        let line = '';
-        for (const w of words) {
-            const test = line ? line + ' ' + w : w;
-            if (test.length > 38 && lines.length < 2) { lines.push(line); line = w; }
-            else line = test;
-        }
-        if (line) lines.push(line);
-        lines.slice(0, 3).forEach((ln, idx) => ctx.fillText(cut(ln, 44), cx, 738 + idx * 28, colW - 68));
-    }
-
-    return encodeJpeg(canvas, 0.92);
+    const winner=leaders[0];
+    const count=[...votes.values()].filter(id=>id===winner).length;
+    const names=leaders.map(id=>session.people.get(id)?.name||'Participant·e').join(' & ');
+    const title=(leaders.length>1?'EX ÆQUO':'MEILLEURE JUSTIFICATION')+' • '+count+' VOTE'+(count>1?'S':'');
+    return fmkPresenterCanvas(session,winner,session.state.slots.get(winner),0,0,{
+        winner:true,title,name:names,
+        shownName:leaders.length>1?(session.people.get(winner)?.name||'Participant·e'):null
+    });
 }
 
 
@@ -4111,13 +4042,13 @@ async function offerNextPublicRound(session) {
     phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishContinue(session));
 }
 
-async function openBallot(session, { title, description, voters, options, choose, ms = CONTINUE_MS, canFinishEarly = () => true, allowPendingVoter = false, publicGameVote = false }) {
+async function openBallot(session, { title, description, voters, options, choose, ms = CONTINUE_MS, canFinishEarly = () => true, allowPendingVoter = false, publicGameVote = false, resultInPlace = false }) {
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
     session.phase = 'ballot';
     const ballot = {
         id: session.ballotId = (session.ballotId || 0) + 1,
-        voters, options, votes: new Map(), choose, title, description, canFinishEarly, allowPendingVoter, publicGameVote, publicVoteStarted: false
+        voters, options, votes: new Map(), choose, title, description, canFinishEarly, allowPendingVoter, publicGameVote, resultInPlace, publicVoteStarted: false
     };
     session.ballot = ballot;
     session.deadline = publicGameVote ? publicCutoff(session) : Date.now() + ms;
@@ -4188,11 +4119,15 @@ async function finishBallot(session, ballot) {
             })
             .join('\n').slice(0, 3800)
         : 'Aucun vote enregistré.';
-    await editPlayMessage(session, ballot.message, {
-        embeds: [embed(ballot.title, gameColor(session.game)).setAuthor({ name: 'Résultat du scrutin' }).setDescription(summary)],
-        components: []
-    });
-    await ballot.choose(leaders, ballot.votes);
+    if(ballot.resultInPlace){
+        await editPlayMessage(session,ballot.message,{components:[]});
+    }else{
+        await editPlayMessage(session, ballot.message, {
+            embeds: [embed(ballot.title, gameColor(session.game)).setAuthor({ name: 'Résultat du scrutin' }).setDescription(summary)],
+            components: []
+        });
+    }
+    await ballot.choose(leaders, ballot.votes, summary);
 }
 
 async function openPublicGameVote(session, first = false) {
@@ -6272,7 +6207,8 @@ function fmkReasonLayout(ctx, value, missing, maxW=344) {
         line=remainder;
     }
     if(line)lines.push(line);
-    if(lines.length>maxLines){
+    const truncated=lines.length>maxLines;
+    if(truncated){
         lines.length=maxLines;
         const suffix=quote?'… »':'…';
         let last=lines[maxLines-1].trimEnd();
@@ -6280,36 +6216,46 @@ function fmkReasonLayout(ctx, value, missing, maxW=344) {
         lines[maxLines-1]=last+suffix;
     }
     ctx.restore();
-    return {font,lineHeight,lines,height:Math.max(56,24+lines.length*lineHeight)};
+    return {font,lineHeight,lines,height:Math.max(56,24+lines.length*lineHeight),truncated};
 }
 
-async function fmkPresenterCanvas(session, presenter, slot, index, total) {
-    const W=1400,colW=420,gap=34,cardY=212,metaH=74,padding=48;
-    const canvas=createCanvas(W,810),ctx=canvas.getContext('2d');
+function drawFmkPlayerHeader(ctx,W,player,avatar,title,name,accent='#ec4899'){
+    const titleFont='bold 18px "LemonMilk", "Sans"',nameFont='bold 30px "LemonMilk", "Sans"';
+    ctx.save();
+    ctx.font=titleFont;const titleW=ctx.measureText(title).width;
+    ctx.font=nameFont;const nameW=ctx.measureText(name).width;
+    const textW=Math.min(W-240,Math.max(titleW,nameW)),avatarR=31,gap=20,pad=24;
+    const contentW=2*avatarR+gap+textW,boxW=contentW+2*pad;
+    const x=(W-boxW)/2,textX=x+pad+2*avatarR+gap;
+    drawGlassCard(ctx,x,20,boxW,90,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,12,28,.88)',border:accent,lineWidth:2.2});
+    drawAvatar(ctx,avatar,player,x+pad+avatarR,65,avatarR,accent);
+    ctx.textAlign='left';ctx.textBaseline='middle';ctx.font=titleFont;ctx.fillStyle=accent;
+    ctx.fillText(title,textX,48,textW);
+    ctx.font=nameFont;ctx.fillStyle='#FFFFFF';ctx.fillText(name,textX,80,textW);
+    ctx.restore();
+}
+
+async function fmkPresenterCanvas(session, presenter, slot, index, total, options={}) {
+    const W=1400,colW=420,gap=34,panelY=130,cardY=194,metaH=74,padding=48;
+    const canvas=createCanvas(W,792),ctx=canvas.getContext('2d');
     const quotes=FMK_LABELS.map((_,i)=>fmkReasonLayout(ctx,slot?.reasons?.[i],slot?.reasons?'Aucune justification':'Temps écoulé',colW-76));
-    // Le plus long justificatif fixe la hauteur minimale ; chaque carte exploite ensuite
-    // son propre espace disponible, en conservant le ratio habituel 5:7.
-    const H=Math.max(810,cardY+308+metaH+Math.max(...quotes.map(q=>q.height))+padding);
+    const H=Math.max(792,cardY+308+metaH+Math.max(...quotes.map(q=>q.height))+padding);
     canvas.height=H;
     try {
         await stage(ctx,W,H,{accent:'#ec4899',noCornerStars:true});
         const player=session.people.get(presenter),av=await loadAvatar(player);
-        drawGlassCard(ctx,36,20,W-72,108,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,12,28,0.88)',border:'#ec4899',lineWidth:2.2});
-        drawAvatar(ctx,av,player,98,74,36,'#ec4899');
-        ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle='#f472b6';ctx.font='bold 18px "LemonMilk", "Sans"';
-        ctx.fillText('PRÉSENTATION FMK  •  '+index+'/'+total,156,52);
-        ctx.fillStyle='#FFFFFF';ctx.font='bold 30px "LemonMilk", "Sans"';
-        ctx.fillText(cleanCanvasText(player?.name||'Participant·e'),156,90,920);
-        drawFivePointStar(ctx,W-78,74,11,5,'#ec4899','#ec4899');
+        const title=options.title||('PRÉSENTATION FMK  •  '+index+'/'+total);
+        const name=cleanCanvasText(options.name||player?.name||'Participant·e');
+        drawFmkPlayerHeader(ctx,W,player,av,cleanCanvasText(title),name,options.winner?'#FFD700':'#f472b6');
         const colors=['#ec4899','#34d399','#a78bfa'];
         for(let i=0;i<3;i++){
             const colX=36+i*(colW+gap),cx=colX+colW/2,quote=quotes[i];
             const card=slot?.cards.find(c=>c.id===slot.order[i]);
             const cardW=Math.min(320,Math.max(220,Math.floor((H-padding-cardY-metaH-quote.height)/1.4)));
             const cardH=Math.round(cardW*1.4),cardBottom=cardY+cardH,quoteY=cardBottom+metaH;
-            drawGlassCard(ctx,colX,148,colW,quoteY+quote.height+20-148,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,17,30,.86)',border:colors[i],lineWidth:2.2});
+            drawGlassCard(ctx,colX,panelY,colW,quoteY+quote.height+20-panelY,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,17,30,.86)',border:colors[i],lineWidth:2.2});
             ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=colors[i];ctx.font='bold 24px "LemonMilk", "Sans"';
-            ctx.fillText(FMK_LABELS[i].toUpperCase(),cx,184);
+            ctx.fillText(FMK_LABELS[i].toUpperCase(),cx,166);
             if(card){
                 const theme=cardTheme(card);
                 await drawCard(ctx,card,cx-cardW/2,cardY,cardW,cardH,{glow:theme.glow,border:theme.hex,radius:ARCADE_CORNER_RADIUS});
@@ -6323,104 +6269,81 @@ async function fmkPresenterCanvas(session, presenter, slot, index, total) {
             const firstY=quoteY+quote.height/2-(quote.lines.length-1)*quote.lineHeight/2;
             quote.lines.forEach((line,j)=>ctx.fillText(line,cx,firstY+j*quote.lineHeight,colW-76));
         }
-        return encodeJpeg(canvas,.92);
+        if(options.shownName){
+            ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#e2e8f0';ctx.font='italic 15px Sans';
+            ctx.fillText('Choix présentés : '+cleanCanvasText(options.shownName),W/2,H-14,W-100);
+        }
+        return {image:encodeJpeg(canvas,.92),truncated:quotes.some(q=>q.truncated)};
     }catch(error){canvas.width=canvas.height=0;throw error;}
 }
 
+function fmkFullReasonsAttachment(slot){
+    const plain=FMK_LABELS.map((label,i)=>label+' · '+(fmkQuote(slot?.reasons?.[i])||'Aucune justification')).join('\n\n');
+    return new AttachmentBuilder(Buffer.from(plain),{name:'justifications.txt'});
+}
+
+async function archiveFmkPresentation(session){
+    if(!session.board)return;
+    const previous=session.board.embeds?.[0];
+    const payload={components:[]};
+    // Retirer le chrono devenu obsolète, tout en conservant le visuel et les fichiers.
+    if(previous?.image&&previous.description&&previous.description.startsWith('Suite ')){
+        const data=previous.toJSON();
+        delete data.description;
+        payload.embeds=[new EmbedBuilder(data)];
+    }
+    await editPlayMessage(session,session.board,payload);
+    session.board=null;
+}
+
 async function fmkPreRecapCooldown(session) {
-    const state = session.state;
-    if (session.board) await editPlayMessage(session, session.board, { components: [] });
-    session.board = null;
-    gameStep(session, 'fmkCooldown');
-    session.deadline = Date.now() + FMK_RECAP_GAP_MS;
-    await gameBoard(
-        session,
-        '⏳ **Toutes les présentations FMK sont terminées !**\nLe récapitulatif global et le vote final arrivent ' + expiry(session.deadline) + '.',
-        [], null, [], '💌 FMK · Récapitulatif imminent'
-    );
-    phaseTimer(session, FMK_RECAP_GAP_MS, async () => {
-        if (session.board) await editPlayMessage(session, session.board, { components: [] });
-        session.board = null;
-        await publishFmk(session, state);
+    const state=session.state;
+    await archiveFmkPresentation(session);
+    gameStep(session,'fmkCooldown');
+    // La pause technique reste la même, sans embed intermédiaire redondant.
+    phaseTimer(session,FMK_RECAP_GAP_MS,async()=>{
+        await publishFmk(session,state);
         await socialFinalVote(session);
     });
 }
 
 async function presentNext(session) {
-    const state = session.state;
-    if (state.kind === 'classement') return presentRankingNext(session);
-    const presenter = state.presenters[state.presentIndex++];
-    if (!presenter) {
-        if (state.kind === 'fmk') return fmkPreRecapCooldown(session);
-        return socialFinalVote(session);
+    const state=session.state;
+    if(state.kind==='classement')return presentRankingNext(session);
+    const presenter=state.presenters[state.presentIndex++];
+    if(!presenter)return fmkPreRecapCooldown(session);
+    await archiveFmkPresentation(session);
+    state.presenter=presenter;
+    const slot=state.slots.get(presenter);
+    gameStep(session,'presenting');
+    const ms=FMK_COOLDOWN_MS;
+    const poster=await fmkPresenterCanvas(session,presenter,slot,state.presentIndex,state.presenters.length)
+        .catch(error=>{console.warn('[PLAY] Canvas présentation FMK :',error);return null;});
+    session.deadline=Date.now()+ms;
+    const page=new EmbedBuilder().setColor(gameColor('fmk'));
+    const files=[];
+    if(poster?.image){
+        page.setImage('attachment://fmk-presentation.jpg').setDescription('Suite '+expiry(session.deadline));
+        files.push(new AttachmentBuilder(poster.image,{name:'fmk-presentation.jpg'}));
+        if(poster.truncated)files.push(fmkFullReasonsAttachment(slot));
+    }else{
+        const details=FMK_LABELS.map((_,i)=>'**'+socialTag(state,i)+'** · '+(fmkQuote(slot.reasons?.[i])?'*'+escapeText(fmkQuote(slot.reasons[i]))+'*':'*Aucune justification*')).join('\n\n');
+        page.setTitle('💌 Présentation '+state.presentIndex+'/'+state.presenters.length)
+            .setDescription(playerRef(session,presenter)+'\n\n'+socialLines(state,slot)+'\n\n'+cut(details,2900)+'\n\nSuite '+expiry(session.deadline));
+        if(details.length>2900)files.push(fmkFullReasonsAttachment(slot));
     }
-    if (session.board) await editPlayMessage(session, session.board, { components: [] });
-    session.board = null;
-    state.presenter = presenter;
-    const slot = state.slots.get(presenter);
-    gameStep(session, 'presenting');
-    const choices = socialLines(state, slot);
-    const ms = state.kind === 'fmk' ? FMK_COOLDOWN_MS : 90_000;
-    session.deadline = Date.now() + ms;
-    let details = '';
-    let attachment = null;
-    let textFile = null;
-    if (state.kind === 'fmk') {
-        const poster = await fmkPresenterCanvas(session, presenter, slot, state.presentIndex, state.presenters.length)
-            .catch(error => { console.warn('[PLAY] Canvas présentation FMK :', error); return null; });
-        if (poster) attachment = new AttachmentBuilder(poster, { name: 'fmk-presentation.jpg' });
-        const reasons = FMK_LABELS.map((_, index) => '**' + socialTag(state, index) + '** · ' +
-            (slot.reasons?.[index] ? '*' + escapeText(fmkQuote(slot.reasons[index])) + '*' : (slot.reasons ? '*Aucune justification*' : '*Temps écoulé*')));
-        details = '\n' + SEP + '\n' + reasons.join('\n\n');
-        if (details.length > 3300) {
-            details = '\n' + SEP + '\n*Justifications complètes dans le fichier joint.*';
-            const plain = FMK_LABELS.map((label, index) => label + ' · ' + (fmkQuote(slot.reasons?.[index]) || 'Aucune justification')).join('\n\n');
-            textFile = new AttachmentBuilder(Buffer.from(plain), { name: 'justifications.txt' });
-        }
-    } else {
-        const name = session.people.get(presenter)?.name || 'CLASSEMENT';
-        const art = await drawVoteCards(slot.order.map(id => slot.cards.find(card => card.id === id)), {
-            header: 'TIRAGE · ' + (state.rankingCategory || 'PERSONNAGES').toUpperCase(),
-            subtitle: state.prompt,
-            compactHeader: true,
-            cardW: 196,
-            numbered: true,
-            accent: '#1abc9c'
-        }).catch(error => { console.warn('[PLAY] Cartes présentées :', error); return null; });
-        if (art) attachment = new AttachmentBuilder(art, { name: 'classement.png' });
-    }
-    if (textFile) {
-        const display = embed(gameTitle(session), gameColor(session.game))
-            .setAuthor({ name: 'Présentation ' + state.presentIndex + '/' + state.presenters.length })
-            .setDescription(playerRef(session, presenter) + '\n\n' + choices + details);
-        if (attachment) display.setImage('attachment://' + attachment.name);
-        const realPresenter = session.bots.has(presenter) ? [] : [presenter];
-        const msgPayload = {
-            embeds: [display],
-            files: [attachment, textFile].filter(Boolean),
-            components: withLateJoin(session, [row(
-                gameButton(session, 'presentDone', 'J’ai fini', ButtonStyle.Success, '', '✅'),
-                gameButton(session, 'presentPass', 'Passer', ButtonStyle.Secondary, '', '⏭️')
-            )]),
-            allowedMentions: { parse: [], users: realPresenter }
-        };
-        if (realPresenter.length) msgPayload.content = playerRef(session, presenter);
-        session.board = await session.channel.send(realPresenter.length ? msgPayload : silent(msgPayload));
-        phaseTimer(session, ms, () => presentNext(session));
-        return;
-    }
-    await gameBoard(
-        session,
-        '🎙️ **Présentation ' + state.presentIndex + '/' + state.presenters.length + '** — ' + playerRef(session, presenter) + '\n' + SEP + '\n' +
-        choices + details + '\n\nSuite ' + expiry(session.deadline),
-        [row(
-            gameButton(session, 'presentDone', 'J’ai fini', ButtonStyle.Success, '', '✅'),
-            gameButton(session, 'presentPass', 'Passer', ButtonStyle.Secondary, '', '⏭️')
-        )],
-        attachment,
-        [presenter]
-    );
-    phaseTimer(session, ms, () => presentNext(session));
+    const realPresenter=session.bots.has(presenter)?[]:[presenter];
+    const payload={
+        embeds:[page],files,
+        components:withLateJoin(session,[row(
+            gameButton(session,'presentDone','J’ai fini',ButtonStyle.Success,'','✅'),
+            gameButton(session,'presentPass','Passer',ButtonStyle.Secondary,'','⏭️')
+        )]),
+        allowedMentions:{parse:[],users:realPresenter}
+    };
+    if(realPresenter.length)payload.content=playerRef(session,presenter);
+    session.board=await session.channel.send(realPresenter.length?payload:silent(payload));
+    phaseTimer(session,ms,()=>presentNext(session));
 }
 
 function rankVoteButtons(session, presenter) {
@@ -6790,15 +6713,24 @@ async function socialFinalVote(session) {
         description: 'Votez pour la prestation la plus drôle ou la mieux argumentée.',
         voters,
         allowPendingVoter: true,
+        resultInPlace: state.kind === 'fmk',
         options: ids.map(value => ({ value, label: session.people.get(value)?.name || 'Participant·e', emoji: state.kind === 'fmk' ? '💌' : '📋' })),
-        choose: async (leaders, votes) => {
+        choose: async (leaders, votes, summary) => {
             if (session.board) await editPlayMessage(session, session.board, { components: [] });
             session.board = null;
+            if(state.kind==='fmk'){
+                const poster=leaders.length?await fmkVictoryCanvas(session,leaders,votes).catch(error=>{console.warn('[PLAY] Canvas victoire FMK :',error);return null;}):null;
+                const page=new EmbedBuilder().setColor(gameColor('fmk'));
+                const art=poster?.image?new AttachmentBuilder(poster.image,{name:'victoire.jpg'}):null;
+                if(art)page.setImage('attachment://victoire.jpg');
+                else page.setTitle('💌 Meilleure justification FMK').setDescription(summary||'Aucun vote enregistré.');
+                const extra=poster?.truncated?fmkFullReasonsAttachment(state.slots.get(leaders[0])):null;
+                session.board=session.ballot?.message||null;
+                await rewardMinigameWinners(session,leaders);
+                return finishGame(session,page,art,[],true,extra);
+            }
             const poster = leaders.length
-                ? await (state.kind === 'fmk'
-                    ? fmkVictoryCanvas(session, leaders, votes)
-                    : rankingVictoryCanvas(session, leaders, votes)
-                ).catch(error => {
+                ? await rankingVictoryCanvas(session, leaders, votes).catch(error => {
                     console.warn('[PLAY] Canvas victoire social :', error);
                     return null;
                 })
