@@ -90,7 +90,7 @@ const GUIDES = {
     cavale: ['Cartes zoom', 'Reconnais les illustrations à partir de détails zoomés.', '🔍',
         'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome toutes les 30 secondes (5 indices). Première bonne réponse gagnante, révélation après 2 min 30 maximum. Huit cartes par partie, dont les Full Art.'],
     undercover: ['Undercover', 'Donnez chacun un mot sur votre carte et repérez les personnes qui n’ont pas la même.', '🕵️',
-        'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chacun a 2 minutes pour donner un mot inédit lié à sa carte (puis 30 secondes après un rappel). Le nom de la carte est interdit. Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer un suspect; si au moins la moitié des joueurs choisit de continuer, personne n’est éliminé. Un second tour départage les suspects si nécessaire; le choix de continuer reste disponible. En cas d’égalité persistante, nouvelle manche. À deux survivants, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle et la carte sont révélés à l’élimination. La carte privée est accessible via Ma carte, sans MP.'],
+        'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chacun a 2 minutes pour donner un mot inédit lié à sa carte (puis 30 secondes après un rappel). Le nom de la carte est interdit. Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer un suspect; si au moins la moitié des joueurs choisit de continuer, personne n’est éliminé. Un second tour départage les suspects si nécessaire; le choix de continuer reste disponible. En cas d’égalité persistante, nouvelle manche. À deux survivants, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle et la carte sont révélés à l’élimination. La carte privée est accessible via Voir ma carte, sans MP.'],
     devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🎯',
         'Le MJ est tiré parmi les volontaires. Tu peux poser une question, proposer une carte en privé ou passer sans dépenser ton quota. Après deux tours expirés, tu peux revenir avec Reprendre ma place. Une dernière minute s’ouvre quand les questions sont épuisées.'],
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
@@ -843,7 +843,7 @@ function withLateJoin(session, rows = []) {
 }
 
 function undercoverRulesButton(session) {
-    return button(controlId(session, 'undercoverRules', session.lobbyId), 'Règles détaillées', ButtonStyle.Secondary, '📖');
+    return button(controlId(session, 'undercoverRules', session.lobbyId), 'Règles', ButtonStyle.Secondary, '📖');
 }
 
 function undercoverRulesEmbed() {
@@ -851,7 +851,7 @@ function undercoverRulesEmbed() {
         .setAuthor({ name: 'RegaDex Arcade' })
         .setDescription('Décris ta carte sans trahir ton équipe et démasque les imposteurs.')
         .addFields(
-            { name: '🃏 Distribution des cartes', value: 'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son propre rôle. Consulte ta carte via **Ma carte**, sans MP.' },
+            { name: '🃏 Distribution des cartes', value: 'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son propre rôle. Consulte ta carte via **Voir ma carte**, sans MP.' },
             { name: '💬 Proposition des indices', value: 'À tour de rôle, donne un mot inédit lié à ta carte. Tu as **2 minutes**, puis **30 secondes** supplémentaires après un rappel. Le nom de la carte est interdit.' },
             { name: '🗳️ Votes', value: 'Après chaque tour, vote en privé pendant **3 minutes** pour éliminer un suspect ou continuer. Si au moins la moitié des joueurs choisit de continuer, personne n’est éliminé. Un second tour départage les suspects si nécessaire, avec toujours la possibilité de continuer.' },
             { name: '⚖️ Éliminations et égalités', value: 'Le rôle et la carte du joueur éliminé sont révélés. Une égalité persistante entraîne une nouvelle manche, sans élimination.' },
@@ -5210,7 +5210,13 @@ async function undercoverFinalCanvas(session,winner){
 function undercoverName(session,id){return escapeText(session.people.get(id)?.name||session.bots.get(id)?.name||'Joueur');}
 function undercoverControls(session,components=[]){
     const rows=[...components];
-    rows.push(row(gameButton(session,'undercoverCard','Ma carte',ButtonStyle.Secondary,'','🃏'),gameButton(session,'undercoverHistory','Historique',ButtonStyle.Secondary,'','📜'),undercoverRulesButton(session)));
+    const card=gameButton(session,'undercoverCard','Voir ma carte',ButtonStyle.Success,'','🃏');
+    if(['undercoverWords','undercoverFinalWord'].includes(session.state?.step)&&rows.length){
+        rows[0].addComponents(card);
+    }else{
+        rows.push(row(card));
+    }
+    rows.push(row(gameButton(session,'undercoverHistory','Historique',ButtonStyle.Secondary,'','📜'),undercoverRulesButton(session)));
     if(session.test)rows.push(row(gameButton(session,'undercoverTest','Pupitre test',ButtonStyle.Secondary,'','⚙️')));
     return rows.slice(0,5);
 }
