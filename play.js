@@ -41,7 +41,8 @@ const UNDERCOVER_WORD_MS = 120_000;
 const UNDERCOVER_EXTENSION_MS = 30_000;
 const UNDERCOVER_VOTE_MS = 180_000;
 const UNDERCOVER_FINAL_VOTE_MS = 60_000;
-const FMK_COOLDOWN_MS = 60_000;
+const FMK_PRESENT_MIN_MS = 12_000;
+const FMK_PRESENT_MAX_MS = 30_000;
 const FMK_RECAP_GAP_MS = 10_000;
 const CONTINUE_MS = 60_000;
 const WEEKDAY_SESSION_LIMIT = 3;
@@ -96,7 +97,7 @@ const GUIDES = {
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
         'Tout le monde reçoit les mêmes quatre cartes (Personnages ou Items) et une consigne préparée. Classe-les en privé, puis chaque classement défile 15 secondes avec des votes D’accord (+50) et Pas d’accord (-50).'],
     fmk: ['Fuck, Marry, Kill', 'Le jeu à la con parfait pour les cartes du TCG.', '💌',
-        'Place les trois cartes Personnage, valide le trio puis explique chaque choix. Tu as 4 min 30. Chacun présente son trio (60 s), puis le récapitulatif global s’affiche avant le vote final.']
+        'Place les trois cartes Personnage, valide le trio puis explique chaque choix. Tu as 4 min 30. Les trios défilent automatiquement (12 à 30 s), puis le récapitulatif global et le vote final permettent de revoir les choix.']
 };
 const MIN_PLAYERS = { vitrine: 2, cavale: 2, undercover: 3, devine: 2, classement: 2, fmk: 2 };
 const PROMPT_BLANK = '〔…〕';
@@ -899,8 +900,8 @@ const ARCADE_RULE_CHAPTERS = {
     fmk: [
         ['🃏 Tirage commun', 'Les mêmes trois cartes Personnage sont proposées à tous. Répartis-les entre 💖 Fuck, 💍 Marry et 💀 Kill, une carte par catégorie.'],
         ['🔒 Choix et justifications', 'Ouvre Faire mes choix, place les cartes, valide puis explique tes choix. Tu peux aussi passer les justifications. Tu disposes de **4 min 30 maximum**.'],
-        ['🎙️ Présentations', 'Les choix sont révélés à tour de rôle. Chaque personne dispose d’une minute pour présenter son trio et peut passer à la suite plus tôt.'],
-        ['🗳️ Récapitulatif et vote', 'Après les présentations, le récapitulatif global arrive au bout de 10 secondes. Vote pour la meilleure justification pendant une minute maximum.']
+        ['🎙️ Présentations', 'Les trios défilent automatiquement, de 12 à 30 secondes selon la longueur des justifications. Aucun bouton à presser pour passer au suivant.'],
+        ['🗳️ Récapitulatif et vote', 'Après les présentations, le récapitulatif global arrive au bout de 10 secondes. Ouvre Comparer les présentations pour revoir les cartes et leurs justifications, puis vote pour ton choix préféré. Le vote dure de 1 à 3 minutes selon le nombre de candidats.']
     ]
 };
 
@@ -3695,7 +3696,17 @@ async function handlePlayInteraction(interaction) {
                 await privateResponse(interaction, 'Cette session de test est réservée à Epsys.');
                 return true;
             }
-            if (action === 'gameaction' && session.game === 'fmk' && ['socialLock','socialReasons'].includes(parts[2])) {
+            if (['fmkReview','fmkReviewPage','fmkReviewVote'].includes(action)) {
+                const mode=action==='fmkReviewPage'?'update':'reply';
+                if(mode==='update')await interaction.deferUpdate();else await interaction.deferReply({flags:MessageFlags.Ephemeral});
+                fmkAcknowledgements.set(interaction,mode);
+                if(action==='fmkReviewVote')await enqueue(session,()=>fmkReviewInteraction(interaction,session,action,parts));
+                else await fmkReviewInteraction(interaction,session,action,parts);
+            } else if(action==='ballot'&&session.ballot?.fmkReview){
+                await interaction.deferReply({flags:MessageFlags.Ephemeral});
+                fmkAcknowledgements.set(interaction,'reply');
+                await enqueue(session,()=>sessionInteraction(interaction,session,action,parts));
+            } else if (action === 'gameaction' && session.game === 'fmk' && ['socialLock','socialReasons'].includes(parts[2])) {
                 // Une modale doit être ouverte comme première réponse Discord, jamais après un defer.
                 await sessionInteraction(interaction,session,action,parts);
             } else if (action === 'gameaction' && session.game === 'fmk' && await acknowledgeFmkInteraction(interaction,parts[2])) {
@@ -4042,17 +4053,19 @@ async function offerNextPublicRound(session) {
     phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishContinue(session));
 }
 
-async function openBallot(session, { title, description, voters, options, choose, ms = CONTINUE_MS, canFinishEarly = () => true, allowPendingVoter = false, publicGameVote = false, resultInPlace = false }) {
+async function openBallot(session, { title, description, voters, options, choose, ms = CONTINUE_MS, canFinishEarly = () => true, allowPendingVoter = false, publicGameVote = false, resultInPlace = false, fmkPreview = null }) {
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
     session.phase = 'ballot';
     const ballot = {
         id: session.ballotId = (session.ballotId || 0) + 1,
-        voters, options, votes: new Map(), choose, title, description, canFinishEarly, allowPendingVoter, publicGameVote, resultInPlace, publicVoteStarted: false
+        voters, options, votes: new Map(), choose, title, description, canFinishEarly, allowPendingVoter, publicGameVote, resultInPlace, fmkReview:resultInPlace&&session.game==='fmk', fmkPreview:Boolean(fmkPreview), publicVoteStarted: false
     };
     session.ballot = ballot;
     session.deadline = publicGameVote ? publicCutoff(session) : Date.now() + ms;
-    ballot.message = await session.channel.send(silent(ballotPayload(session, ballot)));
+    const payload=ballotPayload(session,ballot);
+    if(fmkPreview)payload.files=[new AttachmentBuilder(fmkPreview,{name:'fmk-vote-apercu.png'})];
+    ballot.message = await session.channel.send(silent(payload));
     phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishBallot(session, ballot));
 }
 
@@ -4063,26 +4076,26 @@ function ballotPayload(session, ballot) {
         ? new UserSelectMenuBuilder().setCustomId(customId).setPlaceholder('Sélectionner un·e participant·e')
         : new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder('Choisir ton vote')
             .addOptions(options.map(({ value, label, emoji }) => ({ value, label: cut(label, 100), ...(emoji ? { emoji } : {}) })));
+    const voteRows=[row(controls)];
+    if(ballot.fmkReview)voteRows.push(row(button(controlId(session,'fmkReview',ballot.id,0),'Comparer les présentations',ButtonStyle.Primary,'🃏')));
     const components = (!session.stopVoteActive && !session.sunday && session.game)
-        ? withLateJoin(session, [row(controls)])
-        : (session.state?.kind === 'fmk' && !session.stopVoteActive && !ballot.publicGameVote ? withArcadeRules(session, [row(controls)]) : [row(controls)]);
-    return {
-        embeds: [embed(ballot.title, gameColor(session.game))
+        ? withLateJoin(session, voteRows)
+        : (ballot.fmkReview && !session.stopVoteActive ? withArcadeRules(session,voteRows) : voteRows);
+    const page=embed(ballot.title, gameColor(session.game))
             .setAuthor({ name: 'Urne RegaDex · Vote en cours' })
             .setDescription(
                 ballot.description + '\n' + SEP + '\n' +
                 (ballot.publicGameVote ? '**' + ballot.votes.size + '** vote(s) · ' + (ballot.publicVoteStarted ? 'Clôture ' : 'En attente du premier vote · limite ') + expiry(session.deadline) : progressBar(ballot.votes.size, ballot.voters.size) + ' **' + ballot.votes.size + '/' + ballot.voters.size + '** vote(s) · Clôture ' + expiry(session.deadline))
             )
-            .setFooter({ text: 'Ton choix reste anonyme jusqu’à la clôture' })],
-        components,
-        allowedMentions: { parse: [] }
-    };
+            .setFooter({ text: 'Ton choix reste anonyme jusqu’à la clôture' });
+    if(ballot.fmkPreview)page.setImage('attachment://fmk-vote-apercu.png');
+    return {embeds:[page],components,allowedMentions:{parse:[]}};
 }
 
-async function voteBallot(interaction, session, [id]) {
+async function voteBallot(interaction, session, [id], explicitValue = null) {
     const ballot = session.ballot;
     const user = interaction.user.id;
-    const value = interaction.values?.[0];
+    const value = explicitValue ?? interaction.values?.[0];
     if (session.phase !== 'ballot' || ballot?.id !== Number(id) || Date.now() >= session.deadline)
         return privateResponse(interaction, 'Ce vote est clos.');
     if (ballot.publicGameVote ? interaction.user.bot : !ballot.voters.has(user)) return privateResponse(interaction, 'Ce vote ne t’est pas ouvert.');
@@ -5883,14 +5896,7 @@ function socialAllReady(state) {
 async function socialAction(interaction, session, op) {
     const state = session.state;
     const user = interaction.user.id;
-    if (['presentDone', 'presentPass'].includes(op) && state.step === 'presenting' && state.kind === 'fmk') {
-        if (user !== state.presenter) {
-            return privateResponse(interaction, '🎙️ Seul·e le/la présentateur·rice (' + playerRef(session, state.presenter) + ') peut passer à la suite.');
-        }
-        touchInteraction(session, interaction);
-        await interaction.deferUpdate();
-        return presentNext(session);
-    }
+    if (['presentDone','presentPass'].includes(op) && state.step==='presenting' && state.kind==='fmk') return privateResponse(interaction,'Les présentations défilent désormais automatiquement.');
     const slot = state.slots?.get(user);
     if (state.step !== 'socialChoices' || !slot || Date.now() >= state.choiceDeadline)
         return privateResponse(interaction, 'Ce choix ne t’est pas ouvert ou la sélection est terminée.');
@@ -6157,6 +6163,7 @@ async function finishSocialChoices(session) {
         await editPlayMessage(session, session.board, { components: [] });
     }
     state.presenters = state.members.filter(id => state.slots.get(id).locked);
+    if(state.kind==='fmk')state.fmkPresentationCache=new Map();
     if (!state.presenters.length) return finishGame(session, 'Personne n’a validé ses choix à temps.');
     state.presentIndex = 0;
     state.presentationOrder = [];
@@ -6282,17 +6289,15 @@ function fmkFullReasonsAttachment(slot){
     return new AttachmentBuilder(Buffer.from(plain),{name:'justifications.txt'});
 }
 
+function fmkPresentationDuration(slot){
+    const words=(slot?.reasons||[]).join(' ').trim().split(/\s+/u).filter(Boolean).length;
+    return Math.max(FMK_PRESENT_MIN_MS,Math.min(FMK_PRESENT_MAX_MS,8000+words*320));
+}
+
 async function archiveFmkPresentation(session){
     if(!session.board)return;
-    const previous=session.board.embeds?.[0];
-    const payload={components:[]};
-    // Retirer le chrono devenu obsolète, tout en conservant le visuel et les fichiers.
-    if(previous?.image&&previous.description&&previous.description.startsWith('Suite ')){
-        const data=previous.toJSON();
-        delete data.description;
-        payload.embeds=[new EmbedBuilder(data)];
-    }
-    await editPlayMessage(session,session.board,payload);
+    // Ne jamais reconstruire un embed à partir de son URL CDN : conserver l'image liée.
+    await editPlayMessage(session,session.board,{components:[]});
     session.board=null;
 }
 
@@ -6300,7 +6305,6 @@ async function fmkPreRecapCooldown(session) {
     const state=session.state;
     await archiveFmkPresentation(session);
     gameStep(session,'fmkCooldown');
-    // La pause technique reste la même, sans embed intermédiaire redondant.
     phaseTimer(session,FMK_RECAP_GAP_MS,async()=>{
         await publishFmk(session,state);
         await socialFinalVote(session);
@@ -6312,37 +6316,32 @@ async function presentNext(session) {
     if(state.kind==='classement')return presentRankingNext(session);
     const presenter=state.presenters[state.presentIndex++];
     if(!presenter)return fmkPreRecapCooldown(session);
-    await archiveFmkPresentation(session);
     state.presenter=presenter;
     const slot=state.slots.get(presenter);
     gameStep(session,'presenting');
-    const ms=FMK_COOLDOWN_MS;
+    const ms=fmkPresentationDuration(slot);
     const poster=await fmkPresenterCanvas(session,presenter,slot,state.presentIndex,state.presenters.length)
         .catch(error=>{console.warn('[PLAY] Canvas présentation FMK :',error);return null;});
-    session.deadline=Date.now()+ms;
+    if(!state.fmkPresentationCache)state.fmkPresentationCache=new Map();
+    if(poster?.image)state.fmkPresentationCache.set(presenter,poster);
     const page=new EmbedBuilder().setColor(gameColor('fmk'));
     const files=[];
     if(poster?.image){
-        page.setImage('attachment://fmk-presentation.jpg').setDescription('Suite '+expiry(session.deadline));
-        files.push(new AttachmentBuilder(poster.image,{name:'fmk-presentation.jpg'}));
+        const name='fmk-presentation-'+state.presentIndex+'.jpg';
+        page.setImage('attachment://'+name);
+        files.push(new AttachmentBuilder(poster.image,{name}));
         if(poster.truncated)files.push(fmkFullReasonsAttachment(slot));
     }else{
         const details=FMK_LABELS.map((_,i)=>'**'+socialTag(state,i)+'** · '+(fmkQuote(slot.reasons?.[i])?'*'+escapeText(fmkQuote(slot.reasons[i]))+'*':'*Aucune justification*')).join('\n\n');
         page.setTitle('💌 Présentation '+state.presentIndex+'/'+state.presenters.length)
-            .setDescription(playerRef(session,presenter)+'\n\n'+socialLines(state,slot)+'\n\n'+cut(details,2900)+'\n\nSuite '+expiry(session.deadline));
+            .setDescription(playerRef(session,presenter)+'\n\n'+socialLines(state,slot)+'\n\n'+cut(details,2900));
         if(details.length>2900)files.push(fmkFullReasonsAttachment(slot));
     }
-    const realPresenter=session.bots.has(presenter)?[]:[presenter];
-    const payload={
-        embeds:[page],files,
-        components:withLateJoin(session,[row(
-            gameButton(session,'presentDone','J’ai fini',ButtonStyle.Success,'','✅'),
-            gameButton(session,'presentPass','Passer',ButtonStyle.Secondary,'','⏭️')
-        )]),
-        allowedMentions:{parse:[],users:realPresenter}
-    };
-    if(realPresenter.length)payload.content=playerRef(session,presenter);
-    session.board=await session.channel.send(realPresenter.length?payload:silent(payload));
+    const payload={embeds:[page],files,components:withLateJoin(session,[]),allowedMentions:{parse:[]}};
+    if(session.board){
+        // Remplacer explicitement les pièces jointes à chaque image ; aucun doublon.
+        session.board=await editPlayMessage(session,session.board,{...payload,attachments:[]});
+    }else session.board=await session.channel.send(silent(payload));
     phaseTimer(session,ms,()=>presentNext(session));
 }
 
@@ -6699,6 +6698,38 @@ async function finishRankingPresentation(session) {
     return finishGame(session, payload.embeds[0], payload.files[0] || null, payload.components, false);
 }
 
+async function fmkReviewInteraction(interaction,session,action,[rawBallot,rawPage]){
+    const ballot=session.ballot,ballotId=Number(rawBallot),state=session.state;
+    if(session.phase!=='ballot'||!ballot?.fmkReview||ballot.id!==ballotId||Date.now()>=session.deadline||session.stopVoteActive)
+        return privateResponse(interaction,'Ce vote est clos.');
+    if(action==='fmkReviewVote')return voteBallot(interaction,session,[rawBallot],rawPage);
+    const page=Math.max(0,Math.min(ballot.options.length-1,Number(rawPage)||0));
+    const option=ballot.options[page],id=option.value,slot=state.slots.get(id);
+    let poster=state.fmkPresentationCache?.get(id);
+    if(!poster)poster=await fmkPresenterCanvas(session,id,slot,state.presenters.indexOf(id)+1,state.presenters.length)
+        .catch(error=>{console.warn('[PLAY] Aperçu vote FMK :',error);return null;});
+    if(session.ballot!==ballot||session.phase!=='ballot'||Date.now()>=session.deadline)return privateResponse(interaction,'Ce vote est clos.');
+    const display=embed('💌 Comparer les présentations • '+(page+1)+'/'+ballot.options.length,gameColor('fmk'));
+    const files=[];
+    if(poster?.image){
+        const name='fmk-apercu-'+page+'.jpg';
+        display.setImage('attachment://'+name);
+        files.push(new AttachmentBuilder(poster.image,{name}));
+        if(poster.truncated)files.push(fmkFullReasonsAttachment(slot));
+    }else{
+        const reasons=FMK_LABELS.map((label,i)=>'**'+label+'** · '+(fmkQuote(slot?.reasons?.[i])||'Aucune justification')).join('\n\n');
+        display.setDescription('**'+escapeText(option.label)+'**\n'+socialLines(state,slot)+'\n\n'+cut(reasons,3000));
+        if(reasons.length>3000)files.push(fmkFullReasonsAttachment(slot));
+    }
+    const voted=ballot.votes.get(interaction.user.id)===id;
+    const controls=[
+        row(button(controlId(session,'fmkReviewPage',ballot.id,page-1),'Précédent',ButtonStyle.Secondary,'⬅️').setDisabled(page===0),
+            button(controlId(session,'fmkReviewPage',ballot.id,page+1),'Suivant',ButtonStyle.Secondary,'➡️').setDisabled(page===ballot.options.length-1)),
+        row(button(controlId(session,'fmkReviewVote',ballot.id,id),voted?'Vote enregistré':'Voter pour cette présentation',ButtonStyle.Success,'✅').setDisabled(voted||!ballot.voters.has(interaction.user.id)))
+    ];
+    return interaction.editReply({embeds:[display],files,attachments:[],components:controls,allowedMentions:{parse:[]}});
+}
+
 async function socialFinalVote(session) {
     const state = session.state;
     const ids = state.kind === 'fmk' ? state.presenters.filter(id => state.slots.get(id).reasons?.some(Boolean)) : state.presenters;
@@ -6706,14 +6737,17 @@ async function socialFinalVote(session) {
     const voters = await sessionVoters(session, true);
     if (!voters.size) return finishGame(session, 'Les présentations sont terminées.');
     const title = state.kind === 'fmk' ? '💌 Meilleure justification FMK' : '📋 Meilleur classement défendu';
+    const fmkPreview=state.kind==='fmk'?await fmkPeopleCanvas(session,ids.slice(0,4).map(id=>[id,state.slots.get(id)]),0,Math.ceil(ids.length/4)).catch(error=>{console.warn('[PLAY] Aperçu scrutin FMK :',error);return null;}):null;
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
     session.board = null;
     await openBallot(session, {
         title,
-        description: 'Votez pour la prestation la plus drôle ou la mieux argumentée.',
+        description: state.kind==='fmk'?'Vote pour ta présentation préférée. **Comparer les présentations** permet de revoir les cartes et justifications sans remonter le salon.':'Votez pour la prestation la plus drôle ou la mieux argumentée.',
         voters,
         allowPendingVoter: true,
         resultInPlace: state.kind === 'fmk',
+        fmkPreview,
+        ms:state.kind==='fmk'?Math.min(180000,Math.max(60000,ids.length*15000)):CONTINUE_MS,
         options: ids.map(value => ({ value, label: session.people.get(value)?.name || 'Participant·e', emoji: state.kind === 'fmk' ? '💌' : '📋' })),
         choose: async (leaders, votes, summary) => {
             if (session.board) await editPlayMessage(session, session.board, { components: [] });
@@ -6726,6 +6760,7 @@ async function socialFinalVote(session) {
                 else page.setTitle('💌 Meilleure justification FMK').setDescription(summary||'Aucun vote enregistré.');
                 const extra=poster?.truncated?fmkFullReasonsAttachment(state.slots.get(leaders[0])):null;
                 session.board=session.ballot?.message||null;
+                state.fmkPresentationCache?.clear();
                 await rewardMinigameWinners(session,leaders);
                 return finishGame(session,page,art,[],true,extra);
             }
@@ -7027,8 +7062,6 @@ async function runTestBot(session, id) {
                 } else if (state.presenter) {
                     await rankVoteInteraction(interaction, session, [session.lobbyId, state.presenter, randomInt(2) ? 'agree' : 'disagree']);
                 }
-            } else if (state.presenter === id) {
-                return socialAction(interaction, session, 'presentDone');
             }
             break;
     }
