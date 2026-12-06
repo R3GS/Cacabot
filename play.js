@@ -875,188 +875,140 @@ function undercoverRulesButton(session) { return arcadeRulesButton(session); }
 
 const ARCADE_RULE_GUIDES = {
     "vitrine": {
-        "intro": "Le but : compléter des phrases à trous avec les cartes du RegaDex et faire rire les autres. Une réponse absurde peut rapporter bien plus qu’une réponse logique.",
+        "intro": "Complète une phrase et fais rire le groupe.",
         "format": "5 manches",
         "rhythm": "1 min 30 de sélection\n15 s par réponse",
         "chapters": [
             [
-                "🃏 01 • Ton deck privé",
-                "Tu reçois **8 cartes Personnages et 8 cartes Items** pour jouer, sans Holo ni Full Art. Tu n’as pas besoin de posséder ces cartes dans ta collection. Les cartes jouées sont remplacées entre les manches ; Cacabot évite de te redistribuer une carte déjà reçue pendant la session."
+                "🃏 01 • Deck et réponse",
+                "8 Personnages et 8 Items prêtés, sans Holo ni Full Art. Choisis 1 ou 2 cartes dans la catégorie imposée, puis valide. Les cartes jouées sont remplacées."
             ],
             [
-                "✍️ 02 • Compléter la phrase",
-                "Une phrase contient **1 ou 2 trous**. Ouvre ton panneau de sélection et choisis les cartes dans l’ordre des trous, puis valide ta réponse avant la fin des **90 secondes**.\n\nLa catégorie autorisée est indiquée à chaque manche : **Personnages** ou **Items**. Si les deux conviennent, Cacabot en tire une au sort pour tout le monde. Même avec deux trous, les cartes viennent de cette même catégorie."
+                "🗳️ 02 • Notation",
+                "Réponses anonymes, 15 s chacune (moins si tout le monde vote). Pas de vote sur sa réponse ni de modification.\n👍 J’aime **+50** • 😐 Meh **0**\n👎 Pas drôle **−50** • ❤️ J’adore ! **+100** (1 fois/manche)."
             ],
             [
-                "🗳️ 03 • Noter les réponses",
-                "Les propositions sont présentées anonymement, une par une. Tu peux noter chaque réponse des autres pendant **15 secondes maximum** ; tu ne peux ni noter la tienne ni modifier une note déjà enregistrée.\n\n👍 **J’aime** : +50 pts\n😐 **Meh** : 0 pt\n👎 **Pas drôle** : −50 pts\n❤️ **J’adore !** : +100 pts, utilisable **une fois par manche**.\n\nSi tout le monde a noté la réponse, la suivante apparaît sans attendre la fin du chrono."
-            ],
-            [
-                "🏆 04 • Points et victoire",
-                "Chaque proposition reçoit la somme de toutes ses notes. Par exemple, un J’aime, un J’adore ! et un Pas drôle donnent **+100 pts**.\n\nLes auteur.rices sont révélé.e.s au récapitulatif de la manche. Après **5 manches**, le total des points détermine le podium ; les égalités restent ex æquo."
-            ],
-            [
-                "💡 À retenir",
-                "Il faut au moins deux réponses validées pour lancer les notes ; sinon la manche est passée. Une pause de **10 secondes** sépare les résultats d’une manche de la suivante. En rejoignant en cours de partie, tu peux noter les réponses puis jouer à la prochaine manche."
+                "🏆 03 • Victoire",
+                "Les notes s’additionnent. Les auteur.rices sont révélé.e.s au bilan. Meilleur total après 5 manches = victoire. Moins de 2 réponses : manche passée."
             ]
         ],
-        "footer": "Garde ton J’adore ! pour la réponse qui le mérite vraiment."
+        "footer": "RegaDex Arcade • Blanc Manger Caca"
     },
     "cavale": {
-        "intro": "Identifie une carte du RegaDex à partir d’un détail de son illustration. Plus tu reconnais les petits indices rapidement, plus tu as de chances de gagner la carte.",
+        "intro": "Reconnais une carte avant les autres.",
         "format": "8 cartes à deviner",
         "rhythm": "5 indices par carte\n30 s par indice",
         "chapters": [
             [
-                "🔍 01 • Observer le zoom",
-                "Cacabot montre d’abord un petit morceau de l’illustration d’une carte inconnue. Toutes les **30 secondes**, l’image dézoome et révèle davantage de détails. Il y a **5 niveaux** d’indices, soit **2 min 30 maximum** pour identifier chaque carte."
+                "🔍 01 • Indices",
+                "5 zooms successifs, un toutes les 30 s. Révélation après 2 min 30 maximum."
             ],
             [
-                "💬 02 • Proposer une réponse",
-                "Écris directement le **nom de la carte dans le salon de jeu**, sans commande ni bouton. Tu peux faire plusieurs propositions pendant le chrono.\n\nLes petites fautes sont tolérées si le nom reste reconnaissable ; un nom ambigu ne suffit pas. Toutes les propositions sont publiques."
+                "💬 02 • Réponse",
+                "Écris le nom dans le salon, sans commande. Plusieurs essais possibles ; petites fautes tolérées si le nom est identifiable."
             ],
             [
-                "⚡ 03 • Remporter une carte",
-                "La première bonne réponse donnée par une personne inscrite remporte la carte et met fin au chrono. Cacabot révèle alors l’illustration complète, le nom, la rareté et le temps de découverte.\n\nSi personne ne trouve après le dernier indice, la carte est révélée sans attribuer de point."
-            ],
-            [
-                "🏆 04 • Classement final",
-                "Chaque carte trouvée rapporte **1 point de classement**, quel que soit le niveau de zoom. Au bout des **8 cartes**, le podium est établi selon le nombre de bonnes réponses. Les temps de découverte sont affichés comme statistiques, sans départager les ex æquo."
-            ],
-            [
-                "💡 À retenir",
-                "Le tirage peut inclure des Full Art. Après chaque révélation, tu as **10 secondes** avant la prochaine carte ou le podium final. Si tu rejoins une partie en cours, tu pourras jouer à la prochaine carte."
+                "🏆 03 • Victoire",
+                "Première bonne réponse : **1 point**. Sinon 0. Le nombre de cartes trouvées sur 8 détermine le podium ; les temps ne départagent pas les ex æquo."
             ]
         ],
-        "footer": "Un détail de couleur, de décor ou de personnage peut suffire."
+        "footer": "RegaDex Arcade • Cartes Zoom"
     },
     "undercover": {
-        "intro": "Deux équipes, deux cartes liées et une seule question : qui n’a pas reçu la même carte que toi ? Tu ignores ton propre rôle. Observe les indices, protège ton secret et essaie de repérer les divergences.",
+        "intro": "Repère l’autre équipe sans connaître ton propre rôle.",
         "format": "Manches jusqu’à élimination",
         "rhythm": "2 min par indice (+30 s)\n3 min pour voter",
         "chapters": [
             [
-                "🃏 01 • Distribution secrète",
-                "Les **civil.e.s** reçoivent tous la même carte ; les **Undercover** reçoivent une autre carte liée à la première. Il y a 1 Undercover pour 3 à 5 personnes, 2 pour 6 à 10, 3 pour 11 à 15, etc.\n\nLe bouton **Voir ma carte** affiche ta carte en privé, sans MP. Même toi, tu ne sais pas à quelle équipe tu appartiens."
+                "🃏 01 • Cartes secrètes",
+                "Les civil.e.s ont la même carte ; les Undercover, une carte liée. 1 Undercover pour 3–5 personnes, puis +1 par tranche de 5. Consulte **Voir ma carte** en privé."
             ],
             [
-                "💬 02 • Donner un indice",
-                "À ton tour, clique sur le bouton de proposition et écris **un seul mot** lié à ta carte. Il doit être inédit : ne répète pas un indice déjà utilisé et ne donne pas le nom de ta carte.\n\nTu as **2 minutes**, puis un rappel avec **30 secondes** supplémentaires. Sans indice valide à la fin du délai, tu risques l’élimination. Les mots sont visibles de tout le monde ; les cartes restent secrètes."
+                "💬 02 • Indices",
+                "À ton tour, donne un mot inédit lié à ta carte, jamais son nom. Après 2 min + 30 s de rappel, l’absence d’indice entraîne l’élimination."
             ],
             [
-                "🗳️ 03 • Voter ou continuer",
-                "Quand tout le monde a donné son indice, les personnes encore en jeu votent en privé pendant **3 minutes maximum**.\n\n• **Continuer sans élimination** si tu manques d’indices.\n• **Voter contre un.e joueur.euse** si tu soupçonnes quelqu’un.\n\nTu peux modifier ton choix tant que le vote est ouvert ; les votes restent anonymes. Tu ne peux pas voter contre toi-même."
+                "🗳️ 03 • Vote",
+                "Vote anonyme et modifiable : continuer ou désigner une autre personne. Si **au moins 50 %** choisissent de continuer, pas d’élimination. Sinon, seule une cible seule en tête avec au moins 50 % des voix possibles est éliminée. Égalité ou seuil non atteint : manche suivante. Rôle et carte révélés à l’élimination."
             ],
             [
-                "⚖️ 04 • Comprendre le dépouillement",
-                "Il n’y a qu’un seul scrutin par manche. Si **au moins la moitié** des personnes encore en jeu vote pour continuer, la manche suivante commence sans élimination. Sinon, une personne est éliminée uniquement si elle est seule en tête et reçoit au moins la moitié des votes possibles.\n\nExemple avec **5 personnes** : 3 voix pour une même cible suffisent à l’éliminer ; 2 voix ne suffisent pas. Une égalité ou un nombre insuffisant de voix mène à une nouvelle manche. La carte et le rôle de la personne éliminée sont révélés."
-            ],
-            [
-                "🏆 05 • Finale et victoire",
-                "Les civil.e.s gagnent quand tous les Undercover sont éliminés ; les Undercover gagnent quand tous les civil.e.s sont éliminé.e.s.\n\nS’il ne reste qu’une personne de chaque équipe, les personnes éliminées ont **1 minute** pour désigner celle à éliminer. En cas d’égalité, les deux finalistes donnent un nouvel indice, puis le vote recommence. L’équipe de la dernière personne en jeu remporte la partie."
-            ],
-            [
-                "💡 À retenir",
-                "Consulte **Historique** pour revoir les indices. Les arrivées en cours de partie ne sont pas autorisées. Essaie de donner des mots assez précis pour reconnaître ton équipe, sans révéler ta carte aux autres."
+                "🏆 04 • Finale",
+                "Élimine toute l’équipe adverse. S’il reste un.e civil.e et un Undercover, les personnes éliminées votent pendant 1 min. Égalité : nouvel indice des finalistes puis nouveau vote."
             ]
         ],
-        "footer": "Un indice trop vague peut te rendre suspect.e, un indice trop précis peut te trahir."
+        "footer": "RegaDex Arcade • Undercover"
     },
     "devine": {
-        "intro": "Une personne connaît la carte secrète et répond aux questions du groupe. Les autres doivent déduire son identité avant que le temps et les possibilités de question s’épuisent.",
+        "intro": "Identifie la carte secrète grâce aux réponses du MJ.",
         "format": "1 carte secrète • 1 MJ",
         "rhythm": "1 min par tour\n3 à 5 questions par personne",
         "chapters": [
             [
-                "🎛️ 01 • Choisir le ou la MJ",
-                "Clique sur **Être volontaire** pendant les **30 secondes** d’inscription au rôle de maître.sse du jeu (MJ). Cacabot tire au sort parmi les volontaires. Sans candidature, la partie ne peut pas commencer.\n\nLe ou la MJ ouvre ensuite la carte secrète en privé : il faut répondre honnêtement aux questions sans en révéler directement le nom."
+                "🎛️ 01 • MJ",
+                "30 s pour se porter volontaire. Cacabot tire au sort le ou la MJ, qui découvre la carte en privé."
             ],
             [
-                "❓ 02 • À ton tour de jouer",
-                "Tu disposes d’**une minute** pour effectuer une action :\n\n• **Poser une question** à laquelle le ou la MJ peut répondre par Oui ou Non. Ex. : « Est-ce une carte du Set 2 ? »\n• **Proposer une carte** : indique son nom dans le formulaire privé.\n• **Passer mon tour** : garde ton quota de questions. Tu ne peux pas passer deux fois de suite volontairement."
+                "❓ 02 • Enquête",
+                "À ton tour : question Oui/Non, proposition privée ou passage (pas deux fois de suite). Quota hors MJ : **1–2 personnes : 5 questions ; 3–4 : 4 ; 5+ : 3**. Seules les réponses Oui/Non consomment une question."
             ],
             [
-                "🔢 03 • Ton quota de questions",
-                "Le quota individuel dépend du nombre de personnes qui enquêtent (**hors MJ**) :\n\n1–2 : **5 questions** chacune\n3–4 : **4 questions** chacune\n5 ou plus : **3 questions** chacune\n\nSeules les questions ayant reçu Oui ou Non consomment une question. Une demande de reformulation, un passage ou une proposition de carte ne consomment pas ce quota."
+                "⏳ 03 • Absences",
+                "Le MJ a 1 min pour répondre ; sinon, vote d’arrêt (au moins 50 % des enquêteur.rices). Après 2 tours expirés, utilise **Reprendre ma place**."
             ],
             [
-                "⏳ 04 • Réponses et absences",
-                "Le ou la MJ dispose d’**une minute** pour répondre par Oui, Non ou À reformuler. Sans réponse, le groupe peut attendre ou voter pour arrêter : au moins la moitié des enquêteur.rices est nécessaire.\n\nAprès deux tours expirés, tu sors temporairement de la rotation et peux revenir avec **Reprendre ma place**. Si la partie est en attente faute d’activité, utilise **Reprendre la partie**."
-            ],
-            [
-                "🏆 05 • Dernière chance et victoire",
-                "La première personne qui propose la bonne carte gagne immédiatement. Lorsque les questions sont épuisées, ou que la dernière personne pouvant encore questionner passe à la phase finale, une **dernière minute** s’ouvre : chaque enquêteur.rice a une ultime proposition privée.\n\nSi personne ne trouve, Cacabot révèle la carte sans victoire individuelle."
-            ],
-            [
-                "💡 À retenir",
-                "Les questions et leurs réponses sont publiques, les propositions de noms restent privées. Utilise **Historique** pour relire les indices. Même sans question restante, une personne peut proposer une carte lorsque son tour lui est ouvert."
+                "🏆 04 • Victoire",
+                "Première bonne proposition = victoire. Quota épuisé : 1 min pour une ultime tentative privée par personne. Si personne ne trouve, carte révélée."
             ]
         ],
-        "footer": "Commence par les grandes catégories, puis affine avec les réponses."
+        "footer": "RegaDex Arcade • Devine-carte"
     },
     "classement": {
-        "intro": "Tout le monde reçoit les mêmes quatre cartes et un sujet de classement. Ton objectif : proposer l’ordre qui convaincra le plus les autres, qu’il soit sérieux, absurde ou complètement assumé.",
+        "intro": "Convaincs le groupe avec ton top 4.",
         "format": "1 classement • 4 cartes",
         "rhythm": "2 min 30 de sélection\n15 s par présentation",
         "chapters": [
             [
-                "🃏 01 • Découvrir le sujet",
-                "Cacabot tire une consigne préparée et quatre cartes communes, de type **Personnages** ou **Items** selon le sujet. Tout le monde doit classer exactement les mêmes cartes selon la même consigne."
+                "📋 01 • Classement",
+                "Même consigne et 4 cartes (Personnages ou Items) pour tout le monde. Classe-les en privé de la 1re à la 4e place, puis valide avant la fin du chrono."
             ],
             [
-                "📋 02 • Construire ton classement",
-                "Ouvre ton panneau privé et choisis successivement les cartes pour les places **1, 2, 3 et 4**. Place en tête celle qui correspond le mieux à la consigne et en dernière position celle qui correspond le moins.\n\nTu as **2 min 30** pour composer ton top. Tu peux recommencer avant de cliquer sur **Valider**. Une fois validé, le classement est verrouillé."
+                "🎙️ 02 • Présentations",
+                "Les tops validés sont révélés toutes les 15 s. Explique tes choix et réagis dans le salon."
             ],
             [
-                "🎙️ 03 • Découvrir et défendre les choix",
-                "Les classements validés sont présentés publiquement, chacun avec son auteur.rice. Une nouvelle présentation apparaît toutes les **15 secondes**.\n\nTu peux expliquer tes choix ou réagir dans le salon. Les autres peuvent noter ton classement avec les boutons affichés."
-            ],
-            [
-                "🗳️ 04 • Les votes",
-                "👍 **D’accord** : +50 pts pour le classement présenté.\n👎 **Pas d’accord** : −50 pts.\n\nTu ne peux pas noter ton propre classement. Une seule note compte par personne et par classement : un nouveau clic remplace ton choix précédent tant que les boutons sont disponibles. Les personnes inscrites en attente peuvent également voter."
-            ],
-            [
-                "🏆 05 • Résultats",
-                "Le score de chaque classement est la somme des notes reçues. Exemple : trois D’accord et un Pas d’accord donnent **+100 pts**. Le score le plus élevé remporte la partie ; les égalités restent ex æquo.\n\nLe récapitulatif final permet de retrouver les classements et leurs statistiques. Aucun classement non validé ne participe aux présentations."
-            ],
-            [
-                "💡 À retenir",
-                "Il n’existe pas de classement objectivement correct : c’est l’avis des autres qui rapporte des points. Les boutons de vote restent utilisables jusqu’à la fin des présentations."
+                "🗳️ 03 • Vote et victoire",
+                "👍 D’accord **+50 pts** • 👎 Pas d’accord **−50 pts**. Pas de vote sur ton top ; tu peux modifier ta note jusqu’à la fin des présentations. Les notes reçues s’additionnent : meilleur score = victoire."
             ]
         ],
-        "footer": "Assume tes choix, même si ton top déclenche un débat."
+        "footer": "RegaDex Arcade • Classement impossible"
     },
     "fmk": {
-        "intro": "Attribue Fuck, Marry et Kill à trois personnages du RegaDex. Le jeu mélange discussions et affinités : tes choix communs avec les autres te rapportent des points, pas la popularité de tes justifications.",
+        "intro": "Rapproche tes choix de ceux du groupe.",
         "format": "3 manches • 9 cartes",
         "rhythm": "4 min 30 de sélection\n5 min de discussion par trio",
         "chapters": [
             [
-                "🃏 01 • Placer les trois cartes",
-                "À chaque manche, tout le monde reçoit **3 nouvelles cartes Personnages**. Ouvre **Faire mes choix** et attribue une carte à chaque catégorie :\n\n💖 **Fuck** — une aventure.\n💍 **Marry** — une vie à deux.\n💀 **Kill** — la carte que tu élimines.\n\nChaque carte ne peut occuper qu’une seule place. Recommence si besoin, puis valide le trio. Tu peux ajouter une justification pour chaque choix ou les laisser vides. Tu as **4 min 30** au total."
+                "🃏 01 • Choix",
+                "3 nouvelles cartes communes par manche. Attribue une carte à **Fuck**, **Marry** et **Kill**, puis valide. Justifications facultatives."
             ],
             [
-                "💬 02 • Présentations et discussion",
-                "Les trios validés sont révélés un par un, avec les éventuelles justifications. La présentation active a un cadre doré. Vous avez **5 minutes maximum** pour en discuter dans le salon.\n\nClique sur **Voter pour continuer** lorsque tu veux passer à la suite. Il faut **strictement plus de 50 %** des personnes en jeu (3 sur 4, par exemple). À défaut, Cacabot avance à la fin du chrono. Les votes sont remis à zéro à chaque trio ; ils ne changent ni les choix verrouillés ni les scores."
+                "💬 02 • Discussion",
+                "Chaque trio est présenté 5 min maximum. **Voter pour continuer** passe au suivant si **plus de 50 %** votent (3 sur 4). Aucun effet sur les scores."
             ],
             [
-                "🤝 03 • Points d’affinité — 300 pts max",
-                "Chaque carte rapporte jusqu’à **100 pts**, proportionnellement au nombre d’autres trios validés qui lui attribuent la même catégorie que toi. Ton propre choix ne compte pas dans ce calcul.\n\nExemple : sur 5 autres trios validés, 3 ont placé la même carte en Marry que toi. Tu gagnes **60 pts** pour cette carte (3 ÷ 5 × 100). Le score est arrondi au point pour chaque carte ; les trois scores s’additionnent."
+                "🤝 03 • Affinités",
+                "Jusqu’à 100 pts par carte selon la proportion des autres trios validés ayant fait le même choix, arrondie au point. Exemple : 3 sur 5 = **60 pts**."
             ],
             [
-                "✨ 04 • Bonus — 150 pts max",
-                "**Même longueur d’onde (+25 pts)** : au moins une autre personne a fait exactement les mêmes trois choix que toi. Une fois par manche.\n\n**Unanimité (+25 pts par carte)** : tous les trios validés attribuent la même catégorie à cette carte. Jusqu’à +75 pts.\n\n**Esprit collectif (+50 pts)** : chacun de tes trois choix est le plus populaire de sa catégorie, sans égalité en tête.\n\nIl faut au moins deux trios validés pour gagner des points d’affinité ou des bonus."
+                "✨ 04 • Bonus",
+                "**Même longueur d’onde : +25** si un autre trio est identique.\n**Unanimité : +25/carte** si tout le monde fait ce choix.\n**Esprit collectif : +50** si tes 3 choix sont seuls en tête de leur catégorie.\nAu moins 2 trios validés pour marquer."
             ],
             [
-                "🏆 05 • Récapitulatifs et victoire",
-                "Après chaque manche, découvre les points et bonus obtenus, ainsi que les cartes concernées par les unanimités. Le maximum est de **450 pts par manche**, soit **1 350 pts sur la session**.\n\nLe podium final repose sur le total des trois manches. Une manche non validée rapporte 0 pt et les égalités restent ex æquo. Une pause de 10 secondes sépare les résultats d’une manche du tirage suivant."
-            ],
-            [
-                "💡 À retenir",
-                "Les justifications sont facultatives et ne rapportent aucun point. Tu peux en discuter librement, mais les trios restent verrouillés. Les boutons de résultats permettent de consulter les scores détaillés, les choix individuels et **Mes stats de session**."
+                "🏆 05 • Victoire",
+                "Total sur 3 manches (450 pts max/manche, 1 350/session). Trio non validé : 0 pt. Ex æquo conservés."
             ]
         ],
-        "footer": "Les affinités font le score ; les justifications font l’ambiance."
+        "footer": "RegaDex Arcade • FMK"
     }
 };
 
