@@ -1239,12 +1239,12 @@ async function drawBmcDeckPanels(ctx,session,id,newCards,categories,layout,{imag
                 drawWrappedLemonMilk(ctx,'Aucune carte restante',px(baseX+panelW/2),py(255),sz(panelW-40),sz(50),font(20),font(14));
             }
         }
-        const cellW=panelW/4,cardW=102,cardH=143;
+        const cellW=panelW/4,cardW=120,cardH=168;
         for(const [index,card] of cards.entries()){
             const col=index%4,rowIndex=Math.floor(index/4);
             const rowCount=Math.min(4,cards.length-rowIndex*4);
             const centerX=baseX+(panelW-rowCount*cellW)/2+(col+.5)*cellW;
-            const y=81+rowIndex*205,isNew=newIds.has(card.id),theme=cardTheme(card);
+            const y=74+rowIndex*215,isNew=newIds.has(card.id),theme=cardTheme(card);
             if(images){
                 await drawCard(ctx,card,px(centerX-cardW/2),py(y),sz(cardW),sz(cardH),{
                     glow:isNew?'rgba(255,255,255,0.98)':theme.glow,
@@ -1253,7 +1253,7 @@ async function drawBmcDeckPanels(ctx,session,id,newCards,categories,layout,{imag
                 });
             }
             if(labels){
-                drawWrappedLemonMilk(ctx,card.name,px(centerX),py(y+cardH+17),sz(cellW-12),sz(32),font(13),font(10),theme.hex);
+                drawWrappedLemonMilk(ctx,card.name,px(centerX),py(y+cardH+17),sz(cellW-10),sz(32),font(14),font(10),theme.hex);
                 if(isNew){
                     ctx.fillStyle='#FFFFFF';ctx.font='bold '+font(10)+'px "LemonMilk", "Sans"';
                     ctx.textAlign='center';ctx.textBaseline='middle';
@@ -1488,7 +1488,7 @@ function formatPhraseMarkdown(phrase, cards) {
 
 async function bmcPrivateQuestionCanvas(session,user,cards){
     const categories=bmcPromptCategories(session);
-    const width=1240,questionH=280,layout=bmcDeckLayout(categories,categories.length===1?1.65:1);
+    const width=1240,questionH=230,layout=bmcDeckLayout(categories,categories.length===1?1.85:1);
     const deckX=Math.round((width-layout.width)/2),height=questionH+layout.height+32;
     session.bmcDraftDeckImages??=new Map();
     const cache=session.bmcDraftDeckImages;
@@ -1506,7 +1506,7 @@ async function bmcPrivateQuestionCanvas(session,user,cards){
     const canvas=createCanvas(width,height),ctx=canvas.getContext('2d');
     await stage(ctx,width,height,{accent:'#9b59b6',noCornerStars:true});
     drawGlassCard(ctx,38,30,width-76,questionH-45,{radius:20,fill:'rgba(13,12,24,.92)',border:'#00bcd4',lineWidth:2});
-    drawBmcPhrase(ctx,bmcPhraseSegments(session.prompt,cards),width/2,questionH/2,width-150,questionH-95,42,20);
+    drawBmcPhrase(ctx,bmcPhraseSegments(session.prompt,cards),width/2,30+(questionH-45)/2,width-150,questionH-85,38,19);
     ctx.drawImage(deck,deckX,questionH);
     // Titres, compteurs et noms : dessin natif sur le canvas final à chaque sélection.
     await drawBmcDeckPanels(ctx,session,user,[],categories,layout,{images:false,offsetX:deckX,offsetY:questionH});
@@ -1725,9 +1725,8 @@ async function showPodium(session) {
     session.results.set(session.lobbyId, { entries: [...top.slice(3), ...standings.filter(entry => entry.rank > 3)], best: session.best });
     const best = bestResponseDescription(session.best);
     await rewardMinigameWinners(session, standings.filter(entry => entry.rank === 1).map(entry => entry.user),standings.filter(entry=>entry.rank<=3).map(entry=>entry.user));
-    await sendResult(session, 'Blanc Manger Caca • Podium final', top.slice(0, 3), {
-        podium: true, description: best, best: session.best,
-        components: [row(button(controlId(session, 'standing', session.lobbyId, 0), 'Voir le classement', ButtonStyle.Secondary, '📊'))]
+    await sendResult(session, 'Blanc Manger Caca • Podium final', standings, {
+        podium: true, description: best, best: session.best
     });
     session.continuing = new Set();
     session.leaving = new Set();
@@ -1994,14 +1993,14 @@ function encodeJpeg(canvas, quality = 0.92) {
 async function drawVoteCards(cards, options = {}) {
     const count = Math.max(1, cards.length);
     const phrase = options.phrase ? cleanCanvasText(options.phrase) : '';
-    const cardW = options.cardW || 212;
+    const bmc = typeof options.bmcPrompt === 'string';
+    const cardW = options.cardW || (bmc ? (count === 1 ? 300 : 270) : 212);
     const cardH = Math.round(cardW * 1.4);
     const gap = options.gap || 28;
     const padX = 44;
     const numbered = Boolean(options.numbered);
-    const headerH = phrase ? 244 : options.subtitle ? 124 : (options.header ? (numbered ? 92 : 70) : (numbered ? 46 : 24));
+    const headerH = phrase ? (bmc ? 166 : 244) : options.subtitle ? 124 : (options.header ? (numbered ? 92 : 70) : (numbered ? 46 : 24));
     const width = Math.max(540, padX * 2 + count * cardW + (count - 1) * gap);
-    const bmc = typeof options.bmcPrompt === 'string';
     const height = headerH + cardH + (bmc ? 46 : 80);
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
@@ -2011,7 +2010,7 @@ async function drawVoteCards(cards, options = {}) {
 
     if (phrase) {
         drawGlassCard(ctx, 26, 14, width - 52, headerH - 24, { radius: 14, fill: 'rgba(13, 12, 24, 0.84)', border: 'rgba(0, 188, 212, 0.55)', lineWidth: 2 });
-        if (bmc) drawBmcPhrase(ctx, bmcPhraseSegments(options.bmcPrompt, cards), width / 2, 14 + (headerH - 24) / 2, width - 92, headerH - 48, 32, 18);
+        if (bmc) drawBmcPhrase(ctx, bmcPhraseSegments(options.bmcPrompt, cards), width / 2, 14 + (headerH - 24) / 2, width - 92, headerH - 48, 28, 16);
         else drawWrappedLemonMilk(ctx, phrase, width / 2, 14 + (headerH - 24) / 2, width - 92, headerH - 48, 32, 18);
     }
 
@@ -2529,7 +2528,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         const panel=gradient(x,top,x+w,floor,[[0,'#1C152D'],[.35,style.dark],[1,'#111021']]);
         drawGlassCard(ctx,x,top,w,h,{radius:20,fill:panel,border:style.edge,glow:style.edge+'55',lineWidth:3,glowBlur:22});
         drawGlassCard(ctx,x+13,top+13,w-26,h-26,{radius:20,fill:'rgba(13,11,28,.89)',border:style.edge+'55',lineWidth:1});
-        const tied=shown.filter(other=>other.rank===entry.rank).length>1;
+        const tied=entries.filter(other=>other.rank===entry.rank).length>1;
         text('#'+entry.rank+(tied?' EX ÆQUO':''),cx,top+57,tied?34:48,entry.rank===1?gold:style.light,w-48);
         const avR=entry.rank===1?78:67,avY=top+205;
         const aura=ctx.createRadialGradient(cx,avY,avR*.75,cx,avY,avR+45);
@@ -2561,7 +2560,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         line(190, y+59, 1410, y+59, 'rgba(255,215,0,0.30)');
         drawBmcPhrase(ctx, bmcPhraseSegments(showcase.prompt, showcase.cards), 800, y+112, 1320, 88, 29, 17);
         const author = session.people.get(showcase.user)?.name || 'Participant·e';
-        text(author+'  •  '+showcase.score+' '+(options.unit || 'pts')+(best.length>1?'  •  Autres réponses dans le classement':''), 800, y+180, 19, '#D7C2E8', 1320, false);
+        text(author+'  •  '+showcase.score+' '+(options.unit || 'pts')+(best.length>1?'  •  Autres réponses dans l’embed':''), 800, y+180, 19, '#D7C2E8', 1320, false);
     } else {
         text('MERCI D’AVOIR JOUÉ !', 800, 861, 22, '#D7C2E8');
     }
@@ -2582,7 +2581,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
 // Résultats de manche BMC : fenêtres Arcade autonomes, textes natifs et illustrations proxy.
 async function bmcRoundResultsCanvas(session, entries, { continuation=false, tiedRanks=new Set(), page=0, pages=1 }={}){
     const width=1600, gold='#FFD700', margin=48, gap=28, panelH=744;
-    const headerH=continuation?112:218, rowGap=28;
+    const headerH=continuation?36:218, rowGap=28;
     const rows=Math.max(1,Math.ceil(entries.length/3));
     const height=headerH+rows*panelH+(rows-1)*rowGap+36;
     const canvas=createCanvas(width,height),ctx=canvas.getContext('2d');
@@ -2597,10 +2596,9 @@ async function bmcRoundResultsCanvas(session, entries, { continuation=false, tie
     }
     ctx.save();ctx.strokeStyle=gold;ctx.lineWidth=3;ctx.shadowColor='rgba(255,196,45,.78)';ctx.shadowBlur=15;
     drawRoundRect(ctx,17,17,width-34,height-34,20);ctx.stroke();ctx.restore();
-    drawGlassCard(ctx,margin,34,width-2*margin,continuation?62:164,{radius:20,fill:'rgba(13,11,28,.94)',border:gold,glow:'rgba(255,196,45,.30)',lineWidth:3});
-    if(continuation){
-        cavaleText(ctx,'MANCHE '+session.round+' • RÉSULTATS ('+(page+1)+'/'+pages+')',width/2,65,28,gold,width-140,true);
-    }else{
+    // Les pages suivantes prolongent directement la grille de la première.
+    if(!continuation){
+        drawGlassCard(ctx,margin,34,width-2*margin,164,{radius:20,fill:'rgba(13,11,28,.94)',border:gold,glow:'rgba(255,196,45,.30)',lineWidth:3});
         cavaleText(ctx,'REGADEX ARCADE / BLANC MANGER CACA',width/2,61,22,'#FFFFFF',width-160);
         cavaleText(ctx,'MANCHE '+session.round+' • RÉSULTATS',width/2,103,43,gold,width-160,true);
         drawWrappedLemonMilk(ctx,session.prompt,width/2,158,width-190,64,26,17);
@@ -3135,7 +3133,6 @@ async function sendBmcRoundResults(session,entries,footer){
     const result=embed('Manche '+session.round+' • Résultats',gameColor('vitrine')).setAuthor({name:'RegaDex Arcade • Résultats'});
     // Un seul bloc de texte, au-dessus du premier canvas.
     result.setDescription(cut(entries.map(line).join('\n'),4096));
-    if(footer)result.setFooter({text:footer});
     const embeds=[result],files=[];
     for(const [page,group] of groups.entries()){
         const image=await bmcRoundResultsCanvas(session,group,{continuation:page>0,tiedRanks,page,pages:groups.length}).catch(error=>{
@@ -3148,6 +3145,7 @@ async function sendBmcRoundResults(session,entries,footer){
         if(page>0)embeds.push(visual);
         files.push(new AttachmentBuilder(image,{name}));
     }
+    if(footer)embeds[embeds.length-1].setFooter({text:footer});
     await session.channel.send({...silent({embeds,files,components:[]}),allowedMentions:{parse:[]}});
 }
 
