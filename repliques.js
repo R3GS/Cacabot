@@ -6,7 +6,7 @@
 const { getDestinReponse } = require('./destin.js');
 const { getHelpResponse } = require('./help.js');
 
-async function getResponse(raw) {
+async function getResponse(raw, markAntiFeur = () => {}) {
     const cleaned = raw
         .toLowerCase()
         .normalize("NFD")
@@ -22,8 +22,10 @@ async function getResponse(raw) {
         raw === raw.toUpperCase() &&
         raw !== raw.toLowerCase();
 
+    // Seuls les jeux de mots explicitement marqués déclenchent le bouclier Anti-Feur.
+    const antiFeur = value => { markAntiFeur(); return value; };
     const reply = (normal, upper = normal.toUpperCase()) =>
-        isUpper ? upper : normal;
+        antiFeur(isUpper ? upper : normal);
 
     // Les déclencheurs Feur exigent des mots entiers en fin de message.
     const finitParExpression = (pattern) => pattern.test(cleaned);
@@ -224,8 +226,8 @@ async function getResponse(raw) {
 
     // Répliques courtes : pas de déclenchement dans les commandes ni à l'intérieur d'un mot.
     if (!raw.trimStart().startsWith("!")) {
-        if (/^re$/i.test(raw.trim())) return "nard";
-        if (/(?:^|[^\p{L}\p{N}_])comment(?:\s*[?!.,…;:])*\s*$/iu.test(raw.trim())) return "dant Cousteau";
+        if (/^re$/i.test(raw.trim())) return antiFeur("nard");
+        if (/(?:^|[^\p{L}\p{N}_])comment(?:\s*[?!.,…;:])*\s*$/iu.test(raw.trim())) return antiFeur("dant Cousteau");
     }
 
     if (/\bh?e+h?y?\s+p[e]+t[i]+t|\beh\s+p[e]+t[i]+t/i.test(cleaned)) return { needsHePetit: true };
@@ -303,7 +305,7 @@ async function getResponse(raw) {
     for (const mot of voleurMots) {
         if (cleaned.includes(' ' + mot + ' ') || cleaned === mot || cleaned.startsWith(mot + ' ') || cleaned.endsWith(' ' + mot)) {
             const motFormate = mot.charAt(0).toUpperCase() + mot.slice(1);
-            return `"${motFormate}" ? Tu veux me voler mon job ?`;
+            return antiFeur(`"${motFormate}" ? Tu veux me voler mon job ?`);
         }
     }
 
@@ -316,8 +318,8 @@ async function getResponse(raw) {
     if (cleaned === "de") return reply("Trois");
     if (cleaned === "ouient") return reply("Stitient");
     if (cleaned === "pq" || cleaned === "pk") return reply("Pfeur");
-    if (cleaned === "a" || cleaned === "ha" || cleaned === "ah") return "B";
-    if (cleaned === "c") return "Non on arrête la vanne ici";
+    if (cleaned === "a" || cleaned === "ha" || cleaned === "ah") return antiFeur("B");
+    if (cleaned === "c") return antiFeur("Non on arrête la vanne ici");
     if (cleaned === "ntm jax") return "https://cdn.discordapp.com/attachments/1206232717444775956/1504653708770672741/Capture_decran_2026-05-15_031617.png";
 
     // =========================
@@ -331,7 +333,7 @@ async function getResponse(raw) {
 
     if (!isQuoi && !isQui) return null;
 
-    if (Math.random() < 0.05) return "VIDEO";
+    if (Math.random() < 0.05) return antiFeur("VIDEO");
 
     if (isQui) return reply("Quette");
     if (lower === "quoient") return reply("Feurent");
@@ -343,4 +345,11 @@ async function getResponse(raw) {
     return reply("Feur");
 }
 
-module.exports = { getResponse };
+// Conserve le contrat historique de getResponse (texte, fichier ou objet de commande).
+async function getResponseDetails(raw) {
+    let antiFeur = false;
+    const response = await getResponse(raw, () => { antiFeur = true; });
+    return { response, antiFeur };
+}
+
+module.exports = { getResponse, getResponseDetails };

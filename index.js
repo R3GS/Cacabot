@@ -535,7 +535,7 @@ const fs = require('fs');
 // =========================
 
 ///repliques.js
-const { getResponse } = require('./repliques.js');
+const { getResponseDetails } = require('./repliques.js');
 
 ///!destin
 const { getDestinReponse, handleDestinSlash } = require('./destin.js');
@@ -1672,7 +1672,9 @@ async function memberAdminInteraction(i){
 
     const isExplicitCommand = message.content.trim().startsWith('!');
     const sousMalusTexte = !isExplicitCommand && aMalusTextuelActif(message.author.id, message.channel);
-    const response = (FEUR_IMMUNE.includes(message.author.id) || sousMalusTexte) ? null : await getResponse(message.content);
+    const { response, antiFeur: estRepliqueAntiFeur } = (FEUR_IMMUNE.includes(message.author.id) || sousMalusTexte)
+        ? { response: null, antiFeur: false }
+        : await getResponseDetails(message.content);
 
     if (isChannelMuted(message.channel.id) && !isExplicitCommand) {
         return;
@@ -1802,7 +1804,7 @@ async function memberAdminInteraction(i){
         const finAntiFeur = rouletteAntiFeurUntil.get(message.author.id);
 
         // Le bouclier Anti-Feur ne s'active que sur les répliques réflexes (quoi, qui, oui, non...), jamais sur les commandes avec !
-        if (!isExplicitCommand && finAntiFeur && Date.now() < finAntiFeur) {
+        if (!isExplicitCommand && estRepliqueAntiFeur && finAntiFeur && Date.now() < finAntiFeur) {
             const d = (rouletteAntiFeurDodges.get(message.author.id) || 0) + 1;
             rouletteAntiFeurDodges.set(message.author.id, d);
             if (d >= 5) deverrouillerSucces(message.author.id, 'tete-dure', message.channel);
