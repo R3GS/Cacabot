@@ -222,6 +222,12 @@ async function getResponse(raw) {
     //  PHRASES & RÉPLIQUES AUTOMATIQUES
     // =========================
 
+    // Répliques courtes : pas de déclenchement dans les commandes ni à l'intérieur d'un mot.
+    if (!raw.trimStart().startsWith("!")) {
+        if (/^re$/i.test(raw.trim())) return "nard";
+        if (/(?:^|[^\p{L}\p{N}_])comment(?:\s*[?!.,…;:])*\s*$/iu.test(raw.trim())) return "dant Cousteau";
+    }
+
     if (/\bh?e+h?y?\s+p[e]+t[i]+t|\beh\s+p[e]+t[i]+t/i.test(cleaned)) return { needsHePetit: true };
     if (cleaned.includes("j ai menti") || cleaned.includes("jai menti")) return { files: ["./Assets/Audio/jai_menti.mp3"] };
     if (cleaned === "lele" || cleaned === "ley ley" || /^papayou+$/.test(cleaned)) return { files: ["./Assets/Audio/PAPAYOU.mp3"] };
