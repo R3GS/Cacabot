@@ -1209,45 +1209,61 @@ function bmcDeckCategories(session, newCards = []) {
     return replenished.length ? replenished : bmcPromptCategories(session);
 }
 
-async function bmcDeckCanvas(session, id, newCards = [], categories = bmcDeckCategories(session, newCards), transparent=false) {
-    const panelW = 576, gap = 28, margin = 30;
-    const W = margin * 2 + categories.length * panelW + (categories.length - 1) * gap, H = 510;
-    const canvas = createCanvas(W, H);
-    const ctx = canvas.getContext('2d');
-    if(!transparent)await stage(ctx, W, H, { accent: '#9b59b6', noCornerStars: true });
-    const hand = session.bmcDecks?.get(id);
-    const newIds = new Set(newCards.map(card => card.id));
-    for (const [categoryIndex, category] of categories.entries()) {
-        const cards = hand?.[category] || [];
-        const baseX = margin + categoryIndex * (panelW + gap);
-        drawGlassCard(ctx, baseX, 22, panelW, 42, { radius: 12, fill: 'rgba(12, 15, 26, 0.88)', border: '#9b59b6' });
-        ctx.fillStyle = '#fff';
-        ctx.font = 'bold 22px "LemonMilk", "Sans"';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(category.toUpperCase() + ' · ' + cards.length + '/' + BMC_DECK_SIZE, baseX + panelW / 2, 43);
-        if (!cards.length) {
-            drawWrappedLemonMilk(ctx, 'Aucune carte restante', baseX + panelW / 2, 255, panelW - 40, 50, 20, 14);
-            continue;
+function bmcDeckLayout(categories,scale=1){
+    const panelW=576,gap=28,margin=30;
+    return {panelW,gap,margin,scale,width:Math.ceil((margin*2+categories.length*panelW+(categories.length-1)*gap)*scale),height:Math.ceil(510*scale)};
+}
+
+// Même géométrie pour les illustrations et les textes, sans agrandir de texte rasterisé.
+async function drawBmcDeckPanels(ctx,session,id,newCards,categories,layout,{images=true,labels=true,offsetX=0,offsetY=0}={}){
+    const {panelW,gap,margin,scale}=layout;
+    const px=x=>offsetX+x*scale,py=y=>offsetY+y*scale;
+    const sz=n=>n*scale,font=n=>Math.max(1,Math.round(sz(n)));
+    const hand=session.bmcDecks?.get(id);
+    const newIds=new Set(newCards.map(card=>card.id));
+    for(const [categoryIndex,category] of categories.entries()){
+        const cards=hand?.[category]||[];
+        const baseX=margin+categoryIndex*(panelW+gap);
+        if(labels){
+            drawGlassCard(ctx,px(baseX),py(22),sz(panelW),sz(42),{radius:sz(12),fill:'rgba(12, 15, 26, 0.88)',border:'#9b59b6'});
+            ctx.fillStyle='#fff';
+            ctx.font='bold '+font(22)+'px "LemonMilk", "Sans"';
+            ctx.textAlign='center';ctx.textBaseline='middle';
+            ctx.fillText(category.toUpperCase()+' · '+cards.length+'/'+BMC_DECK_SIZE,px(baseX+panelW/2),py(43));
+            if(!cards.length){
+                drawWrappedLemonMilk(ctx,'Aucune carte restante',px(baseX+panelW/2),py(255),sz(panelW-40),sz(50),font(20),font(14));
+            }
         }
-        const cellW = panelW / 4, cardW = 102, cardH = 143;
-        for (const [index, card] of cards.entries()) {
-            const col = index % 4, rowIndex = Math.floor(index / 4);
-            const rowCount = Math.min(4, cards.length - rowIndex * 4);
-            const centerX = baseX + (panelW - rowCount * cellW) / 2 + (col + 0.5) * cellW;
-            const y = 81 + rowIndex * 205;
-            const isNew = newIds.has(card.id);
-            await drawCard(ctx, card, centerX - cardW / 2, y, cardW, cardH, {
-                glow: isNew ? 'rgba(255,255,255,0.98)' : cardTheme(card).glow,
-                border: isNew ? '#FFFFFF' : cardTheme(card).hex, radius: 8
-            });
-            drawWrappedLemonMilk(ctx, card.name, centerX, y + cardH + 17, cellW - 12, 32, 13, 10, cardTheme(card).hex);
-            if (isNew) {
-                ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 10px "LemonMilk", "Sans"';
-                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-                ctx.fillText('NOUVELLE CARTE', centerX, y + cardH + 42, cellW - 12);
+        const cellW=panelW/4,cardW=102,cardH=143;
+        for(const [index,card] of cards.entries()){
+            const col=index%4,rowIndex=Math.floor(index/4);
+            const rowCount=Math.min(4,cards.length-rowIndex*4);
+            const centerX=baseX+(panelW-rowCount*cellW)/2+(col+.5)*cellW;
+            const y=81+rowIndex*205,isNew=newIds.has(card.id),theme=cardTheme(card);
+            if(images){
+                await drawCard(ctx,card,px(centerX-cardW/2),py(y),sz(cardW),sz(cardH),{
+                    glow:isNew?'rgba(255,255,255,0.98)':theme.glow,
+                    border:isNew?'#FFFFFF':theme.hex,radius:sz(8),
+                    placeholderLabel:labels
+                });
+            }
+            if(labels){
+                drawWrappedLemonMilk(ctx,card.name,px(centerX),py(y+cardH+17),sz(cellW-12),sz(32),font(13),font(10),theme.hex);
+                if(isNew){
+                    ctx.fillStyle='#FFFFFF';ctx.font='bold '+font(10)+'px "LemonMilk", "Sans"';
+                    ctx.textAlign='center';ctx.textBaseline='middle';
+                    ctx.fillText('NOUVELLE CARTE',px(centerX),py(y+cardH+42),sz(cellW-12));
+                }
             }
         }
     }
+}
+
+async function bmcDeckCanvas(session,id,newCards=[],categories=bmcDeckCategories(session,newCards),transparent=false){
+    const layout=bmcDeckLayout(categories);
+    const canvas=createCanvas(layout.width,layout.height),ctx=canvas.getContext('2d');
+    if(!transparent)await stage(ctx,layout.width,layout.height,{accent:'#9b59b6',noCornerStars:true});
+    await drawBmcDeckPanels(ctx,session,id,newCards,categories,layout);
     return exportPng(canvas);
 }
 
@@ -1469,22 +1485,28 @@ function formatPhraseMarkdown(phrase, cards) {
 
 async function bmcPrivateQuestionCanvas(session,user,cards){
     const categories=bmcPromptCategories(session);
+    const width=1240,questionH=280,layout=bmcDeckLayout(categories,categories.length===1?1.65:1);
+    const deckX=Math.round((width-layout.width)/2),height=questionH+layout.height+32;
     session.bmcDraftDeckImages??=new Map();
     const cache=session.bmcDraftDeckImages;
-    let layer=cache.get(user);
-    if(!layer){
-        layer=bmcDeckCanvas(session,user,[],categories,true).then(buffer=>loadImage(buffer));
-        cache.set(user,layer);
-        layer.catch(()=>{if(cache.get(user)===layer)cache.delete(user);});
+    const hand=session.bmcDecks?.get(user);
+    const signature=JSON.stringify(categories.map(category=>[category,(hand?.[category]||[]).map(card=>card.id)]));
+    let record=cache.get(user);
+    if(!record||record.signature!==signature){
+        // Cache transparent des cartes seules, directement à la résolution finale.
+        const layer=createCanvas(layout.width,layout.height),layerCtx=layer.getContext('2d');
+        record={signature,promise:drawBmcDeckPanels(layerCtx,session,user,[],categories,layout,{labels:false}).then(()=>layer)};
+        cache.set(user,record);
+        record.promise.catch(()=>{if(cache.get(user)===record)cache.delete(user);});
     }
-    const deck=await layer;
-    const width=1240,questionH=280,deckScale=categories.length===1?1.65:1;
-    const deckW=deck.width*deckScale,deckH=deck.height*deckScale,height=questionH+Math.ceil(deckH)+32;
+    const deck=await record.promise;
     const canvas=createCanvas(width,height),ctx=canvas.getContext('2d');
     await stage(ctx,width,height,{accent:'#9b59b6',noCornerStars:true});
     drawGlassCard(ctx,38,30,width-76,questionH-45,{radius:20,fill:'rgba(13,12,24,.92)',border:'#00bcd4',lineWidth:2});
     drawBmcPhrase(ctx,bmcPhraseSegments(session.prompt,cards),width/2,questionH/2,width-150,questionH-95,42,20);
-    ctx.drawImage(deck,(width-deckW)/2,questionH,deckW,deckH);
+    ctx.drawImage(deck,deckX,questionH);
+    // Titres, compteurs et noms : dessin natif sur le canvas final à chaque sélection.
+    await drawBmcDeckPanels(ctx,session,user,[],categories,layout,{images:false,offsetX:deckX,offsetY:questionH});
     return exportPng(canvas);
 }
 
@@ -2062,7 +2084,7 @@ async function drawCard(ctx, card, x, y, width, height, options = {}) {
     const image=await loadArcadeCardProxy(card,width);
     if(!image){
         drawGlassCard(ctx,x,y,width,height,{radius:options.radius??10,fill:'#161225',border:options.border||cardTheme(card).hex});
-        drawWrappedLemonMilk(ctx,card.name,x+width/2,y+height/2,width-10,height-12,16,8,cardTheme(card).hex);
+        if(options.placeholderLabel!==false)drawWrappedLemonMilk(ctx,card.name,x+width/2,y+height/2,width-10,height-12,16,8,cardTheme(card).hex);
         return;
     }
     const scale = Math.min(width / image.width, height / image.height);
