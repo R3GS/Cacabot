@@ -41,7 +41,7 @@ const UNDERCOVER_WORD_MS = 120_000;
 const UNDERCOVER_EXTENSION_MS = 30_000;
 const UNDERCOVER_VOTE_MS = 180_000;
 const UNDERCOVER_FINAL_VOTE_MS = 60_000;
-const FMK_PRESENT_MS = 10_000;
+const FMK_PRESENT_MS = 5 * 60_000;
 const FMK_ROUNDS = 3;
 const FMK_SCORE_PAGE_SIZE = 7;
 const CONTINUE_MS = 60_000;
@@ -97,7 +97,7 @@ const GUIDES = {
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
         'Tout le monde reçoit les mêmes quatre cartes (Personnages ou Items) et une consigne préparée. Classe-les en privé, puis chaque classement défile 15 secondes avec des votes D’accord (+50) et Pas d’accord (-50).'],
     fmk: ['Fuck, Marry, Kill', 'Le jeu à la con parfait pour les cartes du TCG.', '💌',
-        'Trois manches avec trois nouvelles cartes communes. Place les cartes et justifie tes choix en 4 min 30. Les affinités et les bonus rapportent jusqu’à 450 points par manche. Les présentations défilent automatiquement, sans vote. Le score cumulé détermine le podium.']
+        'Trois manches avec trois nouvelles cartes communes. Place les cartes et justifie tes choix en 4 min 30. Les affinités et les bonus rapportent jusqu’à 450 points par manche. Chaque présentation ouvre une discussion de 5 minutes maximum ; une majorité stricte peut passer à la suivante. Le score cumulé détermine le podium.']
 };
 const MIN_PLAYERS = { vitrine: 2, cavale: 2, undercover: 3, devine: 2, classement: 2, fmk: 2 };
 const PROMPT_BLANK = '〔…〕';
@@ -168,7 +168,7 @@ const STEP_TIPS = {
     undercoverVote: 'Vote privé pendant 3 minutes : continuer ou désigner une personne. Les choix restent anonymes.',
     undercoverFinal: 'Les personnes éliminées départagent les deux dernières en 1 minute. En cas d’égalité, les deux donnent un dernier mot puis le vote recommence.',
     socialChoices: 'Ouvre ton panneau privé, place tes cartes puis valide.',
-    presenting: 'J’ai fini et Passer donnent la parole à la personne suivante (réservé au rôle de présentateur.rice).'
+    presenting: 'FMK : discute des choix pendant 5 minutes maximum ou vote pour continuer. Classement : note les choix présentés.'
 };
 
 const menus = new Map();
@@ -232,8 +232,8 @@ const privateResponse = (interaction, content) => {
 };
 
 async function acknowledgeFmkInteraction(interaction, op) {
-    if (!['socialPanel','socialPick','socialReset','socialSkipReasons','fmkReasons'].includes(op)) return false;
-    const mode = op === 'socialPanel' || (op === 'fmkReasons' && !interaction.message?.flags?.has(MessageFlags.Ephemeral)) ? 'reply' : 'update';
+    if (!['socialPanel','socialPick','socialReset','socialSkipReasons','fmkReasons','fmkContinue'].includes(op)) return false;
+    const mode = ['socialPanel','fmkContinue'].includes(op) || (op === 'fmkReasons' && !interaction.message?.flags?.has(MessageFlags.Ephemeral)) ? 'reply' : 'update';
     if (!interaction.deferred && !interaction.replied) {
         if (mode === 'reply') await interaction.deferReply({flags:MessageFlags.Ephemeral});
         else await interaction.deferUpdate();
@@ -901,7 +901,7 @@ const ARCADE_RULE_CHAPTERS = {
         ['🃏 Trois manches', 'Trois nouvelles cartes Personnage communes par manche. Attribue Fuck, Marry et Kill, puis justifie tes choix en **4 min 30 maximum**.'],
         ['🤝 Affinités · 300 pts', 'Pour chaque carte : 100 × (autres choix identiques / autres choix validés), arrondi au point. Ton propre choix ne compte pas. Si personne d’autre ne valide, aucun point d’affinité.'],
         ['✨ Bonus · 150 pts maximum', '**+25** si un autre trio est identique (une fois). **+25 par carte** choisie à l’unanimité. **+50** si tes trois choix sont chacun seuls en tête de leur catégorie. Au moins deux trios validés sont nécessaires.'],
-        ['🎙️ Présentations', 'Chaque présentation dure 10 secondes. Le cadre doré désigne la présentation active, puis redevient rose. Aucun vote : les points proviennent uniquement des affinités et des bonus.'],
+        ['🎙️ Présentations', 'Discute des choix présentés pendant 5 minutes maximum. Si plus de 50 % des joueur.euses en jeu votent pour continuer, la présentation suivante arrive immédiatement. Le cadre doré désigne la présentation active. Ce vote ne rapporte aucun point.'],
         ['🏆 Podium', 'Le total des trois manches détermine la victoire (1 350 maximum). Les non-validations rapportent zéro ; les égalités restent ex æquo.']
     ]
 };
@@ -3619,7 +3619,7 @@ async function sessionInteraction(interaction, session, action, parts) {
                 ? '✅ Tu rejoindras dès la prochaine carte !'
                 : session.game === 'devine'
                     ? '✅ Tu es en attente : tu participes aux votes finaux et pourras poser des questions à la prochaine partie.'
-                    : '✅ Tu es en attente : tu participes aux votes et rejoindras la prochaine session !';
+                    : session.game==='fmk' ? '✅ Tu es en attente : tu rejoindras la prochaine partie !' : '✅ Tu es en attente : tu participes aux votes et rejoindras la prochaine session !';
         await privateResponse(interaction, msg);
         if(session.phase==='rating')await refreshBmcRating(session);
         return;
@@ -3649,6 +3649,7 @@ async function sessionInteraction(interaction, session, action, parts) {
         
         if (!session.players.size && !session.pending.size) await closeSession(session, 'Tou.te.s les participant.e.s ont quitté la partie.');
         else if(session.phase==='rating')await refreshBmcRating(session);
+        else if(session.game==='fmk'&&session.state?.step==='presenting')await refreshFmkContinue(session);
         return;
     }
     if (action === 'late' || action === 'cancel') {
@@ -3860,7 +3861,7 @@ async function resumeFromStopVote(session) {
     else if (saved.phase === 'pick' && session.board) await editPlayMessage(session, session.board, await pickPayload(session));
     else if(saved.phase==='rating')await refreshBmcRating(session);
     else if (saved.phase === 'game' && session.state?.step === 'socialChoices') await renderSocialBoard(session);
-    else if(saved.phase==='game'&&session.state?.fmkPresentationView){await updateFmkPresentationFooter(session,'⏳ Présentation suivante dans '+Math.ceil(Math.max(0,session.deadline-Date.now())/1000)+' s');}
+    else if(saved.phase==='game'&&session.state?.fmkPresentationView){await updateFmkPresentationFooter(session,'💬 Discussion : '+Math.ceil(Math.max(0,session.deadline-Date.now())/1000)+' s restantes · Plus de 50 % pour continuer');await refreshFmkContinue(session);}
 }
 
 function promotePending(session) {
@@ -5903,7 +5904,8 @@ function socialAllReady(state) {
 async function socialAction(interaction, session, op) {
     const state = session.state;
     const user = interaction.user.id;
-    if (['presentDone','presentPass'].includes(op) && state.step==='presenting' && state.kind==='fmk') return privateResponse(interaction,'Les présentations défilent désormais automatiquement.');
+    if(op==='fmkContinue')return voteFmkContinue(interaction,session);
+    if (['presentDone','presentPass'].includes(op) && state.step==='presenting' && state.kind==='fmk') return privateResponse(interaction,'Utilise le bouton Voter pour continuer de la présentation active.');
     const slot = state.slots?.get(user);
     if (state.step !== 'socialChoices' || !slot || Date.now() >= state.choiceDeadline)
         return privateResponse(interaction, 'Ce choix ne t’est pas ouvert ou la sélection est terminée.');
@@ -6565,6 +6567,42 @@ function fmkFullReasonsAttachment(slot){
     return new AttachmentBuilder(Buffer.from(plain),{name:'justifications.txt'});
 }
 
+function fmkContinueTally(session){
+    const votes=session.state.fmkContinueVotes||new Set();
+    const eligible=[...session.players.keys()];
+    const count=eligible.filter(id=>votes.has(id)).length;
+    return {count,needed:Math.floor(eligible.length/2)+1};
+}
+
+function fmkContinueComponents(session){
+    const {count,needed}=fmkContinueTally(session);
+    return withLateJoin(session,[row(gameButton(session,'fmkContinue','Voter pour continuer ('+count+'/'+needed+')',ButtonStyle.Success,'','⏭️').setDisabled(Boolean(session.stopVoteActive)))]);
+}
+
+async function refreshFmkContinue(session){
+    const state=session.state,view=state?.fmkPresentationView;
+    if(session.game!=='fmk'||session.phase!=='game'||state?.step!=='presenting'||!view||session.stopVoteActive)return;
+    const {count,needed}=fmkContinueTally(session);
+    if(count>=needed)return presentNext(session,'majority');
+    // Ne modifier ni les embeds ni les pièces jointes pendant les votes.
+    try{
+        view.message=await session.channel.messages.edit(view.message.id,{components:fmkContinueComponents(session)});
+        session.board=view.message;
+    }catch(error){if(!IGNORABLE_DISCORD_CODES.has(error?.code))console.warn('[PLAY] Vote de continuation FMK :',error);}
+}
+
+async function voteFmkContinue(interaction,session){
+    const state=session.state,user=interaction.user.id;
+    if(state.kind!=='fmk'||state.step!=='presenting'||session.phase!=='game'||session.stopVoteActive||!state.fmkPresentationView||Date.now()>=session.deadline)
+        return privateResponse(interaction,'Cette présentation est terminée ou en pause.');
+    if(!session.players.has(user))return privateResponse(interaction,'Ce vote est réservé aux joueur.euses de la partie.');
+    if(state.fmkContinueVotes.has(user))return privateResponse(interaction,'Tu as déjà voté pour continuer.');
+    state.fmkContinueVotes.add(user);
+    const {count,needed}=fmkContinueTally(session);
+    await privateResponse(interaction,'✅ Vote enregistré ! '+count+'/'+needed+' votes nécessaires pour continuer.');
+    return refreshFmkContinue(session);
+}
+
 async function updateFmkPresentationFooter(session,text,final=false){
     const view=session.state?.fmkPresentationView;
     if(!view?.message)return;
@@ -6576,36 +6614,37 @@ async function updateFmkPresentationFooter(session,text,final=false){
     const files=view.files.map((file,i)=>new AttachmentBuilder(final&&i===0&&view.archivedImage?view.archivedImage:file.attachment,{name:file.name}));
     try{
         view.message=await session.channel.messages.edit(view.message.id,{
-            embeds:[page],attachments:[],files,...(final?{components:[]}:{})
+            embeds:[page],attachments:[],files,components:final?[]:fmkContinueComponents(session)
         });
         session.board=view.message;
     }catch(error){if(!IGNORABLE_DISCORD_CODES.has(error?.code))console.warn('[PLAY] Chrono FMK :',error);}
 }
 
 
-async function archiveFmkPresentation(session){
+async function archiveFmkPresentation(session,reason='timeout'){
     if(session.state?.fmkPresentationView){
-        await updateFmkPresentationFooter(session,'✅ Présentation terminée',true);
+        await updateFmkPresentationFooter(session,reason==='majority'?'✅ Présentation terminée · Majorité pour continuer':'✅ Présentation terminée',true);
         session.state.fmkPresentationView=null;
     }
     session.board=null;
 }
 
-async function fmkPreRecapCooldown(session) {
+async function fmkPreRecapCooldown(session,reason) {
     const state=session.state;
-    await archiveFmkPresentation(session);
+    await archiveFmkPresentation(session,reason);
     gameStep(session,'fmkCooldown');
     saveFmkResult(session,state);
     return finishFmkCombined(session);
 }
 
-async function presentNext(session) {
+async function presentNext(session,reason='timeout') {
     const state=session.state;
     if(state.kind==='classement')return presentRankingNext(session);
     const presenter=state.presenters[state.presentIndex++];
-    if(!presenter)return fmkPreRecapCooldown(session);
-    await archiveFmkPresentation(session);
+    if(!presenter)return fmkPreRecapCooldown(session,reason);
+    await archiveFmkPresentation(session,reason);
     state.presenter=presenter;
+    state.fmkContinueVotes=new Set();
     const slot=state.slots.get(presenter);
     gameStep(session,'presenting');
     const ms=FMK_PRESENT_MS;
@@ -6626,8 +6665,8 @@ async function presentNext(session) {
             .setDescription(playerRef(session,presenter)+'\n\n'+socialLines(state,slot)+'\n\n'+cut(details,2900));
         if(details.length>2900)files.push(fmkFullReasonsAttachment(slot));
     }
-    page.setFooter({text:'⏳ Présentation suivante dans 10 sec'});
-    const payload={embeds:[page],files,components:withLateJoin(session,[]),allowedMentions:{parse:[]}};
+    page.setFooter({text:'💬 Discussion : 5 minutes maximum · Plus de 50 % pour continuer'});
+    const payload={embeds:[page],files,components:fmkContinueComponents(session),allowedMentions:{parse:[]}};
     session.board=await session.channel.send(silent(payload));
     state.fmkPresentationView={message:session.board,page,files:files.map(file=>({attachment:file.attachment,name:file.name})),archivedImage:poster?.archivedImage};
     phaseTimer(session,ms,()=>presentNext(session));
@@ -7111,7 +7150,8 @@ function scheduleTestBots(session, revision, ms) {
     const zoom = session.game === 'cavale' && session.phase === 'game' && session.state?.step === 'guess';
     if (zoom && (!session.bots.size || ms < 1000)) return;
     const under=session.game==='undercover'&&session.phase==='game';
-    const delay = Math.min(Math.max(1, ms - 50), under?(session.state.testSpeed==='instant'?80:session.state.testSpeed==='normal'?900:250)+randomInt(under&&session.state.testSpeed==='instant'?100:350):zoom ? 1500 + randomInt(1001) : 900 + randomInt(1101));
+    const fmkDiscussion=session.game==='fmk'&&session.phase==='game'&&session.state?.step==='presenting';
+    const delay = Math.min(Math.max(1, ms - 50), fmkDiscussion?10_000:under?(session.state.testSpeed==='instant'?80:session.state.testSpeed==='normal'?900:250)+randomInt(under&&session.state.testSpeed==='instant'?100:350):zoom ? 1500 + randomInt(1001) : 900 + randomInt(1101));
     session.botTimer = setTimeout(() => {
         void enqueue(session, async () => {
             if (sessions.get(session.channel.id) !== session || session.timerRevision !== revision || session.phase === 'closed') return;
@@ -7141,6 +7181,13 @@ const botReason = () => BOT_REASONS[randomInt(BOT_REASONS.length)];
 
 
 async function runTestBots(session, revision) {
+    if(session.game==='fmk'&&session.phase==='game'&&session.state?.step==='presenting'){
+        if(session.timerRevision!==revision||session.stopVoteActive||Date.now()>=session.deadline)return;
+        for(const id of session.bots.keys()){
+            if(session.players.has(id))session.state.fmkContinueVotes.add(id);
+        }
+        return refreshFmkContinue(session);
+    }
     // Une seule édition du suivi FMK par vague de bots, au lieu de deux par bot.
     if (session.game==='fmk'&&session.phase==='game'&&session.state?.step==='socialChoices') {
         if(session.timerRevision!==revision||session.stopVoteActive||Date.now()>=session.state.choiceDeadline)return;
