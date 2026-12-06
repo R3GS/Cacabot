@@ -41,8 +41,7 @@ const UNDERCOVER_WORD_MS = 120_000;
 const UNDERCOVER_EXTENSION_MS = 30_000;
 const UNDERCOVER_VOTE_MS = 180_000;
 const UNDERCOVER_FINAL_VOTE_MS = 60_000;
-const FMK_PRESENT_MIN_MS = 12_000;
-const FMK_PRESENT_MAX_MS = 30_000;
+const FMK_PRESENT_MS = 10_000;
 const FMK_RECAP_GAP_MS = 10_000;
 const CONTINUE_MS = 60_000;
 const WEEKDAY_SESSION_LIMIT = 3;
@@ -97,7 +96,7 @@ const GUIDES = {
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
         'Tout le monde reçoit les mêmes quatre cartes (Personnages ou Items) et une consigne préparée. Classe-les en privé, puis chaque classement défile 15 secondes avec des votes D’accord (+50) et Pas d’accord (-50).'],
     fmk: ['Fuck, Marry, Kill', 'Le jeu à la con parfait pour les cartes du TCG.', '💌',
-        'Place les trois cartes Personnage, valide le trio puis explique chaque choix. Tu as 4 min 30. Les trios défilent automatiquement (12 à 30 s), puis le récapitulatif global et le vote final permettent de revoir les choix.']
+        'Place les trois cartes Personnage, valide le trio puis explique chaque choix. Tu as 4 min 30. Les trios sont présentés automatiquement (10 s chacun), puis le récapitulatif global et le vote final permettent de revoir les choix.']
 };
 const MIN_PLAYERS = { vitrine: 2, cavale: 2, undercover: 3, devine: 2, classement: 2, fmk: 2 };
 const PROMPT_BLANK = '〔…〕';
@@ -900,8 +899,8 @@ const ARCADE_RULE_CHAPTERS = {
     fmk: [
         ['🃏 Tirage commun', 'Les mêmes trois cartes Personnage sont proposées à tous. Répartis-les entre 💖 Fuck, 💍 Marry et 💀 Kill, une carte par catégorie.'],
         ['🔒 Choix et justifications', 'Ouvre Faire mes choix, place les cartes, valide puis explique tes choix. Tu peux aussi passer les justifications. Tu disposes de **4 min 30 maximum**.'],
-        ['🎙️ Présentations', 'Les trios défilent automatiquement, de 12 à 30 secondes selon la longueur des justifications. Aucun bouton à presser pour passer au suivant.'],
-        ['🗳️ Récapitulatif et vote', 'Après les présentations, le récapitulatif global arrive au bout de 10 secondes. Ouvre Comparer les présentations pour revoir les cartes et leurs justifications, puis vote pour ton choix préféré. Le vote dure de 1 à 3 minutes selon le nombre de candidats.']
+        ['🎙️ Présentations', 'Un nouvel embed présente chaque trio pendant 10 secondes. Le chrono est actualisé en pied de page, puis la présentation suivante est envoyée automatiquement.'],
+        ['🗳️ Récapitulatif et vote', 'Après les présentations, le vote final s’ouvre. Le récapitulatif global et la meilleure justification seront réunis dans le résultat final. Ouvre Comparer les présentations pour revoir les cartes et leurs justifications, puis vote pour ton choix préféré. Le vote dure de 1 à 3 minutes selon le nombre de candidats.']
     ]
 };
 
@@ -1927,6 +1926,8 @@ async function finishContinue(session) {
 async function closeSession(session, reason) {
     if (session.phase === 'closed') return;
     session.phase = 'closed'; session.stopVoteActive = false; session.pausedState = null;
+    clearTimeout(session.fmkFooterTimer);
+    if(session.state?.fmkPresentationView){await updateFmkPresentationFooter(session,'🛑 Présentation interrompue',true);session.state.fmkPresentationView=null;}
     clearTimeout(session.timer); clearTimeout(session.botTimer); clearTimeout(session.curfewTimer); clearTimeout(session.lobbyReminderTimer);
     await restoreSlowmode(session);
     const promptMsg = session.state?.turnPromptMsg;
@@ -3230,7 +3231,7 @@ async function fmkVictoryCanvas(session, leaders, votes) {
     const names=leaders.map(id=>session.people.get(id)?.name||'Participant·e').join(' & ');
     const title=(leaders.length>1?'EX ÆQUO':'MEILLEURE JUSTIFICATION')+' • '+count+' VOTE'+(count>1?'S':'');
     return fmkPresenterCanvas(session,winner,session.state.slots.get(winner),0,0,{
-        winner:true,title,name:names,
+        winner:true,title,name:names,summarySlots:session.state.slots,
         shownName:leaders.length>1?(session.people.get(winner)?.name||'Participant·e'):null
     });
 }
@@ -3800,6 +3801,8 @@ async function triggerStopVote(session, message) {
         ballotDeadlineRemaining: session.phase === 'ballot' && session.ballot ? Math.max(5_000, (session.deadline || now) - now) : 0
     };
     session.stopVoteActive = true;
+    clearTimeout(session.fmkFooterTimer);
+    if(session.state?.fmkPresentationView)await updateFmkPresentationFooter(session,'⏸️ Présentation en pause');
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
     session.timerRevision = (session.timerRevision || 0) + 1;
@@ -3862,6 +3865,7 @@ async function resumeFromStopVote(session) {
     else if (saved.phase === 'pick' && session.board) await editPlayMessage(session, session.board, await pickPayload(session));
     else if(saved.phase==='rating')await refreshBmcRating(session);
     else if (saved.phase === 'game' && session.state?.step === 'socialChoices') await renderSocialBoard(session);
+    else if(saved.phase==='game'&&session.state?.fmkPresentationView){await updateFmkPresentationFooter(session,'⏳ Présentation suivante dans '+Math.ceil(Math.max(0,session.deadline-Date.now())/1000)+' s');armFmkPresentationFooter(session);}
 }
 
 function promotePending(session) {
@@ -5687,7 +5691,7 @@ function fmkChoiceProgress(session) {
     }).join(' · ');
     return {
         name: '📊 Suivi des choix (' + ready + '/' + state.members.length + ')',
-        value: progressBar(ready,state.members.length,14) + ' **' + ready + '/' + state.members.length + '**\n' + cut(people,750) + '\n\n⏱️ Fin de sélection ' + expiry(state.choiceDeadline),
+        value: progressBar(ready,state.members.length,14) + ' **' + ready + '/' + state.members.length + '**\n' + cut(people,750) + '\n\n'+(state.step==='socialReveal'?'✅ Sélection terminée':'⏱️ Fin de sélection '+expiry(state.choiceDeadline)),
         inline: false
     };
 }
@@ -6087,12 +6091,15 @@ async function fmkPeopleCanvas(session, items, safe, pages) {
                 const card = slot.cards.find(item => item.id === slot.order[j]);
                 const bx = 160 + j * 298;
                 drawGlassCard(ctx, bx, y + 52, 282, 38, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(255, 255, 255, 0.06)', border: badgeColors[j] });
-                ctx.fillStyle = badgeColors[j];
-                ctx.font = 'bold 14px "LemonMilk", "Sans"';
-                ctx.fillText(label.toUpperCase(), bx + 12, y + 63);
-                ctx.fillStyle = '#ffffff';
-                ctx.font = '17px Sans';
-                ctx.fillText(cleanCanvasText(card?.name || '—'), bx + 78, y + 60, 194);
+                const cy=y+71;
+                ctx.textAlign='left';ctx.textBaseline='middle';
+                ctx.fillStyle=badgeColors[j];ctx.font='bold 14px "LemonMilk", "Sans"';
+                ctx.fillText(label.toUpperCase(),bx+12,cy);
+                const dotX=bx+12+ctx.measureText(label.toUpperCase()).width+12;
+                ctx.fillStyle=badgeColors[j];ctx.fillText('•',dotX,cy);
+                const nameX=dotX+16;
+                ctx.fillStyle='#ffffff';ctx.font='bold 14px "LemonMilk", "Sans"';
+                ctx.fillText(cleanCanvasText(card?.name||'—'),nameX,cy,bx+270-nameX);
             }
         }
     }
@@ -6119,7 +6126,7 @@ async function gameResultPages(interaction, session, [rawLobby, rawPage]) {
         console.warn('[PLAY] Canvas FMK des choix :', error);
         return null;
     });
-    if (canvas) display.setImage('attachment://fmk-choix.png');
+    if (canvas) {display.setImage('attachment://fmk-choix.png');display.setDescription(null);}
     await interaction.editReply({
         embeds: [display], attachments: [], files: canvas ? [new AttachmentBuilder(canvas, { name: 'fmk-choix.png' })] : [],
         components: pages > 1 ? [row(
@@ -6129,27 +6136,55 @@ async function gameResultPages(interaction, session, [rawLobby, rawPage]) {
     });
 }
 
-async function publishFmk(session, state) {
-    if (!session.fmkResults) session.fmkResults = new Map();
-    session.fmkResults.set(session.lobbyId, { slots: state.slots });
-    const common = state.slots.values().next().value.cards;
-    const lines = common.map(card => '**' + escapeText(card.name) + '** — ' +
-        ['💖', '💍', '💀'].map((icon, i) => icon + ' `' + [...state.slots.values()]
-            .filter(slot => slot.locked && slot.order[i] === card.id).length + '`').join(' · '));
-    const invalid = [...state.slots.values()].filter(slot => !slot.locked).length;
-    const canvas = await fmkChart(common, state.slots).catch(error => { console.warn('[PLAY] Diagrammes FMK :', error); return null; });
-    const result = embed('💌 FMK · Résultats du scrutin', gameColor('fmk'))
-        .setAuthor({ name: 'RegaDex · Récapitulatif' })
-        .setDescription(lines.join('\n') + (invalid ? '\n\n⚠️ `' + invalid + '` vote(s) nul(s).' : ''));
-    if (canvas) result.setImage('attachment://fmk-resultats.png');
-    await session.channel.send({
-        ...silent({
-            embeds: [result],
-            files: canvas ? [new AttachmentBuilder(canvas, { name: 'fmk-resultats.png' })] : [],
-            components: [row(button(controlId(session, 'pages', session.lobbyId, 0), 'Voir les choix individuels', ButtonStyle.Secondary, '👥'))]
-        }),
-        allowedMentions: { parse: [] }
-    });
+function saveFmkResult(session,state){
+    if(!session.fmkResults)session.fmkResults=new Map();
+    session.fmkResults.set(session.lobbyId,{slots:state.slots});
+}
+
+function fmkResultText(state){
+    const common=state.slots.values().next().value?.cards||[];
+    return common.map(card=>'**'+escapeText(card.name)+'** — '+['💖','💍','💀'].map((icon,i)=>
+        icon+' '+[...state.slots.values()].filter(slot=>slot.locked&&slot.order[i]===card.id).length).join(' · ')).join('\n');
+}
+
+function drawFmkSummary(ctx,W,y,slot,slots){
+    const locked=[...slots.values()].filter(s=>s.locked),colors=['#ec4899','#34d399','#a78bfa'];
+    drawGlassCard(ctx,36,y,W-72,46,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,12,28,.88)',border:'#ec4899'});
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 20px "LemonMilk", "Sans"';ctx.fillStyle='#f472b6';
+    ctx.fillText('RÉPARTITION DES CHOIX  •  '+locked.length+' PARTICIPANT'+(locked.length===1?'':'S'),W/2,y+23,W-150);
+    for(let i=0;i<3;i++){
+        const card=slot.cards.find(c=>c.id===slot.order[i]),x=36+i*454,cw=420;
+        drawGlassCard(ctx,x,y+58,cw,176,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,17,30,.86)',border:'rgba(255,255,255,.15)'});
+        ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 17px "LemonMilk", "Sans"';ctx.fillStyle=cardTheme(card).hex;
+        ctx.fillText(cleanCanvasText(card?.name||'—'),x+cw/2,y+80,cw-32);
+        for(let j=0;j<3;j++){
+            const count=locked.filter(s=>s.order[j]===card?.id).length,pct=locked.length?Math.round(count*100/locked.length):0;
+            const by=y+107+j*37;
+            ctx.textAlign='left';ctx.font='bold 14px "LemonMilk", "Sans"';ctx.fillStyle=colors[j];ctx.fillText(FMK_LABELS[j].toUpperCase(),x+18,by);
+            ctx.textAlign='right';ctx.fillStyle='#fff7e9';ctx.fillText(count+' ('+pct+' %)',x+cw-18,by);
+            drawGlassCard(ctx,x+18,by+10,cw-36,10,{fill:'rgba(255,255,255,.11)',border:null});
+            if(pct)drawGlassCard(ctx,x+18,by+10,(cw-36)*pct/100,10,{fill:colors[j],border:null});
+        }
+    }
+}
+
+async function finishFmkCombined(session,leaders=[],votes=new Map(),summary=''){
+    const state=session.state;
+    saveFmkResult(session,state);
+    const poster=leaders.length?await fmkVictoryCanvas(session,leaders,votes).catch(error=>{console.warn('[PLAY] Résultat FMK combiné :',error);return null;}):null;
+    const common=state.slots.values().next().value?.cards||[];
+    const fallback=poster?.image?null:await fmkChart(common,state.slots).catch(error=>{console.warn('[PLAY] Résultat FMK :',error);return null;});
+    const page=new EmbedBuilder().setColor(gameColor('fmk'));
+    const art=poster?.image?new AttachmentBuilder(poster.image,{name:'fmk-final.jpg'}):fallback?new AttachmentBuilder(fallback,{name:'fmk-final.png'}):null;
+    if(art)page.setImage('attachment://'+art.name);
+    if(!poster?.image)page.setTitle('💌 FMK · Résultats').setDescription(cut((summary||'Aucune justification gagnante.')+(fallback?'':'\n\n'+fmkResultText(state)),4000));
+    const invalid=[...state.slots.values()].filter(slot=>!slot.locked).length;
+    if(invalid)page.setFooter({text:invalid+' choix non validé(s)'});
+    const extra=poster?.truncated?fmkFullReasonsAttachment(state.slots.get(leaders[0])):null;
+    const controls=[row(button(controlId(session,'pages',session.lobbyId,0),'Voir les choix individuels',ButtonStyle.Secondary,'👥'))];
+    state.fmkPresentationCache?.clear();
+    await rewardMinigameWinners(session,leaders);
+    return finishGame(session,page,art,controls,Boolean(session.board),extra);
 }
 
 async function finishSocialChoices(session) {
@@ -6247,9 +6282,10 @@ async function fmkPresenterCanvas(session, presenter, slot, index, total, option
     const canvas=createCanvas(W,792),ctx=canvas.getContext('2d');
     const quotes=FMK_LABELS.map((_,i)=>fmkReasonLayout(ctx,slot?.reasons?.[i],slot?.reasons?'Aucune justification':'Temps écoulé',colW-76));
     const H=Math.max(792,cardY+308+metaH+Math.max(...quotes.map(q=>q.height))+padding);
-    canvas.height=H;
+    const totalH=H+(options.summarySlots?252:0);
+    canvas.height=totalH;
     try {
-        await stage(ctx,W,H,{accent:'#ec4899',noCornerStars:true});
+        await stage(ctx,W,totalH,{accent:'#ec4899',noCornerStars:true});
         const player=session.people.get(presenter),av=await loadAvatar(player);
         const title=options.title||('PRÉSENTATION FMK  •  '+index+'/'+total);
         const name=cleanCanvasText(options.name||player?.name||'Participant·e');
@@ -6280,6 +6316,7 @@ async function fmkPresenterCanvas(session, presenter, slot, index, total, option
             ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#e2e8f0';ctx.font='italic 15px Sans';
             ctx.fillText('Choix présentés : '+cleanCanvasText(options.shownName),W/2,H-14,W-100);
         }
+        if(options.summarySlots)drawFmkSummary(ctx,W,H,slot,options.summarySlots);
         return {image:encodeJpeg(canvas,.92),truncated:quotes.some(q=>q.truncated)};
     }catch(error){canvas.width=canvas.height=0;throw error;}
 }
@@ -6289,15 +6326,40 @@ function fmkFullReasonsAttachment(slot){
     return new AttachmentBuilder(Buffer.from(plain),{name:'justifications.txt'});
 }
 
-function fmkPresentationDuration(slot){
-    const words=(slot?.reasons||[]).join(' ').trim().split(/\s+/u).filter(Boolean).length;
-    return Math.max(FMK_PRESENT_MIN_MS,Math.min(FMK_PRESENT_MAX_MS,8000+words*320));
+async function updateFmkPresentationFooter(session,text,final=false){
+    const view=session.state?.fmkPresentationView;
+    if(!view?.message)return;
+    const page=new EmbedBuilder(view.page.toJSON()).setFooter({text});
+    // Conserver les pièces jointes par identifiant et référencer leur nom d'origine.
+    // Ne jamais réutiliser l'URL CDN retournée par Discord, ni recréer un message si supprimé.
+    const attachments=[...view.message.attachments.values()].map(file=>({id:file.id,filename:file.name}));
+    try{
+        view.message=await session.channel.messages.edit(view.message.id,{embeds:[page],attachments,...(final?{components:[]}:{})});
+        session.board=view.message;
+    }catch(error){if(!IGNORABLE_DISCORD_CODES.has(error?.code))console.warn('[PLAY] Chrono FMK :',error);}
+}
+
+function armFmkPresentationFooter(session){
+    clearTimeout(session.fmkFooterTimer);
+    const revision=session.timerRevision,state=session.state;
+    const tick=()=>{
+        void enqueue(session,async()=>{
+            if(session.state!==state||session.timerRevision!==revision||session.phase!=='game'||state.step!=='presenting'||session.stopVoteActive)return;
+            const left=Math.ceil((session.deadline-Date.now())/1000);
+            if(left<=0)return;
+            await updateFmkPresentationFooter(session,'⏳ Présentation suivante dans '+left+' s');
+            if(session.timerRevision===revision)session.fmkFooterTimer=setTimeout(tick,Math.max(1,session.deadline-Date.now()-(left-1)*1000));
+        }).catch(error=>console.warn('[PLAY] Chrono FMK :',error));
+    };
+    session.fmkFooterTimer=setTimeout(tick,1000);
 }
 
 async function archiveFmkPresentation(session){
-    if(!session.board)return;
-    // Ne jamais reconstruire un embed à partir de son URL CDN : conserver l'image liée.
-    await editPlayMessage(session,session.board,{components:[]});
+    clearTimeout(session.fmkFooterTimer);
+    if(session.state?.fmkPresentationView){
+        await updateFmkPresentationFooter(session,'✅ Présentation terminée',true);
+        session.state.fmkPresentationView=null;
+    }
     session.board=null;
 }
 
@@ -6305,10 +6367,8 @@ async function fmkPreRecapCooldown(session) {
     const state=session.state;
     await archiveFmkPresentation(session);
     gameStep(session,'fmkCooldown');
-    phaseTimer(session,FMK_RECAP_GAP_MS,async()=>{
-        await publishFmk(session,state);
-        await socialFinalVote(session);
-    });
+    saveFmkResult(session,state);
+    return socialFinalVote(session);
 }
 
 async function presentNext(session) {
@@ -6316,10 +6376,11 @@ async function presentNext(session) {
     if(state.kind==='classement')return presentRankingNext(session);
     const presenter=state.presenters[state.presentIndex++];
     if(!presenter)return fmkPreRecapCooldown(session);
+    await archiveFmkPresentation(session);
     state.presenter=presenter;
     const slot=state.slots.get(presenter);
     gameStep(session,'presenting');
-    const ms=fmkPresentationDuration(slot);
+    const ms=FMK_PRESENT_MS;
     const poster=await fmkPresenterCanvas(session,presenter,slot,state.presentIndex,state.presenters.length)
         .catch(error=>{console.warn('[PLAY] Canvas présentation FMK :',error);return null;});
     if(!state.fmkPresentationCache)state.fmkPresentationCache=new Map();
@@ -6337,12 +6398,12 @@ async function presentNext(session) {
             .setDescription(playerRef(session,presenter)+'\n\n'+socialLines(state,slot)+'\n\n'+cut(details,2900));
         if(details.length>2900)files.push(fmkFullReasonsAttachment(slot));
     }
+    page.setFooter({text:'⏳ Présentation suivante dans 10 s'});
     const payload={embeds:[page],files,components:withLateJoin(session,[]),allowedMentions:{parse:[]}};
-    if(session.board){
-        // Remplacer explicitement les pièces jointes à chaque image ; aucun doublon.
-        session.board=await editPlayMessage(session,session.board,{...payload,attachments:[]});
-    }else session.board=await session.channel.send(silent(payload));
+    session.board=await session.channel.send(silent(payload));
+    state.fmkPresentationView={message:session.board,page};
     phaseTimer(session,ms,()=>presentNext(session));
+    armFmkPresentationFooter(session);
 }
 
 function rankVoteButtons(session, presenter) {
@@ -6733,9 +6794,9 @@ async function fmkReviewInteraction(interaction,session,action,[rawBallot,rawPag
 async function socialFinalVote(session) {
     const state = session.state;
     const ids = state.kind === 'fmk' ? state.presenters.filter(id => state.slots.get(id).reasons?.some(Boolean)) : state.presenters;
-    if (!ids.length) return finishGame(session, 'Merci d’avoir joué ! Aucune justification à départager.');
+    if (!ids.length) return state.kind==='fmk'?finishFmkCombined(session):finishGame(session, 'Merci d’avoir joué ! Aucune justification à départager.');
     const voters = await sessionVoters(session, true);
-    if (!voters.size) return finishGame(session, 'Les présentations sont terminées.');
+    if (!voters.size) return state.kind==='fmk'?finishFmkCombined(session):finishGame(session, 'Les présentations sont terminées.');
     const title = state.kind === 'fmk' ? '💌 Meilleure justification FMK' : '📋 Meilleur classement défendu';
     const fmkPreview=state.kind==='fmk'?await fmkPeopleCanvas(session,ids.slice(0,4).map(id=>[id,state.slots.get(id)]),0,Math.ceil(ids.length/4)).catch(error=>{console.warn('[PLAY] Aperçu scrutin FMK :',error);return null;}):null;
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
@@ -6753,16 +6814,8 @@ async function socialFinalVote(session) {
             if (session.board) await editPlayMessage(session, session.board, { components: [] });
             session.board = null;
             if(state.kind==='fmk'){
-                const poster=leaders.length?await fmkVictoryCanvas(session,leaders,votes).catch(error=>{console.warn('[PLAY] Canvas victoire FMK :',error);return null;}):null;
-                const page=new EmbedBuilder().setColor(gameColor('fmk'));
-                const art=poster?.image?new AttachmentBuilder(poster.image,{name:'victoire.jpg'}):null;
-                if(art)page.setImage('attachment://victoire.jpg');
-                else page.setTitle('💌 Meilleure justification FMK').setDescription(summary||'Aucun vote enregistré.');
-                const extra=poster?.truncated?fmkFullReasonsAttachment(state.slots.get(leaders[0])):null;
                 session.board=session.ballot?.message||null;
-                state.fmkPresentationCache?.clear();
-                await rewardMinigameWinners(session,leaders);
-                return finishGame(session,page,art,[],true,extra);
+                return finishFmkCombined(session,leaders,votes,summary);
             }
             const poster = leaders.length
                 ? await rankingVictoryCanvas(session, leaders, votes).catch(error => {
