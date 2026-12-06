@@ -42,6 +42,8 @@ const UNDERCOVER_EXTENSION_MS = 30_000;
 const UNDERCOVER_VOTE_MS = 180_000;
 const UNDERCOVER_FINAL_VOTE_MS = 60_000;
 const FMK_PRESENT_MS = 10_000;
+const FMK_ROUNDS = 3;
+const FMK_SCORE_PAGE_SIZE = 7;
 const CONTINUE_MS = 60_000;
 const WEEKDAY_SESSION_LIMIT = 3;
 const SUNDAY_CUTOFF_HOUR = 18;
@@ -65,7 +67,7 @@ const GAME_META = {
     undercover: 'Enquête secrète • 3 joueurs+',
     devine: 'Déduction • 2 joueurs+',
     classement: 'Top 4 • 2 joueurs+',
-    fmk: 'Trio + justifs • 2 joueurs+'
+    fmk: '3 manches • Affinités et bonus • 2 joueurs+'
 };
 const RARITY_STYLE = {
     Commune: { emoji: '⚪', hex: '#E6D5B8', glow: 'rgba(230, 213, 184, 0.50)' },
@@ -95,7 +97,7 @@ const GUIDES = {
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
         'Tout le monde reçoit les mêmes quatre cartes (Personnages ou Items) et une consigne préparée. Classe-les en privé, puis chaque classement défile 15 secondes avec des votes D’accord (+50) et Pas d’accord (-50).'],
     fmk: ['Fuck, Marry, Kill', 'Le jeu à la con parfait pour les cartes du TCG.', '💌',
-        'Place les trois cartes Personnage, valide le trio puis explique chaque choix. Tu as 4 min 30. Les trios sont présentés automatiquement (10 s chacun), puis le récapitulatif global et le vote final permettent de revoir les choix.']
+        'Trois manches avec trois nouvelles cartes communes. Place les cartes et justifie tes choix en 4 min 30. Les affinités et les bonus rapportent jusqu’à 500 points par manche. Le vote des justifications donne un bonus de 50 points. Le score cumulé détermine le podium.']
 };
 const MIN_PLAYERS = { vitrine: 2, cavale: 2, undercover: 3, devine: 2, classement: 2, fmk: 2 };
 const PROMPT_BLANK = '〔…〕';
@@ -896,10 +898,11 @@ const ARCADE_RULE_CHAPTERS = {
         ['🏆 Résultats', 'Les votes cumulés déterminent le classement final. Le récapitulatif présente les statistiques et les choix individuels.']
     ],
     fmk: [
-        ['🃏 Tirage commun', 'Les mêmes trois cartes Personnage sont proposées à tous. Répartis-les entre 💖 Fuck, 💍 Marry et 💀 Kill, une carte par catégorie.'],
-        ['🔒 Choix et justifications', 'Ouvre Faire mes choix, place les cartes, valide puis explique tes choix. Tu peux aussi passer les justifications. Tu disposes de **4 min 30 maximum**.'],
-        ['🎙️ Présentations', 'Un nouvel embed présente chaque trio pendant 10 secondes. Le pied de page annonce le délai, puis indique que la présentation est terminée.'],
-        ['🗳️ Récapitulatif et vote', 'Après les présentations, le vote final s’ouvre. Le récapitulatif global et la meilleure justification seront réunis dans le résultat final. Ouvre Comparer les présentations pour revoir les cartes et leurs justifications, puis vote pour ton choix préféré. Le vote dure de 1 à 3 minutes selon le nombre de candidats.']
+        ['🃏 Trois manches', 'Trois nouvelles cartes Personnage communes par manche. Attribue Fuck, Marry et Kill, puis justifie tes choix en **4 min 30 maximum**.'],
+        ['🤝 Affinités · 300 pts', 'Pour chaque carte : 100 × (autres choix identiques / autres choix validés), arrondi au point. Ton propre choix ne compte pas. Si tu es seul à valider, aucun point d’affinité.'],
+        ['✨ Bonus · 200 pts maximum', '**+25** si un autre trio est identique (une fois). **+25 par carte** choisie à l’unanimité. **+50** si tes trois choix sont chacun seuls en tête de leur catégorie. Au moins deux trios validés sont nécessaires.'],
+        ['🎙️ Vote', 'Chaque présentation dure 10 secondes. Le vote pour la meilleure justification donne **+50** à chaque gagnant ex æquo ; aucun vote pour soi-même.'],
+        ['🏆 Podium', 'Le total des trois manches détermine la victoire (1 500 maximum). Les non-validations rapportent zéro ; les égalités restent ex æquo.']
     ]
 };
 
@@ -908,7 +911,7 @@ const ARCADE_SHORT_RULES = {
     cavale: '🔍 Observe les indices zoomés.\n💬 Écris le nom de la carte dans le salon.\n🏆 Sois le premier à trouver, sur 8 cartes.',
     devine: '🎛️ Un volontaire devient maître du jeu.\n❓ Pose des questions auxquelles il répond par Oui ou Non.\n🎯 Devine sa carte secrète.',
     classement: '🃏 Découvre les quatre cartes communes.\n📋 Classe-les selon la consigne.\n🗳️ Vote sur les classements des autres.',
-    fmk: '🃏 Découvre les trois cartes communes.\n💖 Attribue Fuck, Marry et Kill.\n🎙️ Justifie tes choix, puis vote pour la meilleure prestation.'
+    fmk: '🃏 Trois manches, trois cartes communes à chaque fois.\n💖 Attribue Fuck, Marry et Kill.\n🤝 Marque des points d’affinité et des bonus.\n🏆 Le total détermine le podium.'
 };
 
 function arcadeShortRules(game) {
@@ -3571,6 +3574,7 @@ async function sessionInteraction(interaction, session, action, parts) {
             : (action === 'pbinderset' ? [interaction.values[0], 0, rest[0], rest[1]] : rest);
         return showBinder(interaction, session, action, params, { lobbyId, round, owner: user });
     }
+    if (['fmkScore','fmkScoreSelect','fmkScoreRound'].includes(action))return fmkScoreInteraction(interaction,session,action,parts);
     if (action === 'pages') return gameResultPages(interaction, session, parts);
     if (action === 'rankrecap') return rankingRecapPages(interaction, session, parts);
     if (session.phase === 'closed') return privateResponse(interaction, 'Cette partie est terminée.');
@@ -3713,7 +3717,7 @@ async function handlePlayInteraction(interaction) {
             } else if(action==='rate') {
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});
                 await enqueue(session,()=>rateResponse(interaction,session,parts));
-            } else if (['arcadeRules', 'undercoverRules', 'pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'bmcdeck', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap'].includes(action))
+            } else if (['arcadeRules', 'undercoverRules', 'pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'bmcdeck', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap', 'fmkScore', 'fmkScoreSelect', 'fmkScoreRound'].includes(action))
                 await sessionInteraction(interaction, session, action, parts);
             else await enqueue(session, () => sessionInteraction(interaction, session, action, parts));
         } else await privateResponse(interaction, 'Ce menu a expiré. Lance une nouvelle partie avec `!play`.');
@@ -4101,6 +4105,7 @@ async function voteBallot(interaction, session, [id], explicitValue = null) {
         return privateResponse(interaction, 'Ce vote est clos.');
     if (ballot.publicGameVote ? interaction.user.bot : !ballot.voters.has(user)) return privateResponse(interaction, 'Ce vote ne t’est pas ouvert.');
     if (!ballot.options.some(option => option.value === value)) return privateResponse(interaction, 'Ce choix ne fait pas partie du vote.');
+    if(ballot.fmkReview&&value===user)return privateResponse(interaction,'Tu ne peux pas voter pour ta propre justification.');
     ballot.votes.set(user, value);
     if (ballot.publicGameVote && !ballot.publicVoteStarted) {
         ballot.publicVoteStarted = true;
@@ -4109,7 +4114,7 @@ async function voteBallot(interaction, session, [id], explicitValue = null) {
     }
     touchInteraction(session, interaction);
     await privateResponse(interaction, '✅ Ton vote est enregistré.');
-    if (!ballot.publicGameVote && ballot.votes.size >= ballot.voters.size && ballot.canFinishEarly(ballot.votes)) await finishBallot(session, ballot);
+    if (!ballot.publicGameVote && (ballot.votes.size >= ballot.voters.size || ballot.fmkReview && [...ballot.voters].every(id=>ballot.votes.has(id)||!ballot.options.some(o=>o.value!==id))) && ballot.canFinishEarly(ballot.votes)) await finishBallot(session, ballot);
     else await editPlayMessage(session, ballot.message, ballotPayload(session, ballot));
 }
 
@@ -5729,7 +5734,7 @@ async function renderSocialBoard(session, attachment = undefined) {
         return;
     }
     if (attachment !== undefined) state.fmkChoiceArt = attachment;
-    const page = embed('💌 Fuck, Marry, Kill', gameColor('fmk'))
+    const page = embed('💌 Fuck, Marry, Kill · Manche '+state.fmkRound+'/'+FMK_ROUNDS, gameColor('fmk'))
         .setAuthor({name:'RegaDex Arcade • Choix des cartes'})
         .setDescription('Répartis secrètement ces 3 cartes Personnage entre **💖 Fuck**, **💍 Marry** et **💀 Kill**.\nClique sur **Faire mes choix** pour répondre en privé.')
         .addFields(fmkChoiceProgress(session))
@@ -5762,11 +5767,20 @@ async function startSocialChoices(session, kind, mode = 'common') {
         session.board = null;
     }
     state.statusMessage = null;
+    if(kind==='fmk'){
+        state.fmkRound=(state.fmkRound||0)+1;
+        state.fmkHistory ||= [];
+        state.fmkUsed ||= new Set();
+        state.fmkChoiceArt=null;
+        state.fmkPresentationView=null;
+        session.round=state.fmkRound;
+    }
     const size = kind === 'fmk' ? 3 : 4;
     const category = kind === 'fmk' ? 'Personnages' : kind === 'classement' ? state.rankingCategory : null;
     state.members = [...session.players.keys()];
-    const common = sampleCards(size, new Set(), true, category);
+    const common = sampleCards(size, kind==='fmk'?state.fmkUsed:new Set(), true, category);
     if (common.length < size) return finishGame(session, 'Le catalogue ne contient pas assez de cartes différentes pour ce jeu.');
+    if(kind==='fmk')for(const card of common)state.fmkUsed.add(card.id);
     state.slots = new Map(state.members.map(id => [id, {
         cards: state.common ? common : sampleCards(size, new Set(), true, category),
         order: [], locked: false, reasons: null
@@ -5775,7 +5789,7 @@ async function startSocialChoices(session, kind, mode = 'common') {
     const ms = kind === 'fmk' ? 270_000 : 150_000;
     state.choiceDeadline = Date.now() + ms;
     const art = state.common
-        ? await drawVoteCards(common, { header: kind === 'fmk' ? 'FUCK • MARRY • KILL' : 'TIRAGE · ' + (state.rankingCategory || 'PERSONNAGES').toUpperCase(), subtitle: kind === 'classement' ? state.prompt : '', compactHeader: kind === 'classement', cardW: kind === 'fmk' ? 212 : 190, accent: kind === 'fmk' ? '#e91e63' : '#1abc9c' })
+        ? await drawVoteCards(common, { header: kind === 'fmk' ? 'FUCK • MARRY • KILL  —  '+state.fmkRound+'/'+FMK_ROUNDS : 'TIRAGE · ' + (state.rankingCategory || 'PERSONNAGES').toUpperCase(), subtitle: kind === 'classement' ? state.prompt : '', compactHeader: kind === 'classement', cardW: kind === 'fmk' ? 212 : 190, accent: kind === 'fmk' ? '#e91e63' : '#1abc9c' })
             .catch(error => { console.warn('[PLAY] Cartes du tirage :', error); return null; })
         : null;
     await renderSocialBoard(session, art ? new AttachmentBuilder(art, { name: kind === 'classement' ? 'tirage-commun.png' : 'tirage.png' }) : null);
@@ -6103,9 +6117,9 @@ async function fmkPeopleCanvas(session, items, safe, pages) {
     return exportPng(canvas);
 }
 
-async function gameResultPages(interaction, session, [rawLobby, rawPage]) {
+async function gameResultPages(interaction, session, [rawLobby, rawPage, rawRound]) {
     const lobby = Number(rawLobby);
-    const result = session.fmkResults?.get(lobby);
+    const result = rawRound?session.fmkScoreResults?.get(lobby)?.get(Number(rawRound)):session.fmkResults?.get(lobby);
     if (!result) return privateResponse(interaction, 'Ce résultat a expiré.');
     if (interaction.message.flags?.has(MessageFlags.Ephemeral)) await interaction.deferUpdate();
     else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -6116,7 +6130,7 @@ async function gameResultPages(interaction, session, [rawLobby, rawPage]) {
     const selected = items.slice(page * 4, page * 4 + 4);
     const display = embed('💌 FMK · Choix des participant·es', gameColor('fmk'))
         .setFooter({ text: 'Page ' + (page + 1) + '/' + pages });
-    const canvas = await fmkPeopleCanvas(session, selected, page, pages).catch(error => {
+    const canvas = await fmkPeopleCanvas(result.people?{...session,people:result.people}:session, selected, page, pages).catch(error => {
         console.warn('[PLAY] Canvas FMK des choix :', error);
         return null;
     });
@@ -6125,8 +6139,8 @@ async function gameResultPages(interaction, session, [rawLobby, rawPage]) {
     await interaction.editReply({
         embeds: [display], attachments: [], files: canvas ? [new AttachmentBuilder(canvas, { name: 'fmk-choix.png' })] : [],
         components: pages > 1 ? [row(
-            button(controlId(session, 'pages', lobby, page - 1), 'Précédente', ButtonStyle.Secondary, '⬅️').setDisabled(!page),
-            button(controlId(session, 'pages', lobby, page + 1), 'Suivante', ButtonStyle.Secondary, '➡️').setDisabled(page + 1 >= pages)
+            button(controlId(session, 'pages', lobby, page - 1, rawRound||''), 'Précédente', ButtonStyle.Secondary, '⬅️').setDisabled(!page),
+            button(controlId(session, 'pages', lobby, page + 1, rawRound||''), 'Suivante', ButtonStyle.Secondary, '➡️').setDisabled(page + 1 >= pages)
         )] : []
     });
 }
@@ -6163,23 +6177,181 @@ function drawFmkSummary(ctx,W,y,slot,slots){
     }
 }
 
-async function finishFmkCombined(session,leaders=[],votes=new Map(),summary=''){
-    const state=session.state;
-    saveFmkResult(session,state);
-    const poster=leaders.length?await fmkVictoryCanvas(session,leaders,votes).catch(error=>{console.warn('[PLAY] Résultat FMK combiné :',error);return null;}):null;
-    const common=state.slots.values().next().value?.cards||[];
-    const fallback=poster?.image?null:await fmkChart(common,state.slots).catch(error=>{console.warn('[PLAY] Résultat FMK :',error);return null;});
-    const page=new EmbedBuilder().setColor(gameColor('fmk'));
-    const art=poster?.image?new AttachmentBuilder(poster.image,{name:'fmk-final.jpg'}):fallback?new AttachmentBuilder(fallback,{name:'fmk-final.png'}):null;
-    if(art)page.setImage('attachment://'+art.name);
-    if(!poster?.image)page.setTitle('💌 FMK · Résultats').setDescription(cut((summary||'Aucune justification gagnante.')+(fallback?'':'\n\n'+fmkResultText(state)),4000));
-    const invalid=[...state.slots.values()].filter(slot=>!slot.locked).length;
-    if(invalid)page.setFooter({text:invalid+' choix non validé(s)'});
-    const extra=poster?.truncated?fmkFullReasonsAttachment(state.slots.get(leaders[0])):null;
-    const controls=[row(button(controlId(session,'pages',session.lobbyId,0),'Voir les choix individuels',ButtonStyle.Secondary,'👥'))];
+function computeFmkScores(slots,leaders=[]){
+    const valid=[...slots].filter(([,s])=>s.locked&&s.order.length===3&&new Set(s.order).size===3&&s.order.every(id=>s.cards.some(c=>c.id===id)));
+    const n=valid.length,counts=FMK_LABELS.map((_,i)=>{
+        const tally=new Map();
+        for(const [,s] of valid)tally.set(s.order[i],(tally.get(s.order[i])||0)+1);
+        return tally;
+    });
+    return [...slots].map(([id,slot])=>{
+        const eligible=valid.some(([uid])=>uid===id);
+        const matches=eligible?slot.order.map((card,i)=>counts[i].get(card)||0):[0,0,0];
+        const affinityParts=matches.map(c=>eligible&&n>1?Math.round(100*(c-1)/(n-1)):0);
+        const identical=eligible&&valid.some(([uid,other])=>uid!==id&&other.order.every((card,i)=>card===slot.order[i]));
+        const unanimous=eligible&&n>1?matches.filter(c=>c===n).length:0;
+        const collective=eligible&&n>1&&matches.every((c,i)=>[...counts[i]].every(([card,num])=>card===slot.order[i]||num<c));
+        const bonuses=[identical?25:0,unanimous*25,collective?50:0,eligible&&leaders.includes(id)?50:0];
+        const affinity=affinityParts.reduce((a,b)=>a+b,0),bonus=bonuses.reduce((a,b)=>a+b,0);
+        return {id,eligible,slot,matches,affinityParts,bonuses,affinity,bonus,total:affinity+bonus,n};
+    });
+}
+
+function rankFmkScores(entries){
+    const ordered=entries.slice().sort((a,b)=>Number(b.eligible)-Number(a.eligible)||b.total-a.total||a.id.localeCompare(b.id));
+    let rank=0,last=null;
+    return ordered.map((e,i)=>{
+        if(!e.eligible)return {...e,rank:null};
+        if(last!==e.total)rank=i+1;
+        last=e.total;
+        return {...e,rank};
+    });
+}
+
+function fmkCumulative(history){
+    const totals=new Map();
+    for(const round of history)for(const e of round.entries){
+        if(!totals.has(e.id))totals.set(e.id,{id:e.id,eligible:false,affinity:0,bonus:0,total:0,rounds:[]});
+        const t=totals.get(e.id);t.eligible ||= e.eligible;
+        for(const key of ['affinity','bonus','total'])t[key]+=e[key];
+        t.rounds.push({...e,round:round.round});
+    }
+    return rankFmkScores([...totals.values()]);
+}
+
+async function fmkScoreCanvas(snapshot,selected,page=0){
+    const W=2400,H=1510,canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
+    const pink='#ec4899',gold='#ffd76a',white='#fff7e9',muted='#c3b9d1',colors=[pink,'#34d399','#a78bfa'];
+    const entries=snapshot.entries,focus=entries.find(e=>e.id===selected)||entries[0],player=snapshot.people.get(focus?.id);
+    const rankColor=rank=>rank===1?gold:rank===2?'#d2d7e5':rank===3?'#d89b72':muted;
+    const frame=(x,y,w,h,border='rgba(255,255,255,.16)',fill='rgba(14,12,26,.94)')=>drawGlassCard(ctx,x,y,w,h,{radius:ARCADE_CORNER_RADIUS,fill,border,lineWidth:3});
+    const text=(v,x,y,size,c=white,align='center',mw=1000,lemon=true)=>{
+        ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillStyle=c;
+        ctx.font='bold '+size+'px '+(lemon?'"LemonMilk", "Sans"':'Sans');
+        ctx.fillText(cleanCanvasText(String(v)),x,y,mw);
+    };
+    try{
+        await stage(ctx,W,H,{accent:pink,noCornerStars:true,bgOpacity:.6});
+        frame(44,34,W-88,122,pink);
+        text('FUCK • MARRY • KILL',W/2,72,37,pink);
+        text(snapshot.round?'RÉSULTATS DE LA MANCHE '+snapshot.round+'/'+FMK_ROUNDS:'PODIUM FINAL • '+snapshot.history.length+' MANCHES',W/2,120,43,white);
+        drawFivePointStar(ctx,100,95,16,7,pink,pink);drawFivePointStar(ctx,W-100,95,16,7,pink,pink);
+        const left=44,leftW=690,right=760,rightW=W-right-44,bodyY=184;
+        frame(left,bodyY,leftW,H-bodyY-44);frame(right,bodyY,rightW,H-bodyY-44,pink);
+        text('CLASSEMENT '+(snapshot.round?'DE MANCHE':'GÉNÉRAL'),left+leftW/2,233,32,pink);
+        const visible=entries.slice(page*FMK_SCORE_PAGE_SIZE,(page+1)*FMK_SCORE_PAGE_SIZE);
+        const avatars=await Promise.all(visible.map(e=>loadAvatar(snapshot.people.get(e.id))));
+        for(const [i,e] of visible.entries()){
+            const y=285+i*157,pc=rankColor(e.rank),p=snapshot.people.get(e.id);
+            frame(left+18,y,leftW-36,139,e.id===focus?.id?pc:'rgba(255,255,255,.12)',e.id===focus?.id?'rgba(75,41,69,.65)':'rgba(24,20,39,.92)');
+            text(e.rank?'#'+e.rank:'—',left+66,y+69,36,pc);
+            drawAvatar(ctx,avatars[i],p,left+147,y+69,37,pc);
+            text(p?.name||'Participant',left+204,y+40,29,white,'left',300);
+            text(e.affinity+' aff. • +'+e.bonus+' bonus',left+204,y+89,25,muted,'left',300,false);
+            text(e.total,left+leftW-38,y+69,42,pc,'right',150);
+        }
+        text('PAGE '+(page+1)+'/'+Math.max(1,Math.ceil(entries.length/FMK_SCORE_PAGE_SIZE)),left+leftW/2,H-82,26,muted);
+        if(!focus){text('AUCUN SCORE',right+rightW/2,440,48);return exportPng(canvas);}
+        drawAvatar(ctx,await loadAvatar(player),player,right+100,284,58,rankColor(focus.rank));
+        text(player?.name||'Participant',right+186,250,42,white,'left',rightW-560);
+        text((focus.rank?'#'+focus.rank:'NON CLASSÉ')+' • '+focus.affinity+' AFFINITÉ + '+focus.bonus+' BONUS',right+186,312,30,muted,'left',rightW-570);
+        text(focus.total+' PTS',right+rightW-42,280,64,gold,'right',410);
+        if(snapshot.round&&focus.eligible){
+            const cw=492,gap=24,top=370;
+            for(let i=0;i<3;i++){
+                const x=right+24+i*(cw+gap),cx=x+cw/2,card=focus.slot.cards.find(c=>c.id===focus.slot.order[i]),c=colors[i],theme=cardTheme(card);
+                frame(x,top,cw,705,c);text(FMK_LABELS[i].toUpperCase(),cx,top+42,34,c);
+                if(card)await drawCard(ctx,card,cx-174,top+81,348,487,{glow:theme.glow,border:theme.hex});
+                text(card?.name||'—',cx,top+590,28,white,'center',cw-34);
+                text(focus.matches[i]+'/'+focus.n+' CHOIX IDENTIQUES',cx,top+633,25,muted,'center',cw-30);
+                text('+'+focus.affinityParts[i]+' PTS',cx,top+676,40,c);
+            }
+        }else if(!snapshot.round){
+            for(const [i,e] of (focus.rounds||[]).entries()){
+                const y=370+i*220;
+                frame(right+24,y,rightW-48,194,rankColor(e.rank),'rgba(26,20,40,.92)');
+                text('MANCHE '+e.round,right+58,y+43,35,pink,'left');
+                text(e.eligible?e.affinity+' AFFINITÉ • +'+e.bonus+' BONUS':'CHOIX NON VALIDÉS',right+58,y+121,32,muted,'left',rightW-470);
+                text(e.total+' PTS',right+rightW-58,y+96,55,gold,'right',300);
+            }
+            text('DÉTAIL DES CARTES ET BONUS : CHOISIS UNE MANCHE',right+rightW/2,1054,29,muted,'center',rightW-80);
+        }else{text('CHOIX NON VALIDÉS',right+rightW/2,620,48,muted);text('Aucun point pour cette manche.',right+rightW/2,700,34,white,'center',rightW-80,false);}
+        const bonuses=snapshot.round?focus.bonuses:[0,1,2,3].map(i=>(focus.rounds||[]).reduce((n,e)=>n+e.bonuses[i],0));
+        frame(right+24,1100,rightW-48,322,'#a78843','rgba(37,28,26,.96)');
+        text('BONUS OBTENUS',right+58,1142,36,gold,'left');text('+'+focus.bonus+' PTS',right+rightW-56,1142,43,gold,'right');
+        const names=['Même longueur d’onde','Unanimité','Esprit collectif','Meilleure justification'];
+        const earned=bonuses.map((v,i)=>({v,i})).filter(b=>b.v>0);
+        if(!earned.length)text('Aucun bonus obtenu',right+58,1250,32,muted,'left',rightW-100,false);
+        for(const [j,b] of earned.entries()){
+            const y=1200+j*50;text(names[b.i]+(b.i===1?' ×'+(b.v/25):''),right+58,y,30,white,'left',rightW-260,false);text('+'+b.v,right+rightW-56,y,34,gold,'right');
+        }
+        return exportPng(canvas);
+    }catch(error){canvas.width=canvas.height=0;throw error;}
+}
+
+function fmkScoreControls(session,lobby,snapshot,focus,page,privateView=false){
+    const entries=snapshot.entries,pages=Math.max(1,Math.ceil(entries.length/FMK_SCORE_PAGE_SIZE));
+    const visible=entries.slice(page*FMK_SCORE_PAGE_SIZE,(page+1)*FMK_SCORE_PAGE_SIZE),rows=[];
+    if(privateView&&visible.length){
+        rows.push(row(new StringSelectMenuBuilder().setCustomId(controlId(session,'fmkScoreSelect',lobby,snapshot.round,page))
+            .setPlaceholder('Choisir un participant').addOptions(visible.map(e=>({label:cut(snapshot.people.get(e.id)?.name||'Participant',100),value:e.id,default:e.id===focus})))));
+        if(pages>1)rows.push(row(button(controlId(session,'fmkScore',lobby,snapshot.round,page-1,'first'),'Précédent',ButtonStyle.Secondary,'⬅️').setDisabled(page===0),button(controlId(session,'fmkScore',lobby,snapshot.round,page+1,'first'),'Suivant',ButtonStyle.Secondary,'➡️').setDisabled(page+1>=pages)));
+        const rounds=[...session.fmkScoreResults.get(lobby).keys()].sort((a,b)=>a-b);
+        if(rounds.length>1)rows.push(row(new StringSelectMenuBuilder().setCustomId(controlId(session,'fmkScoreRound',lobby,focus)).setPlaceholder('Choisir une manche').addOptions(rounds.map(r=>({value:String(r),label:r?'Manche '+r:'Classement final',default:r===snapshot.round})))));
+    }else{
+        rows.push(row(button(controlId(session,'fmkScore',lobby,snapshot.round,0,'first'),'Détail des scores',ButtonStyle.Primary,'📊'),button(controlId(session,'pages',lobby,0,snapshot.round||snapshot.history.length),'Choix individuels',ButtonStyle.Secondary,'👥')));
+    }
+    return rows;
+}
+
+async function fmkScorePayload(session,lobby,snapshot,selected,page=0,privateView=false){
+    page=Math.max(0,Math.min(Math.max(0,Math.ceil(snapshot.entries.length/FMK_SCORE_PAGE_SIZE)-1),page||0));
+    const focus=snapshot.entries.find(e=>e.id===selected)||snapshot.entries[page*FMK_SCORE_PAGE_SIZE]||snapshot.entries[0];
+    if(focus)page=Math.floor(snapshot.entries.indexOf(focus)/FMK_SCORE_PAGE_SIZE);
+    const art=await fmkScoreCanvas(snapshot,focus?.id,page).catch(error=>{console.warn('[PLAY] Scores FMK :',error);return null;});
+    const display=new EmbedBuilder().setColor(gameColor('fmk')),name='fmk-scores-'+snapshot.round+'.png';
+    if(art)display.setImage('attachment://'+name);
+    else display.setTitle(snapshot.round?'FMK · Manche '+snapshot.round:'FMK · Classement final').setDescription(cut(snapshot.entries.map(e=>(e.rank?'#'+e.rank:'—')+' **'+escapeText(snapshot.people.get(e.id)?.name||'Participant')+'** — '+e.total+' pts ('+e.affinity+' + '+e.bonus+')').join('\n'),3500)||'Aucun score');
+    return {embeds:[display],files:art?[new AttachmentBuilder(art,{name})]:[],attachments:[],components:fmkScoreControls(session,lobby,snapshot,focus?.id,page,privateView),allowedMentions:{parse:[]}};
+}
+
+async function fmkScoreInteraction(interaction,session,action,parts){
+    const lobby=Number(parts[0]),archive=session.fmkScoreResults?.get(lobby);
+    const round=action==='fmkScoreRound'?Number(interaction.values?.[0]):Number(parts[1]),snapshot=archive?.get(round);
+    if(!snapshot)return privateResponse(interaction,'Ce résultat a expiré.');
+    const selected=action==='fmkScoreSelect'?interaction.values?.[0]:action==='fmkScoreRound'?parts[1]:parts[3];
+    const page=action==='fmkScoreRound'?0:Number(parts[2])||0;
+    if(interaction.message?.flags?.has(MessageFlags.Ephemeral))await interaction.deferUpdate();
+    else await interaction.deferReply({flags:MessageFlags.Ephemeral});
+    return interaction.editReply(await fmkScorePayload(session,lobby,snapshot,selected,page,true));
+}
+
+async function finishFmkCombined(session,leaders=[]){
+    const state=session.state,round=state.fmkRound;
+    state.fmkHistory ||= [];
+    if(state.fmkHistory.some(r=>r.round===round))return;
+    gameStep(session,'fmkScores');
+    const entries=rankFmkScores(computeFmkScores(state.slots,leaders)),people=new Map(session.people);
+    const snapshot={round,entries,people,slots:state.slots};
+    state.fmkHistory.push(snapshot);
+    session.fmkScoreResults ||= new Map();
+    if(!session.fmkScoreResults.has(session.lobbyId))session.fmkScoreResults.set(session.lobbyId,new Map());
+    const archive=session.fmkScoreResults.get(session.lobbyId);
+    archive.set(round,snapshot);
+    const payload=await fmkScorePayload(session,session.lobbyId,snapshot,null);
+    if(session.board)session.board=await editPlayMessage(session,session.board,payload);
+    else{delete payload.attachments;session.board=await session.channel.send(silent(payload));}
     state.fmkPresentationCache?.clear();
-    await rewardMinigameWinners(session,leaders);
-    return finishGame(session,page,art,controls,Boolean(session.board),extra);
+    if(round<FMK_ROUNDS){
+        session.board=null;phaseTimer(session,10_000,()=>startSocialChoices(session,'fmk'));return;
+    }
+    const final={round:0,entries:fmkCumulative(state.fmkHistory),people,history:state.fmkHistory.slice()};
+    archive.set(0,final);
+    const finalPayload=await fmkScorePayload(session,session.lobbyId,final,null);
+    const winners=final.entries.filter(e=>e.rank===1).map(e=>e.id),podium=final.entries.filter(e=>e.rank&&e.rank<=3).map(e=>e.id);
+    await rewardMinigameWinners(session,winners,podium);
+    session.board=null;
+    return finishGame(session,finalPayload.embeds[0],finalPayload.files[0]||null,finalPayload.components);
 }
 
 async function finishSocialChoices(session) {
@@ -6194,7 +6366,7 @@ async function finishSocialChoices(session) {
     }
     state.presenters = state.members.filter(id => state.slots.get(id).locked);
     if(state.kind==='fmk')state.fmkPresentationCache=new Map();
-    if (!state.presenters.length) return finishGame(session, 'Personne n’a validé ses choix à temps.');
+    if (!state.presenters.length) return state.kind==='fmk'?finishFmkCombined(session):finishGame(session, 'Personne n’a validé ses choix à temps.');
     state.presentIndex = 0;
     state.presentationOrder = [];
     state.rankVotes = new Map();
@@ -6768,7 +6940,7 @@ async function fmkReviewInteraction(interaction,session,action,[rawBallot,rawPag
     const controls=[
         row(button(controlId(session,'fmkReviewPage',ballot.id,page-1),'Précédent',ButtonStyle.Secondary,'⬅️').setDisabled(page===0),
             button(controlId(session,'fmkReviewPage',ballot.id,page+1),'Suivant',ButtonStyle.Secondary,'➡️').setDisabled(page===ballot.options.length-1)),
-        row(button(controlId(session,'fmkReviewVote',ballot.id,id),voted?'Vote enregistré':'Voter pour cette présentation',ButtonStyle.Success,'✅').setDisabled(voted||!ballot.voters.has(interaction.user.id)))
+        row(button(controlId(session,'fmkReviewVote',ballot.id,id),voted?'Vote enregistré':'Voter pour cette présentation',ButtonStyle.Success,'✅').setDisabled(voted||id===interaction.user.id||!ballot.voters.has(interaction.user.id)))
     ];
     return interaction.editReply({embeds:[display],files,attachments:[],components:controls,allowedMentions:{parse:[]}});
 }
@@ -6779,13 +6951,13 @@ async function socialFinalVote(session) {
     if (!ids.length) return state.kind==='fmk'?finishFmkCombined(session):finishGame(session, 'Merci d’avoir joué ! Aucune justification à départager.');
     const voters = await sessionVoters(session, true);
     if (!voters.size) return state.kind==='fmk'?finishFmkCombined(session):finishGame(session, 'Les présentations sont terminées.');
-    const title = state.kind === 'fmk' ? '💌 Meilleure justification FMK' : '📋 Meilleur classement défendu';
+    const title = state.kind === 'fmk' ? '💌 FMK · Bonus justification · Manche '+state.fmkRound+'/'+FMK_ROUNDS : '📋 Meilleur classement défendu';
     const fmkPreview=state.kind==='fmk'?await fmkPeopleCanvas(session,ids.slice(0,4).map(id=>[id,state.slots.get(id)]),0,Math.ceil(ids.length/4)).catch(error=>{console.warn('[PLAY] Aperçu scrutin FMK :',error);return null;}):null;
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
     session.board = null;
     await openBallot(session, {
         title,
-        description: state.kind==='fmk'?'Vote pour ta présentation préférée. **Comparer les présentations** permet de revoir les cartes et justifications sans remonter le salon.':'Votez pour la prestation la plus drôle ou la mieux argumentée.',
+        description: state.kind==='fmk'?'Offre **+50 points bonus** à ta présentation préférée (hors la tienne). **Comparer les présentations** permet de revoir les choix.':'Votez pour la prestation la plus drôle ou la mieux argumentée.',
         voters,
         allowPendingVoter: true,
         resultInPlace: state.kind === 'fmk',
@@ -6978,7 +7150,8 @@ async function runTestBot(session, id) {
     if (session.phase === 'ballot') {
         const ballot = session.ballot;
         if (!ballot.voters.has(id)) return;
-        const option = shuffled(ballot.options)[0];
+        const option = shuffled(ballot.options.filter(o=>!ballot.fmkReview||o.value!==id))[0];
+        if(!option)return;
         return voteBallot(mockInteraction(session, id, [option.value]), session, [ballot.id]);
     }
     if (session.phase === 'pick' && session.roundPlayers.has(id) && !session.answers.has(id)) {
