@@ -6462,10 +6462,11 @@ function fmkQuote(value) {
     return reason?'« '+reason+' »':'';
 }
 
-function fmkReasonLayout(ctx, value, missing, maxW=344) {
+function fmkReasonLayout(ctx, value, maxW=344) {
     const quote=fmkQuote(value);
-    const text=quote?cleanCanvasText(quote):missing;
     const font='italic 19px Sans',lineHeight=27,maxLines=10;
+    if(!quote)return {font,lineHeight,lines:[],height:0,truncated:false};
+    const text=cleanCanvasText(quote);
     ctx.save();ctx.font=font;
     const lines=[];
     let line='';
@@ -6512,11 +6513,26 @@ function drawFmkPlayerHeader(ctx,W,player,avatar,title,name,accent='#ec4899'){
     ctx.restore();
 }
 
+function fmkPresentationGeometry(quotes){
+    const top=194,metaH=66,bottomPadding=52,ratio=1.4;
+    const H=Math.max(top+Math.round(364*ratio)+metaH+bottomPadding,
+        top+308+metaH+Math.max(0,...quotes.map(q=>q.height?q.height+12:0))+bottomPadding);
+    const available=H-bottomPadding-top;
+    const columns=quotes.map(quote=>{
+        const extra=quote.height?quote.height+12:0;
+        const cardW=Math.min(quote.height?320:364,Math.floor((available-metaH-extra)/ratio));
+        const cardH=Math.round(cardW*ratio),contentH=cardH+metaH+extra;
+        const cardY=top+Math.floor((available-contentH)/2);
+        return {cardW,cardH,cardY,cardBottom:cardY+cardH,quoteY:cardY+cardH+metaH+12};
+    });
+    return {H,columns,panelBottom:H-32};
+}
+
 async function fmkPresenterCanvas(session, presenter, slot, index, total, options={}) {
-    const W=1400,colW=420,gap=34,panelY=130,cardY=194,metaH=74,padding=48;
+    const W=1400,colW=420,gap=34,panelY=130;
     const canvas=createCanvas(W,792),ctx=canvas.getContext('2d');
-    const quotes=FMK_LABELS.map((_,i)=>fmkReasonLayout(ctx,slot?.reasons?.[i],slot?.reasons?'Aucune justification':'Temps écoulé',colW-76));
-    const H=Math.max(792,cardY+308+metaH+Math.max(...quotes.map(q=>q.height))+padding);
+    const quotes=FMK_LABELS.map((_,i)=>fmkReasonLayout(ctx,slot?.reasons?.[i],colW-76));
+    const {H,columns,panelBottom}=fmkPresentationGeometry(quotes);
     const totalH=H+(options.summarySlots?252:0);
     canvas.height=totalH;
     try {
@@ -6529,9 +6545,8 @@ async function fmkPresenterCanvas(session, presenter, slot, index, total, option
         for(let i=0;i<3;i++){
             const colX=36+i*(colW+gap),cx=colX+colW/2,quote=quotes[i];
             const card=slot?.cards.find(c=>c.id===slot.order[i]);
-            const cardW=Math.min(320,Math.max(220,Math.floor((H-padding-cardY-metaH-quote.height)/1.4)));
-            const cardH=Math.round(cardW*1.4),cardBottom=cardY+cardH,quoteY=cardBottom+metaH;
-            drawGlassCard(ctx,colX,panelY,colW,quoteY+quote.height+20-panelY,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,17,30,.86)',border:colors[i],lineWidth:2.2});
+            const {cardW,cardH,cardY,cardBottom,quoteY}=columns[i];
+            drawGlassCard(ctx,colX,panelY,colW,panelBottom-panelY,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,17,30,.86)',border:colors[i],lineWidth:2.2});
             ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=colors[i];ctx.font='bold 24px "LemonMilk", "Sans"';
             ctx.fillText(FMK_LABELS[i].toUpperCase(),cx,166);
             if(card){
@@ -6542,10 +6557,12 @@ async function fmkPresenterCanvas(session, presenter, slot, index, total, option
                 ctx.fillStyle=theme.hex;ctx.font='bold 14px "LemonMilk", "Sans"';
                 ctx.fillText(cleanCanvasText(cardNumberLabel(card)+' • '+card.rarity),cx,cardBottom+48,colW-36);
             }
-            drawGlassCard(ctx,colX+20,quoteY,colW-40,quote.height,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(255,255,255,.05)',border:'rgba(255,255,255,.14)',lineWidth:1.2});
-            ctx.fillStyle='#e2e8f0';ctx.font=quote.font;ctx.textAlign='center';ctx.textBaseline='middle';
-            const firstY=quoteY+quote.height/2-(quote.lines.length-1)*quote.lineHeight/2;
-            quote.lines.forEach((line,j)=>ctx.fillText(line,cx,firstY+j*quote.lineHeight,colW-76));
+            if(quote.height){
+                drawGlassCard(ctx,colX+20,quoteY,colW-40,quote.height,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(255,255,255,.05)',border:'rgba(255,255,255,.14)',lineWidth:1.2});
+                ctx.fillStyle='#e2e8f0';ctx.font=quote.font;ctx.textAlign='center';ctx.textBaseline='middle';
+                const firstY=quoteY+quote.height/2-(quote.lines.length-1)*quote.lineHeight/2;
+                quote.lines.forEach((line,j)=>ctx.fillText(line,cx,firstY+j*quote.lineHeight,colW-76));
+            }
         }
         if(options.shownName){
             ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#e2e8f0';ctx.font='italic 15px Sans';
@@ -6563,7 +6580,7 @@ async function fmkPresenterCanvas(session, presenter, slot, index, total, option
 }
 
 function fmkFullReasonsAttachment(slot){
-    const plain=FMK_LABELS.map((label,i)=>label+' · '+(fmkQuote(slot?.reasons?.[i])||'Aucune justification')).join('\n\n');
+    const plain=FMK_LABELS.flatMap((label,i)=>{const quote=fmkQuote(slot?.reasons?.[i]);return quote?[label+' · '+quote]:[];}).join('\n\n');
     return new AttachmentBuilder(Buffer.from(plain),{name:'justifications.txt'});
 }
 
@@ -6645,6 +6662,7 @@ async function presentNext(session,reason='timeout') {
     await archiveFmkPresentation(session,reason);
     state.presenter=presenter;
     state.fmkContinueVotes=new Set();
+    state.fmkTestDiscussion=null;
     const slot=state.slots.get(presenter);
     gameStep(session,'presenting');
     const ms=FMK_PRESENT_MS;
@@ -6660,7 +6678,7 @@ async function presentNext(session,reason='timeout') {
         files.push(new AttachmentBuilder(poster.image,{name}));
         if(poster.truncated)files.push(fmkFullReasonsAttachment(slot));
     }else{
-        const details=FMK_LABELS.map((_,i)=>'**'+socialTag(state,i)+'** · '+(fmkQuote(slot.reasons?.[i])?'*'+escapeText(fmkQuote(slot.reasons[i]))+'*':'*Aucune justification*')).join('\n\n');
+        const details=FMK_LABELS.flatMap((_,i)=>{const quote=fmkQuote(slot.reasons?.[i]);return quote?['**'+socialTag(state,i)+'** · *'+escapeText(quote)+'*']:[];}).join('\n\n');
         page.setTitle('💌 Présentation '+state.presentIndex+'/'+state.presenters.length)
             .setDescription(playerRef(session,presenter)+'\n\n'+socialLines(state,slot)+'\n\n'+cut(details,2900));
         if(details.length>2900)files.push(fmkFullReasonsAttachment(slot));
@@ -6669,6 +6687,10 @@ async function presentNext(session,reason='timeout') {
     const payload={embeds:[page],files,components:fmkContinueComponents(session),allowedMentions:{parse:[]}};
     session.board=await session.channel.send(silent(payload));
     state.fmkPresentationView={message:session.board,page,files:files.map(file=>({attachment:file.attachment,name:file.name})),archivedImage:poster?.archivedImage};
+    if(session.test){
+        const speakers=shuffled([...session.bots.keys()].filter(id=>session.players.has(id)));
+        state.fmkTestDiscussion={speakers:speakers.slice(0,4),next:0,voted:false};
+    }
     phaseTimer(session,ms,()=>presentNext(session));
 }
 
@@ -7146,12 +7168,61 @@ function mockInteraction(session, id, values = [], fields = {}) {
     };
 }
 
+function fmkBotReaction(session,id){
+    const state=session.state,slot=state.slots?.get(state.presenter),own=state.slots?.get(id);
+    if(!slot?.order?.length)return 'Il faut qu’on en parle deux minutes mdr.';
+    const i=randomInt(slot.order.length),card=slot.cards.find(c=>c.id===slot.order[i]);
+    const name=card?.name||'cette carte',label=FMK_LABELS[i].toUpperCase();
+    let phrases;
+    if(id===state.presenter){
+        phrases=['Je maintiens le '+label+' pour '+name+', j’assume.','J’ai hésité pour '+name+' mais on ne me fera pas changer d’avis.','Je sens que mon choix pour '+name+' va faire débat mdrr.','Attendez, laissez-moi défendre mon dossier pour '+name+' avant de me juger.'];
+    }else if(own?.order?.[i]===slot.order[i]){
+        phrases=['Ah mais '+name+' en '+label+' je valide à 100%.','Enfin quelqu’un qui a compris pour '+name+' !','Pour '+name+' on est d’accord, le reste je sais pas encore.','Le '+label+' pour '+name+' me paraît totalement logique mdrr.'];
+    }else{
+        const common=['Pardon ??? '+name+' en '+label+' ???','J’ai besoin d’explications pour '+name+' là.','Le choix de '+name+' me termine mdrrr.','On va devoir ouvrir un tribunal pour ce choix sur '+name+'.','Je ne m’attendais PAS à voir '+name+' en '+label+'.'];
+        const specific=[[''+name+' en Fuck, c’est un choix audacieux on va dire.','On ne va pas demander trop de détails pour '+name+' mdr.'],['Le mariage avec '+name+', je veux voir la tête des invité.e.s.','Vous imaginez vraiment une vie de couple avec '+name+' ?'],['Mais qu’est-ce que '+name+' a fait pour mériter ça ??','Justice pour '+name+' svp.']];
+        phrases=[...common,...specific[i]];
+    }
+    return phrases[randomInt(phrases.length)];
+}
+
+function fmkTestDiscussionEvent(session){
+    const discussion=session.state?.fmkTestDiscussion;
+    if(!discussion||discussion.voted)return null;
+    const elapsed=Math.max(0,FMK_PRESENT_MS-Math.max(0,session.deadline-Date.now()));
+    const nextAt=discussion.next<discussion.speakers.length?1800+discussion.next*2000:10_000;
+    return {vote:discussion.next>=discussion.speakers.length,delay:Math.max(1,nextAt-elapsed)};
+}
+
+function scheduleFmkTestDiscussion(session,revision,ms){
+    const event=fmkTestDiscussionEvent(session);
+    if(!event||ms<=event.delay)return;
+    session.botTimer=setTimeout(()=>{
+        void enqueue(session,async()=>{
+            if(sessions.get(session.channel.id)!==session||session.timerRevision!==revision||session.phase!=='game'||session.stopVoteActive||session.state?.kind!=='fmk'||session.state.step!=='presenting'||Date.now()>=session.deadline)return;
+            const discussion=session.state.fmkTestDiscussion;
+            if(!discussion||discussion.voted)return;
+            if(event.vote){
+                discussion.voted=true;
+                return runTestBots(session,revision);
+            }
+            const id=discussion.speakers[discussion.next++];
+            if(session.players.has(id)&&session.bots.has(id)){
+                await session.channel.send(silent({content:'🤖 **'+escapeText(session.bots.get(id).name)+'** : '+escapeText(fmkBotReaction(session,id)),allowedMentions:{parse:[]}})).catch(()=>{});
+            }
+            if(session.timerRevision===revision&&session.phase==='game'&&!session.stopVoteActive)
+                scheduleFmkTestDiscussion(session,revision,session.deadline-Date.now());
+        }).catch(error=>recoverSession(session,error));
+    },event.delay);
+    session.botTimer.unref();
+}
+
 function scheduleTestBots(session, revision, ms) {
     const zoom = session.game === 'cavale' && session.phase === 'game' && session.state?.step === 'guess';
     if (zoom && (!session.bots.size || ms < 1000)) return;
     const under=session.game==='undercover'&&session.phase==='game';
-    const fmkDiscussion=session.game==='fmk'&&session.phase==='game'&&session.state?.step==='presenting';
-    const delay = Math.min(Math.max(1, ms - 50), fmkDiscussion?10_000:under?(session.state.testSpeed==='instant'?80:session.state.testSpeed==='normal'?900:250)+randomInt(under&&session.state.testSpeed==='instant'?100:350):zoom ? 1500 + randomInt(1001) : 900 + randomInt(1101));
+    if(session.game==='fmk'&&session.phase==='game'&&session.state?.step==='presenting')return scheduleFmkTestDiscussion(session,revision,ms);
+    const delay = Math.min(Math.max(1, ms - 50), under?(session.state.testSpeed==='instant'?80:session.state.testSpeed==='normal'?900:250)+randomInt(under&&session.state.testSpeed==='instant'?100:350):zoom ? 1500 + randomInt(1001) : 900 + randomInt(1101));
     session.botTimer = setTimeout(() => {
         void enqueue(session, async () => {
             if (sessions.get(session.channel.id) !== session || session.timerRevision !== revision || session.phase === 'closed') return;
