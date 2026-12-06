@@ -62,7 +62,7 @@ const GAME_META = {
     vitrine: '5 manches • ~8 min',
     cavale: '8 cartes • ~3-22 min',
     undercover: 'Enquête secrète • 3 joueurs+',
-    devine: 'Enquête • 2 joueurs+',
+    devine: 'Déduction • 2 joueurs+',
     classement: 'Top 4 • 1 joueur+',
     fmk: 'Trio + justifs • 1 joueur+'
 };
@@ -89,7 +89,7 @@ const GUIDES = {
         'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome toutes les 30 secondes (5 indices). Première bonne réponse gagnante, révélation après 2 min 30 maximum. Huit cartes par partie, dont les Full Art.'],
     undercover: ['Undercover', 'Donnez chacun un mot sur votre carte et repérez les personnes qui n’ont pas la même.', '🕵️',
         'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chacun a 2 minutes pour donner un mot unique (puis 30 secondes après un rappel). Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer un suspect. À deux survivants, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle n’est révélé qu’à l’élimination.'],
-    devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🕵️',
+    devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🎯',
         'Le MJ est tiré parmi les volontaires. Tu peux poser une question, proposer une carte en privé ou passer sans dépenser ton quota. Après deux tours expirés, tu peux revenir avec Reprendre ma place. Une dernière minute trente s’ouvre quand les questions sont épuisées.'],
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
         'Tout le monde reçoit les mêmes quatre cartes (Personnages ou Items) et une consigne préparée. Classe-les en privé, puis chaque classement défile 15 secondes avec des votes D’accord (+50) et Pas d’accord (-50).'],
@@ -155,10 +155,10 @@ const PROMPTS = BMC_PROMPT_DEFS.map(def => def.text);
 const BMC_PROMPT_DECKS = new Map(BMC_PROMPT_DEFS.map(def => [def.text, def]));
 const STEP_TIPS = {
     volunteer: 'Être volontaire t’ajoute au tirage du maître du jeu.',
-    mjReady: 'Ouvrir la carte secrète est réservé au MJ. La carte reste cachée aux enquêteurs.',
+    mjReady: 'Ouvrir la carte secrète est réservé au MJ. La carte reste cachée aux autres joueurs.',
     turn: 'Poser une question ouvre un formulaire • Proposer une carte envoie une tentative privée • Passer conserve ton quota.',
     waitingMJ: 'Ouvrir le pupitre MJ montre la question en privé pour répondre Oui, Non ou À reformuler.',
-    stopVote: 'Arrêter ajoute ta voix (majorité des enquêteurs requise).',
+    stopVote: 'Arrêter ajoute ta voix (moitié des joueurs hors MJ requise).',
     dormant: 'Reprendre la partie relance le tour • Reprendre ma place te réinscrit dans la rotation.',
     finalGuess: 'Proposer ma dernière carte envoie une tentative privée unique.',
     undercoverWords: 'À ton tour, donne un mot en 2 minutes avec le bouton (puis 30 secondes après rappel). Le mot est public; ta carte reste privée et aucun rôle n’est révélé.',
@@ -2893,80 +2893,115 @@ async function resultsCanvas(session, title, entries, options = {}) {
     return encodeJpeg(canvas, 0.92);
 }
 
-async function devineVictoryCanvas(session, winner) {
-    const state = session.state;
-    const card = state.card;
-    const theme = cardTheme(card);
-    const W = 1600, H = 900;
-    const canvas = createCanvas(W, H);
-    const ctx = canvas.getContext('2d');
-    const devineAccent = winner ? '#3498db' : '#94a3b8';
-    await stage(ctx, W, H, { accent: devineAccent, noCornerStars: true });
-
-    drawGlassCard(ctx, 48, 28, W - 96, 92, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#3498db', lineWidth: 2.5 });
-    drawFivePointStar(ctx, 90, 74, 18, 5, '#74C0FC', '#74C0FC');
-    drawFivePointStar(ctx, W - 90, 74, 18, 5, '#74C0FC', '#74C0FC');
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#74C0FC';
-    ctx.font = 'bold 34px "LemonMilk", "Sans"';
-    ctx.fillText(winner ? 'DEVINE-CARTE  •  ENQUÊTE RÉSOLUE !' : 'DEVINE-CARTE  •  FIN DE PARTIE', W / 2, 74, W - 220);
-
-    drawGlassCard(ctx, 76, 152, 470, 696, { radius: 24, fill: 'rgba(14, 17, 30, 0.86)', border: theme.hex, lineWidth: 2.5 });
-    await drawCard(ctx, card, 146, 186, 330, 462, { glow: theme.glow, border: theme.hex, radius: 14 });
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 26px "LemonMilk", "Sans"';
-    ctx.fillText(cleanCanvasText(card.name), 311, 672, 420);
-    ctx.fillStyle = theme.hex;
-    ctx.font = 'bold 18px "LemonMilk", "Sans"';
-    ctx.fillText(cleanCanvasText('N° ' + card.numCode + '  •  ' + card.rarity + '  •  ' + cardSetLabel(card)), 311, 718, 420);
-
-    drawGlassCard(ctx, 586, 152, 938, 696, { radius: 24, fill: 'rgba(14, 17, 30, 0.86)', border: winner ? '#FFD700' : 'rgba(255,255,255,0.2)', lineWidth: winner ? 3 : 2 });
-    const winPlayer = winner ? session.people.get(winner) : null;
-    const mjPlayer = session.people.get(state.mj);
-    const [winAv, mjAv] = await Promise.all([loadAvatar(winPlayer), loadAvatar(mjPlayer)]);
-
-    if (winner && winPlayer) {
-        drawFivePointStar(ctx, 1055 - 175, 224, 14, 6, '#FFD700', '#FFD700');
-        drawFivePointStar(ctx, 1055 + 175, 224, 14, 6, '#FFD700', '#FFD700');
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#FFD700';
-        ctx.font = 'bold 24px "LemonMilk", "Sans"';
-        ctx.fillText('DÉMASQUÉE PAR', 1055, 224);
-        drawAvatar(ctx, winAv, winPlayer, 1055, 366, 92, '#FFD700');
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 42px "LemonMilk", "Sans"';
-        ctx.fillText(cleanCanvasText(winPlayer.name), 1055, 504, 840);
-    } else {
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#f87171';
-        ctx.font = 'bold 34px "LemonMilk", "Sans"';
-        ctx.fillText('CARTE NON DÉMASQUÉE', 1055, 340, 820);
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = '24px Sans';
-        ctx.fillText('Le mystère est resté entier jusqu’au bout.', 1055, 410, 820);
+function devineStats(state,now=Date.now()){
+    return {
+        questions:state.questionsAsked??state.log?.length??0,
+        proposals:state.proposals??0,
+        wrong:state.wrongProposals??0,
+        elapsed:state.startedAt==null?null:Math.max(0,(state.finishedAt??now)-state.startedAt)
+    };
+}
+function devineDuration(ms){
+    if(ms===null)return '—';
+    const seconds=Math.floor(Math.max(0,ms)/1000);
+    return seconds>=60?Math.floor(seconds/60)+' MIN '+String(seconds%60).padStart(2,'0')+' S':seconds+' S';
+}
+function devineFrame(ctx,w,h,title){
+    const gold='#FFD700';
+    cavaleArcadeBackground(ctx,w,h,gold);
+    drawGlassCard(ctx,170,34,w-340,118,{radius:20,fill:'rgba(13,10,29,.94)',border:gold,lineWidth:3,glow:'rgba(255,196,45,.28)'});
+    cavaleText(ctx,'REGADEX ARCADE / DEVINE-CARTE',w/2,65,21,'#FFFFFF',w-400);
+    cavaleText(ctx,title,w/2,111,44,gold,w-400,true);
+    ctx.save();ctx.shadowColor=gold;ctx.shadowBlur=14;ctx.fillStyle='#FFE5A0';
+    ctx.beginPath();ctx.moveTo(w/2,7);ctx.lineTo(w/2+10,17);ctx.lineTo(w/2,27);ctx.lineTo(w/2-10,17);ctx.closePath();ctx.fill();ctx.restore();
+}
+async function devineCardPanel(ctx,card,x,y,w,h){
+    const theme=cardTheme(card);
+    drawGlassCard(ctx,x,y,w,h,{radius:20,fill:'rgba(11,10,25,.89)',border:theme.hex,glow:theme.glow,lineWidth:2});
+    const cardH=h-82,cardW=Math.min(w-56,cardH/1.4);
+    await drawCard(ctx,card,x+(w-cardW)/2,y+22,cardW,cardW*1.4,{border:theme.hex,glow:theme.glow,radius:20});
+    cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,x+w/2,y+h-29,23,theme.hex,w-30);
+}
+async function devineSecretCanvas(session){
+    const card=session.state.card,theme=cardTheme(card),w=1440,h=960,gold='#FFD700';
+    const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
+    devineFrame(ctx,w,h,'CARTE SECRÈTE');
+    await devineCardPanel(ctx,card,60,180,508,716);
+    drawGlassCard(ctx,596,180,784,716,{radius:20,fill:'rgba(13,10,29,.88)',border:gold+'AA',lineWidth:2});
+    drawWrappedLemonMilk(ctx,card.name,988,255,718,100,49,26,theme.hex);
+    const normalized=DevineBots.key(card.name||card.baseName);
+    const letters=[...normalized].filter(c=>/\p{L}/u.test(c)).length;
+    const words=normalized?normalized.split(' ').length:0;
+    const info=[['SET',cardSetLabel(card),'#FFFFFF'],['RARETÉ',card.rarity,theme.hex],
+        ['TYPE',card.category||'—','#FFFFFF'],['NUMÉRO',card.numCode||'—','#FFFFFF'],
+        ['LETTRES',letters,'#FFFFFF'],['MOTS',words,'#FFFFFF']];
+    for(const [i,[label,value,color]] of info.entries()){
+        const x=626+(i%2)*365,y=326+Math.floor(i/2)*148;
+        drawGlassCard(ctx,x,y,344,126,{radius:20,fill:'#201832',border:'#70569B',lineWidth:1.5});
+        cavaleText(ctx,label,x+172,y+32,20,'#D6C1FF',310);
+        cavaleText(ctx,value,x+172,y+79,34,color,310);
     }
+    cavaleText(ctx,'RÉSERVÉ AU MAÎTRE DU JEU',988,849,22,'#D6C1FF',724);
+    return encodeJpeg(canvas,.94);
+}
+async function devineVictoryCanvas(session,winner){
+    const state=session.state,card=state.card,gold='#FFD700',w=1440,h=960;
+    const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
+    devineFrame(ctx,w,h,winner?'CARTE TROUVÉE !':'CARTE RÉVÉLÉE');
+    await devineCardPanel(ctx,card,60,180,508,600);
+    const x=596,y=180,pw=784,cx=x+pw/2;
+    drawGlassCard(ctx,x,y,pw,600,{radius:20,fill:'rgba(13,10,29,.90)',border:winner?gold:'#B99AEF',lineWidth:2});
+    const winPlayer=winner?session.people.get(winner):null,mjPlayer=session.people.get(state.mj);
+    const [winAv,mjAv]=await Promise.all([loadAvatar(winPlayer),loadAvatar(mjPlayer)]);
+    if(winner){
+        cavaleText(ctx,'TROUVÉE PAR',cx,239,28,'#FFFFFF',720);
+        drawAvatar(ctx,winAv,winPlayer,cx,379,100,gold);
+        cavaleText(ctx,winPlayer?.name||'Participant·e',cx,516,42,'#FFFFFF',720);
+    }else{
+        const cy=350;
+        ctx.save();ctx.strokeStyle='#B99AEF';ctx.fillStyle='#D6C1FF';ctx.lineWidth=5;ctx.shadowColor='#B99AEF';ctx.shadowBlur=14;
+        ctx.beginPath();ctx.arc(cx,cy,62,0,Math.PI*2);ctx.stroke();ctx.shadowBlur=0;
+        for(const dx of [-20,20]){ctx.beginPath();ctx.arc(cx+dx,cy-12,5,0,Math.PI*2);ctx.fill();}
+        ctx.beginPath();ctx.moveTo(cx-22,cy+21);ctx.lineTo(cx+22,cy+21);ctx.stroke();ctx.restore();
+        cavaleText(ctx,'PERSONNE N’A TROUVÉ',cx,467,35,'#FFFFFF',720);
+    }
+    drawGlassCard(ctx,x+35,590,pw-70,148,{radius:20,fill:'#201832',border:'#70569B',lineWidth:1.5});
+    drawAvatar(ctx,mjAv,mjPlayer,x+116,664,52,'#B99AEF');
+    cavaleText(ctx,'MAÎTRE DU JEU',x+442,633,21,'#D6C1FF',480);
+    cavaleText(ctx,mjPlayer?.name||'MJ',x+442,686,32,'#FFFFFF',480);
+    const stats=devineStats(state);
+    drawGlassCard(ctx,60,808,w-120,116,{radius:20,fill:'rgba(13,10,29,.95)',border:gold,lineWidth:3,glow:'rgba(255,196,45,.25)'});
+    for(const [i,[label,value]] of [['QUESTIONS POSÉES',stats.questions],['DURÉE',devineDuration(stats.elapsed)],['PROPOSITIONS',stats.proposals]].entries()){
+        const xx=60+(i+.5)*(w-120)/3;
+        cavaleText(ctx,label,xx,838,20,'#FFFFFF',400);
+        cavaleText(ctx,value,xx,885,39,gold,400,true);
+    }
+    return encodeJpeg(canvas,.94);
+}
 
-    drawGlassCard(ctx, 646, 616, 818, 178, { radius: 18, fill: 'rgba(255, 255, 255, 0.05)', border: 'rgba(116, 192, 252, 0.35)', lineWidth: 1.5 });
-    drawAvatar(ctx, mjAv, mjPlayer, 738, 705, 48, '#74C0FC');
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#74C0FC';
-    ctx.font = 'bold 18px "LemonMilk", "Sans"';
-    ctx.fillText('MAÎTRE DU JEU', 812, 672);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 26px "LemonMilk", "Sans"';
-    ctx.fillText(cleanCanvasText(mjPlayer?.name || 'MJ'), 812, 712, 340);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = 'bold 20px "LemonMilk", "Sans"';
-    ctx.textAlign = 'right';
-    ctx.fillText((state.log?.length || 0) + ' QUESTION(S) POSÉE(S)', 1428, 705);
-
-    return encodeJpeg(canvas, 0.92);
+// Le visuel secret est généré une seule fois par carte et partagé seulement entre les vues privées du MJ.
+async function devinePrivatePayload(session,title,description,components=[]){
+    const state=session.state;
+    if(!state.secretCanvasPromise){
+        state.secretCanvasPromise=devineSecretCanvas(session);
+        state.secretCanvasPromise.catch(()=>{state.secretCanvasPromise=null;});
+    }
+    const page=embed(title,gameColor('devine')).setDescription(description);
+    try{
+        const image=await state.secretCanvasPromise;
+        page.setImage('attachment://carte-secrete.jpg');
+        return {embeds:[page],files:[new AttachmentBuilder(image,{name:'carte-secrete.jpg'})],components};
+    }catch(error){
+        console.warn('[PLAY] Canvas carte secrète :',error);
+        page.setImage('attachment://carte.png');
+        return {embeds:[page],files:[await cardFile(state.card)],components};
+    }
+}
+async function sendDevinePrivate(interaction,session,title,description,components=[]){
+    // Double contrôle : aucun appel à un rendu secret pour un autre joueur.
+    if(interaction.user.id!==session.state.mj)return privateResponse(interaction,'Seul·e le MJ peut consulter la carte secrète.');
+    await interaction.deferReply({flags:MessageFlags.Ephemeral});
+    return interaction.editReply(await devinePrivatePayload(session,title,description,components));
 }
 
 async function rankingVictoryCanvas(session, leaders, votes) {
@@ -4347,7 +4382,7 @@ async function renderDevineVolunteers(session) {
             gameButton(session,'testmj','Tirage au sort',ButtonStyle.Success,'random','🎲')
         )];
         if(bots.length)controls.push(row(gameSelect(session,'testmjbot',bots.map(id=>({label:session.bots.get(id).name,value:id})), 'Choisir précisément le bot MJ')));
-        return gameBoard(session,'**Mode test :** choisis qui incarnera le MJ. Sans choix, tirage au sort '+expiry(session.deadline)+'.',controls,null,[],'🕵️ Devine-carte · Choix du MJ');
+        return gameBoard(session,'**Mode test :** choisis qui incarnera le MJ. Sans choix, tirage au sort '+expiry(session.deadline)+'.',controls,null,[],'🎯 Devine-carte · Choix du MJ');
     }
     const list = [...state.volunteers].map(id => '• ' + playerRef(session, id)).join('\n') || '*Aucun volontaire pour le moment*';
     await gameBoard(
@@ -4357,7 +4392,7 @@ async function renderDevineVolunteers(session) {
             gameButton(session, 'volunteer', 'Être volontaire', ButtonStyle.Primary, '', '✋'),
             gameButton(session, 'drawmj', 'Lancer le tirage', ButtonStyle.Success, '', '🎲').setDisabled(state.volunteers.size === 0)
         )],
-        null, [], '🕵️ Devine-carte · Choix du MJ',
+        null, [], '🎯 Devine-carte · Choix du MJ',
         [{ name: 'Volontaires (' + state.volunteers.size + ')', value: list, inline: false }]
     );
 }
@@ -4397,11 +4432,14 @@ async function setupDevine(session, forcedMj = null) {
     state.cursor = 0;
     state.log = [];
     state.idleActors = new Set();
+    state.questionLimit=limit;
+    state.questionsAsked=0;state.proposals=0;state.wrongProposals=0;
+    state.startedAt=null;state.finishedAt=null;state.secretCanvasPromise=null;
     gameStep(session, 'mjReady');
     await gameBoard(
         session,
         playerRef(session, state.mj) + (session.test ? ' est désigné·e comme **Maître du Jeu** !\n' : ' est tiré·e au sort comme **Maître du Jeu** !\n') +
-        'Clique ci-dessous pour découvrir la carte secrète et lancer la partie *(**' + limit + '** questions par enquêteur)*.\n\n' +
+        'Clique ci-dessous pour découvrir la carte secrète et lancer la partie *(**' + limit + '** questions par joueur)*.\n\n' +
         'Expiration ' + expiry(Date.now() + CONTINUE_MS) + '.',
         [row(gameButton(session, 'secret', 'Ouvrir la carte secrète', ButtonStyle.Primary, '', '🗝️'))],
         null, [state.mj]
@@ -4410,9 +4448,9 @@ async function setupDevine(session, forcedMj = null) {
 }
 
 function devineHistory(session) {
-    return session.state.log.map(({ asker, question, answer }, i) => {
-        const icon = answer === 'Oui' ? '✅' : answer === 'Non' ? '❌' : '🔁';
-        return '**' + (i + 1) + '.** ' + playerRef(session, asker) + ' : *' + escapeText(question) + '* → ' + icon + ' **' + answer + '**';
+    return session.state.log.map(({asker,question,answer},i)=>{
+        const icon=answer==='Oui'?'✅':answer==='Non'?'❌':'🔁';
+        return '**'+String(i+1).padStart(2,'0')+'.** '+escapeText(question)+'\n'+icon+' **'+answer+'** · '+playerRef(session,asker);
     });
 }
 
@@ -4431,18 +4469,25 @@ function devineUtilities(session) {
     );
 }
 
-async function devineBoard(session, status, controls, mentions = []) {
-    const state = session.state;
-    const lines = devineHistory(session);
-    const history = lines.slice(-6).join('\n') || '*Aucune question posée pour le moment.*';
-    const quotas = [...state.investigators.entries()]
-        .map(([id, p]) => (p.paused ? '💤 ' : id === state.current ? '▶️ ' : '🔎 ') + playerRef(session, id) + ' : `' + p.left + '`')
-        .join(' · ');
-    const fields = [
-        { name: 'MJ & Enquêteurs (questions restantes)', value: '🎭 **MJ :** ' + playerRef(session, state.mj) + '\n' + (quotas || '—'), inline: false },
-        { name: 'Dernières questions (' + state.log.length + ')', value: cut(history, 1024), inline: false }
+async function devineBoard(session,status,controls,mentions=[]){
+    const state=session.state,players=[...state.investigators.entries()];
+    const remaining=players.reduce((n,[,p])=>n+Math.max(0,p.left),0);
+    const total=players.length*(state.questionLimit||0);
+    const used=Math.max(0,total-remaining);
+    const lines=devineHistory(session),recent=[];
+    let size=0;
+    for(const line of lines.slice(-5).reverse()){
+        if(size+line.length+2>1024)break;
+        recent.unshift(line);size+=line.length+2;
+    }
+    const quotas=players.map(([id,p])=>(p.paused?'💤 ':id===state.current?'▶️ ':'• ')+playerRef(session,id)+' : **'+p.left+'/'+state.questionLimit+'**').join('\n');
+    const fields=[
+        {name:'🎭 Maître du jeu',value:playerRef(session,state.mj),inline:false},
+        {name:'📊 Questions utilisées',value:progressBar(used,total,14)+' **'+used+'/'+total+'**\n'+remaining+' restante(s) · '+(state.questionsAsked??state.log.length)+' posée(s), reformulations comprises',inline:false},
+        {name:'👥 Questions restantes par joueur',value:cut(quotas||'—',1024),inline:false},
+        {name:'📜 Dernières questions ('+state.log.length+')',value:recent.join('\n\n')||'*Aucune question répondue pour le moment.*',inline:false}
     ];
-    await gameBoard(session, status, [...controls, devineUtilities(session)], null, mentions, '🕵️ Devine-carte · Enquête', fields, { inPlace: true });
+    await gameBoard(session,status,[...controls,devineUtilities(session)],null,mentions,'🎯 Devine-carte',fields,{inPlace:true});
 }
 
 async function devineTurn(session, samePlayer = null) {
@@ -4527,7 +4572,7 @@ async function devineLastChance(session) {
     session.deadline = Date.now() + CONTINUE_MS;
     await devineBoard(
         session,
-        '⏳ **Dernière chance** — Chaque enquêteur peut tenter une ultime proposition en privé avant ' + expiry(session.deadline) + '.',
+        '⏳ **Dernière chance** — Chaque joueur peut tenter une ultime proposition en privé avant ' + expiry(session.deadline) + '.',
         [row(gameButton(session, 'guess', 'Proposer ma dernière carte', ButtonStyle.Success, '', '🎯'))]
     );
     phaseTimer(session, CONTINUE_MS, () => finishDevine(session, 'Personne n’a trouvé pendant la dernière chance.'));
@@ -4596,25 +4641,27 @@ async function showDevineStop(session) {
     );
 }
 
-async function finishDevine(session, reason, winner = null) {
-    const state = session.state;
+async function finishDevine(session,reason,winner=null){
+    const state=session.state;
+    // Invalider les anciens contrôles avant le rendu et figer les statistiques.
+    if(state.finishedAt!=null)return;
+    state.finishedAt=Date.now();
     clearTurnPrompt(state);
-    const theme = cardTheme(state.card);
-    if (session.board) await editPlayMessage(session, session.board, { components: [] });
-    session.board = null;
-    const poster = await devineVictoryCanvas(session, winner).catch(error => {
-        console.warn('[PLAY] Canvas Devine-carte :', error);
-        return null;
+    gameStep(session,'finished');
+    const theme=cardTheme(state.card),stats=devineStats(state);
+    if(session.board)await editPlayMessage(session,session.board,{components:[]});
+    session.board=null;
+    const poster=await devineVictoryCanvas(session,winner).catch(error=>{
+        console.warn('[PLAY] Canvas Devine-carte :',error);return null;
     });
-    const attachment = poster ? new AttachmentBuilder(poster, { name: 'devine-victoire.jpg' }) : await cardFile(state.card);
-    await rewardMinigameWinners(session, winner?[winner]:[]);
-    return finishGame(
-        session,
-        (winner ? '🎉 ' + playerRef(session, winner) + ' a démasqué la carte secrète !' : '🕵️ ' + reason) + '\n' + SEP + '\n' +
-        '**' + escapeText(state.card.name) + '** · `N° ' + state.card.numCode + '`\n' +
-        theme.emoji + ' *' + escapeText(state.card.rarity) + '* · ' + escapeText(cardSetLabel(state.card)),
-        attachment
-    );
+    const attachment=poster?new AttachmentBuilder(poster,{name:'devine-resultat.jpg'}):await cardFile(state.card);
+    await rewardMinigameWinners(session,winner?[winner]:[]);
+    const page=embed(winner?'🎉 Carte trouvée !':'🎯 Carte révélée',gameColor('devine'))
+        .setAuthor({name:'RegaDex Arcade • Devine-carte'})
+        .setDescription((winner?playerRef(session,winner)+' a trouvé la carte secrète !':reason)+'\n\n**'+escapeText(state.card.name)+'** · '+theme.emoji+' '+escapeText(state.card.rarity)+' · '+escapeText(bmcCardNumberLabel(state.card)))
+        .addFields({name:'Propositions incorrectes',value:String(stats.wrong),inline:true})
+        .setImage('attachment://'+attachment.name);
+    return finishGame(session,page,attachment);
 }
 
 async function devineAction(interaction, session, op, argument) {
@@ -4652,27 +4699,15 @@ async function devineAction(interaction, session, op, argument) {
         return setupDevine(session);
     }
     if (op === 'secretView' && state.step !== 'finished') {
-        if (user !== state.mj) return privateResponse(interaction, '🗝️ Seul·e le Maître du Jeu peut voir la carte secrète.');
-        touchInteraction(session, interaction);
-        const theme = cardTheme(state.card);
-        return interaction.reply({
-            embeds: [embed('🗝️ Rappel · Carte secrète', gameColor('devine'))
-                .setDescription('**' + escapeText(state.card.name) + '** · `N° ' + state.card.numCode + '`\n' + theme.emoji + ' *' + escapeText(state.card.rarity) + '* · ' + escapeText(cardSetLabel(state.card)))
-                .setImage('attachment://carte.png')],
-            files: [await cardFile(state.card)],
-            flags: MessageFlags.Ephemeral
-        });
+        if(user!==state.mj)return privateResponse(interaction,'🗝️ Seul·e le Maître du Jeu peut voir la carte secrète.');
+        touchInteraction(session,interaction);
+        return sendDevinePrivate(interaction,session,'🗝️ Rappel · Carte secrète','Les caractéristiques de ta carte sont affichées ci-dessous.');
     }
-    if (op === 'secret' && user === state.mj && ['mjReady', 'stopVote'].includes(state.step)) {
-        touchInteraction(session, interaction);
-        const theme = cardTheme(state.card);
-        await interaction.reply({
-            embeds: [embed('🗝️ Carte secrète à faire deviner', gameColor('devine'))
-                .setDescription('**' + escapeText(state.card.name) + '** · `N° ' + state.card.numCode + '`\n' + theme.emoji + ' *' + escapeText(state.card.rarity) + '*')
-                .setImage('attachment://carte.png')],
-            files: [await cardFile(state.card)],
-            flags: MessageFlags.Ephemeral
-        });
+    if (op === 'secret' && user === state.mj && ['mjReady','stopVote'].includes(state.step)) {
+        touchInteraction(session,interaction);
+        // Les bots MJ n'ont pas besoin de fabriquer une image éphémère invisible.
+        if(!session.bots.has(user))await sendDevinePrivate(interaction,session,'🗝️ Carte secrète','Garde cette carte pour toi. Réponds aux questions sans dévoiler son nom.');
+        state.startedAt??=Date.now();
         return devineTurn(session);
     }
     if (op === 'history' && state.log?.length) {
@@ -4680,12 +4715,12 @@ async function devineAction(interaction, session, op, argument) {
         const text = lines.join('\n');
         touchInteraction(session, interaction);
         if (text.length < 3900) return interaction.reply({
-            embeds: [embed('📜 Historique de l’enquête', gameColor('devine')).setDescription(text)],
+            embeds: [embed('📜 Historique des questions', gameColor('devine')).setDescription(text)],
             flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] }
         });
         const plain = state.log.map((item, index) => (index + 1) + '. ' + item.question + ' — ' + item.answer).join('\n');
         return interaction.reply({
-            files: [new AttachmentBuilder(Buffer.from(plain), { name: 'historique-enquete.txt' })],
+            files: [new AttachmentBuilder(Buffer.from(plain), { name: 'historique-devine-carte.txt' })],
             flags: MessageFlags.Ephemeral
         });
     }
@@ -4703,27 +4738,23 @@ async function devineAction(interaction, session, op, argument) {
         investigator.paused = false;
         investigator.misses = 0;
         state.idleActors.clear();
-        await ack('▶️ L’enquête reprend.');
+        await ack('▶️ La partie reprend.');
         return devineTurn(session);
     }
     if (op === 'stop' && state.step === 'stopVote' && investigator) {
         state.stopVotes.add(user);
         await ack('🛑 Ton vote d’arrêt est enregistré.');
-        if (state.stopVotes.size >= Math.ceil(state.investigators.size / 2)) return finishDevine(session, 'Les joueurs ont arrêté l’enquête.');
+        if (state.stopVotes.size >= Math.ceil(state.investigators.size / 2)) return finishDevine(session, 'Les joueurs ont arrêté la partie.');
         return showDevineStop(session);
     }
-    if (op === 'mjpanel' && user === state.mj && state.pendingQuestion && ['waitingMJ', 'stopVote'].includes(state.step)) {
-        touchInteraction(session, interaction);
-        return interaction.reply({
-            embeds: [embed('🎛️ Pupitre du MJ', gameColor('devine'))
-                .setDescription('**Carte secrète :** ' + escapeText(state.card.name) + '\n' + SEP + '\n**Question :** ' + escapeText(state.pendingQuestion.question))],
-            components: [row(
-                gameButton(session, 'answer', 'Oui', ButtonStyle.Success, 'yes', '✅'),
-                gameButton(session, 'answer', 'Non', ButtonStyle.Danger, 'no', '❌'),
-                gameButton(session, 'answer', 'À reformuler', ButtonStyle.Secondary, 'retry', '🔁')
-            )],
-            flags: MessageFlags.Ephemeral
-        });
+    if (op === 'mjpanel' && user === state.mj && state.pendingQuestion && ['waitingMJ','stopVote'].includes(state.step)) {
+        touchInteraction(session,interaction);
+        return sendDevinePrivate(interaction,session,'🎛️ Pupitre du MJ',
+            '**Question de '+playerRef(session,state.pendingQuestion.asker)+' :**\n> '+escapeText(state.pendingQuestion.question)+'\n\nRéponds Oui, Non ou demande une reformulation.',[row(
+                gameButton(session,'answer','Oui',ButtonStyle.Success,'yes','✅'),
+                gameButton(session,'answer','Non',ButtonStyle.Danger,'no','❌'),
+                gameButton(session,'answer','À reformuler',ButtonStyle.Secondary,'retry','🔁')
+            )]);
     }
     if (op === 'answer' && state.pendingQuestion && ['waitingMJ', 'stopVote'].includes(state.step) &&
         ['yes', 'no', 'retry'].includes(argument)) {
@@ -4768,6 +4799,7 @@ async function devineAction(interaction, session, op, argument) {
         investigator.misses = 0;
         investigator.lastPassed = false;
         state.pendingQuestion = { asker: user, question: text };
+        state.questionsAsked=(state.questionsAsked||0)+1;
         touchInteraction(session, interaction);
         await interaction.deferUpdate().catch(() => {});
         return devineWaitingMJ(session);
@@ -4782,6 +4814,8 @@ async function devineAction(interaction, session, op, argument) {
         if (inFinal) state.finalGuesses.add(user);
         else investigator.lastPassed = false;
         const correct = matchesCard(guess, state.card, state.names);
+        state.proposals=(state.proposals||0)+1;
+        if(!correct)state.wrongProposals=(state.wrongProposals||0)+1;
         await ack(correct ? '🎉 Bonne réponse !' : '❌ Ce n’est pas la bonne carte.');
         if (correct) return finishDevine(session, '', user);
         if (inFinal) {
