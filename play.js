@@ -210,7 +210,7 @@ const gameColor = game => GAME_COLORS[game] || COLOR;
 const embed = (title, color = COLOR) => new EmbedBuilder().setColor(color).setTitle(title);
 const cardSetLabel = card => card?.setLabel || (card?.id ? 'Set ' + String(card.id).split('-')[0] : 'RegaDex');
 const bmcCardNumberLabel = card => String(card?.id || ((card?.setNumber || '?') + '-' + (card?.numCode || '?')));
-const cardNumberLabel = card => Number(card?.setNumber) === 1 ? 'N° ' + card.numCode : '[N°' + (card?.setNumber || '?') + ']-' + card.numCode;
+const cardNumberLabel = card => bmcCardNumberLabel(card);
 const progressBar = (current, total, length = 12) => {
     if (!total || total <= 0) return '▱'.repeat(length);
     const filled = Math.max(0, Math.min(length, Math.round((current / total) * length)));
@@ -2122,7 +2122,7 @@ async function drawVoteCards(cards, options = {}) {
     const ctx = canvas.getContext('2d');
     const bg = await getPlayBgCanvas();
 
-    await stage(ctx, width, height, { bg, accent: options.accent || '#a78bfa', noCornerStars: Boolean(phrase) });
+    await stage(ctx, width, height, { bg, accent: options.accent || '#a78bfa', noCornerStars: Boolean(phrase || options.header) });
 
     if (phrase) {
         drawGlassCard(ctx, 26, 14, width - 52, headerH - 24, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(13, 12, 24, 0.84)', border: 'rgba(0, 188, 212, 0.55)', lineWidth: 2 });
@@ -2136,7 +2136,10 @@ async function drawVoteCards(cards, options = {}) {
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#fff7e9';
         ctx.font = 'bold ' + (options.compactHeader ? 16 : 21) + 'px "LemonMilk", "Sans"';
-        ctx.fillText(cleanCanvasText(options.header), width / 2, 38, width - 92);
+        ctx.fillText(cleanCanvasText(options.header), width / 2, 38, width - 160);
+        const accent = options.accent || '#a78bfa';
+        drawFivePointStar(ctx, 56, 38, 11, 5, accent, accent);
+        drawFivePointStar(ctx, width - 56, 38, 11, 5, accent, accent);
     }
     if (options.subtitle) {
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -2783,7 +2786,7 @@ async function resultsCanvas(session, title, entries, options = {}) {
         bgOpacity: isVitrine ? 0.5 : 1,
         plainStage: isVitrine,
         darkGrayBg: false,
-        noCornerStars: isVitrine
+        noCornerStars: true
     });
 
     drawGlassCard(ctx, 48, 28, width - 96, options.prompt ? 114 : 88, {
@@ -2797,7 +2800,12 @@ async function resultsCanvas(session, title, entries, options = {}) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fff7e9';
     ctx.font = 'bold 34px "LemonMilk", "Sans"';
-    ctx.fillText(cleanCanvasText(title), width / 2, options.prompt ? 64 : 72, width - 160);
+    ctx.fillText(cleanCanvasText(title), width / 2, options.prompt ? 64 : 72, width - (isVitrine ? 160 : 220));
+    if (!isVitrine) {
+        const starY = 28 + (options.prompt ? 114 : 88) / 2;
+        drawFivePointStar(ctx, 82, starY, 11, 5, accent, accent);
+        drawFivePointStar(ctx, width - 82, starY, 11, 5, accent, accent);
+    }
 
     if (options.prompt) {
         drawWrappedLemonMilk(ctx, options.prompt, width / 2, 114, width - 140, 48, 24, 17);
@@ -3049,7 +3057,7 @@ async function devineSecretCanvas(session){
     const letters=[...normalized].filter(c=>/\p{L}/u.test(c)).length;
     const words=normalized?normalized.split(' ').length:0;
     const info=[['SET',cardSetLabel(card),'#FFFFFF'],['RARETÉ',card.rarity,theme.hex],
-        ['TYPE',card.category||'—','#FFFFFF'],['NUMÉRO',card.numCode||'—','#FFFFFF'],
+        ['TYPE',card.category||'—','#FFFFFF'],['NUMÉRO',cardNumberLabel(card),'#FFFFFF'],
         ['LETTRES',letters,'#FFFFFF'],['MOTS',words,'#FFFFFF']];
     for(const [i,[label,value,color]] of info.entries()){
         const x=626+(i%2)*365,y=326+Math.floor(i/2)*148;
@@ -5827,7 +5835,9 @@ async function fmkSelectionCanvas(slot) {
         drawGlassCard(ctx,42,24,W-84,76,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(13,12,24,.92)',border:accent,glow:'rgba(236,72,153,.28)',lineWidth:2.5});
         ctx.textAlign='center';ctx.textBaseline='middle';
         ctx.font='bold 34px "LemonMilk", "Sans"';ctx.fillStyle='#FFF7E9';
-        ctx.fillText('FUCK  •  MARRY  •  KILL',W/2,62,W-130);
+        ctx.fillText('FUCK  •  MARRY  •  KILL',W/2,62,W-210);
+        drawFivePointStar(ctx,78,62,13,6,accent,accent);
+        drawFivePointStar(ctx,W-78,62,13,6,accent,accent);
         const subtitle=slot.locked?'Tes choix sont verrouillés !':slot.order.length===3?'Valide tes choix !':'Choisis tes cartes !';
         ctx.font='bold 23px "LemonMilk", "Sans"';ctx.fillStyle=neutral;
         const lineEnd=W/2-ctx.measureText(subtitle).width/2-24;
@@ -5884,7 +5894,7 @@ function socialPanel(session, slot) {
         remaining.map(card => ({
             value: card.id,
             label: cut(card.name, 100),
-            description: cut('N° ' + card.numCode + ' · ' + card.rarity + ' · ' + cardSetLabel(card), 100)
+            description: cut(cardNumberLabel(card) + ' · ' + card.rarity, 100)
         })),
         'Choisir la carte pour ' + socialLabels(state)[slot.order.length]
     )));
@@ -6027,7 +6037,7 @@ async function fmkChart(common, slots) {
 
         ctx.fillStyle = theme.hex;
         ctx.font = 'bold 13px "LemonMilk", "Sans"';
-        ctx.fillText(cleanCanvasText('N° ' + item.card.numCode + ' • ' + item.card.rarity), cx, 344, colW - 28);
+        ctx.fillText(cleanCanvasText(cardNumberLabel(item.card) + ' • ' + item.card.rarity), cx, 344, colW - 28);
 
         for (const [j, value] of item.values.entries()) {
             const y = 390 + j * 82;
