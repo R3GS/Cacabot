@@ -221,7 +221,25 @@ const silent = (payload, users = []) => ({
     flags: [MessageFlags.SuppressNotifications],
     allowedMentions: users.length ? { parse: [], users } : { parse: [], repliedUser: false }
 });
-const privateResponse = (interaction, content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
+// Les interactions FMK sont acquittées avant d'attendre la file du jeu.
+const fmkAcknowledgements = new WeakMap();
+const privateResponse = (interaction, content) => {
+    const mode = fmkAcknowledgements.get(interaction);
+    if (mode === 'reply') return interaction.editReply({content,embeds:[],components:[],attachments:[]});
+    if (mode === 'update') return interaction.followUp({content,flags:MessageFlags.Ephemeral});
+    return interaction.reply({ content, flags: MessageFlags.Ephemeral });
+};
+
+async function acknowledgeFmkInteraction(interaction, op) {
+    if (!['socialPanel','socialPick','socialReset','socialSkipReasons','fmkReasons'].includes(op)) return false;
+    const mode = op === 'socialPanel' || (op === 'fmkReasons' && !interaction.message?.flags?.has(MessageFlags.Ephemeral)) ? 'reply' : 'update';
+    if (!interaction.deferred && !interaction.replied) {
+        if (mode === 'reply') await interaction.deferReply({flags:MessageFlags.Ephemeral});
+        else await interaction.deferUpdate();
+    }
+    fmkAcknowledgements.set(interaction,mode);
+    return true;
+}
 
 function localParisParts(date = new Date()) {
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
@@ -3746,7 +3764,12 @@ async function handlePlayInteraction(interaction) {
                 await privateResponse(interaction, 'Cette session de test est réservée à Epsys.');
                 return true;
             }
-            if(action==='rate') {
+            if (action === 'gameaction' && session.game === 'fmk' && ['socialLock','socialReasons'].includes(parts[2])) {
+                // Une modale doit être ouverte comme première réponse Discord, jamais après un defer.
+                await sessionInteraction(interaction,session,action,parts);
+            } else if (action === 'gameaction' && session.game === 'fmk' && await acknowledgeFmkInteraction(interaction,parts[2])) {
+                await enqueue(session,()=>sessionInteraction(interaction,session,action,parts));
+            } else if(action==='rate') {
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});
                 await enqueue(session,()=>rateResponse(interaction,session,parts));
             } else if (['arcadeRules', 'undercoverRules', 'pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'bmcdeck', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap'].includes(action))
@@ -3756,7 +3779,7 @@ async function handlePlayInteraction(interaction) {
     } catch (error) {
         if (IGNORABLE_DISCORD_CODES.has(error?.code)) return true;
         console.error('[PLAY] Interaction :', error);
-        if (!interaction.deferred && !interaction.replied) await privateResponse(interaction, 'Le mini-jeu a rencontré une erreur.').catch(() => {});
+        if (fmkAcknowledgements.has(interaction) || (!interaction.deferred && !interaction.replied)) await privateResponse(interaction, 'Le mini-jeu a rencontré une erreur.').catch(() => {});
         else await interaction.followUp({ content: 'Le mini-jeu a rencontré une erreur.', flags: MessageFlags.Ephemeral }).catch(() => {});
         if (session && ['lock', 'join', 'late', 'cancel', 'quit', 'yes', 'leave', 'gameaction', 'ballot', 'skipClock', 'forceStart'].includes(action))
             await recoverSession(session, error);
@@ -5938,7 +5961,7 @@ async function socialAction(interaction, session, op) {
         return privateResponse(interaction, 'Ce choix ne t’est pas ouvert ou la sélection est terminée.');
     if (op === 'socialPanel') {
         touchInteraction(session, interaction);
-        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        if (!interaction.deferred && !interaction.replied) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         if(state.kind==='fmk') return interaction.editReply(await fmkSelectionPayload(session,slot));
         const art = !state.common
             ? await drawVoteCards(slot.cards, { header: 'TES CARTES POUR LE CLASSEMENT' }).catch(error => { console.warn('[PLAY] Cartes du classement :', error); return null; })
@@ -5951,7 +5974,7 @@ async function socialAction(interaction, session, op) {
     const panelUpdate = () => slot.artAvailable ? socialPanel(session, slot) : { ...socialPanel(session, slot), attachments: [] };
     const refreshPanel = async () => {
         if(state.kind!=='fmk'||session.bots.has(user))return interaction.update(panelUpdate());
-        await interaction.deferUpdate();
+        if (!interaction.deferred && !interaction.replied) await interaction.deferUpdate();
         return interaction.editReply(await fmkSelectionPayload(session,slot));
     };
     if (op === 'fmkReasons' && state.kind === 'fmk' && slot.locked && !slot.reasons) {
@@ -5975,6 +5998,7 @@ async function socialAction(interaction, session, op) {
         touchInteraction(session, interaction);
         return interaction.showModal(fmkModal(session, slot));
     }
+    if (slot.locked && state.kind === 'fmk' && op === 'socialLock' && !slot.reasons) return interaction.showModal(fmkModal(session,slot));
     if (slot.locked) return privateResponse(interaction, 'Tes choix sont déjà verrouillés.');
     if (op === 'socialPick') {
         const value = interaction.values?.[0];
@@ -5986,8 +6010,17 @@ async function socialAction(interaction, session, op) {
         slot.locked = true;
         touchInteraction(session, interaction);
         if (state.kind === 'fmk') {
-            await interaction.showModal(fmkModal(session, slot));
-            return renderSocialBoard(session);
+            try {
+                await interaction.showModal(fmkModal(session, slot));
+            } catch(error) {
+                slot.locked = false;
+                throw error;
+            }
+            // La modale est déjà ouverte ; ne sérialiser que l'actualisation publique.
+            if (session.bots.has(user)) return;
+            return enqueue(session,async()=>{
+                if(session.state===state&&state.step==='socialChoices'&&session.phase==='game')await renderSocialBoard(session);
+            });
         }
         await interaction.update(panelUpdate());
         if (socialAllReady(state)) await finishSocialChoices(session);
@@ -6889,6 +6922,23 @@ const botReason = () => BOT_REASONS[randomInt(BOT_REASONS.length)];
 
 
 async function runTestBots(session, revision) {
+    // Une seule édition du suivi FMK par vague de bots, au lieu de deux par bot.
+    if (session.game==='fmk'&&session.phase==='game'&&session.state?.step==='socialChoices') {
+        if(session.timerRevision!==revision||session.stopVoteActive||Date.now()>=session.state.choiceDeadline)return;
+        const state=session.state;
+        let changed=false;
+        for(const id of shuffled(session.bots.keys())){
+            const slot=state.slots.get(id);
+            if(!slot||!session.players.has(id))continue;
+            if(!slot.locked){slot.order=shuffled(slot.cards).map(card=>card.id);slot.locked=true;changed=true;}
+            if(slot.reasons===null){slot.reasons=FMK_LABELS.map(()=>botReason());changed=true;}
+        }
+        if(changed){
+            if(socialAllReady(state))await finishSocialChoices(session);
+            else await renderSocialBoard(session);
+        }
+        return;
+    }
     for (const id of shuffled(session.bots.keys())) {
         if (session.timerRevision !== revision || session.phase === 'closed') break;
         if (session.players.has(id)) await runTestBot(session, id);
