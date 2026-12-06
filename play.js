@@ -6287,7 +6287,7 @@ async function fmkScoreCanvas(snapshot,selected,page=0){
         }else await stage(ctx,W,H,{accent:pink,noCornerStars:true,bgOpacity:.6});
         frame(44,34,W-88,122,accent);
         text('FUCK • MARRY • KILL',W/2,72,37,accent);
-        text(snapshot.round?'RÉSULTATS DE LA MANCHE '+snapshot.round+'/'+FMK_ROUNDS:personal?'MES STATS DE SESSION • '+snapshot.history.length+'/'+FMK_ROUNDS+' MANCHES':'PODIUM FINAL • '+snapshot.history.length+' MANCHES',W/2,120,43,white);
+        text(snapshot.round?'RÉSULTATS DE LA MANCHE '+snapshot.round+'/'+FMK_ROUNDS:personal?'MES STATS DE SESSION • '+snapshot.history.length+'/'+FMK_ROUNDS+' MANCHES':'RÉCAPITULATIF • '+snapshot.history.length+' MANCHES',W/2,120,43,white);
         drawFivePointStar(ctx,100,95,16,7,accent,accent);drawFivePointStar(ctx,W-100,95,16,7,accent,accent);
         const left=44,leftW=690,right=760,rightW=W-right-44,bodyY=184;
         frame(left,bodyY,leftW,H-bodyY-44,final?'#80652e':undefined);frame(right,bodyY,rightW,H-bodyY-44,accent);
@@ -6300,14 +6300,14 @@ async function fmkScoreCanvas(snapshot,selected,page=0){
             text(e.rank?'#'+e.rank:'—',left+66,y+69,36,pc);
             drawAvatar(ctx,avatars[i],p,left+147,y+69,37,pc);
             text(p?.name||'Membre',left+204,y+40,29,white,'left',300);
-            text(e.affinity+' aff. • +'+e.bonus+' bonus',left+204,y+89,25,muted,'left',300,false);
+            text(e.affinity+' pts • +'+e.bonus+' bonus',left+204,y+89,25,muted,'left',300,false);
             text(e.total,left+leftW-38,y+69,42,pc,'right',150);
         }
         text('PAGE '+(page+1)+'/'+Math.max(1,Math.ceil(entries.length/FMK_SCORE_PAGE_SIZE)),left+leftW/2,H-82,26,muted);
         if(!focus){text('AUCUN SCORE',right+rightW/2,440,48);return exportPng(canvas);}
         drawAvatar(ctx,await loadAvatar(player),player,right+100,284,58,rankColor(focus.rank));
         text(player?.name||'Membre',right+186,250,42,white,'left',rightW-560);
-        text((focus.rank?'#'+focus.rank:'NON CLASSÉ.E')+' • '+focus.affinity+' AFFINITÉ + '+focus.bonus+' BONUS',right+186,312,30,muted,'left',rightW-570);
+        text((focus.rank?'#'+focus.rank:'NON CLASSÉ.E')+' • '+focus.affinity+' PTS + '+focus.bonus+' BONUS',right+186,312,30,muted,'left',rightW-570);
         text(focus.total+' PTS',right+rightW-42,280,64,gold,'right',410);
         if(snapshot.round&&focus.eligible){
             const cw=492,gap=24,top=370;
@@ -6324,7 +6324,7 @@ async function fmkScoreCanvas(snapshot,selected,page=0){
                 const y=370+i*220;
                 frame(right+24,y,rightW-48,194,rankColor(e.rank),'rgba(26,20,40,.92)');
                 text('MANCHE '+e.round,right+58,y+43,35,gold,'left',470);
-                text(e.eligible?e.affinity+' AFFINITÉ • +'+e.bonus+' BONUS':'CHOIX NON VALIDÉS',right+58,y+115,28,muted,'left',460);
+                text(e.eligible?e.affinity+' PTS • +'+e.bonus+' BONUS':'CHOIX NON VALIDÉS',right+58,y+115,28,muted,'left',460);
                 if(e.eligible){
                     for(let j=0;j<3;j++){
                         const card=e.slot.cards.find(c=>c.id===e.slot.order[j]),cx=right+650+j*138;
@@ -6371,7 +6371,7 @@ async function fmkScorePayload(session,lobby,snapshot,selected,page=0,privateVie
     const art=await fmkScoreCanvas(snapshot,focus?.id,page).catch(error=>{console.warn('[PLAY] Scores FMK :',error);return null;});
     const display=new EmbedBuilder().setColor(snapshot.round?gameColor('fmk'):0xffd700),name='fmk-scores-'+snapshot.round+'.png';
     if(art)display.setImage('attachment://'+name);
-    else display.setTitle(snapshot.round?'FMK · Manche '+snapshot.round:'FMK · Classement final').setDescription(cut(snapshot.entries.map(e=>(e.rank?'#'+e.rank:'—')+' **'+escapeText(snapshot.people.get(e.id)?.name||'Membre')+'** — '+e.total+' pts ('+e.affinity+' + '+e.bonus+')').join('\n'),3500)||'Aucun score');
+    else display.setTitle(snapshot.round?'FMK · Manche '+snapshot.round:snapshot.personal?'FMK · Mes stats de session':'FMK · Récapitulatif').setDescription(cut(snapshot.entries.map(e=>(e.rank?'#'+e.rank:'—')+' **'+escapeText(snapshot.people.get(e.id)?.name||'Membre')+'** — '+e.total+' pts ('+e.affinity+' + '+e.bonus+')').join('\n'),3500)||'Aucun score');
     return {embeds:[display],files:art?[new AttachmentBuilder(art,{name})]:[],attachments:[],components:fmkScoreControls(session,lobby,snapshot,focus?.id,page,privateView),allowedMentions:{parse:[]}};
 }
 
