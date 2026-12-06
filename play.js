@@ -90,7 +90,7 @@ const GUIDES = {
     cavale: ['Cartes zoom', 'Reconnais les illustrations à partir de détails zoomés.', '🔍',
         'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome toutes les 30 secondes (5 indices). Première bonne réponse gagnante, révélation après 2 min 30 maximum. Huit cartes par partie, dont les Full Art.'],
     undercover: ['Undercover', 'Donnez chacun un mot sur votre carte et repérez les personnes qui n’ont pas la même.', '🕵️',
-        'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chacun a 2 minutes pour donner un mot inédit lié à sa carte (puis 30 secondes après un rappel). Le nom de la carte est interdit. Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer un suspect; si au moins la moitié des joueurs choisit de continuer, personne n’est éliminé. Un second tour départage les suspects si nécessaire; le choix de continuer reste disponible. En cas d’égalité persistante, nouvelle manche. À deux survivants, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle et la carte sont révélés à l’élimination. La carte privée est accessible via Voir ma carte, sans MP.'],
+        'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chacun a 2 minutes pour donner un mot inédit lié à sa carte (puis 30 secondes après un rappel). Le nom de la carte est interdit. Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer un suspect; si au moins la moitié des joueurs choisit de continuer, personne n’est éliminé. Un seul vote par manche : un suspect est éliminé s’il obtient seul le plus de voix et au moins la moitié des votes possibles. En cas d’égalité ou de majorité insuffisante, nouvelle manche sans élimination. À deux survivants, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle et la carte sont révélés à l’élimination. La carte privée est accessible via Voir ma carte, sans MP.'],
     devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🎯',
         'Le MJ est tiré parmi les volontaires. Tu peux poser une question, proposer une carte en privé ou passer sans dépenser ton quota. Après deux tours expirés, tu peux revenir avec Reprendre ma place. Une dernière minute s’ouvre quand les questions sont épuisées.'],
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
@@ -853,8 +853,8 @@ function undercoverRulesEmbed() {
         .addFields(
             { name: '🃏 Distribution des cartes', value: 'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son propre rôle. Consulte ta carte via **Voir ma carte**, sans MP.' },
             { name: '💬 Proposition des indices', value: 'À tour de rôle, donne un mot inédit lié à ta carte. Tu as **2 minutes**, puis **30 secondes** supplémentaires après un rappel. Le nom de la carte est interdit.' },
-            { name: '🗳️ Votes', value: 'Après chaque tour, vote en privé pendant **3 minutes** pour éliminer un suspect ou continuer. Si au moins la moitié des joueurs choisit de continuer, personne n’est éliminé. Un second tour départage les suspects si nécessaire, avec toujours la possibilité de continuer.' },
-            { name: '⚖️ Éliminations et égalités', value: 'Le rôle et la carte du joueur éliminé sont révélés. Une égalité persistante entraîne une nouvelle manche, sans élimination.' },
+            { name: '🗳️ Votes', value: 'Après chaque tour, vote en privé pendant **3 minutes** pour éliminer un suspect ou continuer. Si au moins la moitié des joueurs choisit de continuer, personne n’est éliminé. Il n’y a qu’un seul scrutin par manche. Un suspect doit arriver seul en tête avec au moins la moitié des votes possibles pour être éliminé.' },
+            { name: '⚖️ Éliminations et égalités', value: 'Le rôle et la carte du joueur éliminé sont révélés. Une égalité ou une majorité insuffisante entraîne directement une nouvelle manche, sans élimination.' },
             { name: '🏆 Finale et victoire', value: 'Une équipe gagne lorsque tous ses adversaires sont éliminés. S’il reste un civil et un Undercover, les personnes éliminées départagent les finalistes en **1 minute**. En cas d’égalité, les finalistes proposent un nouveau mot avant de revoter.' }
         )
         .setFooter({ text: 'RegaDex Arcade • Undercover' });
@@ -5317,7 +5317,7 @@ function undercoverFinalVoteComponents(session){
 
 function undercoverSuspectPicker(session, user, requestedPage = 0) {
     const state = session.state;
-    const targets = [...(state.runoff || state.alive)].filter(id => id !== user).sort((a, b) => {
+    const targets = [...state.alive].filter(id => id !== user).sort((a, b) => {
         const nameA = session.people.get(a)?.name || session.bots.get(a)?.name || '';
         const nameB = session.people.get(b)?.name || session.bots.get(b)?.name || '';
         return nameA.localeCompare(nameB, 'fr', { sensitivity: 'base' });
@@ -5348,15 +5348,15 @@ function undercoverSuspectPicker(session, user, requestedPage = 0) {
 
 
 function undercoverMs(session,kind){
-    const normal={word:UNDERCOVER_WORD_MS,extension:UNDERCOVER_EXTENSION_MS,vote:UNDERCOVER_VOTE_MS,runoff:30000,final:UNDERCOVER_FINAL_VOTE_MS,between:10000};
-    const fast={word:35000,extension:10000,vote:25000,runoff:15000,final:20000,between:2500};
-    const instant={word:15000,extension:5000,vote:8000,runoff:8000,final:8000,between:800};
+    const normal={word:UNDERCOVER_WORD_MS,extension:UNDERCOVER_EXTENSION_MS,vote:UNDERCOVER_VOTE_MS,final:UNDERCOVER_FINAL_VOTE_MS,between:10000};
+    const fast={word:35000,extension:10000,vote:25000,final:20000,between:2500};
+    const instant={word:15000,extension:5000,vote:8000,final:8000,between:800};
     return (!session.test||session.state.testSpeed==='normal'?normal:session.state.testSpeed==='instant'?instant:fast)[kind];
 }
 function undercoverWordButton(session){return [row(gameButton(session,'undercoverWord','Proposer un mot',ButtonStyle.Primary,'','💬'))];}
 async function startUndercoverRound(session){
     const state=session.state;if(await checkUndercoverEnd(session))return;
-    state.round++;state.pendingRoundBoard=true;state.roundWords=new Map();state.wordIndex=0;state.runoff=null;state.inFinalStage=false;state.firstTally='';
+    state.round++;state.pendingRoundBoard=true;state.roundWords=new Map();state.wordIndex=0;state.inFinalStage=false;
     const count=state.rotationOrder.length;let start=state.rotationPointer%count;
     while(!state.alive.has(state.rotationOrder[start]))start=(start+1)%count;
     state.order=Array.from({length:count},(_,i)=>state.rotationOrder[(start+i)%count]).filter(id=>state.alive.has(id));state.rotationPointer=(start+1)%count;
@@ -5402,48 +5402,44 @@ async function undercoverWordSubmit(interaction,session,final=false){
     if(final){state.finalWordIndex++;return undercoverFinalWordNext(session);}
     state.wordIndex++;return undercoverNextWord(session);
 }
-async function startUndercoverVote(session,runoff=null){
+async function startUndercoverVote(session){
     const state=session.state;if(await checkUndercoverEnd(session))return;
-    gameStep(session,'undercoverVote');state.runoff=runoff?new Set(runoff):null;state.votes=new Map();state.voters=new Set(state.alive);
-    if(state.runoff)for(const id of [...state.voters])if(state.runoff.size===1&&state.runoff.has(id))state.voters.delete(id);
-    const ms=undercoverMs(session,runoff?'runoff':'vote');session.deadline=Date.now()+ms;
+    // Un seul scrutin d'élimination par manche, en test comme en public.
+    if(state.voteStartedRound===state.round)return;
+    state.voteStartedRound=state.round;
+    gameStep(session,'undercoverVote');state.votes=new Map();state.voters=new Set(state.alive);
+    const ms=undercoverMs(session,'vote');session.deadline=Date.now()+ms;
     await undercoverRefreshVote(session);
     phaseTimer(session,ms,()=>finishUndercoverVote(session));
 }
 async function undercoverRefreshVote(session){
     const state=session.state,done=state.votes.size,total=state.voters.size;
-    const text=state.runoff?'**Second tour :** '+[...state.runoff].map(id=>undercoverName(session,id)).join(' · ')+'. Départagez les suspects ou continuez sans élimination.\n\n'+(state.firstTally||''):'Vote contre un suspect ou choisis de continuer sans élimination.';
-    await undercoverBoard(session,text+'\nSi au moins la moitié des joueurs choisit de continuer, personne n’est éliminé. Les votes sont anonymes et modifiables jusqu’à la clôture. '+expiry(session.deadline)+'.',undercoverVoteComponents(session),[],'🗳️ Manche '+state.round+' · '+(state.runoff?'Second tour':'Vote d’élimination'),[{name:'📥 Votes reçus',value:progressBar(done,total,14)+' **'+done+'/'+total+'**'}]);
+    const text='Vote contre un suspect ou choisis de continuer sans élimination.';
+    await undercoverBoard(session,text+'\nSi au moins la moitié des joueurs choisit de continuer, ou si aucun suspect n’obtient seul la majorité requise, la manche suivante commence sans élimination. Les votes sont anonymes et modifiables jusqu’à la clôture. '+expiry(session.deadline)+'.',undercoverVoteComponents(session),[],'🗳️ Manche '+state.round+' · Vote d’élimination',[{name:'📥 Votes reçus',value:progressBar(done,total,14)+' **'+done+'/'+total+'**'}]);
 }
 async function submitUndercoverVote(interaction,session,target){
     const state=session.state,user=interaction.user.id;
     if(state.step!=='undercoverVote'||!state.voters.has(user))return privateResponse(interaction,'Ce vote ne t’est pas ouvert.');
-    if(target&&(!state.alive.has(target)||target===user||(state.runoff&&!state.runoff.has(target))))return privateResponse(interaction,'Choisis un autre suspect autorisé.');
+    if(target&&(!state.alive.has(target)||target===user))return privateResponse(interaction,'Choisis un autre suspect autorisé.');
     state.votes.set(user,target||null);
     await privateResponse(interaction,'✅ Vote enregistré. Tu peux modifier ton choix avant la clôture.');
     if(state.votes.size>=state.voters.size)return finishUndercoverVote(session);
     return undercoverRefreshVote(session);
 }
 function undercoverVoteDecision(state){
-    const {tally,max,top,runoff}=UndercoverBots.leaders(state.votes,state.alive);
+    const {tally,max,top}=UndercoverBots.leaders(state.votes,state.alive);
     const total=state.votes.size,eligible=state.voters.size,threshold=Math.ceil(eligible/2);
     const continueCount=[...state.votes.values()].filter(v=>!v).length;
-    const suspectCount=[...tally.values()].reduce((sum,n)=>sum+n,0);
-    // La moitié des joueurs peut bloquer une élimination, même au second tour.
-    if(continueCount>=threshold&&threshold>0)return {tally,max,total,continueCount,chosen:null,runoff:[],reason:'Au moins la moitié des joueurs a choisi de continuer.'};
-    // Des abstentions ne doivent jamais permettre à une minorité d'imposer un résultat.
-    if(suspectCount<threshold||!suspectCount)return {tally,max,total,continueCount,chosen:null,runoff:[],reason:'Pas assez de votes contre un suspect.'};
-    const chosen=top.length===1&&(state.runoff||max>=threshold)?top[0]:null;
-    const next=!chosen&&!state.runoff&&runoff.length>=2?runoff:[];
-    return {tally,max,total,continueCount,chosen,runoff:next,reason:state.runoff?'Égalité au second tour.':'Aucune majorité.'};
+    const result={tally,max,total,continueCount,chosen:null};
+    if(threshold>0&&continueCount>=threshold)return {...result,reason:'Au moins la moitié des joueurs a choisi de continuer.'};
+    if(!max||max<threshold)return {...result,reason:top.length>1?'Égalité entre les suspects.':'Aucun suspect n’a obtenu assez de voix.'};
+    if(top.length!==1)return {...result,reason:'Égalité entre les suspects.'};
+    return {...result,chosen:top[0],reason:''};
 }
 async function finishUndercoverVote(session){
     const state=session.state;if(state.step!=='undercoverVote')return;
-    const {tally,max,total,continueCount,chosen,runoff,reason}=undercoverVoteDecision(state);
+    const {tally,max,total,continueCount,chosen,reason}=undercoverVoteDecision(state);
     const summary=[...tally].sort((a,b)=>b[1]-a[1]).map(([id,n])=>undercoverName(session,id)+' : **'+n+'**').concat(continueCount?['Continuer : **'+continueCount+'**']:[]).join('\n')||'Aucun vote.';
-    if(runoff.length>=2){
-        state.firstTally=summary;return startUndercoverVote(session,runoff);
-    }
     await undercoverArchiveBoard(session,'Les indices sont conservés ci-dessous. Le scrutin est clôturé.');
     gameStep(session,'undercoverResult');
     if(chosen)await eliminateUndercover(session,chosen,'vote des joueurs',true,max,total,summary);
@@ -5566,7 +5562,7 @@ async function undercoverAction(interaction,session,op,argument){
             const page=embed('⚙️ Pupitre test · Undercover',gameColor('undercover')).setDescription('Vitesse : **'+state.testSpeed+'**. Les commandes de simulation n’affectent jamais les parties publiques.');
             return interaction.reply({embeds:[page],flags:MessageFlags.Ephemeral,components:[
                 row(gameButton(session,'undercoverTestWords','Terminer les indices',ButtonStyle.Primary),gameButton(session,'undercoverTestVotes','Terminer les votes',ButtonStyle.Primary)),
-                row(gameButton(session,'undercoverTestRoles','Voir les rôles',ButtonStyle.Secondary),gameButton(session,'undercoverTestRunoff','Forcer second tour',ButtonStyle.Secondary),gameButton(session,'undercoverTestPreview','Canvas final',ButtonStyle.Secondary)),
+                row(gameButton(session,'undercoverTestRoles','Voir les rôles',ButtonStyle.Secondary),gameButton(session,'undercoverTestPreview','Canvas final',ButtonStyle.Secondary)),
                 row(gameButton(session,'undercoverTestSpeed','Normale',ButtonStyle.Secondary,'normal'),gameButton(session,'undercoverTestSpeed','Rapide',ButtonStyle.Secondary,'fast'),gameButton(session,'undercoverTestSpeed','Instantanée',ButtonStyle.Secondary,'instant')),
                 row(gameSelect(session,'undercoverTestEliminate',[...state.alive].slice(0,25).map(id=>({label:cut(session.people.get(id)?.name||'Joueur',100),value:id})),'Simuler une élimination'))
             ]});
@@ -5584,17 +5580,13 @@ async function undercoverAction(interaction,session,op,argument){
         }
         if(op==='undercoverTestVotes'&&state.step==='undercoverVote'){
             await privateResponse(interaction,'⏩ Dépouillement immédiat.');
-            for(const id of state.voters)if(!state.votes.has(id)&&session.bots.has(id)){const targets=[...(state.runoff||state.alive)].filter(t=>t!==id);state.votes.set(id,undercoverBotVote(session,id,targets,true));}
+            for(const id of state.voters)if(!state.votes.has(id)&&session.bots.has(id)){const targets=[...state.alive].filter(t=>t!==id);state.votes.set(id,undercoverBotVote(session,id,targets,true));}
             return finishUndercoverVote(session);
         }
         if(op==='undercoverTestVotes'&&state.step==='undercoverFinal'){
             await privateResponse(interaction,'⏩ Dépouillement final.');
             for(const id of state.finalVoters)if(!state.finalVotes.has(id)&&session.bots.has(id))state.finalVotes.set(id,undercoverBotVote(session,id,state.finalCandidates,false));
             return finishUndercoverFinalVote(session);
-        }
-        if(op==='undercoverTestRunoff'&&state.alive.size>2){
-            await privateResponse(interaction,'⏩ Second tour simulé.');
-            const ids=shuffled([...state.alive]).slice(0,2);return startUndercoverVote(session,ids);
         }
         if(op==='undercoverTestEliminate'&&state.alive.has(interaction.values?.[0])){
             await privateResponse(interaction,'⏩ Élimination simulée.');await undercoverArchiveBoard(session,'Étape clôturée pour le test.');gameStep(session,'undercoverResult');
@@ -6847,7 +6839,7 @@ async function runTestBot(session, id) {
         }
         case 'undercoverVote': {
             if(!state.voters.has(id)||state.votes.has(id))break;
-            return submitUndercoverVote(interaction,session,undercoverBotVote(session,id,[...(state.runoff||state.alive)].filter(target=>target!==id),true));
+            return submitUndercoverVote(interaction,session,undercoverBotVote(session,id,[...state.alive].filter(target=>target!==id),true));
         }
         case 'undercoverFinal': {
             if(!state.finalVoters.has(id)||state.finalVotes.has(id))break;
