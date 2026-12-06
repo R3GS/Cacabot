@@ -1377,6 +1377,7 @@ async function startRound(session) {
     session.phase = 'pick';
     session.answers = new Map();
     session.drafts = new Map();
+    session.bmcDraftDeckImages = new Map();
     session.deadline = Date.now() + PICK_MS;
     if (starting && session.lobby) await editPlayMessage(session, session.lobby, { components: [] });
     session.board = await session.channel.send(await pickPayload(session, joined));
@@ -1524,9 +1525,18 @@ async function draftPayload(session, user, draft) {
         preview.setFooter({ text: queryText ? 'Aucune carte trouvée pour ce filtre. Clique sur Effacer filtre.' : 'Aucune carte restante disponible.' });
     }
     navButtons.push(button(controlId(session, 'pbinder', ...key), 'Classeur', ButtonStyle.Secondary, '📖'));
-    if (session.game === 'vitrine') navButtons.push(button(controlId(session, 'bmcdeck', session.lobbyId), 'Mon deck', ButtonStyle.Secondary, '📦'));
     components.push(row(...navButtons));
-    return { embeds: [preview], attachments: [], files: [new AttachmentBuilder(phraseImage, { name: 'phrase.png' })], components };
+    // Le deck n'est jamais ajouté au message public : ce payload est exclusivement privé.
+    session.bmcDraftDeckImages ??= new Map();
+    const categories=bmcPromptCategories(session);
+    let deckImage=session.bmcDraftDeckImages.get(user);
+    if(!deckImage){
+        deckImage=await bmcDeckCanvas(session,user,[],categories);
+        session.bmcDraftDeckImages.set(user,deckImage);
+    }
+    const deck=embed('🃏 Ton deck • '+categories.join(' et '),gameColor('vitrine'))
+        .setImage('attachment://deck.png');
+    return { embeds: [preview,deck], attachments: [], files: [new AttachmentBuilder(phraseImage, { name: 'phrase.png' }),new AttachmentBuilder(deckImage,{name:'deck.png'})], components };
 }
 
 async function applySlowmode() {}
@@ -1550,6 +1560,43 @@ async function startRatings(session) {
     await showRating(session);
 }
 
+function bmcRatingProgress(session,entry){
+    const eligible=new Set([...session.players.keys(),...session.pending.keys(),...entry.votes.keys()]);
+    eligible.delete(entry.user);
+    return {done:entry.votes.size,total:eligible.size};
+}
+
+function bmcRatingDescription(session,entry){
+    const {done,total}=bmcRatingProgress(session,entry);
+    return 'Regarde la phrase et les cartes dans le visuel, puis note cette réponse.\n\n'+
+        '📥 **Notes reçues**\n'+progressBar(done,total,14)+'  **'+done+'/'+total+'**\n'+
+        '⏳ Clôture '+expiry(session.deadline)+' *— sans note, elle vaut Meh (0).*';
+}
+
+async function refreshBmcRating(session){
+    if(session.phase!=='rating'||session.stopVoteActive)return;
+    const entry=session.entries[session.voteIndex];
+    if(!entry||!session.ratingPage)return;
+    session.ratingPage.setDescription(bmcRatingDescription(session,entry));
+    const updated=await editPlayMessage(session,session.board,{embeds:[session.ratingPage]});
+    if(updated)session.board=updated;
+    const {done,total}=bmcRatingProgress(session,entry);
+    if(done>=total)return finishBmcRating(session,entry);
+}
+
+async function finishBmcRating(session,entry){
+    if(session.phase!=='rating'||session.stopVoteActive||session.entries[session.voteIndex]!==entry)return;
+    // Invalider le timer et les bots avant tout await : une réponse ne peut être créditée qu'une fois.
+    session.phase='reveal';
+    clearTimeout(session.timer);clearTimeout(session.botTimer);
+    session.timerRevision=(session.timerRevision||0)+1;
+    session.advancePhase=null;
+    for(const points of entry.votes.values())entry.score+=points;
+    session.scores.set(entry.user,(session.scores.get(entry.user)??0)+entry.score);
+    session.voteIndex++;
+    await showRating(session);
+}
+
 async function showRating(session) {
     const entry = session.entries[session.voteIndex];
     if (!entry) { await finishRound(session); return; }
@@ -1563,9 +1610,10 @@ async function showRating(session) {
     const page = embed('🎭 Manche ' + session.round + '/' + ROUND_COUNT + ' • Réponse ' +
         (session.voteIndex + 1) + '/' + session.entries.length, gameColor('vitrine'))
         .setAuthor({ name: 'RegaDex Arcade • Vote anonyme' })
-        .setDescription('Regarde la phrase et les cartes dans le visuel, puis note cette réponse.\n\n⏳ Clôture ' + expiry(session.deadline) + ' *— sans note, elle vaut Meh (0).*')
+        .setDescription(bmcRatingDescription(session,entry))
         .setFooter({ text: '❤️ J’adore ! est utilisable une fois par session • Tu ne notes que les réponses des autres' });
     if (cardImage) page.setImage('attachment://reponse.png');
+    session.ratingPage=page;
     session.board = await session.channel.send(silent({
         embeds: [page],
         files: cardImage ? [new AttachmentBuilder(cardImage, { name: 'reponse.png' })] : [],
@@ -1575,12 +1623,8 @@ async function showRating(session) {
         ))), ...(session.game === 'vitrine' ? [row(button(controlId(session, 'bmcdeck', session.lobbyId), 'Voir mon deck', ButtonStyle.Secondary, '📦'))] : [])])
     }));
     session.phase = 'rating';
-    phaseTimer(session, RATE_MS, async () => {
-        for (const points of entry.votes.values()) entry.score += points;
-        session.scores.set(entry.user, (session.scores.get(entry.user) ?? 0) + entry.score);
-        session.voteIndex++;
-        await showRating(session);
-    });
+    phaseTimer(session, RATE_MS, () => finishBmcRating(session,entry));
+    if(bmcRatingProgress(session,entry).total===0)await finishBmcRating(session,entry);
 }
 
 function ranked(entries) {
@@ -2257,6 +2301,23 @@ async function cavaleFinalCanvas(session,entries,records){
     const h=floor+160;
     const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
     cavaleArcadeBackground(ctx,w,h,gold);
+    // Projecteurs et confettis statiques, dans la même DA que le BMC.
+    ctx.save();ctx.beginPath();ctx.rect(21,21,w-42,h-42);ctx.clip();
+    for(const [source,target,spread,rgb,opacity] of [[315,450,235,'170,92,255',.30],[800,800,330,'255,216,110',.25],[1285,1150,235,'70,161,255',.29]]){
+        const beam=ctx.createLinearGradient(source,145,target,floor);
+        beam.addColorStop(0,'rgba('+rgb+','+opacity+')');beam.addColorStop(.62,'rgba('+rgb+','+(opacity*.36)+')');beam.addColorStop(1,'rgba('+rgb+',0)');
+        ctx.beginPath();ctx.moveTo(source-11,145);ctx.lineTo(source+11,145);ctx.lineTo(target+spread,floor);ctx.lineTo(target-spread,floor);ctx.closePath();ctx.fillStyle=beam;ctx.fill();
+    }
+    const confettiCount=Math.min(300,Math.round(112*h/1090));
+    for(let i=0;i<confettiCount;i++){
+        const x=45+(i*197+31)%(w-90),y=172+(i*113+17)%Math.max(1,floor-185);
+        ctx.save();ctx.translate(x,y);ctx.rotate((i*1.37)%Math.PI);
+        ctx.globalAlpha=.27+(i%5)*.08;ctx.fillStyle=[gold,'#B65CFF','#33C9FF','#F58BDA'][i%4];
+        if(i%9===0){ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=9;drawFivePointStar(ctx,0,0,5,2,ctx.fillStyle);}
+        else ctx.fillRect(-2,-5,3+i%3,8+i%6);
+        ctx.restore();
+    }
+    ctx.restore();
     drawGlassCard(ctx,272,37,1056,128,{radius:20,fill:'rgba(13,10,29,.95)',border:gold,glow:'rgba(255,196,45,.35)',lineWidth:3});
     cavaleText(ctx,'REGADEX ARCADE  /  CARTES ZOOM',800,64,23,'#FFFFFF');
     cavaleText(ctx,'PODIUM FINAL',800,117,57,gold,970,true);
@@ -2318,9 +2379,9 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
     const canvas = createCanvas(width, height), ctx = canvas.getContext('2d');
     const gold = '#FFD700';
     const palette = {
-        1: { light: '#FFF2A6', mid: '#FFD700', dark: '#805006', edge: '#FFD700', top: 530 },
-        2: { light: '#F4F9FF', mid: '#B9D2F2', dark: '#40567D', edge: '#D8E9FC', top: 590 },
-        3: { light: '#FFD7B3', mid: '#E69558', dark: '#784322', edge: '#EFB38C', top: 640 }
+        1: { light: '#FFF2A6', mid: '#FFD700', dark: '#805006', edge: '#FFD700', top: 245 },
+        2: { light: '#F4F9FF', mid: '#B9D2F2', dark: '#40567D', edge: '#D8E9FC', top: 279 },
+        3: { light: '#FFD7B3', mid: '#E69558', dark: '#784322', edge: '#EFB38C', top: 307 }
     };
     const gradient = (x1, y1, x2, y2, stops) => {
         const g = ctx.createLinearGradient(x1, y1, x2, y2);
@@ -2358,7 +2419,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
     for (const [x,y,r,color] of [[250,300,770,'rgba(108,47,215,.48)'],[1300,360,760,'rgba(0,157,255,.28)'],[800,220,650,'rgba(181,71,244,.23)']]) {
         const halo=ctx.createRadialGradient(x,y,0,x,y,r);
         halo.addColorStop(0,color);halo.addColorStop(1,'rgba(0,0,0,0)');
-        ctx.fillStyle=halo;ctx.fillRect(0,0,width,floor);
+        ctx.fillStyle=halo;ctx.fillRect(0,0,width,height);
     }
     // Rideaux en velours : plis et liserés dessinés directement.
     for (const side of [0, 1]) {
@@ -2367,14 +2428,15 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(290, 0);
         ctx.bezierCurveTo(270, 162, 163, 295, 101, 390);
         ctx.bezierCurveTo(146, 520, 195, 632, 210, 760);
-        ctx.lineTo(0, 760); ctx.closePath();
+        ctx.bezierCurveTo(220, 840, 240, height-60, 250, height);
+        ctx.lineTo(0, height); ctx.closePath();
         ctx.save(); ctx.clip();
         ctx.fillStyle = gradient(0, 0, 290, 0, [[0, '#1A0935'], [0.28, '#7829AB'], [0.60, '#34145F'], [1, '#A44CDE']]);
-        ctx.fillRect(0, 0, 290, 760);
+        ctx.fillRect(0, 0, 290, height);
         for (let i = 0; i < 10; i++) {
             const x = 14 + i * 31;
             ctx.fillStyle = gradient(x - 9, 0, x + 17, 0, [[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.38)'], [1, 'rgba(219,168,255,0.16)']]);
-            ctx.fillRect(x - 9, 0, 26, 760);
+            ctx.fillRect(x - 9, 0, 26, height);
         }
         // L'attache s'arrête sur le contour du velours, même avec son épaisseur.
         line(0, 390, 101, 390, '#E7B853', 5);
@@ -2383,6 +2445,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         ctx.beginPath(); ctx.moveTo(290, 0);
         ctx.bezierCurveTo(270, 162, 163, 295, 101, 390);
         ctx.bezierCurveTo(146, 520, 195, 632, 210, 760);
+        ctx.bezierCurveTo(220, 840, 240, height-60, 250, height);
         ctx.strokeStyle = '#AC65DC'; ctx.lineWidth = 2.5; ctx.stroke();
         ctx.restore();
     }
@@ -2391,10 +2454,10 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         const beam = gradient(source, 125, target, floor, [[0, 'rgba('+rgb+','+opacity+')'], [.62,'rgba('+rgb+','+(opacity*.36)+')'], [1, 'rgba('+rgb+',0)']]);
         pathFill([[source - 11, 140], [source + 11, 140], [target + spread, floor], [target - spread, floor]], beam);
     }
-    ctx.fillStyle = gradient(0, 670, 0, 875, [[0, 'rgba(18,12,32,0)'], [0.45, '#241741'], [1, '#0B0B20']]);
-    ctx.fillRect(0, 670, width, 205);
-    for (let i = -5; i <= 5; i++) line(800 + i * 26, 686, 800 + i * 275, 875, 'rgba(149,112,235,0.19)');
-    for (const y of [730, 780, 840]) line(95, y, 1505, y, 'rgba(149,112,235,0.19)');
+    ctx.fillStyle = gradient(0, 670, 0, height, [[0, 'rgba(18,12,32,0)'], [0.45, '#241741'], [1, '#0B0B20']]);
+    ctx.fillRect(0, 670, width, height-670);
+    for (let i = -5; i <= 5; i++) line(800 + i * 26, 686, 800 + i * 275*(height-686)/189, height, 'rgba(149,112,235,0.19)');
+    for (let y=730;y<height;y+=55) line(95, y, 1505, y, 'rgba(149,112,235,0.19)');
     // Confettis déterministes pour ne pas modifier le rendu à chaque affichage.
     for (let i = 0; i < 112; i++) {
         const x = 105 + ((i * 197 + 31) % 1390), y = 172 + ((i * 113 + 17) % 545);
@@ -2416,45 +2479,31 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
     for (let i = 0; i < shown.length; i++) {
         const entry = shown[i], player = session.people.get(entry.user);
         const style = palette[entry.rank] || palette[3];
-        const cx = centers[i], top = style.top, w = shown.length === 1 ? 450 : 390;
-        const x = cx - w / 2, h = floor - top, depth = 26, rise = 18;
-        // Le plateau est un parallélogramme : son centre n'est pas celui de la façade.
-        const plateCX = cx + depth / 2, plateCY = top - rise / 2;
-        const nameW = w - 24, nameH = 50;
-        const nameY = plateCY - nameH;
-        const avR = entry.rank === 1 ? 78 : 67, avY = nameY - avR - 26;
-        // Reflet et podium à trois faces : face avant, tranche, plateau.
-        ctx.save(); ctx.translate(cx, floor + 12); ctx.scale(1, 0.2);
-        const shadow = ctx.createRadialGradient(0, 0, 5, 0, 0, w * .63);
-        shadow.addColorStop(0, 'rgba(0,0,0,0.62)'); shadow.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = shadow; ctx.fillRect(-w, -w, 2*w, 2*w); ctx.restore();
-        pathFill([[x+w,top],[x+w+depth,top-18],[x+w+depth,floor-18],[x+w,floor]], gradient(x+w,0,x+w+depth,0,[[0,style.dark],[1,'#170F1D']]), style.dark);
-        pathFill([[x,top],[x+depth,top-18],[x+w+depth,top-18],[x+w,top]], gradient(x,top,x+w,top-18,[[0,style.mid],[.52,style.light],[1,style.mid]]), style.edge, 1.7);
-        ctx.fillStyle = gradient(x, top, x+w, floor, [[0,style.dark],[.45,style.mid],[.48,style.mid],[1,style.dark]]);
-        ctx.fillRect(x, top, w, h);
-        ctx.save();ctx.strokeStyle=style.edge;ctx.lineWidth=2.5;ctx.shadowColor=style.edge;ctx.shadowBlur=12;ctx.strokeRect(x,top,w,h);ctx.restore();
-        ctx.fillStyle = gradient(x, top, x+w, floor, [[0,'rgba(11,10,26,.94)'],[.48,'rgba(12,9,24,.76)'],[1,'rgba(11,10,26,.94)']]); ctx.fillRect(x+12, top+15, w-24, h-30);
-        line(x+22, top+21, x+w-22, top+21, style.edge, 1.5);
-        line(x+22, floor-19, x+w-22, floor-19, style.edge, 1.5);
-        text('#' + entry.rank, cx, top + h * .30, entry.rank === 1 ? 66 : 51, entry.rank === 1 ? gold : style.light);
-        text(entry.score + ' ' + (options.unit || 'pts'), cx, top + h * .72, 36, '#FFFFFF', w - 45);
-        // Anneau lumineux, couronne vectorielle et nom indépendant du score.
-        const aura = ctx.createRadialGradient(plateCX, avY, avR*.75, plateCX, avY, avR+45);
-        aura.addColorStop(0, style.mid + 'AA'); aura.addColorStop(1, style.mid + '00');
-        ctx.fillStyle = aura; ctx.fillRect(plateCX-avR-46,avY-avR-46,(avR+46)*2,(avR+46)*2);
+        const cx=centers[i],top=style.top,w=shown.length===1?450:410,x=cx-w/2,h=floor-top;
+        // Fenêtre Arcade plane : même rang, même couleur et même hauteur pour les ex æquo.
+        const panel=gradient(x,top,x+w,floor,[[0,'#1C152D'],[.35,style.dark],[1,'#111021']]);
+        drawGlassCard(ctx,x,top,w,h,{radius:20,fill:panel,border:style.edge,glow:style.edge+'55',lineWidth:3,glowBlur:22});
+        drawGlassCard(ctx,x+13,top+13,w-26,h-26,{radius:20,fill:'rgba(13,11,28,.89)',border:style.edge+'55',lineWidth:1});
+        const tied=shown.filter(other=>other.rank===entry.rank).length>1;
+        text('#'+entry.rank+(tied?' EX ÆQUO':''),cx,top+57,tied?34:48,entry.rank===1?gold:style.light,w-48);
+        const avR=entry.rank===1?78:67,avY=top+205;
+        const aura=ctx.createRadialGradient(cx,avY,avR*.75,cx,avY,avR+45);
+        aura.addColorStop(0,style.mid+'AA');aura.addColorStop(1,style.mid+'00');
+        ctx.fillStyle=aura;ctx.fillRect(cx-avR-46,avY-avR-46,(avR+46)*2,(avR+46)*2);
         ctx.save();ctx.shadowColor=style.edge;ctx.shadowBlur=13;
-        ring(plateCX, avY, avR+12, style.edge, 1.8);
-        ctx.restore();
-        ring(plateCX, avY, avR+19, style.mid+'99', 1);
-        drawAvatar(ctx, avatars[i], player, plateCX, avY, avR, style.edge);
-        if (entry.rank === 1) {
-            const cy = avY - avR - 36;
+        ring(cx,avY,avR+12,style.edge,1.8);ctx.restore();
+        ring(cx,avY,avR+19,style.mid+'99',1);
+        drawAvatar(ctx,avatars[i],player,cx,avY,avR,style.edge);
+        if(entry.rank===1){
+            const cy=top-27;
             ctx.save();ctx.shadowColor='rgba(255,196,45,.78)';ctx.shadowBlur=14;
-            pathFill([[plateCX-31,cy+14],[plateCX-38,cy-15],[plateCX-16,cy-2],[plateCX,cy-23],[plateCX+16,cy-2],[plateCX+38,cy-15],[plateCX+31,cy+14]], gradient(plateCX-35,cy,plateCX+35,cy,[[0,'#D99B12'],[.5,'#FFF4B0'],[1,'#FFD700']]), '#FFE8AA', 1.5);
-            line(plateCX-29,cy+19,plateCX+29,cy+19,gold,3);ctx.restore();
+            pathFill([[cx-31,cy+14],[cx-38,cy-15],[cx-16,cy-2],[cx,cy-23],[cx+16,cy-2],[cx+38,cy-15],[cx+31,cy+14]],gradient(cx-35,cy,cx+35,cy,[[0,'#D99B12'],[.5,'#FFF4B0'],[1,'#FFD700']]),'#FFE8AA',1.5);
+            line(cx-29,cy+19,cx+29,cy+19,gold,3);ctx.restore();
         }
-        drawGlassCard(ctx, plateCX-nameW/2, nameY, nameW, nameH, { radius: 20, fill: 'rgba(14,11,27,0.92)', border: style.edge, lineWidth: 1.5 });
-        text(player?.name || 'Participant·e', plateCX, nameY+nameH/2, 28, '#FFFFFF', nameW-24);
+        text(player?.name||'Participant·e',cx,top+330,29,'#FFFFFF',w-48);
+        const scoreY=top+402;
+        drawGlassCard(ctx,x+35,scoreY-32,w-70,64,{radius:20,fill:'rgba(13,11,28,.82)',border:style.edge+'88'});
+        text(entry.score+' '+(options.unit||'pts'),cx,scoreY,36,entry.rank===1?gold:style.light,w-96);
     }
     if (!shown.length) text('AUCUN CLASSEMENT DISPONIBLE', 800, 470, 32, '#E2D6F1');
     // La meilleure réponse est affichée dans un panneau indépendant ; l’embed garde tous les ex æquo.
@@ -3124,25 +3173,27 @@ async function menuInteraction(interaction, action, menu) {
 }
 
 async function rateResponse(interaction, session, parts) {
-    if (session.stopVoteActive) return privateResponse(interaction, '⏸️ La partie est en pause pendant le vote d’arrêt (`!stop`).');
+    const respond=content=>interaction.deferred?interaction.editReply({content}):privateResponse(interaction,content);
+    if (session.stopVoteActive) return respond('⏸️ La partie est en pause pendant le vote d’arrêt (`!stop`).');
     const [lobbyId, round, index, rating] = parts;
     const voteIdx = Number(index);
     if (session.phase !== 'rating' || Number(lobbyId) !== session.lobbyId || Number(round) !== session.round ||
-        voteIdx !== session.voteIndex || Date.now() >= session.deadline) return privateResponse(interaction, 'Vote clos pour cette réponse.');
+        voteIdx !== session.voteIndex || Date.now() >= session.deadline) return respond('Vote clos pour cette réponse.');
     const id = interaction.user.id;
     const entry = session.entries[session.voteIndex];
     if (id === entry.user || (!session.players.has(id) && !session.pending.has(id)))
-        return privateResponse(interaction, 'Tu ne peux pas noter cette réponse.');
-    if (entry.votes.has(id)) return privateResponse(interaction, 'Ta note est déjà enregistrée.');
+        return respond('Tu ne peux pas noter cette réponse.');
+    if (entry.votes.has(id)) return respond('Ta note est déjà enregistrée.');
     if (session.game === 'vitrine') session.bmcInteractions?.set(id, interaction);
     const note = RATINGS.find(item => item[0] === rating);
-    if (!note) return privateResponse(interaction, 'Note inconnue.');
-    if (rating === 'love' && session.loveUsed.has(id)) return privateResponse(interaction, 'Tu as déjà utilisé **J’adore !** pendant cette session.');
+    if (!note) return respond('Note inconnue.');
+    if (rating === 'love' && session.loveUsed.has(id)) return respond('Tu as déjà utilisé **J’adore !** pendant cette session.');
     if (rating === 'love') session.loveUsed.add(id);
     entry.votes.set(id, note[2]);
     touchInteraction(session, interaction);
     const prefix = note[4] ? note[4] + ' ' : '';
-    await privateResponse(interaction, prefix + '**' + note[1] + '** enregistré (`' + (note[2] > 0 ? '+' : '') + note[2] + ' pts`).');
+    await respond(prefix + '**' + note[1] + '** enregistré (`' + (note[2] > 0 ? '+' : '') + note[2] + ' pts`).');
+    await refreshBmcRating(session);
 
 }
 
@@ -3164,7 +3215,8 @@ async function pickInteraction(interaction, session, action, parts) {
 
     if (action === 'pick') {
         if (session.answers.has(id)) return privateResponse(interaction, 'Ta réponse est déjà verrouillée pour cette manche.');
-        return interaction.reply({ ...await draftPayload(session, id, draft), flags: MessageFlags.Ephemeral });
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        return interaction.editReply(await draftPayload(session, id, draft));
     }
     if (action === 'query') {
         return interaction.showModal(searchModal(session, id, draft));
@@ -3172,9 +3224,9 @@ async function pickInteraction(interaction, session, action, parts) {
     if (action === 'search') {
         draft.query = interaction.fields.getTextInputValue('query').trim();
         draft.page = 0;
-        const payload = await draftPayload(session, id, draft);
-        if (isEphemeralMsg) return interaction.update(payload);
-        return interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+        if(isEphemeralMsg) await interaction.deferUpdate();
+        else await interaction.deferReply({flags:MessageFlags.Ephemeral});
+        return interaction.editReply(await draftPayload(session,id,draft));
     }
     if (action === 'clearfilter') {
         draft.query = '';
@@ -3223,9 +3275,9 @@ async function pickInteraction(interaction, session, action, parts) {
         else await editPlayMessage(session, session.board, await pickPayload(session));
         return;
     }
-    const payload = await draftPayload(session, id, draft);
-    if (isEphemeralMsg) return interaction.update(payload);
-    return interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+    if(isEphemeralMsg) await interaction.deferUpdate();
+    else await interaction.deferReply({flags:MessageFlags.Ephemeral});
+    return interaction.editReply(await draftPayload(session,id,draft));
 }
 
 async function sessionInteraction(interaction, session, action, parts) {
@@ -3269,7 +3321,7 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (session.phase === 'closed') return privateResponse(interaction, 'Cette partie est terminée.');
     if (action === 'ballot') return voteBallot(interaction, session, parts);
     if (action === 'forceStart') return forceLobbyStart(interaction, session, parts);
-    if (session.stopVoteActive && !['cancel', 'quit'].includes(action) && !(session.test && ['settings', 'skipClock'].includes(action))) {
+    if (session.stopVoteActive && !['cancel', 'quit', 'rate'].includes(action) && !(session.test && ['settings', 'skipClock'].includes(action))) {
         return privateResponse(interaction, '⏸️ La partie est en pause pendant le vote d’arrêt (`!stop`).');
     }
     if (action === 'rankvote') return rankVoteInteraction(interaction, session, parts);
@@ -3308,6 +3360,7 @@ async function sessionInteraction(interaction, session, action, parts) {
                     ? '✅ Tu es en attente : tu participes aux votes finaux et pourras poser des questions à la prochaine partie.'
                     : '✅ Tu es en attente : tu participes aux votes et rejoindras la prochaine session !';
         await privateResponse(interaction, msg);
+        if(session.phase==='rating')await refreshBmcRating(session);
         return;
     }
     if (action === 'quit') {
@@ -3334,6 +3387,7 @@ async function sessionInteraction(interaction, session, action, parts) {
         await privateResponse(interaction, '🚪 Tu as quitté la partie.');
         
         if (!session.players.size && !session.pending.size) await closeSession(session, 'Tous les participant·es ont quitté la partie.');
+        else if(session.phase==='rating')await refreshBmcRating(session);
         return;
     }
     if (action === 'late' || action === 'cancel') {
@@ -3386,7 +3440,10 @@ async function handlePlayInteraction(interaction) {
                 await privateResponse(interaction, 'Cette session de test est réservée à Epsys.');
                 return true;
             }
-            if (action === 'rate' || ['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'bmcdeck', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap'].includes(action))
+            if(action==='rate') {
+                await interaction.deferReply({flags:MessageFlags.Ephemeral});
+                await enqueue(session,()=>rateResponse(interaction,session,parts));
+            } else if (['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'bmcdeck', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap'].includes(action))
                 await sessionInteraction(interaction, session, action, parts);
             else await enqueue(session, () => sessionInteraction(interaction, session, action, parts));
         } else await privateResponse(interaction, 'Ce menu a expiré. Lance une nouvelle partie avec `!play`.');
@@ -3528,6 +3585,7 @@ async function resumeFromStopVote(session) {
     }
     if (saved.phase === 'lobby' && session.lobby) await updateLobby(session).catch(() => {});
     else if (saved.phase === 'pick' && session.board) await editPlayMessage(session, session.board, await pickPayload(session));
+    else if(saved.phase==='rating')await refreshBmcRating(session);
     else if (saved.phase === 'game' && session.state?.step === 'socialChoices') await renderSocialBoard(session);
 }
 
