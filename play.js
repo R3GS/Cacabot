@@ -2252,7 +2252,7 @@ async function stage(ctx, width, height, opts = {}) {
 
 
 /** Cartes Zoom : identité Arcade néon, distincte du théâtre BMC. */
-function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A') {
+function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A', { bottomStars = true } = {}) {
     const bg = ctx.createLinearGradient(0, 0, w, h);
     bg.addColorStop(0, '#100C24'); bg.addColorStop(.48, '#25143E'); bg.addColorStop(1, '#080B1B');
     ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
@@ -2286,7 +2286,7 @@ function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A') {
     }
     ctx.save();ctx.strokeStyle=accent;ctx.shadowColor=accent;ctx.shadowBlur=15;ctx.lineWidth=3;
     drawRoundRect(ctx,17,17,w-34,h-34,20);ctx.stroke();ctx.restore();
-    for(const x of [44,w-44])for(const y of [44,h-44])drawFivePointStar(ctx,x,y,12,5,accent,accent);
+    for(const x of [44,w-44])for(const y of (bottomStars?[44,h-44]:[44]))drawFivePointStar(ctx,x,y,12,5,accent,accent);
 }
 
 function cavaleText(ctx,value,x,y,size,color='#F6F2FF',maxW=1200,glow=false){
@@ -2908,7 +2908,7 @@ function devineDuration(ms){
 }
 function devineFrame(ctx,w,h,title){
     const gold='#FFD700';
-    cavaleArcadeBackground(ctx,w,h,gold);
+    cavaleArcadeBackground(ctx,w,h,gold,{bottomStars:false});
     drawGlassCard(ctx,170,34,w-340,118,{radius:20,fill:'rgba(13,10,29,.94)',border:gold,lineWidth:3,glow:'rgba(255,196,45,.28)'});
     cavaleText(ctx,'REGADEX ARCADE / DEVINE-CARTE',w/2,65,21,'#FFFFFF',w-400);
     cavaleText(ctx,title,w/2,111,44,gold,w-400,true);
@@ -2955,6 +2955,12 @@ async function devineVictoryCanvas(session,winner){
     const [winAv,mjAv]=await Promise.all([loadAvatar(winPlayer),loadAvatar(mjPlayer)]);
     if(winner){
         cavaleText(ctx,'TROUVÉE PAR',cx,239,28,'#FFFFFF',720);
+        // Halo doré réservé au gagnant ; le portrait et le MJ restent inchangés.
+        ctx.save();
+        ctx.shadowColor='rgba(255,215,0,.92)';ctx.shadowBlur=24;
+        ctx.strokeStyle=gold;ctx.lineWidth=5;
+        ctx.beginPath();ctx.arc(cx,379,102,0,Math.PI*2);ctx.stroke();
+        ctx.restore();
         drawAvatar(ctx,winAv,winPlayer,cx,379,100,gold);
         cavaleText(ctx,winPlayer?.name||'Participant·e',cx,516,42,'#FFFFFF',720);
     }else{
