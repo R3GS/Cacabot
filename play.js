@@ -10,6 +10,7 @@ const {
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
 const BmcGrammar = require('./bmc-grammar.js');
+const DevineBots = require('./devine-bots.js');
 const { getPlayCards, getPlayCatalog, renderPlayBinder, grantMinigameTcgPoints, ensureArcadeProxies, loadArcadeCardProxy, loadArcadeAssetProxy, readArcadeCardBuffer } = require('./tcg.js');
 
 const REGAIA_GUILD_ID = '720057528351850547';
@@ -4338,6 +4339,16 @@ async function revealCavale(session, winner = null, skipped = false) {
 
 async function renderDevineVolunteers(session) {
     const state = session.state;
+    if(session.test){
+        const bots=[...session.bots.keys()].filter(id=>session.players.has(id));
+        const controls=[row(
+            gameButton(session,'testmj','Être le MJ',ButtonStyle.Primary,'host','🎭'),
+            gameButton(session,'testmj','MJ bot aléatoire',ButtonStyle.Secondary,'bot','🤖').setDisabled(!bots.length),
+            gameButton(session,'testmj','Tirage au sort',ButtonStyle.Success,'random','🎲')
+        )];
+        if(bots.length)controls.push(row(gameSelect(session,'testmjbot',bots.map(id=>({label:session.bots.get(id).name,value:id})), 'Choisir précisément le bot MJ')));
+        return gameBoard(session,'**Mode test :** choisis qui incarnera le MJ. Sans choix, tirage au sort '+expiry(session.deadline)+'.',controls,null,[],'🕵️ Devine-carte · Choix du MJ');
+    }
     const list = [...state.volunteers].map(id => '• ' + playerRef(session, id)).join('\n') || '*Aucun volontaire pour le moment*';
     await gameBoard(
         session,
@@ -4360,15 +4371,25 @@ async function startDevine(session) {
     phaseTimer(session, DEVINE_VOLUNTEER_MS, () => setupDevine(session));
 }
 
-async function setupDevine(session) {
+async function setupDevine(session, forcedMj = null) {
     const state = session.state;
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
-    if (!state.volunteers.size) return finishGame(session, 'Aucun volontaire pour être MJ. On passe au vote du prochain jeu.');
-    state.mj = shuffled(state.volunteers)[0];
+    if(session.test){
+        if(forcedMj&&!session.players.has(forcedMj))return;
+        state.mj=forcedMj||shuffled(session.players.keys())[0];
+    }else{
+        if (!state.volunteers.size) return finishGame(session, 'Aucun volontaire pour être MJ. On passe au vote du prochain jeu.');
+        state.mj = shuffled(state.volunteers)[0];
+    }
     state.card = sampleCards(1, new Set(), true)[0];
     if (!state.card) return finishGame(session, 'Le catalogue ne contient aucune carte disponible.');
     state.names = new Set(getPlayCatalog().flatMap(card => [...nameKeys(card)]));
+    if(session.test){
+        state.botCatalog=getPlayCatalog();
+        state.botQuestionBank=DevineBots.questionBank(state.botCatalog);
+        state.botAttempts=new Map();
+    }
     const ids = [...session.players.keys()].filter(id => id !== state.mj);
     const limit = ids.length >= 5 ? 3 : ids.length >= 3 ? 4 : 5;
     state.investigators = new Map(ids.map(id => [id, { left: limit, misses: 0, paused: false, lastPassed: false }]));
@@ -4379,7 +4400,7 @@ async function setupDevine(session) {
     gameStep(session, 'mjReady');
     await gameBoard(
         session,
-        playerRef(session, state.mj) + ' est tiré·e au sort comme **Maître du Jeu** !\n' +
+        playerRef(session, state.mj) + (session.test ? ' est désigné·e comme **Maître du Jeu** !\n' : ' est tiré·e au sort comme **Maître du Jeu** !\n') +
         'Clique ci-dessous pour découvrir la carte secrète et lancer la partie *(**' + limit + '** questions par enquêteur)*.\n\n' +
         'Expiration ' + expiry(Date.now() + CONTINUE_MS) + '.',
         [row(gameButton(session, 'secret', 'Ouvrir la carte secrète', ButtonStyle.Primary, '', '🗝️'))],
@@ -4457,7 +4478,8 @@ async function devineTurn(session, samePlayer = null) {
         .setDescription(
             playerRef(session, current) + ', à toi de jouer ! **' + investigator.left + '** question(s) restante(s).\n' +
             'Fin du tour ' + expiry(session.deadline) +
-            (investigator.lastPassed ? '\n*Tu as passé le tour précédent : impossible de passer deux fois de suite.*' : '')
+            (investigator.lastPassed ? '\n*Tu as passé le tour précédent : impossible de passer deux fois de suite.*' : '') +
+            (session.test && session.bots.has(state.mj) && !session.bots.has(current) ? '\n\n🤖 Le MJ bot comprend les questions sur le Set, la rareté, la catégorie, le numéro et le nom (lettres, mots, début/fin). Il demande une reformulation si nécessaire.' : '')
         );
     const control = row(
         gameButton(session, 'ask', 'Poser une question', ButtonStyle.Primary, '', '❓').setDisabled(!investigator.left),
@@ -4603,6 +4625,19 @@ async function devineAction(interaction, session, op, argument) {
         touchInteraction(session, interaction);
         await privateResponse(interaction, message);
     };
+    if(['testmj','testmjbot'].includes(op)){
+        if(!session.test||state.step!=='volunteer'||user!==session.host)return privateResponse(interaction,'Choix du MJ réservé à l’hôte du mode test.');
+        let mj;
+        if(op==='testmjbot'){
+            mj=interaction.values?.[0];
+            if(!session.bots.has(mj)||!session.players.has(mj))return privateResponse(interaction,'Ce bot ne participe pas.');
+        }else if(argument==='host')mj=session.host;
+        else if(argument==='bot')mj=shuffled([...session.bots.keys()].filter(id=>session.players.has(id)))[0];
+        else if(argument==='random')mj=shuffled(session.players.keys())[0];
+        if(!mj||!session.players.has(mj))return privateResponse(interaction,'Aucun MJ disponible.');
+        await interaction.deferUpdate();
+        return setupDevine(session,mj);
+    }
     if (op === 'volunteer' && state.step === 'volunteer' && session.players.has(user)) {
         state.volunteers.add(user);
         await ack('✋ Tu es volontaire pour être MJ.');
@@ -4749,7 +4784,10 @@ async function devineAction(interaction, session, op, argument) {
         const correct = matchesCard(guess, state.card, state.names);
         await ack(correct ? '🎉 Bonne réponse !' : '❌ Ce n’est pas la bonne carte.');
         if (correct) return finishDevine(session, '', user);
-        if (inFinal) return;
+        if (inFinal) {
+            if(session.test && [...state.investigators.keys()].every(id=>state.finalGuesses.has(id)))return finishDevine(session,'Personne n’a trouvé pendant la dernière chance.');
+            return;
+        }
         investigator.misses = 0;
         state.idleActors.clear();
         return devineTurn(session);
@@ -6447,6 +6485,7 @@ function scheduleTestBots(session, revision, ms) {
         void enqueue(session, async () => {
             if (sessions.get(session.channel.id) !== session || session.timerRevision !== revision || session.phase === 'closed') return;
             if (zoom && (session.stopVoteActive || session.state?.step !== 'guess' || Date.now() >= session.deadline)) return;
+            if(session.game==='devine' && session.phase==='game' && session.stopVoteActive)return;
             await runTestBots(session, revision);
             // Plusieurs vagues par niveau, sans survivre à un changement de carte, de phase ou à un arrêt.
             if (zoom && sessions.get(session.channel.id) === session && session.timerRevision === revision && session.phase === 'game' && session.state?.step === 'guess' && !session.stopVoteActive) {
@@ -6534,33 +6573,48 @@ async function runTestBot(session, id) {
             });
             return cavaleGuess(session, { author: { id }, content: guess.name });
         }
-        case 'volunteer': return devineAction(interaction, session, 'volunteer');
-        case 'mjReady': if (state.mj === id) return devineAction(interaction, session, 'secret'); break;
-        case 'waitingMJ': if (state.mj === id) return devineAction(interaction, session, 'answer', randomInt(2) ? 'yes' : 'no'); break;
-        case 'stopVote': if (state.mj !== id) return devineAction(interaction, session, 'stop'); break;
+        case 'volunteer':
+            // Le testeur choisit le MJ ; le délai choisit au hasard en l'absence de choix.
+            if(session.game==='devine'&&session.test)break;
+            return devineAction(interaction,session,'volunteer');
+        case 'mjReady':
+            if(state.mj===id)return devineAction(interaction,session,'secret');
+            break;
+        case 'waitingMJ':
+            if(state.mj===id&&state.pendingQuestion){
+                const answer=DevineBots.answerQuestion(state.pendingQuestion.question,state.card,state.botCatalog,state.botQuestionBank);
+                return devineAction(interaction,session,'answer',answer);
+            }
+            break;
+        case 'stopVote':
+            // En test, ne pas faire voter les bots pour arrêter si le testeur est MJ.
+            if(state.mj!==id&&!session.test)return devineAction(interaction,session,'stop');
+            break;
         case 'turn':
-            if (state.current === id) {
-                const player = state.investigators.get(id);
-                if (player.left && (player.lastPassed || randomInt(5) > 0)) {
-                    const query = shuffled([
-                        'La carte est-elle légendaire ?',
-                        'Son numéro est-il supérieur à 50 ?',
-                        'Le nom contient-il plusieurs mots ?',
-                        'Est-ce une carte du premier set ?'
-                    ])[0];
-                    return devineAction(mockInteraction(session, id, [], { text: query }), session, 'question');
-                }
-                if (!player.lastPassed) return devineAction(interaction, session, 'pass');
-                const card = shuffled(getPlayCatalog().filter(c => c.id !== state.card.id))[0];
-                if (card) return devineAction(mockInteraction(session, id, [], { text: card.name }), session, 'guessSubmit');
+        case 'finalGuess': {
+            if(session.game!=='devine'||Date.now()>=session.deadline)break;
+            const final=state.step==='finalGuess',player=state.investigators.get(id);
+            if(!player||(final?state.finalGuesses.has(id):state.current!==id))break;
+            const attempts=state.botAttempts.get(id)||new Set();
+            state.botAttempts.set(id,attempts);
+            // Seuls le catalogue public et les réponses publiques alimentent la décision.
+            const move=DevineBots.chooseMove(state.botCatalog,state.log,attempts,player.left,randomInt,state.botQuestionBank,final);
+            if(move.kind==='question')return devineAction(mockInteraction(session,id,[],{text:move.text}),session,'question');
+            if(move.kind==='guess'){
+                attempts.add(move.card.id);
+                return devineAction(mockInteraction(session,id,[],{text:move.card.name}),session,'guessSubmit');
             }
-            break;
-        case 'finalGuess':
-            if (state.investigators.has(id)) {
-                const card = randomInt(4) === 0 ? state.card : shuffled(getPlayCatalog().filter(card => card.id !== state.card.id))[0];
-                if (card) return devineAction(mockInteraction(session, id, [], { text: card.name }), session, 'guessSubmit');
+            // Même en cas d'indices contradictoires, terminer proprement sans lire le secret.
+            if(final){
+                state.finalGuesses.add(id);
+                if([...state.investigators.keys()].every(user=>state.finalGuesses.has(user)))return finishDevine(session,'Personne n’a trouvé pendant la dernière chance.');
+                break;
             }
-            break;
+            if(!player.lastPassed)return devineAction(interaction,session,'pass');
+            // Toutes les propositions cohérentes ont été tentées : laisser jouer les autres.
+            player.lastPassed=false;
+            return devinePass(session,false);
+        }
         case 'undercoverWords':
         case 'undercoverFinalWord': {
             const final = state.step === 'undercoverFinalWord';
