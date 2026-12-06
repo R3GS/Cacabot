@@ -836,14 +836,76 @@ function lateJoinButton(session) {
     return button(controlId(session, 'join', session.lobbyId), 'Rejoindre ensuite', ButtonStyle.Secondary, '✋');
 }
 
-function withLateJoin(session, rows = []) {
-    const btn = lateJoinButton(session);
-    if (!btn || rows.length >= 5) return rows;
-    return [...rows, row(btn)];
+function arcadeRulesButton(session) {
+    return button(controlId(session, 'arcadeRules', session.lobbyId, session.game), 'Règles', ButtonStyle.Secondary, '📖');
 }
 
-function undercoverRulesButton(session) {
-    return button(controlId(session, 'undercoverRules', session.lobbyId), 'Règles', ButtonStyle.Secondary, '📖');
+function withArcadeRules(session, rows = [], extra = null) {
+    if (!GUIDES[session.game] || session.state?.step === 'finished' || rows.length >= 5) return rows;
+    return [...rows, row(...(extra ? [extra] : []), arcadeRulesButton(session))];
+}
+
+function withLateJoin(session, rows = []) {
+    const btn = lateJoinButton(session);
+    if (rows.length >= 5) return rows;
+    if (session.state?.step === 'finished') return rows;
+    return withArcadeRules(session, rows, btn);
+}
+
+function undercoverRulesButton(session) { return arcadeRulesButton(session); }
+
+const ARCADE_RULE_CHAPTERS = {
+    vitrine: [
+        ['🃏 Distribution', 'Chaque joueur reçoit un deck privé de 8 Personnages et 8 Items, sans Holo ni Full Art. Les cartes jouées sont remplacées entre les manches.'],
+        ['💬 Choix des cartes', 'Complète la phrase avec 1 ou 2 cartes de la catégorie indiquée. Tu as **1 min 30**. Tes réponses restent anonymes pendant les votes.'],
+        ['🗳️ Votes', 'Chaque réponse défile pendant **15 secondes maximum**. Note les réponses des autres : +50, 0, −50 ou +100 avec J’adore ! (une fois par manche).'],
+        ['🏆 Résultats', 'La partie dure 5 manches. Les scores cumulés déterminent le podium. Une pause de 10 secondes sépare les résultats de la manche suivante.']
+    ],
+    cavale: [
+        ['🔍 Principe', 'Reconnais la carte à partir de son illustration zoomée. Écris son nom directement dans le salon : les petites fautes sont tolérées.'],
+        ['⏳ Indices', 'L’image dézoome toutes les 30 secondes, jusqu’à 5 indices. La carte est révélée après **2 min 30 maximum** ou dès qu’une bonne réponse est donnée.'],
+        ['🏆 Résultats', 'La première bonne réponse remporte la carte. Il y a 8 cartes par partie et 10 secondes entre chaque révélation et la suite. Le nombre de cartes trouvées détermine le classement.']
+    ],
+    devine: [
+        ['🎛️ Maître du jeu', 'Les volontaires ont 30 secondes pour se proposer. Cacabot tire le MJ au sort parmi eux. Le MJ consulte la carte secrète et répond aux questions.'],
+        ['❓ Enquête', 'À tour de rôle, pose une question Oui/Non, propose une carte en privé ou passe. Tu as **1 minute** par tour et un quota de 3 à 5 questions selon le nombre d’enquêteurs.'],
+        ['⏳ Absences', 'Après deux tours expirés, tu peux revenir avec Reprendre ma place. Le MJ dispose d’une minute pour répondre ; sinon, les joueurs peuvent attendre ou voter pour arrêter.'],
+        ['🎯 Dernière chance', 'Quand les questions sont épuisées, chaque joueur dispose d’une minute pour faire une dernière proposition privée. La première bonne réponse gagne.']
+    ],
+    classement: [
+        ['🃏 Tirage commun', 'Tout le monde reçoit les mêmes quatre cartes (Personnages ou Items) et la même consigne.'],
+        ['📋 Classement privé', 'Classe les quatre cartes en fonction de la consigne et verrouille ton choix. Tu as **2 min 30 maximum**.'],
+        ['🗳️ Présentations', 'Chaque classement est présenté pendant 15 secondes. Vote D’accord (+50) ou Pas d’accord (−50) sur les classements des autres.'],
+        ['🏆 Résultats', 'Les votes cumulés déterminent le classement final. Le récapitulatif présente les statistiques et les choix individuels.']
+    ],
+    fmk: [
+        ['🃏 Tirage commun', 'Les mêmes trois cartes Personnage sont proposées à tous. Répartis-les entre 💖 Fuck, 💍 Marry et 💀 Kill, une carte par catégorie.'],
+        ['🔒 Choix et justifications', 'Ouvre Faire mes choix, place les cartes, valide puis explique tes choix. Tu peux aussi passer les justifications. Tu disposes de **4 min 30 maximum**.'],
+        ['🎙️ Présentations', 'Les choix sont révélés à tour de rôle. Chaque personne dispose d’une minute pour présenter son trio et peut passer à la suite plus tôt.'],
+        ['🗳️ Récapitulatif et vote', 'Après les présentations, le récapitulatif global arrive au bout de 10 secondes. Vote pour la meilleure justification pendant une minute maximum.']
+    ]
+};
+
+const ARCADE_SHORT_RULES = {
+    vitrine: '🃏 Choisis 1 ou 2 cartes pour compléter la phrase.\n🗳️ Note les réponses anonymes des autres.\n🏆 Accumule des points en 5 manches.',
+    cavale: '🔍 Observe les indices zoomés.\n💬 Écris le nom de la carte dans le salon.\n🏆 Sois le premier à trouver, sur 8 cartes.',
+    devine: '🎛️ Un volontaire devient maître du jeu.\n❓ Pose des questions auxquelles il répond par Oui ou Non.\n🎯 Devine sa carte secrète.',
+    classement: '🃏 Découvre les quatre cartes communes.\n📋 Classe-les selon la consigne.\n🗳️ Vote sur les classements des autres.',
+    fmk: '🃏 Découvre les trois cartes communes.\n💖 Attribue Fuck, Marry et Kill.\n🎙️ Justifie tes choix, puis vote pour la meilleure prestation.'
+};
+
+function arcadeShortRules(game) {
+    return game === 'undercover' ? UNDERCOVER_LOBBY_GUIDE : ARCADE_SHORT_RULES[game];
+}
+
+function arcadeRulesEmbed(game) {
+    if (game === 'undercover') return undercoverRulesEmbed();
+    const [name, desc] = GUIDES[game];
+    return embed('📖 ' + name + ' • Règles détaillées', gameColor(game))
+        .setAuthor({ name: 'RegaDex Arcade' })
+        .setDescription(desc + '\n\n👥 **Minimum :** ' + MIN_PLAYERS[game] + ' joueurs')
+        .addFields(...ARCADE_RULE_CHAPTERS[game].map(([name,value]) => ({ name,value,inline:false })))
+        .setFooter({ text: 'RegaDex Arcade • ' + name });
 }
 
 function undercoverRulesEmbed() {
@@ -863,7 +925,7 @@ function undercoverRulesEmbed() {
 const UNDERCOVER_LOBBY_GUIDE = '🃏 Découvre secrètement ta carte.\n💬 Donne un indice à chaque manche.\n🔍 Repère les joueurs suspects.\n🗳️ Vote pour éliminer ou continuer.\n\n*Attention : personne ne connaît son propre rôle !*';
 
 function sessionButtons(session, joinLabel = 'Rejoindre') {
-    const rules = session.game === 'undercover' ? [undercoverRulesButton(session)] : [];
+    const rules = [arcadeRulesButton(session)];
     if (session.phase === 'lobby') {
         if (session.scheduled) return [row(
             button(controlId(session, 'join', session.lobbyId), joinLabel, ButtonStyle.Success, '🙋'),
@@ -892,16 +954,17 @@ function sessionButtons(session, joinLabel = 'Rejoindre') {
 }
 
 function lobbyPayload(session, joined = []) {
-    const [name, desc, icon, guide] = GUIDES[session.game];
+    const [name, desc, icon] = GUIDES[session.game];
     const minP = MIN_PLAYERS[session.game];
     const isUndercover = session.game === 'undercover';
     const isPublic = isScheduledPublic(session);
     const totalRounds = (session.game === 'vitrine' || session.game === 'cavale') ? gameRoundCount(session.game) : 1;
     const chosenRound = Math.min(totalRounds, Math.max(1, session.startRound || 1));
+    const hasRounds = totalRounds > 1;
     const hostPlayer = session.people.get(session.host);
     const list = [...session.players.values()].map(player => '• **' + escapeText(player.name) + '**' + (player.id === session.host ? ' 👑' : '')).join('\n') || '*Aucun·e inscrit·e*';
     const timing = session.test
-        ? (isUndercover ? '🧪 **Lancement automatique du test**' : '⏱️ **Lancement du test :** ' + expiry(session.deadline))
+        ? '🧪 **Lancement automatique du test**'
         : session.lobbyCountdownStarted
             ? '⏳ **Départ automatique :** ' + expiry(session.deadline) + ' • Les inscriptions restent ouvertes jusque-là.'
             : isPublic ? '📝 **Inscriptions ouvertes :** jusqu’à ' + expiry(session.lobbyHardDeadline) + '. Le compte à rebours commence dès que le minimum est atteint.'
@@ -914,24 +977,23 @@ function lobbyPayload(session, joined = []) {
                 (session.test ? 'RegaDex Arcade • Test de ' : 'RegaDex Arcade • Salon de ') + (hostPlayer?.name || 'l’hôte'),
             iconURL: hostPlayer?.avatar || undefined
         })
-        .setDescription((isUndercover ? 'Décrivez votre carte sans en révéler le nom et démasquez les imposteurs parmi vous.' : desc) + '\n' + (isUndercover ? '────────────────────' : SEP) + '\n' +
-            (session.test && !isUndercover ? '🤖 **Bots :** `' + session.bots.size + '` • 🎯 **Manche choisie :** `' + chosenRound + '/' + totalRounds + '`\n' : '') + timing +
+        .setDescription((isUndercover ? 'Décrivez votre carte sans en révéler le nom et démasquez les imposteurs parmi vous.' : desc) + '\n' + '────────────────────' + '\n' + timing +
             (session.forced && !session.scheduled ? '\n⏩ Epsys peut démarrer immédiatement dès que le minimum est atteint.' : ''))
         .addFields(
             { name: '👥 Participant·es (' + session.players.size + ')', value: cut(list, 1024), inline: true },
             {
                 name: '⚙️ Paramètres',
                 value:
-                    '• **Accès :** ' + (session.test ? '🧪 Mode test (' + session.bots.size + ' bots' + (isUndercover ? '' : ' • Manche ' + chosenRound + '/' + totalRounds) + ')' : session.invited ? '🎟️ Sur invitation' : '🌐 Ouvert') + '\n' +
+                    '• **Accès :** ' + (session.test ? '🧪 Mode test (' + session.bots.size + ' bots' + (hasRounds ? ' • Manche ' + chosenRound + '/' + totalRounds : '') + ')' : session.invited ? '🎟️ Sur invitation' : '🌐 Ouvert') + '\n' +
                     '• **Minimum :** `' + minP + '` joueur(s)\n' +
                     (isUndercover ? '• **Undercover :** `' + (session.players.size >= minP ? undercoverRoleCount(session.players.size) : '—') + '`\n' : '') +
                     '• **Arrivées en cours :** ' + (session.allowLate ? '✅ Ouvertes' : '🔒 Fermées'),
                 inline: true
             },
-            { name: '📘 Comment jouer', value: isUndercover ? UNDERCOVER_LOBBY_GUIDE : cut(guide, 1024), inline: false }
+            { name: '📘 Comment jouer', value: arcadeShortRules(session.game), inline: false }
         )
-        .setFooter({ text: isUndercover ? 'RegaDex Arcade • Undercover' : isPublic ? 'RegaDex Arcade • Inscriptions jusqu’à 18 h • départ dans 5 min maximum après le minimum' : 'RegaDex Arcade • Inscriptions 10 min • départ 5 min après le minimum • lobby fermé au plus tard après 20 min' });
-    if (isUndercover && !session.test) page.addFields({ name: '⏳ Départ', value: isPublic ? '5 min maximum après avoir atteint le minimum. Les inscriptions ferment à 18 h.' : '5 min maximum après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
+        .setFooter({ text: 'RegaDex Arcade • ' + name });
+    if (!session.test) page.addFields({ name: '⏳ Départ', value: isPublic ? '5 min maximum après avoir atteint le minimum. Les inscriptions ferment à 18 h.' : '5 min maximum après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
     const art = isUndercover ? undercoverLobbyArt(page) : {};
     const realJoined = joined.filter(id => !session.bots.has(id));
     if (realJoined.length && !session.test) {
@@ -1080,13 +1142,13 @@ async function updateLobby(session) {
         const updated = await editPlayMessage(session, session.lobby, lobbyPayload(session));
         if (updated) session.lobby = updated;
     } else if (session.phase !== 'closed') {
-        const [name, , icon, guide] = GUIDES[session.game];
+        const [name, , icon] = GUIDES[session.game];
         const page = embed(icon + ' ' + name + ' • Partie en cours', gameColor(session.game))
             .setDescription(
                 '**' + session.players.size + '** joueur(s) en lice • ' +
                 (session.test ? 'Mode test en cours.' : session.allowLate ? 'Les arrivées rejoignent dès la manche/partie suivante.' : 'Les arrivées en cours sont fermées.')
             )
-            .addFields({ name: '📘 Rappel des règles', value: session.game === 'undercover' ? UNDERCOVER_LOBBY_GUIDE : cut(guide, 1024), inline: false });
+            .addFields({ name: '📘 Rappel des règles', value: arcadeShortRules(session.game), inline: false });
         const updated = await editPlayMessage(session, session.lobby, {
             embeds: [page], ...(session.game === 'undercover' ? undercoverLobbyArt(page) : {}),
             components: sessionButtons(session, 'Rejoindre ensuite')
@@ -3518,10 +3580,11 @@ async function pickInteraction(interaction, session, action, parts) {
 async function sessionInteraction(interaction, session, action, parts) {
     const player = readPlayer(interaction);
     const user = player.id;
-    if (action === 'undercoverRules') {
-        if (session.game !== 'undercover' || Number(parts[0]) !== session.lobbyId || session.phase === 'closed')
+    if (action === 'arcadeRules' || action === 'undercoverRules') {
+        const game = action === 'undercoverRules' ? 'undercover' : parts[1];
+        if (!GUIDES[game] || game !== session.game || Number(parts[0]) !== session.lobbyId || session.phase === 'closed')
             return privateResponse(interaction, 'Ce guide a expiré.');
-        return interaction.reply({ embeds: [undercoverRulesEmbed()], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+        return interaction.reply({ embeds: [arcadeRulesEmbed(game)], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
     if (action === 'bmcdeck') return privateResponse(interaction, 'Le deck est désormais intégré au visuel de sélection privé.');
     if (action === 'standing') {
@@ -3675,7 +3738,7 @@ async function handlePlayInteraction(interaction) {
             if(action==='rate') {
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});
                 await enqueue(session,()=>rateResponse(interaction,session,parts));
-            } else if (['undercoverRules', 'pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'bmcdeck', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap'].includes(action))
+            } else if (['arcadeRules', 'undercoverRules', 'pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'bmcdeck', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap'].includes(action))
                 await sessionInteraction(interaction, session, action, parts);
             else await enqueue(session, () => sessionInteraction(interaction, session, action, parts));
         } else await privateResponse(interaction, 'Ce menu a expiré. Lance une nouvelle partie avec `!play`.');
@@ -3880,7 +3943,7 @@ async function gameBoard(session, text, components = [], attachment = null, ment
     if (tip && components.length) page.setFooter({ text: cut(opts.footer || tip, 2048) });
     else if (opts.footer) page.setFooter({ text: cut(opts.footer, 2048) });
     if (attachment) page.setImage('attachment://' + attachment.name);
-    const finalComponents = opts.noLateJoin ? components : withLateJoin(session, components);
+    const finalComponents = opts.noLateJoin ? withArcadeRules(session, components) : withLateJoin(session, components);
     const realMentions = mentions.filter(id => !session.bots.has(id));
     const payload = { embeds: [page], components: finalComponents, allowedMentions: { parse: [], users: realMentions } };
     if (opts.contentPrefix) payload.content = opts.contentPrefix;
@@ -4037,7 +4100,7 @@ function ballotPayload(session, ballot) {
             .addOptions(options.map(({ value, label, emoji }) => ({ value, label: cut(label, 100), ...(emoji ? { emoji } : {}) })));
     const components = (!session.stopVoteActive && !session.sunday && session.game)
         ? withLateJoin(session, [row(controls)])
-        : [row(controls)];
+        : (session.state?.kind === 'fmk' && !session.stopVoteActive && !ballot.publicGameVote ? withArcadeRules(session, [row(controls)]) : [row(controls)]);
     return {
         embeds: [embed(ballot.title, gameColor(session.game))
             .setAuthor({ name: 'Urne RegaDex · Vote en cours' })
@@ -4631,7 +4694,7 @@ async function devineTurn(session, samePlayer = null) {
     const realCurrent = session.bots.has(current) ? [] : [current];
     const promptPayload = {
         embeds: [turnEmbed],
-        components: [control],
+        components: withArcadeRules(session, [control]),
         allowedMentions: { parse: [], users: realCurrent }
     };
     if (realCurrent.length) promptPayload.content = playerRef(session, current);
@@ -4701,7 +4764,7 @@ async function devineWaitingMJ(session) {
         const updated = await editPlayMessage(session, state.turnPromptMsg, {
             content: session.bots.has(mj) ? '' : playerRef(session, mj),
             embeds: [mjEmbed],
-            components: [mjButtons],
+            components: withArcadeRules(session, [mjButtons]),
             allowedMentions: { parse: [], users: session.bots.has(mj) ? [] : [mj] }
         });
         if (updated) state.turnPromptMsg = updated;
@@ -4710,7 +4773,7 @@ async function devineWaitingMJ(session) {
         state.turnPromptMsg = await session.channel.send(silent({
             content: realMj.length ? playerRef(session, mj) : undefined,
             embeds: [mjEmbed],
-            components: [mjButtons],
+            components: withArcadeRules(session, [mjButtons]),
             allowedMentions: { parse: [], users: realMj }
         })).catch(() => null);
     }
@@ -5632,20 +5695,18 @@ function isSlotReady(state, slot) {
     return slot.locked && (state.kind !== 'fmk' || slot.reasons !== null);
 }
 
-function socialStatusPayload(session) {
+function fmkChoiceProgress(session) {
     const state = session.state;
-    const readyCount = [...state.slots.values()].filter(slot => isSlotReady(state, slot)).length;
-    const statusList = state.members
-        .map(id => (isSlotReady(state, state.slots.get(id)) ? '✅' : '⏳') + ' ' + playerRef(session, id))
-        .join(' · ');
+    const ready = state.members.filter(id => isSlotReady(state,state.slots.get(id))).length;
+    const people = state.members.map(id => {
+        const slot = state.slots.get(id);
+        const status = isSlotReady(state,slot) ? '✅' : slot.locked ? '✍️' : '⏳';
+        return status + ' **' + escapeText(session.people.get(id)?.name || 'Participant·e') + '**';
+    }).join(' · ');
     return {
-        embeds: [
-            embed('📊 Suivi des choix (' + readyCount + '/' + state.members.length + ')', gameColor(session.game))
-                .setDescription(
-                    progressBar(readyCount, state.members.length) + '\n' +
-                    cut(statusList, 1900) + '\n' + SEP + '\nFin de sélection ' + expiry(state.choiceDeadline)
-                )
-        ]
+        name: '📊 Suivi des choix (' + ready + '/' + state.members.length + ')',
+        value: progressBar(ready,state.members.length,14) + ' **' + ready + '/' + state.members.length + '**\n' + cut(people,750) + '\n\n⏱️ Fin de sélection ' + expiry(state.choiceDeadline),
+        inline: false
     };
 }
 
@@ -5684,18 +5745,29 @@ async function renderSocialBoard(session, attachment = undefined) {
         state.statusMessage = session.board;
         return;
     }
-    if (attachment !== undefined || !session.board) {
-        const intro = 'Répartis secrètement ces 3 cartes Personnage entre **💖 Fuck**, **💍 Marry** et **💀 Kill**.';
-        await gameBoard(session, intro + '\n' + SEP + '\nClique sur le bouton ci-dessous pour faire tes choix en privé.',
-            [row(gameButton(session, 'socialPanel', 'Faire mes choix', ButtonStyle.Primary, '', '💌'))], attachment, [], gameTitle(session));
+    if (attachment !== undefined) state.fmkChoiceArt = attachment;
+    const page = embed('💌 Fuck, Marry, Kill', gameColor('fmk'))
+        .setAuthor({name:'RegaDex Arcade • Choix des cartes'})
+        .setDescription('Répartis secrètement ces 3 cartes Personnage entre **💖 Fuck**, **💍 Marry** et **💀 Kill**.\nClique sur **Faire mes choix** pour répondre en privé.')
+        .addFields(fmkChoiceProgress(session))
+        .setFooter({text:'Place les trois cartes, valide et justifie tes choix.'});
+    const art = state.fmkChoiceArt;
+    if (art) page.setImage('attachment://' + art.name);
+    const payload = {
+        embeds:[page],
+        components:withLateJoin(session,[row(gameButton(session,'socialPanel','Faire mes choix',ButtonStyle.Primary,'','💌'))]),
+        allowedMentions:{parse:[]}
+    };
+    if (session.board) {
+        const updated = await editPlayMessage(session,session.board,payload);
+        if (updated) session.board=updated;
+        else session.board=null;
+        if (session.board && art && !session.board.attachments?.size) {
+            session.board = await editPlayMessage(session,session.board,{...payload,files:[art]}) || session.board;
+        }
     }
-    const statusPayload = socialStatusPayload(session);
-    if (state.statusMessage) {
-        const updated = await editPlayMessage(session, state.statusMessage, statusPayload);
-        if (updated) state.statusMessage = updated;
-    } else {
-        state.statusMessage = await session.channel.send(silent(statusPayload));
-    }
+    if (!session.board) session.board = await session.channel.send(silent({...payload,files:art?[art]:[]}));
+    state.statusMessage=null;
 }
 
 async function startSocialChoices(session, kind, mode = 'common') {
@@ -5845,7 +5917,10 @@ async function socialAction(interaction, session, op) {
     else if (op === 'socialLock' && slot.order.length === slot.cards.length) {
         slot.locked = true;
         touchInteraction(session, interaction);
-        if (state.kind === 'fmk') return interaction.showModal(fmkModal(session, slot));
+        if (state.kind === 'fmk') {
+            await interaction.showModal(fmkModal(session, slot));
+            return renderSocialBoard(session);
+        }
         await interaction.update(panelUpdate());
         if (socialAllReady(state)) await finishSocialChoices(session);
         else await renderSocialBoard(session);
@@ -6038,7 +6113,13 @@ async function publishFmk(session, state) {
 async function finishSocialChoices(session) {
     const state = session.state;
     gameStep(session, 'socialReveal');
-    if (session.board) await editPlayMessage(session, session.board, { components: [] });
+    if (session.board) {
+        if (state.kind === 'fmk') {
+            await renderSocialBoard(session);
+            state.fmkChoiceArt = null;
+        }
+        await editPlayMessage(session, session.board, { components: [] });
+    }
     state.presenters = state.members.filter(id => state.slots.get(id).locked);
     if (!state.presenters.length) return finishGame(session, 'Personne n’a validé ses choix à temps.');
     state.presentIndex = 0;
