@@ -762,6 +762,71 @@ function prepareActiveMarketProxies() {
     if (!cardCatalog.length) return;
     for (const job of collectMarketProxyJobs('marketactive')) queueMarketProxy(job);
 }
+
+/** Deux formats de proxies Arcade, communs à tous les mini-jeux. */
+const arcadeProxyMetrics={ram:0,disk:0,missing:0,generated:0,failed:0};
+function arcadeProxyRoot(){return path.join(TCG_PROXIES_DIR,'_Arcade');}
+function arcadeCardJob(card,large=false){
+    if(!card?.filePath||!card.id)return null;
+    const w=large?700:280,h=Math.round(w*1.4);
+    return {source:card.filePath,file:path.join(arcadeProxyRoot(),'Cartes',String(card.setNumber||1),w+'x'+h,String(card.id)+'.png'),w,h,fx:{},metrics:arcadeProxyMetrics};
+}
+function arcadeAssetJob(source,w=1600,h=900,contain=false){
+    if(!source)return null;
+    const key=require('node:crypto').createHash('sha256').update(path.relative(process.cwd(),source)).digest('hex').slice(0,24);
+    return {source,file:path.join(arcadeProxyRoot(),'Assets',w+'x'+h,key+'.png'),w,h,fx:contain?{contain:true}:{cover:true},metrics:arcadeProxyMetrics};
+}
+function collectArcadeProxyJobs(){
+    const jobs=[];
+    for(const card of getPublicSets().flatMap(set=>getSetCatalog(set.number)).filter(card=>isPlayEligibleCard(card,true))){
+        jobs.push(arcadeCardJob(card),arcadeCardJob(card,true));
+    }
+    for(const set of getPublicSets()){
+        const logo=setAssets[set.number]?.logo||assetPaths.set1Logo;
+        if(logo)jobs.push(arcadeAssetJob(logo,184,76,true));
+    }
+    for(const source of [assetPaths.bgB,assetPaths.bgW])if(source)jobs.push(arcadeAssetJob(source));
+    return [...new Map(jobs.filter(Boolean).map(job=>[job.file,job])).values()];
+}
+function prepareArcadeProxies(){
+    for(const job of collectArcadeProxyJobs())queueMarketProxy(job);
+}
+let arcadePreparation=null;
+async function ensureArcadeProxies(onMissing){
+    if(arcadePreparation)return arcadePreparation;
+    const missing=collectArcadeProxyJobs().filter(job=>!marketProxyOnDisk(job));
+    if(!missing.length)return true;
+    arcadePreparation=(async()=>{
+        await onMissing?.(missing.length);
+        let ok=true;
+        for(const job of missing){
+            if(marketProxyOnDisk(job))continue;
+            const result=await getOrCreateProxyImage(job.source,job.file,job.w,job.h,job.fx);
+            if(!result||!marketProxyOnDisk(job)){ok=false;arcadeProxyMetrics.failed++;}
+            else if(!result.fromDisk)arcadeProxyMetrics.generated++;
+            await new Promise(resolve=>setTimeout(resolve,12));
+        }
+        return ok;
+    })();
+    try{return await arcadePreparation;}finally{arcadePreparation=null;}
+}
+async function loadArcadeCardProxy(card,width=700){
+    return (await readMarketProxy(arcadeCardJob(card,width>280)))?.img||null;
+}
+async function loadArcadeAssetProxy(source,{width=1600,height=900,contain=false,prepare=false}={}){
+    const job=arcadeAssetJob(source,width,height,contain);
+    if(!job)return null;
+    const existing=await readMarketProxy(job);
+    if(existing)return existing.img;
+    if(!prepare)return null;
+    return (await getOrCreateProxyImage(job.source,job.file,job.w,job.h,job.fx))?.img||null;
+}
+async function readArcadeCardBuffer(card){
+    const job=arcadeCardJob(card,true);
+    if(!job||!await readMarketProxy(job))return null;
+    try{return await fs.promises.readFile(job.file);}catch{return null;}
+}
+
 function drawMissingMarketCard(ctx,x,y,w,h,card) {
     ctx.save();ctx.fillStyle=RARITY_META[card.rarity]?.hex||'#777';
     drawRoundRect(ctx,x,y,w,h,14);ctx.fill();
@@ -2018,6 +2083,7 @@ async function scanSet1Cards(client = null) {
         proxyRamClearTimer = null;
     }
     hotBuffers.clear();
+    try { prepareArcadeProxies(); } catch(error) { console.warn('[RegaDex] Préparation Arcade :',error); }
     try { prepareCollectionProxies(); } catch(error) { console.warn('[RegaDex] Préparation collections :',error); }
 
     const expectedTotal = getActiveSets().reduce((total, setCfg) => total + setCfg.totalExpected, 0);
@@ -4417,6 +4483,9 @@ async function generateProxyBuffer(sourcePath, proxyPath, targetW, targetH, fx =
         const scale=Math.min(targetW/srcImg.width,targetH/srcImg.height);
         const w=srcImg.width*scale,h=srcImg.height*scale;
         pctx.drawImage(srcImg,pad+(targetW-w)/2,pad+(targetH-h)/2,w,h);
+    } else if(fx.cover){
+        const scale=Math.max(targetW/srcImg.width,targetH/srcImg.height),w=srcImg.width*scale,h=srcImg.height*scale;
+        pctx.drawImage(srcImg,pad+(targetW-w)/2,pad+(targetH-h)/2,w,h);
     } else pctx.drawImage(srcImg, pad, pad, targetW, targetH);
     if(fx.grayscale){
         const image=pctx.getImageData(0,0,outW,outH),data=image.data;
@@ -4728,11 +4797,14 @@ async function renderBinderCanvas(targetUser, u, options) {
     const textColor = isLight ? '#111111' : '#FFFFFF';
     const subTextColor = isLight ? '#333333' : '#CCCCCC';
 
-    drawBackground(ctx, isLight ? 'W' : 'B', W, H);
+    if(playOnly){
+        const bg=await loadArcadeAssetProxy(isLight?assetPaths.bgW:assetPaths.bgB);
+        if(bg)drawCoverImage(ctx,bg,W,H);else{ctx.fillStyle=isLight?'#F4F1EA':'#13151B';ctx.fillRect(0,0,W,H);}
+    }else drawBackground(ctx, isLight ? 'W' : 'B', W, H);
 
     const rawCategoryCards = getFilteredSortedCards(category, sortMode, u, '0', rarityFilter, setNumber, isSandboxId(targetUser.id));
     const allCategoryCards = playOnly
-        ? rawCategoryCards.filter(isPlayEligibleCard)
+        ? rawCategoryCards.filter(card=>isPlayEligibleCard(card))
         : rawCategoryCards;
     const cardsList = ownedMode === '1'
         ? allCategoryCards.filter(c => (u.cards?.[c.id] || 0) > 0)
@@ -4795,7 +4867,8 @@ async function renderBinderCanvas(targetUser, u, options) {
     // Logo du Set en premier plan, petit et centré tout en haut ([SET 2] dynamique par Set)
     const activeLogoPath = setAssets[setNumber]?.logo || assetPaths.set1Logo;
     if (!isPersoView && activeLogoPath) {
-        const logoProxy = await loadAssetProxy(activeLogoPath, logoW, logoH, { cacheKey: `Set${setNumber}_Logo_header.png` });
+        const arcadeLogo=playOnly?await loadArcadeAssetProxy(activeLogoPath,{width:logoW,height:logoH,contain:true}):null;
+        const logoProxy=playOnly?(arcadeLogo?{img:arcadeLogo,pad:0}:null):await loadAssetProxy(activeLogoPath, logoW, logoH, { cacheKey: `Set${setNumber}_Logo_header.png` });
         if (logoProxy?.img) {
             ctx.drawImage(logoProxy.img, logoX - logoProxy.pad, logoY - logoProxy.pad);
         }
@@ -4803,7 +4876,7 @@ async function renderBinderCanvas(targetUser, u, options) {
 
     // Zone grille
     const { padX, startY, cellW, cellH, labelH, cardW, cardH, fontSize } = computeBinderCardDims(W, H, grid);
-    const mysteryProxy = ownedMode !== '0' ? null : await loadAssetProxy(assetPaths.mysteryCard, cardW, cardH, { mysteryShadow: true });
+    const mysteryProxy = playOnly || ownedMode !== '0' ? null : await loadAssetProxy(assetPaths.mysteryCard, cardW, cardH, { mysteryShadow: true });
 
     if (slice.length === 0) {
         ctx.fillStyle = subTextColor;
@@ -4835,9 +4908,11 @@ async function renderBinderCanvas(targetUser, u, options) {
 
         if (owned) {
             // Lueur de rareté déjà pré-cuite dans le proxy (0 ombre noire, 0 shadowBlur en direct)
-            const proxy = await loadCardProxy(card, cardW, cardH, { glow: true });
+            const arcadeImg=playOnly?await loadArcadeCardProxy(card,cardW):null;
+            const proxy=playOnly?(arcadeImg?{img:arcadeImg,pad:0}:null):await loadCardProxy(card, cardW, cardH, { glow: true });
             if (proxy?.img) {
-                ctx.drawImage(proxy.img, cardX - proxy.pad, cardY - proxy.pad);
+                if(playOnly){ctx.save();ctx.shadowColor=RARITY_META[card.rarity]?.glow||'rgba(255,255,255,.55)';ctx.shadowBlur=10;ctx.drawImage(proxy.img,cardX,cardY,cardW,cardH);ctx.restore();}
+                else ctx.drawImage(proxy.img, cardX - proxy.pad, cardY - proxy.pad);
             } else {
                 ctx.fillStyle = RARITY_META[card.rarity]?.hex || '#888888';
                 drawRoundRect(ctx, cardX, cardY, cardW, cardH, 8);
@@ -12356,12 +12431,14 @@ function collectProxyJobs(targetScope = 'all') {
         mysterySizes: [...mysterySizes.values()],
         logoTargets,
         marketJobs: scope==='all' ? collectMarketProxyJobs('market') : scope.startsWith('market') ? collectMarketProxyJobs(scope) : [],
-        collectionJobs: ['all','collections'].includes(scope)?collectCollectionProxyJobs():[]
+        collectionJobs: ['all','collections'].includes(scope)?collectCollectionProxyJobs():[],
+        arcadeJobs: ['all','arcade'].includes(scope)?collectArcadeProxyJobs():[]
     };
 }
 
 function proxyScopeLabel(scope) {
-    if(scope==='all')return 'Tout le RegaDex (Sets publics, perso, marché, collections)';
+    if(scope==='all')return 'Tout le RegaDex (Sets publics, perso, marché, collections, Arcade)';
+    if(scope==='arcade')return 'RegaDex Arcade · tous les mini-jeux';
     if(scope==='collections')return 'Collections thématiques';
     if(scope==='binder')return 'Classeurs et cartes perso';
     if(scope==='perso')return 'Cartes Perso';
@@ -12372,12 +12449,12 @@ function proxyScopeLabel(scope) {
     return scope;
 }
 function validProxyScope(scope) {
-    return ['all','binder','perso','market','marketactive','collections'].includes(scope) ||
+    return ['all','binder','perso','market','marketactive','collections','arcade'].includes(scope) ||
         getActiveSets().some(set=>scope==='set:'+set.number) ||
         getPublicSets().some(set=>scope==='market:'+set.number);
 }
 function proxyWarmupCount(prep) {
-    return prep.jobs.length+prep.marketJobs.length+prep.collectionJobs.length+prep.logoTargets.length+(assetPaths.mysteryCard?prep.mysterySizes.length:0);
+    return prep.jobs.length+prep.marketJobs.length+prep.collectionJobs.length+prep.arcadeJobs.length+prep.logoTargets.length+(assetPaths.mysteryCard?prep.mysterySizes.length:0);
 }
 function clearProxyMemory() {
     proxyRamCache.clear();marketStaticCanvases.clear();
@@ -12392,8 +12469,9 @@ function proxyDashboardPayload(page='home', notice='') {
     const busy=proxyWarmupRunning;
     const collectionJobs=collectCollectionProxyJobs();
     const collectionReady=collectionJobs.filter(marketProxyOnDisk).length;
+    const arcadeJobs=collectArcadeProxyJobs(),arcadeReady=arcadeJobs.filter(marketProxyOnDisk).length;
     const embed=new EmbedBuilder().setColor(lastProxyWriteError?0xe67e22:0x398bd0).setTitle('🗂️ Proxies RegaDex — '+({home:'Tableau de bord',market:'Diagnostic marché',formats:'Formats sur disque',purge:'Maintenance',purgeMarket:'Maintenance marché'}[page]||'Tableau de bord'))
-        .setDescription((notice?notice+'\n\n':'')+(busy?'🔥 **Génération manuelle en cours**':marketProxyWorkerBusy||marketProxyQueue.size?'⚙️ **Préparation automatique du marché / collections en cours**':'✅ Aucune génération manuelle en cours')+'\n-# Les images originales ne sont jamais utilisées par le rendu du marché ni des collections.');
+        .setDescription((notice?notice+'\n\n':'')+(busy?'🔥 **Génération manuelle en cours**':marketProxyWorkerBusy||marketProxyQueue.size?'⚙️ **Préparation automatique du marché / collections / Arcade en cours**':'✅ Aucune génération manuelle en cours')+'\n-# Les rendus du marché, des collections et de l’Arcade utilisent leurs proxies.');
     embed.addFields(
         {name:'💾 Disque',value:stats.files+' fichiers · '+mb(stats.bytes),inline:true},
         {name:'🧠 RAM',value:proxyRamCache.size+'/'+PROXY_MAX_RAM_ITEMS+' miniatures · TTL 2 min',inline:true},
@@ -12401,6 +12479,7 @@ function proxyDashboardPayload(page='home', notice='') {
         {name:'⚙️ File automatique',value:marketProxyQueue.size+' en attente · '+proxyInFlight.size+' traitement(s)',inline:true},
         {name:'⏱️ Dernier canvas marché',value:marketProxyMetrics.lastRenderMs===null?'Pas encore mesuré':marketProxyMetrics.lastRenderMs+' ms (hors envoi Discord)',inline:true},
         {name:'📚 Collections',value:collectionReady+' / '+collectionJobs.length+' proxies présents',inline:true},
+        {name:'🎮 Arcade',value:arcadeReady+' / '+arcadeJobs.length+' proxies présents · RAM '+arcadeProxyMetrics.ram+' · Disque '+arcadeProxyMetrics.disk+' · Manquants '+arcadeProxyMetrics.missing,inline:true},
         {name:'⏱️ Dernière collection',value:collectionProxyMetrics.lastRenderMs===null?'Pas encore mesuré':collectionProxyMetrics.lastRenderMs+' ms (hors envoi Discord)',inline:true},
         {name:'📦 Volume',value:lastProxyWriteError?'⚠️ '+String(lastProxyWriteError).slice(0,220):'Aucune erreur d’écriture signalée',inline:true}
     );
@@ -12424,6 +12503,7 @@ function proxyDashboardPayload(page='home', notice='') {
         return {content:null,embeds:[embed],components:[new ActionRowBuilder().addComponents(proxyButton(onlyMarket?'confirmmarket':'confirmall','Confirmer la purge','🗑️',ButtonStyle.Danger,busy),proxyButton('home','Annuler','↩️'),buildCloseButton(EPSYS_ID))]};
     }
     const options=[
+        {label:'RegaDex Arcade',value:'arcade',description:'Cartes et fonds des mini-jeux'},
         {label:'Collections thématiques',value:'collections',description:'Miniatures couleur et gris'},
         {label:'Tous les classeurs + cartes perso',value:'binder',description:'Sans le marché ni les collections'},
         ...getActiveSets().map(set=>({label:set.name,value:'set:'+set.number,description:'Proxies du classeur de ce Set'})),
@@ -12432,7 +12512,7 @@ function proxyDashboardPayload(page='home', notice='') {
     ].slice(0,25);
     return {content:null,embeds:[embed],components:[
         new ActionRowBuilder().addComponents(proxyButton('home','Actualiser','🔄'),proxyButton('market','Diagnostic marché','📊',page==='market'?ButtonStyle.Primary:ButtonStyle.Secondary),proxyButton('formats','Formats','📐',page==='formats'?ButtonStyle.Primary:ButtonStyle.Secondary)),
-        new ActionRowBuilder().addComponents(proxyButton('run:marketactive','Offres actuelles','⚡',ButtonStyle.Success,busy),proxyButton('run:market','Marché complet','🛍️',ButtonStyle.Primary,busy),proxyButton('run:collections','Collections','📚',ButtonStyle.Primary,busy),proxyButton('run:all','Tout générer','🔥',ButtonStyle.Success,busy)),
+        new ActionRowBuilder().addComponents(proxyButton('run:marketactive','Offres actuelles','⚡',ButtonStyle.Success,busy),proxyButton('run:market','Marché complet','🛍️',ButtonStyle.Primary,busy),proxyButton('run:collections','Collections','📚',ButtonStyle.Primary,busy),proxyButton('run:arcade','Arcade','🎮',ButtonStyle.Primary,busy),proxyButton('run:all','Tout générer','🔥',ButtonStyle.Success,busy)),
         new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('tcg:proxy:gen:'+EPSYS_ID).setPlaceholder('Générer par Set ou par usage…').setDisabled(busy).addOptions(options)),
         new ActionRowBuilder().addComponents(proxyButton('ram','Vider la RAM','🧠'),proxyButton('purgeMarket','Purger marché','🧹',ButtonStyle.Danger,busy),proxyButton('purge','Tout purger','🗑️',ButtonStyle.Danger,busy),buildCloseButton(EPSYS_ID))
     ]};
@@ -12456,7 +12536,7 @@ async function runProxyWarmup(targetScope, scopeLabel, onProgressEdit) {
         const update=async finished=>{if(onProgressEdit)await onProgressEdit(proxyProgressPayload(scopeLabel,done,total,generated,existing,failed,started,finished));};
         await update(false);
         const work=[
-            ...[...prep.marketJobs,...prep.collectionJobs].map(job=>({run:()=>getOrCreateProxyImage(job.source,job.file,job.w,job.h,job.fx),disk:()=>marketProxyOnDisk(job)})),
+            ...[...prep.arcadeJobs,...prep.marketJobs,...prep.collectionJobs].map(job=>({run:()=>getOrCreateProxyImage(job.source,job.file,job.w,job.h,job.fx),disk:()=>marketProxyOnDisk(job)})),
             ...prep.logoTargets.map(lg=>({run:()=>loadAssetProxy(lg.path,184,76,{cacheKey:lg.cacheKey})})),
             ...(assetPaths.mysteryCard?prep.mysterySizes.map(m=>({run:()=>loadAssetProxy(assetPaths.mysteryCard,m.w,m.h,{mysteryShadow:true})})):[]),
             ...prep.jobs.map(job=>({run:()=>loadCardProxy(job.card,job.w,job.h,{glow:job.glow})}))
@@ -12471,7 +12551,7 @@ async function runProxyWarmup(targetScope, scopeLabel, onProgressEdit) {
     }finally{proxyWarmupRunning=false;scheduleMarketProxyWorker();}
 }
 function purgeProxyFiles(onlyMarket=false) {
-    if(proxyWarmupRunning||marketProxyWorkerBusy||proxyInFlight.size||marketProxyReads.size)return null;
+    if(proxyWarmupRunning||arcadePreparation||marketProxyWorkerBusy||proxyInFlight.size||marketProxyReads.size)return null;
     clearProxyMemory();marketProxyQueue.clear();marketProxyRetryAt.clear();
     if(marketProxyTimer){clearTimeout(marketProxyTimer);marketProxyTimer=null;}
     let removed=0,failed=0;
@@ -12483,6 +12563,7 @@ function purgeProxyFiles(onlyMarket=false) {
     if(!failed)lastProxyWriteError=null;
     prepareActiveMarketProxies();
     prepareCollectionProxies();
+    prepareArcadeProxies();
     return {removed,failed};
 }
 
@@ -18984,7 +19065,7 @@ function getPlayCards(userId) {
     return Object.keys(inventory)
         .filter(id => inventory[id] > 0)
         .map(getCardByIdAny)
-        .filter(isPlayEligibleCard)
+        .filter(card=>isPlayEligibleCard(card)&&isSetPublic(card.setNumber))
         .sort((a, b) => a.sortIndex - b.sortIndex)
         .map(card => ({
             id: card.id,
@@ -19005,7 +19086,7 @@ async function renderPlayBinder(viewer, requestedSet, page, theme, perPageMode =
     const set = selected?.id || DEFAULT_SET_NUMBER;
     const allowedSizes = ['4', '8', '18', '36'];
     const safeSize = allowedSizes.includes(String(perPageMode)) ? String(perPageMode) : '18';
-    const cards = Object.fromEntries(getSetCatalog(set).filter(isPlayEligibleCard).map(card => [card.id, 1]));
+    const cards = Object.fromEntries(getSetCatalog(set).filter(card=>isPlayEligibleCard(card)&&isSetPublic(card.setNumber)).map(card => [card.id, 1]));
     const rendered = await renderBinderCanvas(viewer, { cards, theme }, { setNumber: set, perPageMode: safeSize, page, playOnly: true });
     return {
         buffer: rendered.buffer,
@@ -19030,6 +19111,10 @@ module.exports = {
     },
     getPlayCards,
     getPlayCatalog,
+    ensureArcadeProxies,
+    loadArcadeCardProxy,
+    loadArcadeAssetProxy,
+    readArcadeCardBuffer,
     renderPlayBinder,
     TCG_ROLE_ID,
     TCG_CHANNEL_ID,

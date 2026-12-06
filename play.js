@@ -10,7 +10,7 @@ const {
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
 const BmcGrammar = require('./bmc-grammar.js');
-const { getPlayCards, getPlayCatalog, renderPlayBinder, grantMinigameTcgPoints } = require('./tcg.js');
+const { getPlayCards, getPlayCatalog, renderPlayBinder, grantMinigameTcgPoints, ensureArcadeProxies, loadArcadeCardProxy, loadArcadeAssetProxy, readArcadeCardBuffer } = require('./tcg.js');
 
 const REGAIA_GUILD_ID = '720057528351850547';
 const PLAY_CHANNEL_ID = '1575601558458994758';
@@ -428,6 +428,7 @@ async function startPlayScheduler(client, storageBridge = null) {
         ensureScheduleWeek(localDateKey(localParisParts()));
     }
     playReady = true;
+    void Promise.all([getPlayBgCanvas(true),getVitrineBg(false,true),getVitrineBg(true,true)]).catch(error=>console.warn('[PLAY] Préparation des fonds :',error));
     if (schedulerTimer) clearInterval(schedulerTimer);
     schedulerTimer = setInterval(() => { void tickPlaySchedule(client).catch(error => console.error('[PLAY] Planification :', error)); }, 10_000);
     schedulerTimer.unref?.();
@@ -1208,12 +1209,12 @@ function bmcDeckCategories(session, newCards = []) {
     return replenished.length ? replenished : bmcPromptCategories(session);
 }
 
-async function bmcDeckCanvas(session, id, newCards = [], categories = bmcDeckCategories(session, newCards)) {
+async function bmcDeckCanvas(session, id, newCards = [], categories = bmcDeckCategories(session, newCards), transparent=false) {
     const panelW = 576, gap = 28, margin = 30;
     const W = margin * 2 + categories.length * panelW + (categories.length - 1) * gap, H = 510;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
-    await stage(ctx, W, H, { accent: '#9b59b6', noCornerStars: true });
+    if(!transparent)await stage(ctx, W, H, { accent: '#9b59b6', noCornerStars: true });
     const hand = session.bmcDecks?.get(id);
     const newIds = new Set(newCards.map(card => card.id));
     for (const [categoryIndex, category] of categories.entries()) {
@@ -1466,6 +1467,27 @@ function formatPhraseMarkdown(phrase, cards) {
     return escapeText(completePhrase(phrase, cards));
 }
 
+async function bmcPrivateQuestionCanvas(session,user,cards){
+    const categories=bmcPromptCategories(session);
+    session.bmcDraftDeckImages??=new Map();
+    const cache=session.bmcDraftDeckImages;
+    let layer=cache.get(user);
+    if(!layer){
+        layer=bmcDeckCanvas(session,user,[],categories,true).then(buffer=>loadImage(buffer));
+        cache.set(user,layer);
+        layer.catch(()=>{if(cache.get(user)===layer)cache.delete(user);});
+    }
+    const deck=await layer;
+    const width=1240,questionH=280,deckScale=categories.length===1?1.65:1;
+    const deckW=deck.width*deckScale,deckH=deck.height*deckScale,height=questionH+Math.ceil(deckH)+32;
+    const canvas=createCanvas(width,height),ctx=canvas.getContext('2d');
+    await stage(ctx,width,height,{accent:'#9b59b6',noCornerStars:true});
+    drawGlassCard(ctx,38,30,width-76,questionH-45,{radius:20,fill:'rgba(13,12,24,.92)',border:'#00bcd4',lineWidth:2});
+    drawBmcPhrase(ctx,bmcPhraseSegments(session.prompt,cards),width/2,questionH/2,width-150,questionH-95,42,20);
+    ctx.drawImage(deck,(width-deckW)/2,questionH,deckW,deckH);
+    return exportPng(canvas);
+}
+
 async function draftPayload(session, user, draft) {
     const owned = playCardsFor(session, user);
     const cards = draft.cards.map(id => owned.find(c => c.id === id)).filter(Boolean);
@@ -1476,10 +1498,10 @@ async function draftPayload(session, user, draft) {
     const queryText = String(draft.query || '').trim();
     const chosenLine = cards.length ? '\n🃏 **Sélection :** ' + cards.map(c => '**' + escapeText(c.name) + '**').join(' · ') : '';
     const filterLine = queryText ? '\n🔎 **Filtre actif :** `' + escapeText(cut(queryText, 60)) + '` (' + available.length + ' résultat' + (available.length > 1 ? 's' : '') + ')' : '';
-    const phraseImage = await phraseCanvas(session.prompt, cards);
+    const phraseImage = await bmcPrivateQuestionCanvas(session,user,cards);
     const preview = embed('🃏 Ta réponse • Manche ' + session.round + '/' + ROUND_COUNT, gameColor('vitrine'))
         .setDescription(
-            'Ta phrase complétée est affichée dans le visuel ci-dessous.\n\n' +
+            'Ta phrase et ton deck privé sont réunis dans le visuel ci-dessous.\n\n' +
             '📦 **Cartes choisies :** `' + cards.length + '/' + session.holes + '`\n' +
             '🗂️ **Catégories :** ' + bmcPromptCategories(session).join(' et ') +
             chosenLine +
@@ -1526,17 +1548,8 @@ async function draftPayload(session, user, draft) {
     }
     navButtons.push(button(controlId(session, 'pbinder', ...key), 'Classeur', ButtonStyle.Secondary, '📖'));
     components.push(row(...navButtons));
-    // Le deck n'est jamais ajouté au message public : ce payload est exclusivement privé.
-    session.bmcDraftDeckImages ??= new Map();
-    const categories=bmcPromptCategories(session);
-    let deckImage=session.bmcDraftDeckImages.get(user);
-    if(!deckImage){
-        deckImage=await bmcDeckCanvas(session,user,[],categories);
-        session.bmcDraftDeckImages.set(user,deckImage);
-    }
-    const deck=embed('🃏 Ton deck • '+categories.join(' et '),gameColor('vitrine'))
-        .setImage('attachment://deck.png');
-    return { embeds: [preview,deck], attachments: [], files: [new AttachmentBuilder(phraseImage, { name: 'phrase.png' }),new AttachmentBuilder(deckImage,{name:'deck.png'})], components };
+    // Un seul embed et une seule pièce jointe, exclusivement éphémères.
+    return {embeds:[preview],attachments:[],files:[new AttachmentBuilder(phraseImage,{name:'phrase.png'})],components};
 }
 
 async function applySlowmode() {}
@@ -1892,13 +1905,13 @@ function findImageInSegments(baseDir, folderSegments, baseNames) {
     return null;
 }
 
-async function getPlayAssetImage(filePath) {
+async function getPlayAssetImage(filePath,prepare=false) {
     if (!filePath) return null;
     if (playAssetCache.has(filePath)) return playAssetCache.get(filePath);
     try {
         if (fs.existsSync(filePath)) {
-            const img = await loadImage(filePath);
-            playAssetCache.set(filePath, img);
+            const img=await loadArcadeAssetProxy(filePath,{prepare});
+            if(img)playAssetCache.set(filePath,img);
             return img;
         }
     } catch (error) {
@@ -1907,7 +1920,7 @@ async function getPlayAssetImage(filePath) {
     return null;
 }
 
-async function getVitrineBg(isFinal) {
+async function getVitrineBg(isFinal,prepare=false) {
     const cacheKey = isFinal ? 'vitrine:top' : 'vitrine:classic';
     if (playAssetCache.has(cacheKey)) return playAssetCache.get(cacheKey);
     const roots = [...new Set([process.cwd(), __dirname])];
@@ -1932,14 +1945,14 @@ async function getVitrineBg(isFinal) {
         }
         return null;
     }
-    const img = await getPlayAssetImage(resolved);
+    const img = await getPlayAssetImage(resolved,prepare);
     if (img) playAssetCache.set(cacheKey, img);
     return img;
 }
 
-async function getPlayBgCanvas() {
+async function getPlayBgCanvas(prepare=false) {
     if (playBgCache) return playBgCache;
-    playBgCache = await getPlayAssetImage(TCG_BG_PATH);
+    playBgCache = await getPlayAssetImage(TCG_BG_PATH,prepare);
     return playBgCache;
 }
 
@@ -2046,8 +2059,12 @@ async function drawVoteCards(cards, options = {}) {
 }
 
 async function drawCard(ctx, card, x, y, width, height, options = {}) {
-    let image;
-    try { image = await loadImage(card.filePath); } catch { return; }
+    const image=await loadArcadeCardProxy(card,width);
+    if(!image){
+        drawGlassCard(ctx,x,y,width,height,{radius:options.radius??10,fill:'#161225',border:options.border||cardTheme(card).hex});
+        drawWrappedLemonMilk(ctx,card.name,x+width/2,y+height/2,width-10,height-12,16,8,cardTheme(card).hex);
+        return;
+    }
     const scale = Math.min(width / image.width, height / image.height);
     const w = image.width * scale;
     const h = image.height * scale;
@@ -2096,13 +2113,22 @@ async function drawCard(ctx, card, x, y, width, height, options = {}) {
     ctx.restore();
 }
 
-async function loadAvatar(player) {
-    if (!player?.avatar) return null;
-    try {
-        const response = await fetch(player.avatar, { signal: AbortSignal.timeout(1800) });
-        if (!response.ok) return null;
-        return await loadImage(Buffer.from(await response.arrayBuffer()));
-    } catch { return null; }
+const playAvatarCache=new Map();
+async function loadAvatar(player){
+    if(!player?.avatar)return null;
+    const key=player.avatar,now=Date.now(),existing=playAvatarCache.get(key);
+    if(existing&&existing.until>now){playAvatarCache.delete(key);playAvatarCache.set(key,existing);return existing.promise;}
+    if(existing)playAvatarCache.delete(key);
+    const record={until:now+15*60_000,promise:null};
+    record.promise=(async()=>{
+        try{
+            const response=await fetch(key,{signal:AbortSignal.timeout(1800)});
+            if(response.ok)return await loadImage(Buffer.from(await response.arrayBuffer()));
+        }catch{}
+        record.until=Date.now()+30_000;return null;
+    })();
+    while(playAvatarCache.size>=128)playAvatarCache.delete(playAvatarCache.keys().next().value);
+    playAvatarCache.set(key,record);return record.promise;
 }
 
 function drawAvatar(ctx, avatar, player, x, y, radius, ringColor = '#a78bfa') {
@@ -3673,6 +3699,10 @@ async function startSelectedGame(session) {
         await closeSession(session, 'Pas assez de personnes inscrites pour lancer ce jeu.');
         return;
     }
+    // Les originaux ne sont traités qu'avant le démarrage du chronomètre de jeu.
+    if(!await ensureArcadeProxies(async count=>{await session.channel.send(silent({content:'⚙️ Préparation des illustrations Arcade ('+count+' proxies manquants).'}));}))return closeSession(session,'Des illustrations Arcade n’ont pas pu être préparées. Réessaie après la génération des proxies.');
+    await Promise.all([getPlayBgCanvas(true),getVitrineBg(false,true),getVitrineBg(true,true)]);
+    await Promise.all([...session.players.values()].map(loadAvatar));
     session.participants315=new Set([...session.players.keys()]);
     if (session.game === 'vitrine') {
         session._freshJoined = joined;
@@ -3900,8 +3930,15 @@ function gameModal(session, op, title, fields) {
     return modal;
 }
 
-function cardFile(card, name = 'carte.png') {
-    return new AttachmentBuilder(card.filePath, { name });
+async function cardFile(card,name='carte.png'){
+    let buffer=await readArcadeCardBuffer(card);
+    if(!buffer){
+        const canvas=createCanvas(280,392),ctx=canvas.getContext('2d');
+        ctx.fillStyle='#161225';ctx.fillRect(0,0,280,392);
+        drawWrappedLemonMilk(ctx,card.name,140,196,250,300,24,12,cardTheme(card).hex);
+        buffer=exportPng(canvas);
+    }
+    return new AttachmentBuilder(buffer,{name});
 }
 
 function distance(a, b) {
@@ -4054,7 +4091,8 @@ async function cavaleRound(session) {
     state.zoom = 0;
     state.botGuesses = new Map();
     try {
-        state.image = await loadImage(state.cards[state.index].filePath);
+        state.image = await loadArcadeCardProxy(state.cards[state.index],700);
+        if(!state.image)throw Error('Proxy Arcade indisponible : '+state.cards[state.index].id);
     } catch (error) {
         console.warn('[PLAY] Illustration de Cartes zoom indisponible :', error);
         state.index++;
@@ -4180,7 +4218,7 @@ async function revealCavale(session, winner = null, skipped = false) {
         : skipped ? '⏩ Manche passée en mode test.' : '⌛ Temps écoulé ! Personne n’a trouvé la carte.';
     await gameBoard(session, text + '\n' + SEP + '\n**' + escapeText(card.name) + '** · `' + cavaleCardId(card) + '`\n' + theme.emoji + ' *' + escapeText(card.rarity) + '* · ' + escapeText(cardSetLabel(card)),
         skipped ? [] : cavaleTestControls(session, true, last),
-        image ? new AttachmentBuilder(image, { name: 'zoom-revelation.jpg' }) : cardFile(card),
+        image ? new AttachmentBuilder(image, { name: 'zoom-revelation.jpg' }) : await cardFile(card),
         [], '🔍 Carte révélée · ' + (state.index + 1) + '/' + state.cards.length,
         [{ name: 'Classement provisoire', value: cavaleStandingsLine(session), inline: false }],
         { noLateJoin: skipped, footer: skipped ? 'Manche passée' : last ? 'Dernière carte • Podium dans 10 secondes' : 'Prochaine carte dans 10 secondes' });
@@ -4438,7 +4476,7 @@ async function finishDevine(session, reason, winner = null) {
         console.warn('[PLAY] Canvas Devine-carte :', error);
         return null;
     });
-    const attachment = poster ? new AttachmentBuilder(poster, { name: 'devine-victoire.jpg' }) : cardFile(state.card);
+    const attachment = poster ? new AttachmentBuilder(poster, { name: 'devine-victoire.jpg' }) : await cardFile(state.card);
     await rewardMinigameWinners(session, winner?[winner]:[]);
     return finishGame(
         session,
@@ -4478,7 +4516,7 @@ async function devineAction(interaction, session, op, argument) {
             embeds: [embed('🗝️ Rappel · Carte secrète', gameColor('devine'))
                 .setDescription('**' + escapeText(state.card.name) + '** · `N° ' + state.card.numCode + '`\n' + theme.emoji + ' *' + escapeText(state.card.rarity) + '* · ' + escapeText(cardSetLabel(state.card)))
                 .setImage('attachment://carte.png')],
-            files: [cardFile(state.card)],
+            files: [await cardFile(state.card)],
             flags: MessageFlags.Ephemeral
         });
     }
@@ -4489,7 +4527,7 @@ async function devineAction(interaction, session, op, argument) {
             embeds: [embed('🗝️ Carte secrète à faire deviner', gameColor('devine'))
                 .setDescription('**' + escapeText(state.card.name) + '** · `N° ' + state.card.numCode + '`\n' + theme.emoji + ' *' + escapeText(state.card.rarity) + '*')
                 .setImage('attachment://carte.png')],
-            files: [cardFile(state.card)],
+            files: [await cardFile(state.card)],
             flags: MessageFlags.Ephemeral
         });
         return devineTurn(session);
@@ -6218,7 +6256,7 @@ function playerRef(session, id) {
 }
 
 function playCatalog(session, allowFullArt = false) {
-    return getPlayCatalog(Boolean(session?.test), allowFullArt).map(card => ({ ...card, setLabel: cardSetLabel(card) }));
+    return getPlayCatalog(allowFullArt).map(card => ({ ...card, setLabel: cardSetLabel(card) }));
 }
 
 function playCardsFor(session, id) {
