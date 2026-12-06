@@ -1957,7 +1957,7 @@ function cardTheme(card) {
     };
 }
 
-const ARCADE_CORNER_RADIUS = 25;
+const ARCADE_CORNER_RADIUS = 22;
 
 function drawRoundRect(ctx, x, y, w, h, r = ARCADE_CORNER_RADIUS) {
     // Rayon commun à tous les canvas Arcade ; les petits éléments restent bornés par leur taille.
@@ -2412,7 +2412,7 @@ function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A', { bottomStars = t
             ctx.fillStyle=i%2?'#8757CE':'#B78ADD';ctx.fillRect(x+92,y+125,8,8);
         }
         ctx.save();ctx.translate(w*.12,h*.52);ctx.rotate(-.25);
-        for(let i=0;i<3;i++){drawRoundRect(ctx,-65-i*11,-90-i*15,130+i*22,180+i*30,20);ctx.strokeStyle='rgba(163,119,255,.12)';ctx.lineWidth=2;ctx.stroke();}
+        for(let i=0;i<3;i++){drawRoundRect(ctx,-65-i*11,-90-i*15,130+i*22,180+i*30, ARCADE_CORNER_RADIUS);ctx.strokeStyle='rgba(163,119,255,.12)';ctx.lineWidth=2;ctx.stroke();}
         ctx.restore();ctx.restore();
     }
     for(let i=0;i<100;i++){
@@ -2422,7 +2422,7 @@ function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A', { bottomStars = t
     }
     }
     ctx.save();ctx.strokeStyle=accent;ctx.shadowColor=accent;ctx.shadowBlur=15;ctx.lineWidth=3;
-    drawRoundRect(ctx,17,17,w-34,h-34,20);ctx.stroke();ctx.restore();
+    drawRoundRect(ctx,17,17,w-34,h-34, ARCADE_CORNER_RADIUS);ctx.stroke();ctx.restore();
     if(!minimal)for(const x of [44,w-44])for(const y of (bottomStars?[44,h-44]:[44]))drawFivePointStar(ctx,x,y,12,5,accent,accent);
 }
 
@@ -2707,7 +2707,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
     // Même double contour et halo doré que la notification Wishlist du marché.
     ctx.save(); ctx.strokeStyle = gold; ctx.lineWidth = 3;
     ctx.shadowColor = 'rgba(255,190,67,.78)'; ctx.shadowBlur = 17;
-    drawRoundRect(ctx, 19, 16, width-38, height-32, 20); ctx.stroke(); ctx.restore();
+    drawRoundRect(ctx, 19, 16, width-38, height-32, ARCADE_CORNER_RADIUS); ctx.stroke(); ctx.restore();
     for (const y of [16, height-16]) {
         ctx.save(); ctx.fillStyle = '#F5D98E'; ctx.shadowColor = 'rgba(255,199,62,.76)'; ctx.shadowBlur = 10;
         ctx.beginPath(); ctx.moveTo(800,y-10); ctx.quadraticCurveTo(802,y-2,810,y);
@@ -2735,7 +2735,7 @@ async function bmcRoundResultsCanvas(session, entries, { continuation=false, tie
         ctx.fillStyle=halo;ctx.fillRect(0,0,width,height);
     }
     ctx.save();ctx.strokeStyle=gold;ctx.lineWidth=3;ctx.shadowColor='rgba(255,196,45,.78)';ctx.shadowBlur=15;
-    drawRoundRect(ctx,17,17,width-34,height-34,20);ctx.stroke();ctx.restore();
+    drawRoundRect(ctx,17,17,width-34,height-34, ARCADE_CORNER_RADIUS);ctx.stroke();ctx.restore();
     // Les pages suivantes prolongent directement la grille de la première.
     if(!continuation){
         drawGlassCard(ctx,margin,34,width-2*margin,164,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,11,28,.94)',border:gold,glow:'rgba(255,196,45,.30)',lineWidth:3});
@@ -4491,7 +4491,7 @@ async function cavaleZoom(session, duration = CAVALE_ZOOM_MS) {
     const frameSize = 624;
     drawGlassCard(ctx, frameX - 6, frameY - 6, frameSize + 12, frameSize + 12, { radius: ARCADE_CORNER_RADIUS, fill: '#0b0916', border: '#00bcd4', lineWidth: 2.5 });
     ctx.save();
-    drawRoundRect(ctx, frameX, frameY, frameSize, frameSize, 20);
+    drawRoundRect(ctx, frameX, frameY, frameSize, frameSize, ARCADE_CORNER_RADIUS);
     ctx.clip();
     ctx.drawImage(source, sx, sy, side, side, frameX, frameY, frameSize, frameSize);
     ctx.restore();
@@ -5172,7 +5172,7 @@ function undercoverLobbyArt(page) {
         const w = 1200, h = 300, canvas = createCanvas(w, h), ctx = canvas.getContext('2d');
         try {
             ctx.save();
-            drawRoundRect(ctx, 0, 0, w, h, 25);
+            drawRoundRect(ctx, 0, 0, w, h, ARCADE_CORNER_RADIUS);
             ctx.clip();
             const accent = '#B99AEF';
             cavaleArcadeBackground(ctx, w, h, accent, { minimal: true });
@@ -5978,7 +5978,7 @@ async function socialAction(interaction, session, op) {
         return interaction.editReply(await fmkSelectionPayload(session,slot));
     };
     if (op === 'fmkReasons' && state.kind === 'fmk' && slot.locked && !slot.reasons) {
-        slot.reasons = FMK_LABELS.map((_, i) => interaction.fields.getTextInputValue('why' + i).trim());
+        slot.reasons = FMK_LABELS.map((_, i) => normalizeFmkReason(interaction.fields.getTextInputValue('why' + i)));
         touchInteraction(session, interaction);
         if (interaction.message?.flags?.has(MessageFlags.Ephemeral)) await refreshPanel();
         else await privateResponse(interaction, '✅ Tes justifications sont enregistrées.');
@@ -6088,13 +6088,13 @@ async function fmkChart(common, slots) {
             ctx.font = 'bold 17px "LemonMilk", "Sans"';
             ctx.fillText(value + ' (' + pct + '%)', bx + barW, y);
 
-            drawRoundRect(ctx, bx, y + 28, barW, 18, 9);
+            drawRoundRect(ctx, bx, y + 28, barW, 18, ARCADE_CORNER_RADIUS);
             ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
             ctx.fill();
 
             if (value > 0) {
                 const fillW = Math.max(18, (barW * value) / max);
-                drawRoundRect(ctx, bx, y + 28, fillW, 18, 9);
+                drawRoundRect(ctx, bx, y + 28, fillW, 18, ARCADE_CORNER_RADIUS);
                 ctx.fillStyle = colors[j];
                 ctx.fill();
             }
@@ -6234,71 +6234,97 @@ async function finishSocialChoices(session) {
     await presentNext(session);
 }
 
-async function fmkPresenterCanvas(session, presenter, slot, index, total) {
-    const W = 1400, H = 860;
-    const canvas = createCanvas(W, H);
-    const ctx = canvas.getContext('2d');
-    await stage(ctx, W, H, { accent: '#ec4899', noCornerStars: true });
+function normalizeFmkReason(value) {
+    let text=String(value??'').trim();
+    if(!text)return '';
+    // Éviter les guillemets doublés si le joueur en a déjà saisi.
+    if (/^(?:«[\s\S]*»|“[\s\S]*”|"[\s\S]*")$/u.test(text)) text=text.slice(1,-1).trim();
+    if(!text)return '';
+    text=text.replace(/\p{L}/u,c=>c.toLocaleUpperCase('fr-FR'));
+    if(!/[.!?…][\s»”"’')\]]*$/u.test(text))text+='.';
+    return text;
+}
 
-    const player = session.people.get(presenter);
-    const av = await loadAvatar(player);
-    drawGlassCard(ctx, 36, 20, W - 72, 108, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(14, 12, 28, 0.88)', border: '#ec4899', lineWidth: 2.2 });
-    drawAvatar(ctx, av, player, 98, 74, 36, '#ec4899');
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#f472b6';
-    ctx.font = 'bold 18px "LemonMilk", "Sans"';
-    ctx.fillText('PRÉSENTATION FMK  •  ' + index + '/' + total, 156, 52);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 30px "LemonMilk", "Sans"';
-    ctx.fillText(cleanCanvasText(player?.name || 'Participant·e'), 156, 90, 920);
-    drawFivePointStar(ctx, W - 78, 74, 11, 5, '#ec4899', '#ec4899');
+function fmkQuote(value) {
+    const reason=normalizeFmkReason(value);
+    return reason?'« '+reason+' »':'';
+}
 
-    const colors = ['#ec4899', '#34d399', '#a78bfa'];
-    const colW = 420;
-    const gap = 34;
-    for (let i = 0; i < 3; i++) {
-        const colX = 36 + i * (colW + gap);
-        const cx = colX + colW / 2;
-        const card = slot?.cards.find(c => c.id === slot.order[i]);
-        const reason = cleanCanvasText(slot?.reasons?.[i] || (slot?.reasons ? 'Aucune justification' : 'Temps écoulé'));
-
-        drawGlassCard(ctx, colX, 148, colW, 684, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(14, 17, 30, 0.86)', border: colors[i], lineWidth: 2.2 });
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = colors[i];
-        ctx.font = 'bold 24px "LemonMilk", "Sans"';
-        ctx.fillText(FMK_LABELS[i].toUpperCase(), cx, 184);
-
-        if (card) {
-            const theme = cardTheme(card);
-            await drawCard(ctx, card, cx - 100, 212, 200, 280, { glow: theme.glow, border: theme.hex, radius: ARCADE_CORNER_RADIUS });
-            ctx.fillStyle = '#FFFFFF';
-            ctx.font = 'bold 20px "LemonMilk", "Sans"';
-            ctx.fillText(cleanCanvasText(card.name), cx, 514, colW - 36);
-            ctx.fillStyle = theme.hex;
-            ctx.font = 'bold 14px "LemonMilk", "Sans"';
-            ctx.fillText(cleanCanvasText(cardNumberLabel(card) + ' • ' + card.rarity), cx, 542, colW - 36);
+function fmkReasonLayout(ctx, value, missing, maxW=344) {
+    const quote=fmkQuote(value);
+    const text=quote?cleanCanvasText(quote):missing;
+    const font='italic 19px Sans',lineHeight=27,maxLines=10;
+    ctx.save();ctx.font=font;
+    const lines=[];
+    let line='';
+    for(const word of text.split(/\s+/u).filter(Boolean)){
+        const candidate=line?line+' '+word:word;
+        if(line&&ctx.measureText(candidate).width>maxW){lines.push(line);line='';}
+        let remainder=line?candidate:word;
+        // Un mot très long ne doit pas déborder de son cadre.
+        while(ctx.measureText(remainder).width>maxW&&remainder.length>1){
+            const chars=Array.from(remainder);
+            let take=1;
+            while(take<chars.length&&ctx.measureText(chars.slice(0,take+1).join('')).width<=maxW)take++;
+            lines.push(chars.slice(0,take).join(''));
+            remainder=chars.slice(take).join('');
         }
-
-        drawGlassCard(ctx, colX + 20, 566, colW - 40, 244, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(255, 255, 255, 0.05)', border: 'rgba(255, 255, 255, 0.14)', lineWidth: 1.2 });
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = '18px Sans';
-        ctx.textBaseline = 'top';
-        const words = reason.split(/\s+/).filter(Boolean);
-        const lines = [];
-        let line = '';
-        for (const w of words) {
-            const candidate = line ? line + ' ' + w : w;
-            if (line && ctx.measureText(candidate).width > colW - 76) {
-                lines.push(line);
-                line = w;
-            } else line = candidate;
-        }
-        if (line) lines.push(line);
-        lines.slice(0, 7).forEach((ln, idx) => ctx.fillText(ln, cx, 586 + idx * 29, colW - 72));
+        line=remainder;
     }
-    return encodeJpeg(canvas, 0.92);
+    if(line)lines.push(line);
+    if(lines.length>maxLines){
+        lines.length=maxLines;
+        const suffix=quote?'… »':'…';
+        let last=lines[maxLines-1].trimEnd();
+        while(last&&ctx.measureText(last+suffix).width>maxW)last=Array.from(last).slice(0,-1).join('');
+        lines[maxLines-1]=last+suffix;
+    }
+    ctx.restore();
+    return {font,lineHeight,lines,height:Math.max(56,24+lines.length*lineHeight)};
+}
+
+async function fmkPresenterCanvas(session, presenter, slot, index, total) {
+    const W=1400,colW=420,gap=34,cardY=212,metaH=74,padding=48;
+    const canvas=createCanvas(W,810),ctx=canvas.getContext('2d');
+    const quotes=FMK_LABELS.map((_,i)=>fmkReasonLayout(ctx,slot?.reasons?.[i],slot?.reasons?'Aucune justification':'Temps écoulé',colW-76));
+    // Le plus long justificatif fixe la hauteur minimale ; chaque carte exploite ensuite
+    // son propre espace disponible, en conservant le ratio habituel 5:7.
+    const H=Math.max(810,cardY+308+metaH+Math.max(...quotes.map(q=>q.height))+padding);
+    canvas.height=H;
+    try {
+        await stage(ctx,W,H,{accent:'#ec4899',noCornerStars:true});
+        const player=session.people.get(presenter),av=await loadAvatar(player);
+        drawGlassCard(ctx,36,20,W-72,108,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,12,28,0.88)',border:'#ec4899',lineWidth:2.2});
+        drawAvatar(ctx,av,player,98,74,36,'#ec4899');
+        ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle='#f472b6';ctx.font='bold 18px "LemonMilk", "Sans"';
+        ctx.fillText('PRÉSENTATION FMK  •  '+index+'/'+total,156,52);
+        ctx.fillStyle='#FFFFFF';ctx.font='bold 30px "LemonMilk", "Sans"';
+        ctx.fillText(cleanCanvasText(player?.name||'Participant·e'),156,90,920);
+        drawFivePointStar(ctx,W-78,74,11,5,'#ec4899','#ec4899');
+        const colors=['#ec4899','#34d399','#a78bfa'];
+        for(let i=0;i<3;i++){
+            const colX=36+i*(colW+gap),cx=colX+colW/2,quote=quotes[i];
+            const card=slot?.cards.find(c=>c.id===slot.order[i]);
+            const cardW=Math.min(320,Math.max(220,Math.floor((H-padding-cardY-metaH-quote.height)/1.4)));
+            const cardH=Math.round(cardW*1.4),cardBottom=cardY+cardH,quoteY=cardBottom+metaH;
+            drawGlassCard(ctx,colX,148,colW,quoteY+quote.height+20-148,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,17,30,.86)',border:colors[i],lineWidth:2.2});
+            ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=colors[i];ctx.font='bold 24px "LemonMilk", "Sans"';
+            ctx.fillText(FMK_LABELS[i].toUpperCase(),cx,184);
+            if(card){
+                const theme=cardTheme(card);
+                await drawCard(ctx,card,cx-cardW/2,cardY,cardW,cardH,{glow:theme.glow,border:theme.hex,radius:ARCADE_CORNER_RADIUS});
+                ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#FFFFFF';ctx.font='bold 20px "LemonMilk", "Sans"';
+                ctx.fillText(cleanCanvasText(card.name),cx,cardBottom+22,colW-36);
+                ctx.fillStyle=theme.hex;ctx.font='bold 14px "LemonMilk", "Sans"';
+                ctx.fillText(cleanCanvasText(cardNumberLabel(card)+' • '+card.rarity),cx,cardBottom+48,colW-36);
+            }
+            drawGlassCard(ctx,colX+20,quoteY,colW-40,quote.height,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(255,255,255,.05)',border:'rgba(255,255,255,.14)',lineWidth:1.2});
+            ctx.fillStyle='#e2e8f0';ctx.font=quote.font;ctx.textAlign='center';ctx.textBaseline='middle';
+            const firstY=quoteY+quote.height/2-(quote.lines.length-1)*quote.lineHeight/2;
+            quote.lines.forEach((line,j)=>ctx.fillText(line,cx,firstY+j*quote.lineHeight,colW-76));
+        }
+        return encodeJpeg(canvas,.92);
+    }catch(error){canvas.width=canvas.height=0;throw error;}
 }
 
 async function fmkPreRecapCooldown(session) {
@@ -6344,11 +6370,11 @@ async function presentNext(session) {
             .catch(error => { console.warn('[PLAY] Canvas présentation FMK :', error); return null; });
         if (poster) attachment = new AttachmentBuilder(poster, { name: 'fmk-presentation.jpg' });
         const reasons = FMK_LABELS.map((_, index) => '**' + socialTag(state, index) + '** · ' +
-            (slot.reasons?.[index] ? escapeText(slot.reasons[index]) : (slot.reasons ? '*Aucune justification*' : '*Temps écoulé*')));
+            (slot.reasons?.[index] ? '*' + escapeText(fmkQuote(slot.reasons[index])) + '*' : (slot.reasons ? '*Aucune justification*' : '*Temps écoulé*')));
         details = '\n' + SEP + '\n' + reasons.join('\n\n');
         if (details.length > 3300) {
             details = '\n' + SEP + '\n*Justifications complètes dans le fichier joint.*';
-            const plain = FMK_LABELS.map((label, index) => label + ' · ' + (slot.reasons?.[index] || 'Aucune justification')).join('\n\n');
+            const plain = FMK_LABELS.map((label, index) => label + ' · ' + (fmkQuote(slot.reasons?.[index]) || 'Aucune justification')).join('\n\n');
             textFile = new AttachmentBuilder(Buffer.from(plain), { name: 'justifications.txt' });
         }
     } else {
@@ -6566,11 +6592,11 @@ async function classementRecapPage1Canvas(session, recap) {
             ctx.font = 'bold 15px "LemonMilk", "Sans"';
             ctx.fillText(pct + '% (' + cnt + ')', bx + bw, y);
 
-            drawRoundRect(ctx, bx, y + 26, bw, 18, 9);
+            drawRoundRect(ctx, bx, y + 26, bw, 18, ARCADE_CORNER_RADIUS);
             ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
             ctx.fill();
             if (pct > 0) {
-                drawRoundRect(ctx, bx, y + 26, Math.max(18, (bw * pct) / 100), 18, 9);
+                drawRoundRect(ctx, bx, y + 26, Math.max(18, (bw * pct) / 100), 18, ARCADE_CORNER_RADIUS);
                 ctx.fillStyle = barColors[j];
                 ctx.fill();
             }
@@ -6931,7 +6957,7 @@ async function runTestBots(session, revision) {
             const slot=state.slots.get(id);
             if(!slot||!session.players.has(id))continue;
             if(!slot.locked){slot.order=shuffled(slot.cards).map(card=>card.id);slot.locked=true;changed=true;}
-            if(slot.reasons===null){slot.reasons=FMK_LABELS.map(()=>botReason());changed=true;}
+            if(slot.reasons===null){slot.reasons=FMK_LABELS.map(()=>normalizeFmkReason(botReason()));changed=true;}
         }
         if(changed){
             if(socialAllReady(state))await finishSocialChoices(session);
