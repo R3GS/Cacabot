@@ -37,14 +37,37 @@ function chooseWord(card,used,publicWords,style,randomInt,distance){
  const scored=candidates.map((w,i)=>({w,score:(style==='Moka'?i/candidates.length:1-i/candidates.length)+publicKeys.filter(k=>k===key(w)).length*.3+randomInt(100)/170}));
  scored.sort((a,b)=>b.score-a.score);return scored[0]?.w||null;
 }
+// Un indice hors dictionnaire ne constitue pas une preuve contre un joueur.
+// Seuls des indices reconnus ailleurs et incompatibles avec notre vocabulaire
+// apportent un (faible) soupçon. Les bots ne lisent jamais les rôles adverses.
+const knownClues=new Set([...dict.values()].flat().map(key));
 function chooseVote(card,history,targets,style,randomInt,allowContinue=true){
  if(!targets.length)return null;
- const scores=targets.map(id=>{const words=history.filter(e=>e.id===id).map(e=>e.word);const known=words.reduce((n,w)=>n+related(card,w),0);return {id,s:words.length?(1-known/words.length):.4};});
- scores.sort((a,b)=>b.s-a.s);
- const top=scores[0].s;
- if(allowContinue&&top<.35&&randomInt(4)===0)return null;
- const near=scores.filter(e=>e.s>=top-(style==='Pixel'?.08:.18));
- return near[randomInt(near.length)].id;
+ const scores=targets.map(id=>{
+  const words=[...new Map(history.filter(e=>e.id===id).map(e=>[key(e.word),e.word])).values()];
+  let matching=0,foreign=0;
+  for(const word of words){
+   const match=related(card,word);
+   if(match>0)matching+=match;
+   else if(knownClues.has(key(word)))foreign++;
+  }
+  // Les mots inconnus ne changent ni le score ni le niveau de confiance.
+  const suspicion=foreign?Math.max(.15,Math.min(2.5,foreign*.65-matching*.15)):0;
+  return {id,suspicion,foreign};
+ });
+ const strongest=Math.max(...scores.map(e=>e.suspicion));
+ const corroborated=scores.some(e=>e.foreign>=2&&e.suspicion>=1);
+ // En l'absence de preuve, mieux vaut attendre d'autres indices.
+ // Garder une part de bluff, même lorsqu'un soupçon paraît crédible.
+ const cautious=style==='Moka'||style==='Biscotte'?8:style==='Pixel'?-5:0;
+ const continueChance=Math.max(10,Math.min(90,(strongest===0?78:corroborated?25:58)+cautious));
+ if(allowContinue&&randomInt(100)<continueChance)return null;
+ // Tirage pondéré plutôt que vote systématique contre le score maximal.
+ // Sans preuve (y compris en finale), tous les suspects ont la même chance.
+ const weighted=scores.map(e=>({id:e.id,weight:100+Math.round(e.suspicion*160)}));
+ let draw=randomInt(weighted.reduce((n,e)=>n+e.weight,0));
+ for(const entry of weighted){if(draw<entry.weight)return entry.id;draw-=entry.weight;}
+ return weighted[weighted.length-1].id;
 }
 function leaders(votes,eligible){const tally=new Map();for(const id of votes.values())if(id&&eligible.has(id))tally.set(id,(tally.get(id)||0)+1);const sorted=[...tally].sort((a,b)=>b[1]-a[1]);const max=sorted[0]?.[1]||0;const top=sorted.filter(x=>x[1]===max).map(x=>x[0]);const cutoff=sorted[1]?.[1]||0;return {tally,max,top,runoff:cutoff?sorted.filter(x=>x[1]>=cutoff).map(x=>x[0]):top};}
 module.exports={key,vocab,allowed,chooseWord,chooseVote,leaders,related};
