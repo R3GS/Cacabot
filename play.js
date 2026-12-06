@@ -844,16 +844,37 @@ function withLateJoin(session, rows = []) {
     return [...rows, row(btn)];
 }
 
+function undercoverRulesButton(session) {
+    return button(controlId(session, 'undercoverRules', session.lobbyId), 'Règles détaillées', ButtonStyle.Secondary, '📖');
+}
+
+function undercoverRulesEmbed() {
+    return embed('📖 Undercover • Règles détaillées', gameColor('undercover'))
+        .setAuthor({ name: 'RegaDex Arcade' })
+        .setDescription('Décris ta carte sans trahir ton équipe et démasque les imposteurs.')
+        .addFields(
+            { name: '🃏 Distribution des cartes', value: 'À partir de 3 joueurs : 1 Undercover pour 3 à 5 joueurs, puis 1 de plus par tranche de 5. Les civils partagent une carte et les Undercover une autre carte liée. Personne ne connaît son propre rôle. Consulte ta carte via **Ma carte**, sans MP.' },
+            { name: '💬 Proposition des indices', value: 'À tour de rôle, donne un mot inédit lié à ta carte. Tu as **2 minutes**, puis **30 secondes** supplémentaires après un rappel. Le nom de la carte est interdit.' },
+            { name: '🗳️ Votes', value: 'Après chaque tour, vote en privé pendant **3 minutes** pour éliminer un suspect ou continuer. Si au moins la moitié des joueurs choisit de continuer, personne n’est éliminé. Un second tour départage les suspects si nécessaire, avec toujours la possibilité de continuer.' },
+            { name: '⚖️ Éliminations et égalités', value: 'Le rôle et la carte du joueur éliminé sont révélés. Une égalité persistante entraîne une nouvelle manche, sans élimination.' },
+            { name: '🏆 Finale et victoire', value: 'Une équipe gagne lorsque tous ses adversaires sont éliminés. S’il reste un civil et un Undercover, les personnes éliminées départagent les finalistes en **1 minute**. En cas d’égalité, les finalistes proposent un nouveau mot avant de revoter.' }
+        )
+        .setFooter({ text: 'RegaDex Arcade • Undercover' });
+}
+
+const UNDERCOVER_LOBBY_GUIDE = '🃏 Découvre secrètement ta carte.\n💬 Donne un indice à chaque manche.\n🔍 Repère les joueurs suspects.\n🗳️ Vote pour éliminer ou continuer.\n\n*Attention : personne ne connaît son propre rôle !*';
+
 function sessionButtons(session, joinLabel = 'Rejoindre') {
+    const rules = session.game === 'undercover' ? [undercoverRulesButton(session)] : [];
     if (session.phase === 'lobby') {
         if (session.scheduled) return [row(
             button(controlId(session, 'join', session.lobbyId), joinLabel, ButtonStyle.Success, '🙋'),
-            button(controlId(session, 'quit', session.lobbyId), 'Me retirer', ButtonStyle.Secondary, '🚪')
+            button(controlId(session, 'quit', session.lobbyId), 'Me retirer', ButtonStyle.Secondary, '🚪'), ...rules
         )];
         return [
             row(
                 button(controlId(session, 'join', session.lobbyId), joinLabel, ButtonStyle.Success, '🙋').setDisabled(session.test),
-                button(controlId(session, 'quit', session.lobbyId), 'Quitter', ButtonStyle.Secondary, '🚪').setDisabled(session.test)
+                button(controlId(session, 'quit', session.lobbyId), 'Quitter', ButtonStyle.Secondary, '🚪').setDisabled(session.test), ...rules
             ),
             row(
                 button(controlId(session, 'late', session.lobbyId), 'Arrivées : ' + (session.allowLate ? 'ON' : 'OFF'), ButtonStyle.Secondary, '🔓').setDisabled(session.test),
@@ -863,24 +884,25 @@ function sessionButtons(session, joinLabel = 'Rejoindre') {
             ...(session.forced && !session.scheduled ? [row(button(controlId(session, 'forceStart', session.lobbyId, session.runId), 'Démarrer maintenant (Epsys)', ButtonStyle.Primary, '⏩').setDisabled(session.players.size < MIN_PLAYERS[session.game]))] : [])
         ];
     }
-    if (session.scheduled) return [];
+    if (session.scheduled) return rules.length ? [row(...rules)] : [];
     return [row(
         button(controlId(session, 'join', session.lobbyId), joinLabel, ButtonStyle.Primary, '🙋').setDisabled(session.test || !session.allowLate),
         button(controlId(session, 'quit', session.lobbyId), 'Quitter', ButtonStyle.Secondary, '🚪').setDisabled(session.test),
         button(controlId(session, 'settings', session.lobbyId), 'Paramètres', ButtonStyle.Secondary, '⚙️'),
-        button(controlId(session, 'cancel', session.lobbyId), 'Annuler', ButtonStyle.Danger, '✖️')
+        button(controlId(session, 'cancel', session.lobbyId), 'Annuler', ButtonStyle.Danger, '✖️'), ...rules
     )];
 }
 
 function lobbyPayload(session, joined = []) {
     const [name, desc, icon, guide] = GUIDES[session.game];
     const minP = MIN_PLAYERS[session.game];
+    const isUndercover = session.game === 'undercover';
     const totalRounds = (session.game === 'vitrine' || session.game === 'cavale') ? gameRoundCount(session.game) : 1;
     const chosenRound = Math.min(totalRounds, Math.max(1, session.startRound || 1));
     const hostPlayer = session.people.get(session.host);
     const list = [...session.players.values()].map(player => '• **' + escapeText(player.name) + '**' + (player.id === session.host ? ' 👑' : '')).join('\n') || '*Aucun·e inscrit·e*';
     const timing = session.test
-        ? '⏱️ **Lancement du test :** ' + expiry(session.deadline)
+        ? (isUndercover ? '🧪 **Lancement automatique du test**' : '⏱️ **Lancement du test :** ' + expiry(session.deadline))
         : session.lobbyCountdownStarted
             ? '⏳ **Départ automatique :** ' + expiry(session.deadline) + ' • Les inscriptions restent ouvertes jusque-là.'
             : Date.now() < session.signupDeadline
@@ -892,32 +914,35 @@ function lobbyPayload(session, joined = []) {
                 (session.test ? 'RegaDex Arcade • Test de ' : 'RegaDex Arcade • Salon de ') + (hostPlayer?.name || 'l’hôte'),
             iconURL: hostPlayer?.avatar || undefined
         })
-        .setDescription(desc + '\n' + SEP + '\n' +
-            (session.test ? '🤖 **Bots :** `' + session.bots.size + '` • 🎯 **Manche choisie :** `' + chosenRound + '/' + totalRounds + '`\n' : '') + timing +
+        .setDescription((isUndercover ? 'Décrivez votre carte sans en révéler le nom et démasquez les imposteurs parmi vous.' : desc) + '\n' + (isUndercover ? '────────────────────' : SEP) + '\n' +
+            (session.test && !isUndercover ? '🤖 **Bots :** `' + session.bots.size + '` • 🎯 **Manche choisie :** `' + chosenRound + '/' + totalRounds + '`\n' : '') + timing +
             (session.forced && !session.scheduled ? '\n⏩ Epsys peut démarrer immédiatement dès que le minimum est atteint.' : ''))
         .addFields(
             { name: '👥 Participant·es (' + session.players.size + ')', value: cut(list, 1024), inline: true },
             {
                 name: '⚙️ Paramètres',
                 value:
-                    '• **Accès :** ' + (session.test ? '🧪 Mode test (' + session.bots.size + ' bots • Manche ' + chosenRound + '/' + totalRounds + ')' : session.invited ? '🎟️ Sur invitation' : '🌐 Ouvert') + '\n' +
+                    '• **Accès :** ' + (session.test ? '🧪 Mode test (' + session.bots.size + ' bots' + (isUndercover ? '' : ' • Manche ' + chosenRound + '/' + totalRounds) + ')' : session.invited ? '🎟️ Sur invitation' : '🌐 Ouvert') + '\n' +
                     '• **Minimum :** `' + minP + '` joueur(s)\n' +
+                    (isUndercover ? '• **Undercover :** `' + (session.players.size >= minP ? undercoverRoleCount(session.players.size) : '—') + '`\n' : '') +
                     '• **Arrivées en cours :** ' + (session.allowLate ? '✅ Ouvertes' : '🔒 Fermées'),
                 inline: true
             },
-            { name: '📘 Comment jouer', value: cut(guide, 1024), inline: false }
+            { name: '📘 Comment jouer', value: isUndercover ? UNDERCOVER_LOBBY_GUIDE : cut(guide, 1024), inline: false }
         )
-        .setFooter({ text: 'RegaDex Arcade • Inscriptions 10 min • départ 5 min après le minimum • lobby fermé au plus tard après 20 min' });
+        .setFooter({ text: isUndercover ? 'RegaDex Arcade • Undercover' : 'RegaDex Arcade • Inscriptions 10 min • départ 5 min après le minimum • lobby fermé au plus tard après 20 min' });
+    if (isUndercover && !session.test) page.addFields({ name: '⏳ Départ', value: '5 min après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
+    const art = isUndercover ? undercoverLobbyArt(page) : {};
     const realJoined = joined.filter(id => !session.bots.has(id));
     if (realJoined.length && !session.test) {
         return {
             content: '🔔 Nouvelle session ! ' + realJoined.map(id => playerRef(session, id)).join(' ') + ' rejoint la partie !',
-            embeds: [page],
+            embeds: [page], ...art,
             components: sessionButtons(session),
             allowedMentions: { parse: [], users: realJoined }
         };
     }
-    return silent({ embeds: [page], components: sessionButtons(session) });
+    return silent({ embeds: [page], ...art, components: sessionButtons(session) });
 }
 
 async function openLobby(session) {
@@ -944,7 +969,9 @@ async function openLobby(session) {
         const daily = scheduleState.daily[day] || { sessions: 0, game: session.game };
         daily.sessions++; daily.game = session.game; scheduleState.daily[day] = daily; saveScheduleState();
     }
-    session.lobby = await session.channel.send(lobbyPayload(session, joined));
+    const lobby = lobbyPayload(session, joined);
+    delete lobby.attachments;
+    session.lobby = await session.channel.send(lobby);
     if (session.scheduled && !session.sunday) {
         const parisNow = new Date(new Date().toLocaleString('en-US', { timeZone: PARIS_TZ }));
         const cutoff = new Date(parisNow); cutoff.setHours(18, 0, 0, 0);
@@ -1039,9 +1066,9 @@ async function updateLobby(session) {
                 '**' + session.players.size + '** joueur(s) en lice • ' +
                 (session.test ? 'Mode test en cours.' : session.allowLate ? 'Les arrivées rejoignent dès la manche/partie suivante.' : 'Les arrivées en cours sont fermées.')
             )
-            .addFields({ name: '📘 Rappel des règles', value: cut(guide, 1024), inline: false });
+            .addFields({ name: '📘 Rappel des règles', value: session.game === 'undercover' ? UNDERCOVER_LOBBY_GUIDE : cut(guide, 1024), inline: false });
         const updated = await editPlayMessage(session, session.lobby, {
-            embeds: [page],
+            embeds: [page], ...(session.game === 'undercover' ? undercoverLobbyArt(page) : {}),
             components: sessionButtons(session, 'Rejoindre ensuite')
         });
         if (updated) session.lobby = updated;
@@ -3471,6 +3498,11 @@ async function pickInteraction(interaction, session, action, parts) {
 async function sessionInteraction(interaction, session, action, parts) {
     const player = readPlayer(interaction);
     const user = player.id;
+    if (action === 'undercoverRules') {
+        if (session.game !== 'undercover' || Number(parts[0]) !== session.lobbyId || session.phase === 'closed')
+            return privateResponse(interaction, 'Ce guide a expiré.');
+        return interaction.reply({ embeds: [undercoverRulesEmbed()], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+    }
     if (action === 'bmcdeck') return privateResponse(interaction, 'Le deck est désormais intégré au visuel de sélection privé.');
     if (action === 'standing') {
         const [lobby, page] = parts.map(Number);
@@ -3623,7 +3655,7 @@ async function handlePlayInteraction(interaction) {
             if(action==='rate') {
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});
                 await enqueue(session,()=>rateResponse(interaction,session,parts));
-            } else if (['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'bmcdeck', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap'].includes(action))
+            } else if (['undercoverRules', 'pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'bmcdeck', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap'].includes(action))
                 await sessionInteraction(interaction, session, action, parts);
             else await enqueue(session, () => sessionInteraction(interaction, session, action, parts));
         } else await privateResponse(interaction, 'Ce menu a expiré. Lance une nouvelle partie avec `!play`.');
@@ -4982,6 +5014,38 @@ async function startUndercover(session) {
     return startUndercoverRound(session);
 }
 
+let undercoverLobbyBanner = null;
+function undercoverLobbyArt(page) {
+    if (!undercoverLobbyBanner) {
+        const w = 1200, h = 300, canvas = createCanvas(w, h), ctx = canvas.getContext('2d');
+        try {
+            ctx.save();
+            drawRoundRect(ctx, 0, 0, w, h, 25);
+            ctx.clip();
+            const accent = '#B99AEF';
+            cavaleArcadeBackground(ctx, w, h, accent, { minimal: true });
+            drawGlassCard(ctx, 42, 38, w - 84, h - 76, { radius: 25, fill: 'rgba(13,10,29,.65)', border: 'rgba(185,154,239,.5)', lineWidth: 2 });
+            cavaleText(ctx, 'REGADEX ARCADE', w / 2, 83, 21, '#E8DFFF', w - 180);
+            cavaleText(ctx, 'UNDERCOVER', w / 2, 155, 94, '#F6F2FF', w - 180, true);
+            ctx.save();
+            ctx.strokeStyle = '#B99AEF'; ctx.shadowColor = '#B99AEF'; ctx.shadowBlur = 12; ctx.lineWidth = 2;
+            for (const [from,to] of [[350,568],[632,850]]) {
+                ctx.beginPath(); ctx.moveTo(from, 223); ctx.lineTo(to, 223); ctx.stroke();
+            }
+            ctx.fillStyle = '#E8DFFF'; ctx.beginPath();
+            ctx.moveTo(600, 213); ctx.lineTo(610, 223); ctx.lineTo(600, 233); ctx.lineTo(590, 223); ctx.closePath(); ctx.fill();
+            ctx.restore();
+            ctx.restore();
+            undercoverLobbyBanner = canvas.toBuffer('image/png');
+        } finally {
+            canvas.width = canvas.height = 0;
+        }
+    }
+    const name = 'undercover-lobby.png';
+    page.setImage('attachment://' + name);
+    return { files: [new AttachmentBuilder(undercoverLobbyBanner, { name })], attachments: [] };
+}
+
 function undercoverFrame(ctx,w,h,title){
     const gold='#FFD700';cavaleArcadeBackground(ctx,w,h,gold,{minimal:true});
     drawGlassCard(ctx,46,30,w-92,100,{radius:20,fill:'rgba(13,10,29,.94)',border:gold,lineWidth:3,glow:'rgba(255,215,0,.25)'});
@@ -5091,7 +5155,7 @@ async function undercoverFinalCanvas(session,winner){
 function undercoverName(session,id){return escapeText(session.people.get(id)?.name||session.bots.get(id)?.name||'Joueur');}
 function undercoverControls(session,components=[]){
     const rows=[...components];
-    rows.push(row(gameButton(session,'undercoverCard','Ma carte',ButtonStyle.Secondary,'','🃏'),gameButton(session,'undercoverHistory','Historique',ButtonStyle.Secondary,'','📜')));
+    rows.push(row(gameButton(session,'undercoverCard','Ma carte',ButtonStyle.Secondary,'','🃏'),gameButton(session,'undercoverHistory','Historique',ButtonStyle.Secondary,'','📜'),undercoverRulesButton(session)));
     if(session.test)rows.push(row(gameButton(session,'undercoverTest','Pupitre test',ButtonStyle.Secondary,'','⚙️')));
     return rows.slice(0,5);
 }
