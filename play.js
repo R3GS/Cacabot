@@ -2253,7 +2253,7 @@ async function stage(ctx, width, height, opts = {}) {
 
 
 /** Cartes Zoom : identité Arcade néon, distincte du théâtre BMC. */
-function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A', { bottomStars = true } = {}) {
+function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A', { bottomStars = true, minimal = false } = {}) {
     const bg = ctx.createLinearGradient(0, 0, w, h);
     bg.addColorStop(0, '#100C24'); bg.addColorStop(.48, '#25143E'); bg.addColorStop(1, '#080B1B');
     ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
@@ -2265,6 +2265,8 @@ function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A', { bottomStars = t
     const line = (points,color,width=1) => {
         ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
     };
+    // Undercover conserve uniquement les dégradés et le cadre lumineux.
+    if(!minimal){
     // Sol quadrillé perspective, panneaux latéraux et motifs de circuits en retrait.
     const horizon=h*.72;
     for(let i=-13;i<=13;i++)line([[w/2+i*w*.025,horizon],[w/2+i*w*.12,h-20]],'rgba(151,115,232,.16)');
@@ -2285,9 +2287,10 @@ function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A', { bottomStars = t
         ctx.fillStyle=['rgba(255,210,120,.28)','rgba(189,153,255,.28)','rgba(72,201,255,.24)'][i%3];
         if(i%11===0)drawFivePointStar(ctx,x,y,5,2,ctx.fillStyle);else ctx.fillRect(x,y,2+i%3,2+i%3);
     }
+    }
     ctx.save();ctx.strokeStyle=accent;ctx.shadowColor=accent;ctx.shadowBlur=15;ctx.lineWidth=3;
     drawRoundRect(ctx,17,17,w-34,h-34,20);ctx.stroke();ctx.restore();
-    for(const x of [44,w-44])for(const y of (bottomStars?[44,h-44]:[44]))drawFivePointStar(ctx,x,y,12,5,accent,accent);
+    if(!minimal)for(const x of [44,w-44])for(const y of (bottomStars?[44,h-44]:[44]))drawFivePointStar(ctx,x,y,12,5,accent,accent);
 }
 
 function cavaleText(ctx,value,x,y,size,color='#F6F2FF',maxW=1200,glow=false){
@@ -4980,21 +4983,30 @@ async function startUndercover(session) {
 }
 
 function undercoverFrame(ctx,w,h,title){
-    const gold='#FFD700';cavaleArcadeBackground(ctx,w,h,gold,{bottomStars:false});
+    const gold='#FFD700';cavaleArcadeBackground(ctx,w,h,gold,{minimal:true});
     drawGlassCard(ctx,46,30,w-92,100,{radius:20,fill:'rgba(13,10,29,.94)',border:gold,lineWidth:3,glow:'rgba(255,215,0,.25)'});
     cavaleText(ctx,'REGADEX ARCADE / UNDERCOVER',w/2,55,18,'#FFFFFF',w-130);
     cavaleText(ctx,title,w/2,96,39,gold,w-130,true);
     ctx.save();ctx.fillStyle='#FFE5A0';ctx.shadowColor=gold;ctx.shadowBlur=12;ctx.beginPath();ctx.moveTo(w/2,7);ctx.lineTo(w/2+10,17);ctx.lineTo(w/2,27);ctx.lineTo(w/2-10,17);ctx.closePath();ctx.fill();ctx.restore();
 }
 async function undercoverIntroCanvas(session){
-    const ids=session.state.rotationOrder,w=1200,cols=Math.min(6,ids.length),rows=Math.ceil(ids.length/cols),h=210+rows*135;
+    const ids=session.state.rotationOrder,w=1200,cols=Math.min(6,ids.length),rows=Math.ceil(ids.length/cols);
+    const panelY=156,panelH=rows*146+20,footerY=panelY+panelH+22,h=footerY+86;
     const c=createCanvas(w,h),ctx=c.getContext('2d');undercoverFrame(ctx,w,h,'LA PARTIE COMMENCE');
+    drawGlassCard(ctx,54,panelY,w-108,panelH,{radius:20,fill:'rgba(13,10,29,.72)',border:'#70569B',lineWidth:1.5});
     const avatars=await Promise.all(ids.map(id=>loadAvatar(session.people.get(id))));
+    const cellW=Math.min(180,(w-140)/cols);
     for(const [i,id] of ids.entries()){
-        const col=i%cols,n=Math.min(cols,ids.length-Math.floor(i/cols)*cols),x=w/2+(col-(n-1)/2)*Math.min(180,(w-100)/cols),y=183+Math.floor(i/cols)*135;
-        const p=session.people.get(id);drawAvatar(ctx,avatars[i],p,x,y,36,'#B99AEF');cavaleText(ctx,p?.name||'Joueur',x,y+56,17,'#FFFFFF',165);
+        const col=i%cols,n=Math.min(cols,ids.length-Math.floor(i/cols)*cols);
+        const x=w/2+(col-(n-1)/2)*cellW,y=panelY+65+Math.floor(i/cols)*146;
+        const p=session.people.get(id);
+        drawAvatar(ctx,avatars[i],p,x,y,43,'#B99AEF');
+        cavaleText(ctx,p?.name||'Joueur',x,y+65,19,'#FFFFFF',cellW-14);
     }
-    cavaleText(ctx,ids.length+' JOUEURS • '+session.state.undercoverCount+' UNDERCOVER',w/2,h-30,20,'#FFD700',w-100,true);return encodeJpeg(c,.92);
+    drawGlassCard(ctx,54,footerY,w-108,58,{radius:20,fill:'#100E20',border:'#FFD700',lineWidth:2});
+    const count=session.state.undercoverCount;
+    cavaleText(ctx,ids.length+' JOUEURS • '+count+' UNDERCOVER'+(count>1?'S':''),w/2,footerY+29,23,'#FFD700',w-150,true);
+    return encodeJpeg(c,.92);
 }
 async function undercoverPrivateCardCanvas(session,userId){
     const state=session.state,card=state.cards.get(userId);if(!card)return null;
@@ -5010,21 +5022,29 @@ async function undercoverPrivateCardCanvas(session,userId){
     }
     return state.privateCanvases.get(card.id);
 }
-async function undercoverEliminationCanvas(session,id,votes,total){
-    const w=1200,h=790,c=createCanvas(w,h),ctx=c.getContext('2d'),state=session.state;
+async function undercoverEliminationCanvas(session,id,votes,total,reason=''){
+    const w=1200,h=840,c=createCanvas(w,h),ctx=c.getContext('2d'),state=session.state;
     const card=state.cards.get(id),theme=cardTheme(card),role=state.roles.get(id),accent=role==='civil'?'#80BFFF':'#B99AEF',p=session.people.get(id);
     undercoverFrame(ctx,w,h,'JOUEUR ÉLIMINÉ');
-    drawGlassCard(ctx,55,156,650,514,{radius:20,fill:'rgba(13,10,29,.92)',border:accent,lineWidth:2});
-    drawAvatar(ctx,await loadAvatar(p),p,380,286,86,accent);
-    cavaleText(ctx,p?.name||'Joueur',380,407,36,'#FFFFFF',590);
-    cavaleText(ctx,role==='civil'?'CIVIL':'UNDERCOVER',380,480,42,accent,590,true);
-    cavaleText(ctx,total?votes+' VOTE(S) SUR '+total:'DÉLAI DÉPASSÉ',380,582,27,'#FFFFFF',590);
-    drawGlassCard(ctx,728,156,417,514,{radius:20,fill:'rgba(13,10,29,.92)',border:theme.hex,glow:theme.glow});
-    await drawCard(ctx,card,776,178,321,449,{radius:20,border:theme.hex,glow:theme.glow});
-    cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,936,646,18,theme.hex,380);
-    drawGlassCard(ctx,55,694,1090,65,{radius:20,fill:'#100E20',border:'#FFD700'});
-    cavaleText(ctx,'SURVIVANTS  '+state.alive.size+'/'+state.roles.size,320,726,25,'#FFD700',500,true);
-    cavaleText(ctx,'UNDERCOVER RESTANT(S)  '+[...state.alive].filter(i=>state.roles.get(i)==='undercover').length,865,726,25,'#FFD700',520,true);
+    const x=54,y=156,pw=600,ph=552,cx=x+pw/2,cardX=678,cardPanelW=468,cardCX=cardX+cardPanelW/2;
+    drawGlassCard(ctx,x,y,pw,ph,{radius:20,fill:'rgba(13,10,29,.92)',border:accent,lineWidth:2});
+    drawAvatar(ctx,await loadAvatar(p),p,cx,287,88,accent);
+    cavaleText(ctx,p?.name||'Joueur',cx,402,36,'#FFFFFF',pw-56);
+    drawGlassCard(ctx,x+68,446,pw-136,72,{radius:20,fill:role==='civil'?'#15283F':'#2A1D43',border:accent,lineWidth:1.5});
+    cavaleText(ctx,role==='civil'?'CIVIL':'UNDERCOVER',cx,482,37,accent,pw-170,true);
+    drawGlassCard(ctx,x+68,548,pw-136,116,{radius:20,fill:'#171326',border:'#70569B',lineWidth:1.5});
+    cavaleText(ctx,total?'VOTES REÇUS':'MOTIF DE L’ÉLIMINATION',cx,576,18,'#FFFFFF',pw-160);
+    cavaleText(ctx,total?votes+' / '+total:(reason||'DÉLAI DÉPASSÉ'),cx,625,total?38:23,'#FFD700',pw-170,true);
+    drawGlassCard(ctx,cardX,y,cardPanelW,ph,{radius:20,fill:'rgba(13,10,29,.92)',border:theme.hex,glow:theme.glow,lineWidth:2});
+    await drawCard(ctx,card,cardCX-172,176,344,481.6,{radius:20,border:theme.hex,glow:theme.glow});
+    cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,cardCX,681,20,theme.hex,cardPanelW-38);
+    drawGlassCard(ctx,x,732,w-2*x,78,{radius:20,fill:'#100E20',border:'#FFD700',lineWidth:2,glow:'rgba(255,215,0,.24)'});
+    const remaining=[...state.alive].filter(i=>state.roles.get(i)==='undercover').length;
+    for(const [i,[label,value]] of [['SURVIVANTS',state.alive.size+' / '+state.roles.size],['UNDERCOVER RESTANTS',remaining]].entries()){
+        const sx=x+(i+.5)*(w-2*x)/2;
+        cavaleText(ctx,label,sx,754,17,'#FFFFFF',480);
+        cavaleText(ctx,value,sx,785,29,'#FFD700',480,true);
+    }
     return encodeJpeg(c,.92);
 }
 async function undercoverFinalCanvas(session,winner){
@@ -5066,13 +5086,17 @@ function undercoverControls(session,components=[]){
 async function undercoverBoard(session,text,components=[],mentions=[],title=gameTitle(session),fields=[],canvasTitle='',canvasDetail='',image=null){
     const state=session.state,step=state.step;
     const newRound=Boolean(state.pendingRoundBoard);state.pendingRoundBoard=false;
-    const words=step==='undercoverFinalWord'||step==='undercoverFinal'?state.finalWords:state.roundWords;
+    const result=step==='undercoverResult'||Boolean(image)&&step!=='undercoverIntro';
+    const final=step==='undercoverFinalWord'||step==='undercoverFinal'||(result&&state.inFinalStage);
+    const words=final?(state.finalWords?.size?state.finalWords:state.roundWords):state.roundWords;
     const current=step==='undercoverWords'?state.order?.[state.wordIndex]:step==='undercoverFinalWord'?state.finalTurnOrder?.[state.finalWordIndex]:null;
     const lines=(state.rotationOrder||[]).map(id=>{
         const name=undercoverName(session,id),word=words?.get(id);
-        if(!state.alive.has(id))return '• ~~'+name+'~~ — '+(state.roles.get(id)==='civil'?'Civil':'Undercover')+' éliminé';
-        return (id===current?'▶️ ':word?'✅ ':'▫️ ')+'**'+name+'** — '+(word?'**'+escapeText(word)+'**':'En attente');
-    });
+        if(!state.alive.has(id))return result&&word?'• ~~'+name+'~~ — '+escapeText(word)+' · '+(state.roles.get(id)==='civil'?'Civil':'Undercover')+' éliminé':null;
+        if(result&&!word)return null;
+        if(final&&!result&&!word&&!state.finalCandidates?.includes(id))return null;
+        return (result?'• ':id===current?'▶️ ':word?'✅ ':'▫️ ')+'**'+name+'** — '+(word?'**'+escapeText(word)+'**':'En attente');
+    }).filter(Boolean);
     const data=[...fields];
     if(step!=='undercoverIntro'&&step!=='finished'){
         data.push({name:'👥 En jeu',value:state.alive.size+'/'+state.roles.size+' · '+[...state.alive].filter(id=>state.roles.get(id)==='undercover').length+' Undercover restant(s)',inline:false});
@@ -5080,7 +5104,10 @@ async function undercoverBoard(session,text,components=[],mentions=[],title=game
             const total=step==='undercoverWords'?state.order.length:state.finalTurnOrder.length,done=words?.size||0;
             data.push({name:'📥 Indices reçus',value:progressBar(done,total,14)+' **'+done+'/'+total+'**',inline:false});
         }
-        if(lines.length)data.push({name:'💬 Indices de la manche',value:cut(lines.join('\n'),1024),inline:false});
+        // Le résultat met en avant le canvas, sans réafficher une liste de statuts obsolètes.
+        if(lines.length&&(!result||!image))data.push({name:result?'💬 Indices proposés':'💬 Indices de la manche',value:cut(lines.join('\n'),1024),inline:false});
+        const eliminated=(state.eliminated||[]).map(id=>'~~'+undercoverName(session,id)+'~~ ('+(state.roles.get(id)==='civil'?'Civil':'Undercover')+')');
+        if(eliminated.length&&!result)data.push({name:'Éliminés',value:cut(eliminated.join(' · '),1024),inline:false});
     }
     const page=embed(title,gameColor('undercover')).setAuthor({name:'RegaDex Arcade • Undercover'}).setDescription(cut(text,3900));
     if(data.length)page.addFields(data);
@@ -5144,7 +5171,7 @@ function undercoverMs(session,kind){
 function undercoverWordButton(session){return [row(gameButton(session,'undercoverWord','Proposer un mot',ButtonStyle.Primary,'','💬'))];}
 async function startUndercoverRound(session){
     const state=session.state;if(await checkUndercoverEnd(session))return;
-    state.round++;state.pendingRoundBoard=true;state.roundWords=new Map();state.wordIndex=0;state.runoff=null;
+    state.round++;state.pendingRoundBoard=true;state.roundWords=new Map();state.wordIndex=0;state.runoff=null;state.inFinalStage=false;state.firstTally='';
     const count=state.rotationOrder.length;let start=state.rotationPointer%count;
     while(!state.alive.has(state.rotationOrder[start]))start=(start+1)%count;
     state.order=Array.from({length:count},(_,i)=>state.rotationOrder[(start+i)%count]).filter(id=>state.alive.has(id));state.rotationPointer=(start+1)%count;
@@ -5216,7 +5243,7 @@ async function finishUndercoverVote(session){
     }
     gameStep(session,'undercoverResult');
     if(chosen)await eliminateUndercover(session,chosen,'vote des joueurs',true,max,total,summary);
-    else await undercoverBoard(session,'**Personne n’est éliminé·e.** '+(state.runoff?'Égalité au second tour.':'Aucune majorité.')+'\n\n'+summary,[],[],'🎯 Manche '+state.round+' · Résultats');
+    else await undercoverBoard(session,'**Personne n’est éliminé·e.** '+(state.runoff?'Égalité au second tour.':'Aucune majorité.'),[],[],'🎯 Manche '+state.round+' · Résultats',[{name:'🗳️ Dépouillement',value:cut(summary,1024),inline:false}]);
     if(await checkUndercoverEnd(session))return;
     const ms=undercoverMs(session,'between');
     phaseTimer(session,ms,()=>startUndercoverRound(session));
@@ -5225,8 +5252,10 @@ async function eliminateUndercover(session,id,reason,revealRole,votes=0,total=0,
     const state=session.state;if(!state.alive.has(id))return;
     state.alive.delete(id);state.eliminated.push(id);
     const role=state.roles.get(id)==='undercover'?'Undercover':'Civil';
-    let image=null;try{image=await undercoverEliminationCanvas(session,id,votes,total);}catch(e){console.warn('[PLAY] Undercover élimination :',e);}
-    await undercoverBoard(session,'**'+undercoverName(session,id)+' est éliminé·e !** ('+reason+')\nRôle : **'+role+'** · Carte : **'+escapeText(state.cards.get(id).name)+'**'+(summary?'\n\n'+summary:''),[],[],'🎯 Undercover · Élimination',[],'','',image);
+    let image=null;try{image=await undercoverEliminationCanvas(session,id,votes,total,reason);}catch(e){console.warn('[PLAY] Undercover élimination :',e);}
+    const verdict='**'+undercoverName(session,id)+' est éliminé·e !**\n'+(image?'':('Rôle : **'+role+'** · Carte : **'+escapeText(state.cards.get(id).name)+'**\n'))+(total?'**'+votes+'/'+total+' votes**':escapeText(reason));
+    const voteField=summary?[{name:'🗳️ Dépouillement',value:cut(summary,1024),inline:false}]:[];
+    await undercoverBoard(session,verdict,[],[],'🎯 Undercover · Élimination',voteField,'','',image);
 }
 async function finishUndercover(session,winner){
     const state=session.state;if(state.finishedAt)return;state.finishedAt=Date.now();
@@ -5246,7 +5275,7 @@ async function checkUndercoverEnd(session){
     return false;
 }
 async function startUndercoverFinal(session){
-    const state=session.state;state.pendingRoundBoard=true;gameStep(session,'undercoverFinal');
+    const state=session.state;state.inFinalStage=true;state.pendingRoundBoard=true;gameStep(session,'undercoverFinal');
     state.finalVotes=new Map();state.finalVoters=new Set(state.eliminated);state.finalCandidates=[...state.alive];
     if(!state.finalVoters.size){const out=state.finalCandidates[randomInt(state.finalCandidates.length)];await eliminateUndercover(session,out,'départage sans votant',true);return finishUndercover(session,state.roles.get(out)==='civil'?'undercover':'civil');}
     const ms=undercoverMs(session,'final');session.deadline=Date.now()+ms;
