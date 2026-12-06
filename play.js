@@ -3875,6 +3875,11 @@ function promotePending(session) {
     return joined;
 }
 
+const FMK_EXCLUDED_NAMES=new Set(["Compte abandonné d'Epsys","Uboa","Eric Sandoval","Jérémy"].map(name=>stripFrenchArticle(answerKey(name))));
+function isFmkEligibleCard(card){
+    return ![card.name,card.baseName].some(name=>FMK_EXCLUDED_NAMES.has(stripFrenchArticle(answerKey(name))));
+}
+
 function sampleCards(count, excluded = new Set(), distinctNames = false, category = null, catalog = null) {
     const cards = shuffled(catalog || getPlayCatalog()).filter(card => !excluded.has(card.id) && (!category || card.category === category));
     if (!distinctNames) return cards.slice(0, count);
@@ -5771,11 +5776,12 @@ async function startSocialChoices(session, kind, mode = 'common') {
     const size = kind === 'fmk' ? 3 : 4;
     const category = kind === 'fmk' ? 'Personnages' : kind === 'classement' ? state.rankingCategory : null;
     state.members = [...session.players.keys()];
-    const common = sampleCards(size, kind==='fmk'?state.fmkUsed:new Set(), true, category);
+    const catalog=kind==='fmk'?getPlayCatalog().filter(isFmkEligibleCard):null;
+    const common = sampleCards(size, kind==='fmk'?state.fmkUsed:new Set(), true, category,catalog);
     if (common.length < size) return finishGame(session, 'Le catalogue ne contient pas assez de cartes différentes pour ce jeu.');
     if(kind==='fmk')for(const card of common)state.fmkUsed.add(card.id);
     state.slots = new Map(state.members.map(id => [id, {
-        cards: state.common ? common : sampleCards(size, new Set(), true, category),
+        cards: state.common ? common : sampleCards(size, new Set(), true, category,catalog),
         order: [], locked: false, reasons: null
     }]));
     gameStep(session, 'socialChoices');
