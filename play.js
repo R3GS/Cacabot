@@ -1251,7 +1251,7 @@ async function phraseCanvas(value, cards = null) {
     const ctx = canvas.getContext('2d');
     await stage(ctx, width, height, { accent: '#00bcd4', noCornerStars: true });
     drawGlassCard(ctx, 36, 30, width - 72, height - 60, {
-        radius: 22,
+        radius: ARCADE_CORNER_RADIUS,
         fill: 'rgba(13, 12, 24, 0.84)',
         border: 'rgba(0, 188, 212, 0.55)',
         lineWidth: 2.5
@@ -1341,7 +1341,7 @@ async function drawBmcDeckPanels(ctx,session,id,newCards,categories,layout,{imag
         const cards=hand?.[category]||[];
         const baseX=margin+categoryIndex*(panelW+gap);
         if(labels){
-            drawGlassCard(ctx,px(baseX),py(22),sz(panelW),sz(42),{radius:sz(12),fill:'rgba(12, 15, 26, 0.88)',border:'#9b59b6'});
+            drawGlassCard(ctx,px(baseX),py(22),sz(panelW),sz(42),{radius: ARCADE_CORNER_RADIUS,fill:'rgba(12, 15, 26, 0.88)',border:'#9b59b6'});
             ctx.fillStyle='#fff';
             ctx.font='bold '+font(22)+'px "LemonMilk", "Sans"';
             ctx.textAlign='center';ctx.textBaseline='middle';
@@ -1359,7 +1359,7 @@ async function drawBmcDeckPanels(ctx,session,id,newCards,categories,layout,{imag
             if(images){
                 await drawCard(ctx,card,px(centerX-cardW/2),py(y),sz(cardW),sz(cardH),{
                     glow:isNew?'rgba(255,255,255,0.98)':theme.glow,
-                    border:isNew?'#FFFFFF':theme.hex,radius:sz(8),
+                    border:isNew?'#FFFFFF':theme.hex,radius: ARCADE_CORNER_RADIUS,
                     placeholderLabel:labels
                 });
             }
@@ -1618,7 +1618,7 @@ async function bmcPrivateQuestionCanvas(session,user,cards){
     const deck=await record.promise;
     const canvas=createCanvas(width,height),ctx=canvas.getContext('2d');
     await stage(ctx,width,height,{accent:'#9b59b6',noCornerStars:true});
-    drawGlassCard(ctx,38,30,width-76,questionH-45,{radius:20,fill:'rgba(13,12,24,.92)',border:'#00bcd4',lineWidth:2});
+    drawGlassCard(ctx,38,30,width-76,questionH-45,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,12,24,.92)',border:'#00bcd4',lineWidth:2});
     drawBmcPhrase(ctx,bmcPhraseSegments(session.prompt,cards),width/2,30+(questionH-45)/2,width-150,questionH-85,38,19);
     ctx.drawImage(deck,deckX,questionH);
     // Titres, compteurs et noms : dessin natif sur le canvas final à chaque sélection.
@@ -1939,8 +1939,11 @@ function cardTheme(card) {
     };
 }
 
-function drawRoundRect(ctx, x, y, w, h, r = 14) {
-    const radius = Math.min(r, w / 2, h / 2);
+const ARCADE_CORNER_RADIUS = 25;
+
+function drawRoundRect(ctx, x, y, w, h, r = ARCADE_CORNER_RADIUS) {
+    // Rayon commun à tous les canvas Arcade ; les petits éléments restent bornés par leur taille.
+    const radius = Math.min(ARCADE_CORNER_RADIUS, w / 2, h / 2);
     ctx.beginPath();
     ctx.moveTo(x + radius, y);
     ctx.lineTo(x + w - radius, y);
@@ -1954,7 +1957,7 @@ function drawRoundRect(ctx, x, y, w, h, r = 14) {
     ctx.closePath();
 }
 
-function drawGlassCard(ctx, x, y, w, h, { radius = 18, fill = 'rgba(17, 14, 29, 0.78)', border = 'rgba(255, 255, 255, 0.14)', lineWidth = 1.5, glow = null, glowBlur = 24 } = {}) {
+function drawGlassCard(ctx, x, y, w, h, { radius = ARCADE_CORNER_RADIUS, fill = 'rgba(17, 14, 29, 0.78)', border = 'rgba(255, 255, 255, 0.14)', lineWidth = 1.5, glow = null, glowBlur = 24 } = {}) {
     ctx.save();
     drawRoundRect(ctx, x, y, w, h, radius);
     if (glow) {
@@ -2122,13 +2125,13 @@ async function drawVoteCards(cards, options = {}) {
     await stage(ctx, width, height, { bg, accent: options.accent || '#a78bfa', noCornerStars: Boolean(phrase) });
 
     if (phrase) {
-        drawGlassCard(ctx, 26, 14, width - 52, headerH - 24, { radius: 14, fill: 'rgba(13, 12, 24, 0.84)', border: 'rgba(0, 188, 212, 0.55)', lineWidth: 2 });
+        drawGlassCard(ctx, 26, 14, width - 52, headerH - 24, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(13, 12, 24, 0.84)', border: 'rgba(0, 188, 212, 0.55)', lineWidth: 2 });
         if (bmc) drawBmcPhrase(ctx, bmcPhraseSegments(options.bmcPrompt, cards), width / 2, 14 + (headerH - 24) / 2, width - 92, headerH - 48, 28, 16);
         else drawWrappedLemonMilk(ctx, phrase, width / 2, 14 + (headerH - 24) / 2, width - 92, headerH - 48, 32, 18);
     }
 
     if (options.header) {
-        drawGlassCard(ctx, 26, 14, width - 52, 48, { radius: 14, fill: 'rgba(12, 15, 26, 0.86)', border: options.accent || '#a78bfa', lineWidth: 2 });
+        drawGlassCard(ctx, 26, 14, width - 52, 48, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(12, 15, 26, 0.86)', border: options.accent || '#a78bfa', lineWidth: 2 });
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#fff7e9';
@@ -2153,7 +2156,7 @@ async function drawVoteCards(cards, options = {}) {
         await drawCard(ctx, card, x, startY, cardW, cardH, {
             glow: numbered && index === 0 ? 'rgba(255, 215, 0, 0.65)' : theme.glow,
             border: numbered ? rankHex : theme.hex,
-            radius: 12
+            radius: ARCADE_CORNER_RADIUS
         });
 
         if (numbered) {
@@ -2162,7 +2165,7 @@ async function drawVoteCards(cards, options = {}) {
             const bx = x + cardW / 2 - badgeW / 2;
             const by = startY - 18;
             drawGlassCard(ctx, bx, by, badgeW, badgeH, {
-                radius: 10,
+                radius: ARCADE_CORNER_RADIUS,
                 fill: index === 0 ? 'rgba(42, 32, 8, 0.96)' : 'rgba(13, 16, 28, 0.94)',
                 border: rankHex,
                 lineWidth: 2.2
@@ -2192,7 +2195,7 @@ async function drawVoteCards(cards, options = {}) {
 async function drawCard(ctx, card, x, y, width, height, options = {}) {
     const image=await loadArcadeCardProxy(card,width);
     if(!image){
-        drawGlassCard(ctx,x,y,width,height,{radius:options.radius??10,fill:'#161225',border:options.border||cardTheme(card).hex});
+        drawGlassCard(ctx,x,y,width,height,{radius:ARCADE_CORNER_RADIUS,fill:'#161225',border:options.border||cardTheme(card).hex,glow:options.glow});
         if(options.placeholderLabel!==false)drawWrappedLemonMilk(ctx,card.name,x+width/2,y+height/2,width-10,height-12,16,8,cardTheme(card).hex);
         return;
     }
@@ -2201,7 +2204,7 @@ async function drawCard(ctx, card, x, y, width, height, options = {}) {
     const h = image.height * scale;
     const dx = x + (width - w) / 2;
     const dy = y + (height - h) / 2;
-    const radius = options.radius ?? 10;
+    const radius = ARCADE_CORNER_RADIUS;
 
     ctx.save();
     if (options.angle) {
@@ -2343,7 +2346,7 @@ async function stage(ctx, width, height, opts = {}) {
 
     if (opts.frame !== false && width >= 900) {
         drawGlassCard(ctx, 18, 14, width - 36, height - 28, {
-            radius: 26,
+            radius: ARCADE_CORNER_RADIUS,
             fill: opts.plainStage || opts.darkGrayBg ? 'rgba(255, 255, 255, 0.02)' : 'rgba(10, 12, 22, 0.18)',
             border: opts.plainStage || opts.darkGrayBg
                 ? 'rgba(255, 255, 255, 0.16)'
@@ -2412,13 +2415,13 @@ async function cavaleRevealCanvas(session,record,round,total){
     const w=1120,h=790,canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
     const {card,winner,elapsed,zoom,skipped}=record,theme=cardTheme(card),gold='#FFD700',accent=winner?gold:'#B99AEF';
     cavaleArcadeBackground(ctx,w,h,accent);
-    drawGlassCard(ctx,148,34,w-296,106,{radius:20,fill:'rgba(13,10,29,.92)',border:accent+'AA',lineWidth:2});
+    drawGlassCard(ctx,148,34,w-296,106,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.92)',border:accent+'AA',lineWidth:2});
     cavaleText(ctx,'REGADEX ARCADE  /  CARTES ZOOM',w/2,58,18,'#FFE5A0');
     cavaleText(ctx,'CARTE RÉVÉLÉE  '+round+'/'+total,w/2,105,38,gold,780,true);
-    drawGlassCard(ctx,66,164,420,570,{radius:20,fill:'rgba(11,10,25,.89)',border:theme.hex,glow:theme.glow,lineWidth:2});
-    await drawCard(ctx,card,100,191,352,492,{border:theme.hex,glow:theme.glow,radius:20});
+    drawGlassCard(ctx,66,164,420,570,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(11,10,25,.89)',border:theme.hex,glow:theme.glow,lineWidth:2});
+    await drawCard(ctx,card,100,191,352,492,{border:theme.hex,glow:theme.glow,radius: ARCADE_CORNER_RADIUS});
     cavaleText(ctx,cavaleCardId(card)+'  •  '+card.rarity,276,707,19,theme.hex,382);
-    drawGlassCard(ctx,515,164,540,570,{radius:20,fill:'rgba(13,10,29,.92)',border:accent+'AA',lineWidth:2});
+    drawGlassCard(ctx,515,164,540,570,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.92)',border:accent+'AA',lineWidth:2});
     drawWrappedLemonMilk(ctx,card.name,785,225,475,92,42,24,theme.hex);
     const player=winner?session.people.get(winner):null;
     if(winner){
@@ -2434,8 +2437,8 @@ async function cavaleRevealCanvas(session,record,round,total){
         cavaleText(ctx,skipped?'MANCHE PASSÉE':'TEMPS ÉCOULÉ',785,386,37,gold,470,true);
         cavaleText(ctx,'AUCUN POINT ATTRIBUÉ',785,449,21,'#FFE5A0',470);
     }
-    drawGlassCard(ctx,554,626,218,78,{radius:20,fill:'#221838',border:'#70569B'});
-    drawGlassCard(ctx,797,626,218,78,{radius:20,fill:'#221838',border:'#70569B'});
+    drawGlassCard(ctx,554,626,218,78,{radius: ARCADE_CORNER_RADIUS,fill:'#221838',border:'#70569B'});
+    drawGlassCard(ctx,797,626,218,78,{radius: ARCADE_CORNER_RADIUS,fill:'#221838',border:'#70569B'});
     cavaleText(ctx,'TEMPS',663,644,13,'#FFE5A0');cavaleText(ctx,cavaleDuration(elapsed),663,678,27,gold,190);
     cavaleText(ctx,'INDICE',906,644,13,'#FFE5A0');cavaleText(ctx,(zoom+1)+' / '+CAVALE_ZOOM_LEVELS,906,678,27,gold,190);
     return encodeJpeg(canvas,.92);
@@ -2478,7 +2481,7 @@ async function cavaleFinalCanvas(session,entries,records){
         ctx.restore();
     }
     ctx.restore();
-    drawGlassCard(ctx,272,37,1056,128,{radius:20,fill:'rgba(13,10,29,.95)',border:gold,glow:'rgba(255,196,45,.35)',lineWidth:3});
+    drawGlassCard(ctx,272,37,1056,128,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.95)',border:gold,glow:'rgba(255,196,45,.35)',lineWidth:3});
     cavaleText(ctx,'REGADEX ARCADE  /  CARTES ZOOM',800,64,23,'#FFFFFF');
     cavaleText(ctx,'PODIUM FINAL',800,117,57,gold,970,true);
     const styles={1:{light:gold,dark:'#694516',y:208},2:{light:'#D8E9FC',dark:'#425575',y:242},3:{light:'#EFB38C',dark:'#70432C',y:266}};
@@ -2487,15 +2490,15 @@ async function cavaleFinalCanvas(session,entries,records){
         const player=session.people.get(entry.user),style=styles[entry.rank]||styles[3],y=style.y+rowOffset,x=cx-pw/2;
         // Panneau de classement façon borne Arcade : bord chromé, bandeau, gradins et cartes.
         const panel=ctx.createLinearGradient(x,y,x+pw,panelFloor);panel.addColorStop(0,'#1C152D');panel.addColorStop(.35,style.dark);panel.addColorStop(1,'#111021');
-        drawGlassCard(ctx,x,y,pw,panelFloor-y,{radius:20,fill:panel,border:style.light,glow:style.light+'55',lineWidth:3,glowBlur:22});
-        drawGlassCard(ctx,x+13,y+13,pw-26,panelFloor-y-26,{radius:20,fill:'rgba(13,11,28,.89)',border:style.light+'55',lineWidth:1});
+        drawGlassCard(ctx,x,y,pw,panelFloor-y,{radius: ARCADE_CORNER_RADIUS,fill:panel,border:style.light,glow:style.light+'55',lineWidth:3,glowBlur:22});
+        drawGlassCard(ctx,x+13,y+13,pw-26,panelFloor-y-26,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,11,28,.89)',border:style.light+'55',lineWidth:1});
         const tied=rankCounts.get(entry.rank)>1;
         cavaleText(ctx,'#'+entry.rank+(tied?' EX ÆQUO':''),cx,y+43,tied?27:36,style.light,380,true);
         drawAvatar(ctx,avatars[i],player,cx,y+137,65,style.light);
         cavaleText(ctx,player?.name||'Participant·e',cx,y+233,30,style.light,392);
         cavaleText(ctx,entry.score+' CARTE'+(entry.score===1?'':'S')+' TROUVÉE'+(entry.score===1?'':'S'),cx,y+282,23,style.light,392,true);
         const cardAreaY=base-4;
-        drawGlassCard(ctx,x+23,cardAreaY-27,pw-46,panelFloor-cardAreaY+5,{radius:20,fill:'rgba(7,8,21,.93)',border:style.light+'55'});
+        drawGlassCard(ctx,x+23,cardAreaY-27,pw-46,panelFloor-cardAreaY+5,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(7,8,21,.93)',border:style.light+'55'});
         cavaleText(ctx,'CARTES TROUVÉES',cx,cardAreaY-8,15,style.light,380);
         const cards=won[i];
         // Centrer verticalement une rangée unique (image, numéro et nom compris).
@@ -2505,7 +2508,7 @@ async function cavaleFinalCanvas(session,entries,records){
         for(let j=0;j<cards.length;j++){
             const card=cards[j],theme=cardTheme(card),rowIndex=Math.floor(j/cols),col=j%cols;
             const inRow=Math.min(cols,cards.length-rowIndex*cols),cardX=cx-inRow*(cardW+12)/2+col*(cardW+12)+6,cardY=cardStart+singleRowOffset+rowIndex*cardRow;
-            await drawCard(ctx,card,cardX,cardY,cardW,cardH,{border:theme.hex,glow:theme.glow,radius:20});
+            await drawCard(ctx,card,cardX,cardY,cardW,cardH,{border:theme.hex,glow:theme.glow,radius: ARCADE_CORNER_RADIUS});
             cavaleText(ctx,cavaleCardId(card),cardX+cardW/2,cardY+cardH+13,13,theme.hex,cardW);
             cavaleText(ctx,card.name,cardX+cardW/2,cardY+cardH+30,12,theme.hex,cardW+4);
         }
@@ -2516,7 +2519,7 @@ async function cavaleFinalCanvas(session,entries,records){
     const statsX=panels.length?Math.min(...panels.map(panel=>panel.cx-pw/2)):100;
     const statsRight=panels.length?Math.max(...panels.map(panel=>panel.cx+pw/2)):1500;
     const statsW=statsRight-statsX,statW=statsW/3;
-    drawGlassCard(ctx,statsX,floor+21,statsW,112,{radius:20,fill:'rgba(12,10,26,.95)',border:gold,glow:'rgba(255,196,45,.35)',lineWidth:3});
+    drawGlassCard(ctx,statsX,floor+21,statsW,112,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(12,10,26,.95)',border:gold,glow:'rgba(255,196,45,.35)',lineWidth:3});
     const stats=[['CARTES TROUVÉES',found.length+' / '+records.length],['MEILLEUR TEMPS',fastest?cavaleDuration(fastest.elapsed):'—'],['TEMPS MOYEN',avg===null?'—':cavaleDuration(avg)]];
     stats.forEach(([label,value],i)=>{const cx=statsX+statW*(i+.5);cavaleText(ctx,label,cx,floor+48,statW<200?14:18,'#FFE5A0',statW-16);cavaleText(ctx,value,cx,floor+93,statW<200?28:38,gold,statW-16,true);});
     // Un seul losange, au centre du bord supérieur.
@@ -2629,7 +2632,7 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         ctx.restore();
     }
     // Cartouche titre, logo typographique et filet doré.
-    drawGlassCard(ctx, 282, 29, 1036, 124, { radius: 20, fill: 'rgba(15,11,30,0.94)', border: gold, glow: 'rgba(255,196,45,.35)', lineWidth: 3 });
+    drawGlassCard(ctx, 282, 29, 1036, 124, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(15,11,30,0.94)', border: gold, glow: 'rgba(255,196,45,.35)', lineWidth: 3 });
     text('REGADEX ARCADE  /  BLANC MANGER CACA', 800, 58, 21, '#FFFFFF');
     text('PODIUM FINAL', 800, 108, 57, gold);
     // Rang réel, même hauteur pour les ex æquo ; premier au centre à trois joueurs.
@@ -2642,8 +2645,8 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         const cx=centers[i],top=style.top,w=shown.length===1?450:410,x=cx-w/2,h=floor-top;
         // Fenêtre Arcade plane : même rang, même couleur et même hauteur pour les ex æquo.
         const panel=gradient(x,top,x+w,floor,[[0,'#1C152D'],[.35,style.dark],[1,'#111021']]);
-        drawGlassCard(ctx,x,top,w,h,{radius:20,fill:panel,border:style.edge,glow:style.edge+'55',lineWidth:3,glowBlur:22});
-        drawGlassCard(ctx,x+13,top+13,w-26,h-26,{radius:20,fill:'rgba(13,11,28,.89)',border:style.edge+'55',lineWidth:1});
+        drawGlassCard(ctx,x,top,w,h,{radius: ARCADE_CORNER_RADIUS,fill:panel,border:style.edge,glow:style.edge+'55',lineWidth:3,glowBlur:22});
+        drawGlassCard(ctx,x+13,top+13,w-26,h-26,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,11,28,.89)',border:style.edge+'55',lineWidth:1});
         const tied=entries.filter(other=>other.rank===entry.rank).length>1;
         text('#'+entry.rank+(tied?' EX ÆQUO':''),cx,top+57,tied?34:48,entry.rank===1?gold:style.light,w-48);
         const avR=entry.rank===1?78:67,avY=top+205;
@@ -2662,14 +2665,14 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         }
         text(player?.name||'Participant·e',cx,top+330,29,'#FFFFFF',w-48);
         const scoreY=top+402;
-        drawGlassCard(ctx,x+35,scoreY-32,w-70,64,{radius:20,fill:'rgba(13,11,28,.82)',border:style.edge+'88'});
+        drawGlassCard(ctx,x+35,scoreY-32,w-70,64,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,11,28,.82)',border:style.edge+'88'});
         text(entry.score+' '+(options.unit||'pts'),cx,scoreY,36,entry.rank===1?gold:style.light,w-96);
     }
     if (!shown.length) text('AUCUN CLASSEMENT DISPONIBLE', 800, 470, 32, '#E2D6F1');
     // La meilleure réponse est affichée dans un panneau indépendant ; l’embed garde tous les ex æquo.
     if (showcase) {
         const y = 848, h = 212;
-        drawGlassCard(ctx, 80, y, 1440, h, { radius: 20, fill: 'rgba(15,12,28,0.96)', border: gold, glow: 'rgba(255,196,45,.35)', lineWidth: 3 });
+        drawGlassCard(ctx, 80, y, 1440, h, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(15,12,28,0.96)', border: gold, glow: 'rgba(255,196,45,.35)', lineWidth: 3 });
         drawFivePointStar(ctx, 120, y+36, 15, 7, gold);
         drawFivePointStar(ctx, 1480, y+36, 15, 7, gold);
         text(best.length > 1 ? 'MEILLEURES RÉPONSES EX ÆQUO  •  '+best.length+' RÉPONSES' : 'MEILLEURE RÉPONSE DE LA SESSION', 800, y+34, 24, gold, 1300);
@@ -2714,7 +2717,7 @@ async function bmcRoundResultsCanvas(session, entries, { continuation=false, tie
     drawRoundRect(ctx,17,17,width-34,height-34,20);ctx.stroke();ctx.restore();
     // Les pages suivantes prolongent directement la grille de la première.
     if(!continuation){
-        drawGlassCard(ctx,margin,34,width-2*margin,164,{radius:20,fill:'rgba(13,11,28,.94)',border:gold,glow:'rgba(255,196,45,.30)',lineWidth:3});
+        drawGlassCard(ctx,margin,34,width-2*margin,164,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,11,28,.94)',border:gold,glow:'rgba(255,196,45,.30)',lineWidth:3});
         cavaleText(ctx,'REGADEX ARCADE / BLANC MANGER CACA',width/2,61,22,'#FFFFFF',width-160);
         cavaleText(ctx,'MANCHE '+session.round+' • RÉSULTATS',width/2,103,43,gold,width-160,true);
         drawWrappedLemonMilk(ctx,session.prompt,width/2,158,width-190,64,26,17);
@@ -2734,17 +2737,17 @@ async function bmcRoundResultsCanvas(session, entries, { continuation=false, tie
         const x=(width-cols*panelW-(cols-1)*gap)/2+col*(panelW+gap);
         const y=headerH+rowIndex*(panelH+rowGap),cx=x+panelW/2;
         // Un seul contour par joueur, légèrement lumineux, et un fond uni lisible.
-        drawGlassCard(ctx,x,y,panelW,panelH,{radius:20,fill:'rgba(13,11,28,.94)',border:style.edge,glow:style.edge+'40',glowBlur:12,lineWidth:2.5});
+        drawGlassCard(ctx,x,y,panelW,panelH,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,11,28,.94)',border:style.edge,glow:style.edge+'40',glowBlur:12,lineWidth:2.5});
         const tied=tiedRanks.has(entry.rank);
         cavaleText(ctx,'#'+entry.rank+(tied?' EX ÆQUO':''),cx,y+41,tied?27:34,style.text,panelW-48,true);
         const avR=52,avY=y+121;
         drawAvatar(ctx,avatars[i],player,cx,avY,avR,style.edge);
         cavaleText(ctx,player?.name||'Participant·e',cx,y+190,27,'#FFFFFF',panelW-52);
-        drawGlassCard(ctx,cx-128,y+215,256,57,{radius:20,fill:'rgba(255,255,255,.045)',border:style.edge+'80'});
+        drawGlassCard(ctx,cx-128,y+215,256,57,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(255,255,255,.045)',border:style.edge+'80'});
         cavaleText(ctx,entry.score+' PTS',cx,y+244,33,style.text,232,true);
         // La réponse complète dispose de sa propre fenêtre, avec les noms colorés.
         const phraseX=x+24,phraseW=panelW-48;
-        drawGlassCard(ctx,phraseX,y+292,phraseW,126,{radius:20,fill:'rgba(8,10,23,.94)',border:style.edge+'80'});
+        drawGlassCard(ctx,phraseX,y+292,phraseW,126,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(8,10,23,.94)',border:style.edge+'80'});
         drawBmcPhrase(ctx,bmcPhraseSegments(session.prompt,cards),cx,y+355,phraseW-28,100,26,15);
         const count=cards.length,cardW=count===1?184:Math.min(170,(panelW-80-(count-1)*18)/Math.max(1,count));
         const cardH=Math.round(cardW*1.4),cardGap=18;
@@ -2752,7 +2755,7 @@ async function bmcRoundResultsCanvas(session, entries, { continuation=false, tie
         const cardY=y+436+(258-cardH)/2;
         for(const [j,card] of cards.entries()){
             const cardX=cx+(j-(count-1)/2)*(cardW+cardGap),theme=cardTheme(card);
-            await drawCard(ctx,card,cardX-cardW/2,cardY,cardW,cardH,{glow:theme.glow,border:theme.hex,radius:20});
+            await drawCard(ctx,card,cardX-cardW/2,cardY,cardW,cardH,{glow:theme.glow,border:theme.hex,radius: ARCADE_CORNER_RADIUS});
             cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,cardX,cardY+cardH+18,15,theme.hex,cardW+12);
         }
     }
@@ -2784,7 +2787,7 @@ async function resultsCanvas(session, title, entries, options = {}) {
     });
 
     drawGlassCard(ctx, 48, 28, width - 96, options.prompt ? 114 : 88, {
-        radius: 20,
+        radius: ARCADE_CORNER_RADIUS,
         fill: isVitrine ? 'rgba(26, 28, 34, 0.90)' : 'rgba(12, 15, 26, 0.88)',
         border: isVitrine ? 'rgba(255, 255, 255, 0.22)' : accent,
         lineWidth: 2.5
@@ -2833,7 +2836,7 @@ async function resultsCanvas(session, title, entries, options = {}) {
             };
 
             drawGlassCard(ctx, pod.x, pod.y, pod.w, pod.h, {
-                radius: 22,
+                radius: ARCADE_CORNER_RADIUS,
                 fill: style.fill,
                 border: style.border,
                 lineWidth: first ? 3 : 2,
@@ -2857,7 +2860,7 @@ async function resultsCanvas(session, title, entries, options = {}) {
             ctx.fillText(cleanCanvasText(player?.name || 'Participant'), cx, avY + avR + 84, pod.w - 48);
 
             drawGlassCard(ctx, cx - 130, pod.y + pod.h - 92, 260, 58, {
-                radius: 16,
+                radius: ARCADE_CORNER_RADIUS,
                 fill: 'rgba(255, 255, 255, 0.08)',
                 border: style.border,
                 lineWidth: 1.5
@@ -2870,7 +2873,7 @@ async function resultsCanvas(session, title, entries, options = {}) {
         const extraY = 664;
         if (showcase) {
             drawGlassCard(ctx, 48, extraY, width - 96, 194, {
-                radius: 22,
+                radius: ARCADE_CORNER_RADIUS,
                 fill: isVitrine ? 'rgba(26, 28, 34, 0.92)' : 'rgba(16, 15, 32, 0.90)',
                 border: '#FFD700',
                 lineWidth: 2.5
@@ -2893,7 +2896,7 @@ async function resultsCanvas(session, title, entries, options = {}) {
             ctx.restore();
         } else if (options.bonusCards?.length) {
             drawGlassCard(ctx, 48, extraY, width - 96, 194, {
-                radius: 22,
+                radius: ARCADE_CORNER_RADIUS,
                 fill: 'rgba(14, 16, 28, 0.88)',
                 border: accent,
                 lineWidth: 2
@@ -2909,12 +2912,12 @@ async function resultsCanvas(session, title, entries, options = {}) {
             const totalW = list.length * (cW + 18) - 18;
             const startX = width - 82 - totalW;
             await Promise.all(list.map((c, idx) => drawCard(ctx, c, startX + idx * (cW + 18), extraY + 30, cW, cH, {
-                glow: cardTheme(c).glow, border: cardTheme(c).hex, radius: 8
+                glow: cardTheme(c).glow, border: cardTheme(c).hex, radius: ARCADE_CORNER_RADIUS
             })));
         } else {
             const rest = options.standings?.slice(3, 7) || [];
             drawGlassCard(ctx, 48, extraY + 24, width - 96, 140, {
-                radius: 20,
+                radius: ARCADE_CORNER_RADIUS,
                 fill: 'rgba(12, 15, 26, 0.86)',
                 border: 'rgba(255, 255, 255, 0.16)',
                 lineWidth: 1.5
@@ -2947,7 +2950,7 @@ async function resultsCanvas(session, title, entries, options = {}) {
             const cards = entry.cards || [];
             if (isVitrine && cards.length) {
                 const phraseW = colW - 28;
-                drawGlassCard(ctx, x - phraseW/2, 154, phraseW, 88, { radius: 14, fill: 'rgba(13,12,24,0.86)', border: 'rgba(0,188,212,0.45)' });
+                drawGlassCard(ctx, x - phraseW/2, 154, phraseW, 88, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(13,12,24,0.86)', border: 'rgba(0,188,212,0.45)' });
                 drawBmcPhrase(ctx, bmcPhraseSegments(options.prompt || session.prompt, cards), x, 198, phraseW-26, 68, 23, 14);
                 const w = cards.length === 1 ? 240 : Math.min(170, (colW-54)/2);
                 const h = Math.round(w * 1.4), gap = 14;
@@ -2955,7 +2958,7 @@ async function resultsCanvas(session, title, entries, options = {}) {
                     const cx = x + (cardIndex - (cards.length-1)/2) * (w+gap);
                     const y = 257 + (336-h)/2;
                     const theme = cardTheme(card);
-                    await drawCard(ctx, card, cx-w/2, y, w, h, { glow: theme.glow, border: theme.hex, radius: 12 });
+                    await drawCard(ctx, card, cx-w/2, y, w, h, { glow: theme.glow, border: theme.hex, radius: ARCADE_CORNER_RADIUS });
                     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
                     ctx.font = 'bold 14px "LemonMilk", "Sans"'; ctx.fillStyle = theme.hex;
                     ctx.fillText(cleanCanvasText(bmcCardNumberLabel(card)+' • '+card.rarity), cx, y+h+18, w+12);
@@ -2969,7 +2972,7 @@ async function resultsCanvas(session, title, entries, options = {}) {
                         ctx, card,
                         x - (cards.length * (w + 14) - 14) / 2 + cardIndex * (w + 14),
                         172, w, w * 1.4,
-                        { glow: t.glow, border: t.hex, radius: 12 }
+                        { glow: t.glow, border: t.hex, radius: ARCADE_CORNER_RADIUS }
                     );
                 }
             }
@@ -2986,7 +2989,7 @@ async function resultsCanvas(session, title, entries, options = {}) {
         const blockWidth = Math.min(390, colW - 28);
 
         drawGlassCard(ctx, x - blockWidth / 2, top, blockWidth, finalBlockHeight, {
-            radius: 18,
+            radius: ARCADE_CORNER_RADIUS,
             fill: style.fill,
             border: style.border,
             lineWidth: first ? 2.8 : 1.8
@@ -3022,7 +3025,7 @@ function devineDuration(ms){
 function devineFrame(ctx,w,h,title){
     const gold='#FFD700';
     cavaleArcadeBackground(ctx,w,h,gold,{bottomStars:false});
-    drawGlassCard(ctx,170,34,w-340,118,{radius:20,fill:'rgba(13,10,29,.94)',border:gold,lineWidth:3,glow:'rgba(255,196,45,.28)'});
+    drawGlassCard(ctx,170,34,w-340,118,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.94)',border:gold,lineWidth:3,glow:'rgba(255,196,45,.28)'});
     cavaleText(ctx,'REGADEX ARCADE / DEVINE-CARTE',w/2,65,21,'#FFFFFF',w-400);
     cavaleText(ctx,title,w/2,111,44,gold,w-400,true);
     ctx.save();ctx.shadowColor=gold;ctx.shadowBlur=14;ctx.fillStyle='#FFE5A0';
@@ -3030,9 +3033,9 @@ function devineFrame(ctx,w,h,title){
 }
 async function devineCardPanel(ctx,card,x,y,w,h){
     const theme=cardTheme(card);
-    drawGlassCard(ctx,x,y,w,h,{radius:20,fill:'rgba(11,10,25,.89)',border:theme.hex,glow:theme.glow,lineWidth:2});
+    drawGlassCard(ctx,x,y,w,h,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(11,10,25,.89)',border:theme.hex,glow:theme.glow,lineWidth:2});
     const cardH=h-82,cardW=Math.min(w-56,cardH/1.4);
-    await drawCard(ctx,card,x+(w-cardW)/2,y+22,cardW,cardW*1.4,{border:theme.hex,glow:theme.glow,radius:20});
+    await drawCard(ctx,card,x+(w-cardW)/2,y+22,cardW,cardW*1.4,{border:theme.hex,glow:theme.glow,radius: ARCADE_CORNER_RADIUS});
     cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,x+w/2,y+h-29,23,theme.hex,w-30);
 }
 async function devineSecretCanvas(session){
@@ -3040,7 +3043,7 @@ async function devineSecretCanvas(session){
     const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
     devineFrame(ctx,w,h,'CARTE SECRÈTE');
     await devineCardPanel(ctx,card,60,180,508,716);
-    drawGlassCard(ctx,596,180,784,716,{radius:20,fill:'rgba(13,10,29,.88)',border:gold+'AA',lineWidth:2});
+    drawGlassCard(ctx,596,180,784,716,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.88)',border:gold+'AA',lineWidth:2});
     drawWrappedLemonMilk(ctx,card.name,988,255,718,100,49,26,theme.hex);
     const normalized=DevineBots.key(card.name||card.baseName);
     const letters=[...normalized].filter(c=>/\p{L}/u.test(c)).length;
@@ -3050,7 +3053,7 @@ async function devineSecretCanvas(session){
         ['LETTRES',letters,'#FFFFFF'],['MOTS',words,'#FFFFFF']];
     for(const [i,[label,value,color]] of info.entries()){
         const x=626+(i%2)*365,y=326+Math.floor(i/2)*148;
-        drawGlassCard(ctx,x,y,344,126,{radius:20,fill:'#201832',border:'#70569B',lineWidth:1.5});
+        drawGlassCard(ctx,x,y,344,126,{radius: ARCADE_CORNER_RADIUS,fill:'#201832',border:'#70569B',lineWidth:1.5});
         cavaleText(ctx,label,x+172,y+32,20,'#D6C1FF',310);
         cavaleText(ctx,value,x+172,y+79,34,color,310);
     }
@@ -3063,7 +3066,7 @@ async function devineVictoryCanvas(session,winner){
     devineFrame(ctx,w,h,winner?'CARTE TROUVÉE !':'CARTE RÉVÉLÉE');
     await devineCardPanel(ctx,card,60,180,508,600);
     const x=596,y=180,pw=784,cx=x+pw/2;
-    drawGlassCard(ctx,x,y,pw,600,{radius:20,fill:'rgba(13,10,29,.90)',border:winner?gold:'#B99AEF',lineWidth:2});
+    drawGlassCard(ctx,x,y,pw,600,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.90)',border:winner?gold:'#B99AEF',lineWidth:2});
     const winPlayer=winner?session.people.get(winner):null,mjPlayer=session.people.get(state.mj);
     const [winAv,mjAv]=await Promise.all([loadAvatar(winPlayer),loadAvatar(mjPlayer)]);
     if(winner){
@@ -3084,12 +3087,12 @@ async function devineVictoryCanvas(session,winner){
         ctx.beginPath();ctx.moveTo(cx-22,cy+21);ctx.lineTo(cx+22,cy+21);ctx.stroke();ctx.restore();
         cavaleText(ctx,'PERSONNE N’A TROUVÉ',cx,467,35,'#FFFFFF',720);
     }
-    drawGlassCard(ctx,x+35,590,pw-70,148,{radius:20,fill:'#201832',border:'#70569B',lineWidth:1.5});
+    drawGlassCard(ctx,x+35,590,pw-70,148,{radius: ARCADE_CORNER_RADIUS,fill:'#201832',border:'#70569B',lineWidth:1.5});
     drawAvatar(ctx,mjAv,mjPlayer,x+116,664,52,'#B99AEF');
     cavaleText(ctx,'MAÎTRE DU JEU',x+442,633,21,'#D6C1FF',480);
     cavaleText(ctx,mjPlayer?.name||'MJ',x+442,686,32,'#FFFFFF',480);
     const stats=devineStats(state);
-    drawGlassCard(ctx,60,808,w-120,116,{radius:20,fill:'rgba(13,10,29,.95)',border:gold,lineWidth:3,glow:'rgba(255,196,45,.25)'});
+    drawGlassCard(ctx,60,808,w-120,116,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.95)',border:gold,lineWidth:3,glow:'rgba(255,196,45,.25)'});
     for(const [i,[label,value]] of [['QUESTIONS POSÉES',stats.questions],['DURÉE',devineDuration(stats.elapsed)],['PROPOSITIONS',stats.proposals]].entries()){
         const xx=60+(i+.5)*(w-120)/3;
         cavaleText(ctx,label,xx,838,20,'#FFFFFF',400);
@@ -3130,7 +3133,7 @@ async function rankingVictoryCanvas(session, leaders, votes) {
     const ctx = canvas.getContext('2d');
     await stage(ctx, W, H, { accent: '#1abc9c', noCornerStars: true });
 
-    drawGlassCard(ctx, 48, 28, W - 96, 114, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#1abc9c', lineWidth: 2.5 });
+    drawGlassCard(ctx, 48, 28, W - 96, 114, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(12, 15, 26, 0.88)', border: '#1abc9c', lineWidth: 2.5 });
     drawFivePointStar(ctx, 90, 85, 11, 5, '#1abc9c', '#1abc9c');
     drawFivePointStar(ctx, W - 90, 85, 11, 5, '#1abc9c', '#1abc9c');
     ctx.textAlign = 'center';
@@ -3148,7 +3151,7 @@ async function rankingVictoryCanvas(session, leaders, votes) {
     const winPlayer = session.people.get(mainWinner);
     const av = await loadAvatar(winPlayer);
 
-    drawGlassCard(ctx, 48, 166, W - 96, 134, { radius: 20, fill: 'rgba(14, 24, 28, 0.88)', border: '#FFD700', lineWidth: 2.5 });
+    drawGlassCard(ctx, 48, 166, W - 96, 134, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(14, 24, 28, 0.88)', border: '#FFD700', lineWidth: 2.5 });
     drawAvatar(ctx, av, winPlayer, 138, 233, 46, '#FFD700');
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -3178,8 +3181,8 @@ async function rankingVictoryCanvas(session, leaders, votes) {
         const cx = startX + idx * (cardW + gap);
         const cy = 368;
         const rColor = rankColors[idx] || '#1abc9c';
-        await drawCard(ctx, card, cx, cy, cardW, cardH, { glow: cardTheme(card).glow, border: rColor, radius: 14 });
-        drawGlassCard(ctx, cx + cardW / 2 - 44, cy - 22, 88, 36, { radius: 12, fill: 'rgba(12, 15, 26, 0.96)', border: rColor, lineWidth: 2.5 });
+        await drawCard(ctx, card, cx, cy, cardW, cardH, { glow: cardTheme(card).glow, border: rColor, radius: ARCADE_CORNER_RADIUS });
+        drawGlassCard(ctx, cx + cardW / 2 - 44, cy - 22, 88, 36, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(12, 15, 26, 0.96)', border: rColor, lineWidth: 2.5 });
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = rColor;
@@ -3201,7 +3204,7 @@ async function fmkVictoryCanvas(session, leaders, votes) {
     const ctx = canvas.getContext('2d');
     await stage(ctx, W, H, { accent: '#ec4899', noCornerStars: true });
 
-    drawGlassCard(ctx, 48, 28, W - 96, 92, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#ec4899', lineWidth: 2.5 });
+    drawGlassCard(ctx, 48, 28, W - 96, 92, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(12, 15, 26, 0.88)', border: '#ec4899', lineWidth: 2.5 });
     drawFivePointStar(ctx, 90, 74, 11, 5, '#ec4899', '#ec4899');
     drawFivePointStar(ctx, W - 90, 74, 11, 5, '#ec4899', '#ec4899');
     ctx.textAlign = 'center';
@@ -3216,7 +3219,7 @@ async function fmkVictoryCanvas(session, leaders, votes) {
     const winPlayer = session.people.get(mainWinner);
     const av = await loadAvatar(winPlayer);
 
-    drawGlassCard(ctx, 48, 144, W - 96, 128, { radius: 20, fill: 'rgba(28, 14, 30, 0.88)', border: '#FFD700', lineWidth: 2.5 });
+    drawGlassCard(ctx, 48, 144, W - 96, 128, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(28, 14, 30, 0.88)', border: '#FFD700', lineWidth: 2.5 });
     drawAvatar(ctx, av, winPlayer, 136, 208, 44, '#FFD700');
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -3242,7 +3245,7 @@ async function fmkVictoryCanvas(session, leaders, votes) {
         const card = slot?.cards.find(c => c.id === slot.order[i]);
         const reason = cleanCanvasText(slot?.reasons?.[i] || 'Aucune justification');
 
-        drawGlassCard(ctx, colX, 296, colW, 560, { radius: 22, fill: 'rgba(14, 17, 30, 0.86)', border: colors[i], lineWidth: 2.2 });
+        drawGlassCard(ctx, colX, 296, colW, 560, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(14, 17, 30, 0.86)', border: colors[i], lineWidth: 2.2 });
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = colors[i];
@@ -3250,13 +3253,13 @@ async function fmkVictoryCanvas(session, leaders, votes) {
         ctx.fillText(FMK_LABELS[i].toUpperCase(), cx, 336);
 
         if (card) {
-            await drawCard(ctx, card, cx - 102, 368, 204, 286, { glow: cardTheme(card).glow, border: cardTheme(card).hex, radius: 12 });
+            await drawCard(ctx, card, cx - 102, 368, 204, 286, { glow: cardTheme(card).glow, border: cardTheme(card).hex, radius: ARCADE_CORNER_RADIUS });
             ctx.fillStyle = '#FFFFFF';
             ctx.font = 'bold 20px "LemonMilk", "Sans"';
             ctx.fillText(cleanCanvasText(card.name), cx, 678, colW - 40);
         }
 
-        drawGlassCard(ctx, colX + 22, 704, colW - 44, 132, { radius: 14, fill: 'rgba(255,255,255,0.05)', border: 'rgba(255,255,255,0.12)', lineWidth: 1 });
+        drawGlassCard(ctx, colX + 22, 704, colW - 44, 132, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(255,255,255,0.05)', border: 'rgba(255,255,255,0.12)', lineWidth: 1 });
         ctx.fillStyle = '#e2e8f0';
         ctx.font = '18px Sans';
         const words = reason.split(' ');
@@ -4443,7 +4446,7 @@ async function cavaleZoom(session, duration = CAVALE_ZOOM_MS) {
     const ctx = canvas.getContext('2d');
     await stage(ctx, canvas.width, canvas.height, { accent: '#00bcd4', noCornerStars: true });
 
-    drawGlassCard(ctx, 32, 18, canvas.width - 64, 54, { radius:20, fill: 'rgba(13, 12, 24, 0.84)', border: 'rgba(0, 188, 212, 0.45)' });
+    drawGlassCard(ctx, 32, 18, canvas.width - 64, 54, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(13, 12, 24, 0.84)', border: 'rgba(0, 188, 212, 0.45)' });
     drawFivePointStar(ctx, 90, 45, 11, 5, '#00bcd4', '#00bcd4');
     drawFivePointStar(ctx, canvas.width - 90, 45, 11, 5, '#00bcd4', '#00bcd4');
     ctx.textAlign = 'center';
@@ -4455,7 +4458,7 @@ async function cavaleZoom(session, duration = CAVALE_ZOOM_MS) {
     const frameX = 48;
     const frameY = 92;
     const frameSize = 624;
-    drawGlassCard(ctx, frameX - 6, frameY - 6, frameSize + 12, frameSize + 12, { radius:20, fill: '#0b0916', border: '#00bcd4', lineWidth: 2.5 });
+    drawGlassCard(ctx, frameX - 6, frameY - 6, frameSize + 12, frameSize + 12, { radius: ARCADE_CORNER_RADIUS, fill: '#0b0916', border: '#00bcd4', lineWidth: 2.5 });
     ctx.save();
     drawRoundRect(ctx, frameX, frameY, frameSize, frameSize, 20);
     ctx.clip();
@@ -5142,7 +5145,7 @@ function undercoverLobbyArt(page) {
             ctx.clip();
             const accent = '#B99AEF';
             cavaleArcadeBackground(ctx, w, h, accent, { minimal: true });
-            drawGlassCard(ctx, 42, 38, w - 84, h - 76, { radius: 25, fill: 'rgba(13,10,29,.65)', border: 'rgba(185,154,239,.5)', lineWidth: 2 });
+            drawGlassCard(ctx, 42, 38, w - 84, h - 76, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(13,10,29,.65)', border: 'rgba(185,154,239,.5)', lineWidth: 2 });
             cavaleText(ctx, 'REGADEX ARCADE', w / 2, 83, 21, '#E8DFFF', w - 180);
             cavaleText(ctx, 'UNDERCOVER', w / 2, 155, 94, '#F6F2FF', w - 180, true);
             ctx.save();
@@ -5166,7 +5169,7 @@ function undercoverLobbyArt(page) {
 
 function undercoverFrame(ctx,w,h,title){
     const gold='#FFD700';cavaleArcadeBackground(ctx,w,h,gold,{minimal:true});
-    drawGlassCard(ctx,46,30,w-92,100,{radius:20,fill:'rgba(13,10,29,.94)',border:gold,lineWidth:3,glow:'rgba(255,215,0,.25)'});
+    drawGlassCard(ctx,46,30,w-92,100,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.94)',border:gold,lineWidth:3,glow:'rgba(255,215,0,.25)'});
     cavaleText(ctx,'REGADEX ARCADE / UNDERCOVER',w/2,55,18,'#FFFFFF',w-130);
     cavaleText(ctx,title,w/2,96,39,gold,w-130,true);
     ctx.save();ctx.fillStyle='#FFE5A0';ctx.shadowColor=gold;ctx.shadowBlur=12;ctx.beginPath();ctx.moveTo(w/2,7);ctx.lineTo(w/2+10,17);ctx.lineTo(w/2,27);ctx.lineTo(w/2-10,17);ctx.closePath();ctx.fill();ctx.restore();
@@ -5175,7 +5178,7 @@ async function undercoverIntroCanvas(session){
     const ids=session.state.rotationOrder,w=1200,cols=Math.min(6,ids.length),rows=Math.ceil(ids.length/cols);
     const panelY=156,panelH=rows*146+20,footerY=panelY+panelH+22,h=footerY+86;
     const c=createCanvas(w,h),ctx=c.getContext('2d');undercoverFrame(ctx,w,h,'LA PARTIE COMMENCE');
-    drawGlassCard(ctx,54,panelY,w-108,panelH,{radius:20,fill:'rgba(13,10,29,.72)',border:'#70569B',lineWidth:1.5});
+    drawGlassCard(ctx,54,panelY,w-108,panelH,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.72)',border:'#70569B',lineWidth:1.5});
     const avatars=await Promise.all(ids.map(id=>loadAvatar(session.people.get(id))));
     const cellW=Math.min(180,(w-140)/cols);
     for(const [i,id] of ids.entries()){
@@ -5185,7 +5188,7 @@ async function undercoverIntroCanvas(session){
         drawAvatar(ctx,avatars[i],p,x,y,43,'#B99AEF');
         cavaleText(ctx,p?.name||'Joueur',x,y+65,19,'#FFFFFF',cellW-14);
     }
-    drawGlassCard(ctx,54,footerY,w-108,58,{radius:20,fill:'#100E20',border:'#FFD700',lineWidth:2});
+    drawGlassCard(ctx,54,footerY,w-108,58,{radius: ARCADE_CORNER_RADIUS,fill:'#100E20',border:'#FFD700',lineWidth:2});
     const count=session.state.undercoverCount;
     cavaleText(ctx,ids.length+' JOUEURS • '+count+' UNDERCOVER'+(count>1?'S':''),w/2,footerY+29,23,'#FFD700',w-150,true);
     return encodeJpeg(c,.92);
@@ -5196,8 +5199,8 @@ async function undercoverPrivateCardCanvas(session,userId){
     if(!state.privateCanvases.has(card.id)){
         const promise=(async()=>{const w=780,h=1010,c=createCanvas(w,h),ctx=c.getContext('2d'),theme=cardTheme(card);
             undercoverFrame(ctx,w,h,'TA CARTE');
-            drawGlassCard(ctx,65,152,w-130,806,{radius:20,fill:'rgba(13,10,29,.90)',border:theme.hex,glow:theme.glow});
-            await drawCard(ctx,card,130,178,520,728,{radius:20,border:theme.hex,glow:theme.glow});
+            drawGlassCard(ctx,65,152,w-130,806,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.90)',border:theme.hex,glow:theme.glow});
+            await drawCard(ctx,card,130,178,520,728,{radius: ARCADE_CORNER_RADIUS,border:theme.hex,glow:theme.glow});
             cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,w/2,932,24,theme.hex,w-150);
             return encodeJpeg(c,.94);})();
         state.privateCanvases.set(card.id,promise);promise.catch(()=>state.privateCanvases.delete(card.id));
@@ -5209,18 +5212,18 @@ async function undercoverEliminationCanvas(session,id,votes,total,reason=''){
     const card=state.cards.get(id),theme=cardTheme(card),role=state.roles.get(id),accent=role==='civil'?'#80BFFF':'#B99AEF',p=session.people.get(id);
     undercoverFrame(ctx,w,h,'JOUEUR ÉLIMINÉ');
     const x=54,y=156,pw=600,ph=552,cx=x+pw/2,cardX=678,cardPanelW=468,cardCX=cardX+cardPanelW/2;
-    drawGlassCard(ctx,x,y,pw,ph,{radius:20,fill:'rgba(13,10,29,.92)',border:accent,lineWidth:2});
+    drawGlassCard(ctx,x,y,pw,ph,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.92)',border:accent,lineWidth:2});
     drawAvatar(ctx,await loadAvatar(p),p,cx,287,88,accent);
     cavaleText(ctx,p?.name||'Joueur',cx,402,36,'#FFFFFF',pw-56);
-    drawGlassCard(ctx,x+68,446,pw-136,72,{radius:20,fill:role==='civil'?'#15283F':'#2A1D43',border:accent,lineWidth:1.5});
+    drawGlassCard(ctx,x+68,446,pw-136,72,{radius: ARCADE_CORNER_RADIUS,fill:role==='civil'?'#15283F':'#2A1D43',border:accent,lineWidth:1.5});
     cavaleText(ctx,role==='civil'?'CIVIL':'UNDERCOVER',cx,482,37,accent,pw-170,true);
-    drawGlassCard(ctx,x+68,548,pw-136,116,{radius:20,fill:'#171326',border:'#70569B',lineWidth:1.5});
+    drawGlassCard(ctx,x+68,548,pw-136,116,{radius: ARCADE_CORNER_RADIUS,fill:'#171326',border:'#70569B',lineWidth:1.5});
     cavaleText(ctx,total?'VOTES REÇUS':'MOTIF DE L’ÉLIMINATION',cx,576,18,'#FFFFFF',pw-160);
     cavaleText(ctx,total?votes+' / '+total:(reason||'DÉLAI DÉPASSÉ'),cx,625,total?38:23,'#FFD700',pw-170,true);
-    drawGlassCard(ctx,cardX,y,cardPanelW,ph,{radius:20,fill:'rgba(13,10,29,.92)',border:theme.hex,glow:theme.glow,lineWidth:2});
-    await drawCard(ctx,card,cardCX-172,176,344,481.6,{radius:20,border:theme.hex,glow:theme.glow});
+    drawGlassCard(ctx,cardX,y,cardPanelW,ph,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.92)',border:theme.hex,glow:theme.glow,lineWidth:2});
+    await drawCard(ctx,card,cardCX-172,176,344,481.6,{radius: ARCADE_CORNER_RADIUS,border:theme.hex,glow:theme.glow});
     cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,cardCX,681,20,theme.hex,cardPanelW-38);
-    drawGlassCard(ctx,x,732,w-2*x,78,{radius:20,fill:'#100E20',border:'#FFD700',lineWidth:2,glow:'rgba(255,215,0,.24)'});
+    drawGlassCard(ctx,x,732,w-2*x,78,{radius: ARCADE_CORNER_RADIUS,fill:'#100E20',border:'#FFD700',lineWidth:2,glow:'rgba(255,215,0,.24)'});
     const remaining=[...state.alive].filter(i=>state.roles.get(i)==='undercover').length;
     for(const [i,[label,value]] of [['SURVIVANTS',state.alive.size+' / '+state.roles.size],['UNDERCOVER RESTANTS',remaining]].entries()){
         const sx=x+(i+.5)*(w-2*x)/2;
@@ -5241,10 +5244,10 @@ async function undercoverFinalCanvas(session,winner){
     for(const [t,team] of teams.entries()){
         const x=54+t*678,cx=x+panelW/2,win=winner===team.role,edge=win?gold:'#B99AEF';
         const card=state.teamCards[team.role],theme=cardTheme(card);
-        drawGlassCard(ctx,x,panelY,panelW,panelBottom-panelY,{radius:20,fill:'rgba(13,10,29,.92)',border:edge,lineWidth:3,glow:win?'rgba(255,215,0,.4)':null});
+        drawGlassCard(ctx,x,panelY,panelW,panelBottom-panelY,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.92)',border:edge,lineWidth:3,glow:win?'rgba(255,215,0,.4)':null});
         cavaleText(ctx,team.role==='civil'?'CIVILS':'UNDERCOVER',cx,190,34,edge,panelW-42,true);
         cavaleText(ctx,win?'ÉQUIPE GAGNANTE':'ÉQUIPE ADVERSE',cx,226,19,'#FFFFFF',panelW-42);
-        await drawCard(ctx,card,cx-cardW/2,cardY,cardW,cardH,{radius:20,border:theme.hex,glow:theme.glow});
+        await drawCard(ctx,card,cx-cardW/2,cardY,cardW,cardH,{radius: ARCADE_CORNER_RADIUS,border:theme.hex,glow:theme.glow});
         cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,cx,893,24,theme.hex,panelW-50);
         const avatars=await Promise.all(team.ids.map(id=>loadAvatar(session.people.get(id))));
         const nRows=Math.ceil(team.ids.length/2),offsetY=(maxRows-nRows)*rowH/2;
@@ -5254,7 +5257,7 @@ async function undercoverFinalCanvas(session,winner){
             const left=cx+(i%2-(n-1)/2)*(cellW+14)-cellW/2;
             const top=rosterY+offsetY+Math.floor(i/2)*rowH;
             const alive=state.alive.has(id),p=session.people.get(id),ax=left+44,ay=top+43;
-            drawGlassCard(ctx,left,top,cellW,cellH,{radius:20,fill:'#1C172B',border:alive?edge:'#60566C',lineWidth:1.5});
+            drawGlassCard(ctx,left,top,cellW,cellH,{radius: ARCADE_CORNER_RADIUS,fill:'#1C172B',border:alive?edge:'#60566C',lineWidth:1.5});
             if(win&&alive){ctx.save();ctx.shadowColor=gold;ctx.shadowBlur=14;ctx.strokeStyle=gold;ctx.lineWidth=3;ctx.beginPath();ctx.arc(ax,ay,31,0,Math.PI*2);ctx.stroke();ctx.restore();}
             drawAvatar(ctx,avatars[i],p,ax,ay,27,alive?edge:'#82768F');
             const tx=left+82+(cellW-96)/2;
@@ -5262,7 +5265,7 @@ async function undercoverFinalCanvas(session,winner){
             cavaleText(ctx,alive?'SURVIVANT':'ÉLIMINÉ',tx,top+59,15,alive?edge:'#B9ACC9',cellW-98);
         }
     }
-    drawGlassCard(ctx,54,footerY,w-108,86,{radius:20,fill:'#100E20',border:gold,lineWidth:2,glow:'rgba(255,215,0,.24)'});
+    drawGlassCard(ctx,54,footerY,w-108,86,{radius: ARCADE_CORNER_RADIUS,fill:'#100E20',border:gold,lineWidth:2,glow:'rgba(255,215,0,.24)'});
     for(const [i,[label,value]] of [['MANCHES',state.round],['DURÉE',devineDuration((state.finishedAt||Date.now())-state.startedAt)],['ÉLIMINATIONS',state.eliminated.length],['SURVIVANTS',state.alive.size+'/'+state.roles.size]].entries()){
         const x=54+(i+.5)*(w-108)/4;
         cavaleText(ctx,label,x,footerY+24,18,'#FFFFFF',310);
@@ -5815,6 +5818,55 @@ function socialLines(state, slot) {
     }).join('\n');
 }
 
+async function fmkSelectionCanvas(slot) {
+    const W=1200,H=710,cardW=330,cardH=462,gap=44;
+    const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
+    const neutral='#D4D8E0',accent='#ec4899';
+    try {
+        await stage(ctx,W,H,{accent,noCornerStars:true});
+        drawGlassCard(ctx,42,24,W-84,76,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(13,12,24,.92)',border:accent,glow:'rgba(236,72,153,.28)',lineWidth:2.5});
+        ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.font='bold 34px "LemonMilk", "Sans"';ctx.fillStyle='#FFF7E9';
+        ctx.fillText('FUCK  •  MARRY  •  KILL',W/2,62,W-130);
+        const subtitle=slot.locked?'Tes choix sont verrouillés !':slot.order.length===3?'Valide tes choix !':'Choisis tes cartes !';
+        ctx.font='bold 23px "LemonMilk", "Sans"';ctx.fillStyle=neutral;
+        const lineEnd=W/2-ctx.measureText(subtitle).width/2-24;
+        ctx.save();ctx.strokeStyle='rgba(212,216,224,.65)';ctx.lineWidth=1.5;
+        ctx.beginPath();ctx.moveTo(52,134);ctx.lineTo(lineEnd,134);ctx.moveTo(W-lineEnd,134);ctx.lineTo(W-52,134);ctx.stroke();ctx.restore();
+        ctx.fillText(subtitle,W/2,134);
+        const left=(W-(3*cardW+2*gap))/2,top=185;
+        for(let i=0;i<3;i++){
+            const x=left+i*(cardW+gap),cx=x+cardW/2;
+            const label=FMK_LABELS[i].toUpperCase();
+            const card=slot.cards.find(item=>item.id===slot.order[i]);
+            if(card){
+                const theme=cardTheme(card);
+                await drawCard(ctx,card,x,top,cardW,cardH,{border:theme.hex,glow:theme.glow,radius:ARCADE_CORNER_RADIUS});
+                ctx.fillStyle=theme.hex;
+            }else{
+                drawGlassCard(ctx,x,top,cardW,cardH,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(20,19,32,.87)',border:neutral,glow:'rgba(212,216,224,.48)',glowBlur:26,lineWidth:3});
+                ctx.save();ctx.shadowColor='rgba(212,216,224,.9)';ctx.shadowBlur=18;
+                ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=neutral;ctx.font='bold 39px "LemonMilk", "Sans"';
+                ctx.fillText(label,cx,top+cardH/2,cardW-36);ctx.restore();
+                ctx.fillStyle=neutral;
+            }
+            ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 22px "LemonMilk", "Sans"';
+            ctx.fillText(label,cx,top+cardH+30,cardW-12);
+        }
+        return exportPng(canvas);
+    } catch(error) {
+        canvas.width=canvas.height=0;
+        throw error;
+    }
+}
+
+async function fmkSelectionPayload(session,slot) {
+    const art=await fmkSelectionCanvas(slot).catch(error=>{console.warn('[PLAY] Canvas choix FMK :',error);return null;});
+    slot.artAvailable=Boolean(art);
+    const payload=socialPanel(session,slot);
+    return {...payload,attachments:[],files:art?[new AttachmentBuilder(art,{name:'mes-cartes.png'})]:[]};
+}
+
 function socialPanel(session, slot) {
     const state = session.state;
     const lockedText = slot.locked
@@ -5823,7 +5875,7 @@ function socialPanel(session, slot) {
             : '\n' + SEP + '\n✅ **Choix enregistrés !**')
         : '';
     const display = embed(state.kind === 'fmk' ? '💌 Tes choix FMK' : '📋 Ton classement', gameColor(session.game))
-        .setDescription(socialLines(state, slot) + lockedText);
+        .setDescription((state.kind === 'fmk' && slot.artAvailable ? (slot.locked ? 'Tes trois cartes sont placées.' : slot.order.length === 3 ? 'Tes trois cartes sont placées. Tu peux valider ou recommencer.' : 'Choisis ta carte pour **' + FMK_LABELS[slot.order.length] + '** dans le menu ci-dessous.') : socialLines(state, slot)) + lockedText);
     if (slot.artAvailable) display.setImage('attachment://mes-cartes.png');
     const remaining = slot.cards.filter(card => !slot.order.includes(card.id));
     const components = [];
@@ -5877,6 +5929,7 @@ async function socialAction(interaction, session, op) {
     if (op === 'socialPanel') {
         touchInteraction(session, interaction);
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        if(state.kind==='fmk') return interaction.editReply(await fmkSelectionPayload(session,slot));
         const art = !state.common
             ? await drawVoteCards(slot.cards, { header: 'TES CARTES POUR LE CLASSEMENT' }).catch(error => { console.warn('[PLAY] Cartes du classement :', error); return null; })
             : null;
@@ -5886,10 +5939,15 @@ async function socialAction(interaction, session, op) {
         return interaction.editReply(payload);
     }
     const panelUpdate = () => slot.artAvailable ? socialPanel(session, slot) : { ...socialPanel(session, slot), attachments: [] };
+    const refreshPanel = async () => {
+        if(state.kind!=='fmk'||session.bots.has(user))return interaction.update(panelUpdate());
+        await interaction.deferUpdate();
+        return interaction.editReply(await fmkSelectionPayload(session,slot));
+    };
     if (op === 'fmkReasons' && state.kind === 'fmk' && slot.locked && !slot.reasons) {
         slot.reasons = FMK_LABELS.map((_, i) => interaction.fields.getTextInputValue('why' + i).trim());
         touchInteraction(session, interaction);
-        if (interaction.message?.flags?.has(MessageFlags.Ephemeral)) await interaction.update(panelUpdate());
+        if (interaction.message?.flags?.has(MessageFlags.Ephemeral)) await refreshPanel();
         else await privateResponse(interaction, '✅ Tes justifications sont enregistrées.');
         if (socialAllReady(state)) await finishSocialChoices(session);
         else await renderSocialBoard(session);
@@ -5898,7 +5956,7 @@ async function socialAction(interaction, session, op) {
     if (op === 'socialSkipReasons' && state.kind === 'fmk' && slot.locked && !slot.reasons) {
         slot.reasons = FMK_LABELS.map(() => '');
         touchInteraction(session, interaction);
-        await interaction.update(panelUpdate());
+        await refreshPanel();
         if (socialAllReady(state)) await finishSocialChoices(session);
         else await renderSocialBoard(session);
         return;
@@ -5927,7 +5985,7 @@ async function socialAction(interaction, session, op) {
         return;
     } else return privateResponse(interaction, 'Complète la liste avant de la verrouiller.');
     touchInteraction(session, interaction);
-    return interaction.update(panelUpdate());
+    return refreshPanel();
 }
 
 async function fmkChart(common, slots) {
@@ -5935,7 +5993,7 @@ async function fmkChart(common, slots) {
     const ctx = canvas.getContext('2d');
     await stage(ctx, canvas.width, canvas.height, { accent: '#ec4899', noCornerStars: true });
 
-    drawGlassCard(ctx, 36, 18, canvas.width - 72, 64, { radius: 16, fill: 'rgba(14, 12, 26, 0.84)', border: 'rgba(236, 72, 153, 0.45)' });
+    drawGlassCard(ctx, 36, 18, canvas.width - 72, 64, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(14, 12, 26, 0.84)', border: 'rgba(236, 72, 153, 0.45)' });
     drawFivePointStar(ctx, 76, 50, 10, 4.5, '#ec4899', '#ec4899');
     drawFivePointStar(ctx, canvas.width - 76, 50, 10, 4.5, '#ec4899', '#ec4899');
     ctx.textAlign = 'center';
@@ -5958,8 +6016,8 @@ async function fmkChart(common, slots) {
         const cx = colX + colW / 2;
         const theme = cardTheme(item.card);
 
-        drawGlassCard(ctx, colX, 102, colW, 560, { radius: 20, fill: 'rgba(19, 15, 34, 0.82)', border: 'rgba(255, 255, 255, 0.14)' });
-        await drawCard(ctx, item.card, cx - 64, 122, 128, 179, { glow: theme.glow, border: theme.hex, radius: 10 });
+        drawGlassCard(ctx, colX, 102, colW, 560, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(19, 15, 34, 0.82)', border: 'rgba(255, 255, 255, 0.14)' });
+        await drawCard(ctx, item.card, cx - 64, 122, 128, 179, { glow: theme.glow, border: theme.hex, radius: ARCADE_CORNER_RADIUS });
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
@@ -6008,7 +6066,7 @@ async function fmkPeopleCanvas(session, items, safe, pages) {
     const ctx = canvas.getContext('2d');
     await stage(ctx, canvas.width, canvas.height, { accent: '#ec4899', noCornerStars: true });
 
-    drawGlassCard(ctx, 36, 18, canvas.width - 72, 60, { radius: 16, fill: 'rgba(14, 12, 26, 0.84)', border: 'rgba(236, 72, 153, 0.4)' });
+    drawGlassCard(ctx, 36, 18, canvas.width - 72, 60, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(14, 12, 26, 0.84)', border: 'rgba(236, 72, 153, 0.4)' });
     drawFivePointStar(ctx, 76, 48, 10, 4.5, '#ec4899', '#ec4899');
     drawFivePointStar(ctx, canvas.width - 76, 48, 10, 4.5, '#ec4899', '#ec4899');
     ctx.fillStyle = '#fff7e9';
@@ -6024,7 +6082,7 @@ async function fmkPeopleCanvas(session, items, safe, pages) {
         const y = 104 + i * 124;
         const player = session.people.get(id);
         drawGlassCard(ctx, 44, y, canvas.width - 88, 108, {
-            radius: 18,
+            radius: ARCADE_CORNER_RADIUS,
             fill: 'rgba(22, 17, 39, 0.84)',
             border: slot.locked ? 'rgba(236, 72, 153, 0.35)' : 'rgba(255, 255, 255, 0.10)'
         });
@@ -6044,7 +6102,7 @@ async function fmkPeopleCanvas(session, items, safe, pages) {
             for (const [j, label] of FMK_LABELS.entries()) {
                 const card = slot.cards.find(item => item.id === slot.order[j]);
                 const bx = 160 + j * 298;
-                drawGlassCard(ctx, bx, y + 52, 282, 38, { radius: 10, fill: 'rgba(255, 255, 255, 0.06)', border: badgeColors[j] });
+                drawGlassCard(ctx, bx, y + 52, 282, 38, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(255, 255, 255, 0.06)', border: badgeColors[j] });
                 ctx.fillStyle = badgeColors[j];
                 ctx.font = 'bold 14px "LemonMilk", "Sans"';
                 ctx.fillText(label.toUpperCase(), bx + 12, y + 63);
@@ -6141,7 +6199,7 @@ async function fmkPresenterCanvas(session, presenter, slot, index, total) {
 
     const player = session.people.get(presenter);
     const av = await loadAvatar(player);
-    drawGlassCard(ctx, 36, 20, W - 72, 108, { radius: 20, fill: 'rgba(14, 12, 28, 0.88)', border: '#ec4899', lineWidth: 2.2 });
+    drawGlassCard(ctx, 36, 20, W - 72, 108, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(14, 12, 28, 0.88)', border: '#ec4899', lineWidth: 2.2 });
     drawAvatar(ctx, av, player, 98, 74, 36, '#ec4899');
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -6162,7 +6220,7 @@ async function fmkPresenterCanvas(session, presenter, slot, index, total) {
         const card = slot?.cards.find(c => c.id === slot.order[i]);
         const reason = cleanCanvasText(slot?.reasons?.[i] || (slot?.reasons ? 'Aucune justification' : 'Temps écoulé'));
 
-        drawGlassCard(ctx, colX, 148, colW, 684, { radius: 22, fill: 'rgba(14, 17, 30, 0.86)', border: colors[i], lineWidth: 2.2 });
+        drawGlassCard(ctx, colX, 148, colW, 684, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(14, 17, 30, 0.86)', border: colors[i], lineWidth: 2.2 });
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = colors[i];
@@ -6171,7 +6229,7 @@ async function fmkPresenterCanvas(session, presenter, slot, index, total) {
 
         if (card) {
             const theme = cardTheme(card);
-            await drawCard(ctx, card, cx - 100, 212, 200, 280, { glow: theme.glow, border: theme.hex, radius: 12 });
+            await drawCard(ctx, card, cx - 100, 212, 200, 280, { glow: theme.glow, border: theme.hex, radius: ARCADE_CORNER_RADIUS });
             ctx.fillStyle = '#FFFFFF';
             ctx.font = 'bold 20px "LemonMilk", "Sans"';
             ctx.fillText(cleanCanvasText(card.name), cx, 514, colW - 36);
@@ -6180,7 +6238,7 @@ async function fmkPresenterCanvas(session, presenter, slot, index, total) {
             ctx.fillText(cleanCanvasText(cardNumberLabel(card) + ' • ' + card.rarity), cx, 542, colW - 36);
         }
 
-        drawGlassCard(ctx, colX + 20, 566, colW - 40, 244, { radius: 14, fill: 'rgba(255, 255, 255, 0.05)', border: 'rgba(255, 255, 255, 0.14)', lineWidth: 1.2 });
+        drawGlassCard(ctx, colX + 20, 566, colW - 40, 244, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(255, 255, 255, 0.05)', border: 'rgba(255, 255, 255, 0.14)', lineWidth: 1.2 });
         ctx.fillStyle = '#e2e8f0';
         ctx.font = '18px Sans';
         ctx.textBaseline = 'top';
@@ -6384,7 +6442,7 @@ async function classementRecapPage1Canvas(session, recap) {
     const ctx = canvas.getContext('2d');
     await stage(ctx, W, H, { accent: '#1abc9c', noCornerStars: true });
 
-    drawGlassCard(ctx, 36, 20, W - 72, 96, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#1abc9c', lineWidth: 2.2 });
+    drawGlassCard(ctx, 36, 20, W - 72, 96, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(12, 15, 26, 0.88)', border: '#1abc9c', lineWidth: 2.2 });
     drawFivePointStar(ctx, 76, 68, 11, 5, '#1abc9c', '#1abc9c');
     drawFivePointStar(ctx, W - 76, 68, 11, 5, '#1abc9c', '#1abc9c');
     ctx.textAlign = 'center';
@@ -6428,17 +6486,17 @@ async function classementRecapPage1Canvas(session, recap) {
         const theme = cardTheme(item.card);
 
         drawGlassCard(ctx, colX, 136, colW, 692, {
-            radius: 20, fill: st.fill, border: st.hex, lineWidth: idx === 0 ? 3 : 2, glow: st.glow, glowBlur: 24
+            radius: ARCADE_CORNER_RADIUS, fill: st.fill, border: st.hex, lineWidth: idx === 0 ? 3 : 2, glow: st.glow, glowBlur: 24
         });
 
-        drawGlassCard(ctx, cx - 44, 152, 88, 30, { radius: 10, fill: 'rgba(10, 12, 22, 0.9)', border: st.hex, lineWidth: 1.8 });
+        drawGlassCard(ctx, cx - 44, 152, 88, 30, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(10, 12, 22, 0.9)', border: st.hex, lineWidth: 1.8 });
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = st.hex;
         ctx.font = 'bold 17px "LemonMilk", "Sans"';
         ctx.fillText('#' + (idx + 1), cx, 167);
 
-        await drawCard(ctx, item.card, cx - 68, 194, 136, 190, { glow: st.glow, border: st.hex, radius: 12 });
+        await drawCard(ctx, item.card, cx - 68, 194, 136, 190, { glow: st.glow, border: st.hex, radius: ARCADE_CORNER_RADIUS });
 
         ctx.textBaseline = 'top';
         ctx.fillStyle = '#FFFFFF';
@@ -6486,7 +6544,7 @@ async function classementRecapRankingsCanvas(session, recap, listPage, totalPage
     const ctx = canvas.getContext('2d');
     await stage(ctx, W, H, { accent: '#1abc9c', noCornerStars: true });
 
-    drawGlassCard(ctx, 36, 20, W - 72, 96, { radius: 20, fill: 'rgba(12, 15, 26, 0.88)', border: '#1abc9c', lineWidth: 2.2 });
+    drawGlassCard(ctx, 36, 20, W - 72, 96, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(12, 15, 26, 0.88)', border: '#1abc9c', lineWidth: 2.2 });
     drawFivePointStar(ctx, 76, 68, 11, 5, '#1abc9c', '#1abc9c');
     drawFivePointStar(ctx, W - 76, 68, 11, 5, '#1abc9c', '#1abc9c');
     ctx.textAlign = 'center';
@@ -6510,7 +6568,7 @@ async function classementRecapRankingsCanvas(session, recap, listPage, totalPage
         const score = st?.score ?? 0;
 
         drawGlassCard(ctx, 36, y, W - 72, 168, {
-            radius: 18,
+            radius: ARCADE_CORNER_RADIUS,
             fill: isTop ? 'rgba(34, 28, 12, 0.86)' : 'rgba(18, 20, 36, 0.84)',
             border: isTop ? '#FFD700' : 'rgba(26, 188, 156, 0.35)',
             lineWidth: isTop ? 2.4 : 1.5
@@ -6535,8 +6593,8 @@ async function classementRecapRankingsCanvas(session, recap, listPage, totalPage
         for (const [cIdx, card] of cards.entries()) {
             const sx = 414 + cIdx * 260;
             const rHex = rankColors[cIdx] || '#1abc9c';
-            drawGlassCard(ctx, sx, y + 16, 248, 136, { radius: 14, fill: 'rgba(255, 255, 255, 0.04)', border: rHex, lineWidth: 1.5 });
-            await drawCard(ctx, card, sx + 12, y + 26, 82, 115, { glow: cardTheme(card).glow, border: rHex, radius: 8 });
+            drawGlassCard(ctx, sx, y + 16, 248, 136, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(255, 255, 255, 0.04)', border: rHex, lineWidth: 1.5 });
+            await drawCard(ctx, card, sx + 12, y + 26, 82, 115, { glow: cardTheme(card).glow, border: rHex, radius: ARCADE_CORNER_RADIUS });
             ctx.textAlign = 'left';
             ctx.textBaseline = 'top';
             ctx.fillStyle = rHex;
