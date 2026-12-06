@@ -64,10 +64,10 @@ const GAME_COLORS = {
 const GAME_META = {
     vitrine: '5 manches • ~8 min',
     cavale: '8 cartes • ~3-22 min',
-    undercover: 'Enquête secrète • 3 personnes+',
-    devine: 'Déduction • 2 personnes+',
-    classement: 'Top 4 • 2 personnes+',
-    fmk: '3 manches • Affinités et bonus • 2 personnes+'
+    undercover: 'Enquête secrète • 3 joueur.euses+',
+    devine: 'Déduction • 2 joueur.euses+',
+    classement: 'Top 4 • 2 joueur.euses+',
+    fmk: '3 manches • Affinités et bonus • 2 joueur.euses+'
 };
 const RARITY_STYLE = {
     Commune: { emoji: '⚪', hex: '#E6D5B8', glow: 'rgba(230, 213, 184, 0.50)' },
@@ -91,7 +91,7 @@ const GUIDES = {
     cavale: ['Cartes zoom', 'Reconnais les illustrations à partir de détails zoomés.', '🔍',
         'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome toutes les 30 secondes (5 indices). Première bonne réponse gagnante, révélation après 2 min 30 maximum. Huit cartes par partie, dont les Full Art.'],
     undercover: ['Undercover', 'Donnez un mot par personne sur votre carte et repérez les personnes qui n’ont pas la même.', '🕵️',
-        'À partir de 3 personnes : 1 Undercover pour 3 à 5 personnes, puis 1 de plus par tranche de 5. L’équipe civile partage une carte et l’équipe Undercover une autre carte liée. Personne ne connaît son rôle. Chaque personne a 2 minutes pour donner un mot inédit lié à sa carte (puis 30 secondes après un rappel). Le nom de la carte est interdit. Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer une personne suspectée; si au moins la moitié des personnes choisit de continuer, aucune élimination n’a lieu. Un seul vote par manche : une personne est éliminée si elle obtient le plus de voix sans égalité et au moins la moitié des votes possibles. En cas d’égalité ou de majorité insuffisante, nouvelle manche sans élimination. Quand il reste deux personnes, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle et la carte sont révélés à l’élimination. La carte privée est accessible via Voir ma carte, sans MP.'],
+        'À partir de 3 joueur.euses : 1 Undercover pour 3 à 5 joueur.euses, puis 1 de plus par tranche de 5. Les civil.e.s partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chaque personne a 2 minutes pour donner un mot inédit lié à sa carte (puis 30 secondes après un rappel). Le nom de la carte est interdit. Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer une personne suspectée; si au moins la moitié des joueur.euses choisit de continuer, aucune élimination n’a lieu. Un seul vote par manche : une personne est éliminée si elle obtient le plus de voix sans égalité et au moins la moitié des votes possibles. En cas d’égalité ou de majorité insuffisante, nouvelle manche sans élimination. À deux survivant.e.s, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle et la carte sont révélés à l’élimination. La carte privée est accessible via Voir ma carte, sans MP.'],
     devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🎯',
         'Le rôle de MJ est attribué au hasard parmi les volontaires. Tu peux poser une question, proposer une carte en privé ou passer sans dépenser ton quota. Après deux tours expirés, tu peux revenir avec Reprendre ma place. Une dernière minute s’ouvre quand les questions sont épuisées.'],
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
@@ -157,18 +157,18 @@ const BMC_PROMPT_DEFS = [
 const PROMPTS = BMC_PROMPT_DEFS.map(def => def.text);
 const BMC_PROMPT_DECKS = new Map(BMC_PROMPT_DEFS.map(def => [def.text, def]));
 const STEP_TIPS = {
-    volunteer: 'Être volontaire t’ajoute au tirage au sort du rôle de MJ.',
-    mjReady: 'Ouvrir la carte secrète est réservé au MJ. La carte reste cachée aux autres personnes.',
+    volunteer: 'Être volontaire t’ajoute au tirage au sort du rôle de maître.sse du jeu.',
+    mjReady: 'Ouvrir la carte secrète est réservé au MJ. La carte reste cachée aux autres joueur.euses.',
     turn: 'Poser une question ouvre un formulaire • Proposer une carte envoie une tentative privée • Passer conserve ton quota.',
     waitingMJ: 'Ouvrir le pupitre MJ montre la question en privé pour répondre Oui, Non ou À reformuler.',
-    stopVote: 'Arrêter ajoute ta voix (moitié des personnes hors MJ requise).',
+    stopVote: 'Arrêter ajoute ta voix (moitié des joueur.euses hors MJ requise).',
     dormant: 'Reprendre la partie relance le tour • Reprendre ma place te réinscrit dans la rotation.',
     finalGuess: 'Proposer ma dernière carte envoie une tentative privée unique.',
     undercoverWords: 'À ton tour, donne un mot en 2 minutes avec le bouton (puis 30 secondes après rappel). Le mot est public; ta carte reste privée et aucun rôle n’est révélé.',
     undercoverVote: 'Vote privé pendant 3 minutes : continuer ou désigner une personne. Les choix restent anonymes.',
     undercoverFinal: 'Les personnes éliminées départagent les deux dernières en 1 minute. En cas d’égalité, les deux donnent un dernier mot puis le vote recommence.',
     socialChoices: 'Ouvre ton panneau privé, place tes cartes puis valide.',
-    presenting: 'J’ai fini et Passer donnent la parole à la personne suivante (réservé à la personne qui présente).'
+    presenting: 'J’ai fini et Passer donnent la parole à la personne suivante (réservé au rôle de présentateur.rice).'
 };
 
 const menus = new Map();
@@ -333,7 +333,7 @@ function playInfoEmbed(activeSession = null) {
         .setAuthor({ name: 'Les rendez-vous RegaDex' })
         .setDescription(
             'Chaque jour à **17 h (heure de Paris)**, Cacabot ouvre une session publique dans <#' + PLAY_CHANNEL_ID + '>. Les inscriptions et les votes de sélection restent accessibles jusqu’à **18 h**. Une partie lancée peut se terminer après 18 h.\n' +
-            'Dès que le minimum est atteint, départ dans **5 minutes maximum** (plus tôt à l’approche de 18 h). Sans assez de personnes, le lobby reste ouvert jusqu’à 18 h.\n\n' +
+            'Dès que le minimum est atteint, départ dans **5 minutes maximum** (plus tôt à l’approche de 18 h). Sans assez de joueur.euses, le lobby reste ouvert jusqu’à 18 h.\n\n' +
             '### 🎲 Au programme\n' +
             Object.entries(GUIDES).map(([id, [name, summary, icon]]) => icon + ' **' + name + '** — ' + summary).join('\n') +
             '\n\n' + SEP + '\n\n### ⏰ Prochaine session\n' + chosen +
@@ -484,13 +484,13 @@ function chooseGameMenu(menu, guide) {
     if (guide) {
         const current = GUIDES[guide];
         const minP = MIN_PLAYERS[guide];
-        const meta = current ? GAME_META[guide].replace(/\s*•\s*\d+\s*(?:personnes?|joueurs?)\+?/i, '') : '';
+        const meta = current ? GAME_META[guide].replace(/\s*•\s*\d+\s*(?:personnes?|joueur\.euses?|joueurs?)\+?/i, '') : '';
         const main = embed(current ? current[2] + ' Guide — ' + current[0] : '📘 Guide des mini-jeux RegaDex', gameColor(guide) || 0x3498db)
             .setAuthor({ name: menu.test ? 'RegaDex Arcade • Guide (Mode test)' : 'RegaDex Arcade • Règles & Astuces' })
             .setDescription(
                 current
                     ? '### 📜 Principe\n' + current[1] + '\n\n### 📘 Déroulement\n' + current[3] + '\n\n' +
-                      '👥 **Minimum de personnes :** `' + minP + '`\n' +
+                      '👥 **Joueur.euses minimum :** `' + minP + '`\n' +
                       '⏱️ **Format :** ' + meta
                     : 'Sélectionne un mini-jeu dans le menu déroulant ci-dessous pour afficher ses règles complètes.'
             )
@@ -508,8 +508,8 @@ function chooseGameMenu(menu, guide) {
 
     const gameList = Object.entries(GUIDES).map(([key, [name, value, icon]]) => {
         const min = MIN_PLAYERS[key];
-        const playersTag = min > 1 ? min + '+ personnes' : '1+ personne';
-        const meta = GAME_META[key].replace(/\s*•\s*\d+\s*(?:personnes?|joueurs?)\+?/i, '');
+        const playersTag = min > 1 ? min + '+ joueur.euses' : '1+ joueur.euse';
+        const meta = GAME_META[key].replace(/\s*•\s*\d+\s*(?:personnes?|joueur\.euses?|joueurs?)\+?/i, '');
         return icon + ' **' + name + '**  •  `' + playersTag + '`  •  *' + meta + '*\n> ' + value;
     }).join('\n\n');
 
@@ -537,7 +537,7 @@ function chooseGameMenu(menu, guide) {
 function launchMenu(menu) {
     const [name, description, icon, rules] = GUIDES[menu.game];
     const min = MIN_PLAYERS[menu.game];
-    const meta = GAME_META[menu.game].replace(/\s*•\s*\d+\s*(?:personnes?|joueurs?)\+?/i, '');
+    const meta = GAME_META[menu.game].replace(/\s*•\s*\d+\s*(?:personnes?|joueur\.euses?|joueurs?)\+?/i, '');
     if (menu.test) {
         const minBots = menu.game === 'undercover' ? MIN_PLAYERS.undercover - 1 : 1;
         const botsCount = Math.min(TEST_NAMES.length, Math.max(minBots, Number(menu.botCount) || 2));
@@ -591,7 +591,7 @@ function launchMenu(menu) {
             SEP + '\n\n' +
             '🌐 **Partie ouverte** — Tout le salon peut rejoindre librement.\n' +
             '🎟️ **Sur invitation** — L’inscription est réservée aux personnes invitées.\n\n' +
-            '👥 **Minimum :** `' + min + '` personne(s)  •  ⏱️ **Format :** ' + meta
+            '👥 **Minimum :** `' + min + '` joueur.euse.s  •  ⏱️ **Format :** ' + meta
         )
         .setFooter({ text: 'Le jeu se déroule publiquement dans ce salon • !stop permet de demander l’arrêt' });
     return {
@@ -875,7 +875,7 @@ function undercoverRulesButton(session) { return arcadeRulesButton(session); }
 
 const ARCADE_RULE_CHAPTERS = {
     vitrine: [
-        ['🃏 Distribution', 'Chaque personne reçoit un deck privé de 8 Personnages et 8 Items, sans Holo ni Full Art. Les cartes jouées sont remplacées entre les manches.'],
+        ['🃏 Distribution', 'Chaque joueur.euse reçoit un deck privé de 8 Personnages et 8 Items, sans Holo ni Full Art. Les cartes jouées sont remplacées entre les manches.'],
         ['💬 Choix des cartes', 'Complète la phrase avec 1 ou 2 cartes de la catégorie indiquée. Tu as **1 min 30**. Tes réponses restent anonymes pendant les votes.'],
         ['🗳️ Votes', 'Chaque réponse défile pendant **15 secondes maximum**. Note les réponses des autres : +50, 0, −50 ou +100 avec J’adore ! (une fois par manche).'],
         ['🏆 Résultats', 'La partie dure 5 manches. Les scores cumulés déterminent le podium. Une pause de 10 secondes sépare les résultats de la manche suivante.']
@@ -886,10 +886,10 @@ const ARCADE_RULE_CHAPTERS = {
         ['🏆 Résultats', 'La première bonne réponse remporte la carte. Il y a 8 cartes par partie et 10 secondes entre chaque révélation et la suite. Le nombre de cartes trouvées détermine le classement.']
     ],
     devine: [
-        ['🎛️ Rôle de MJ', 'Les volontaires ont 30 secondes pour se proposer. Cacabot attribue le rôle de MJ au hasard. La personne en charge consulte la carte secrète et répond aux questions.'],
-        ['❓ Enquête', 'À tour de rôle, pose une question Oui/Non, propose une carte en privé ou passe. Tu as **1 minute** par tour et un quota de 3 à 5 questions selon le nombre de personnes qui enquêtent.'],
-        ['⏳ Absences', 'Après deux tours expirés, tu peux revenir avec Reprendre ma place. La personne en charge du jeu dispose d’une minute pour répondre ; sinon, les personnes peuvent attendre ou voter pour arrêter.'],
-        ['🎯 Dernière chance', 'Quand les questions sont épuisées, chaque personne dispose d’une minute pour faire une dernière proposition privée. La première bonne réponse gagne.']
+        ['🎛️ Maître.sse du jeu', 'Les volontaires ont 30 secondes pour se proposer. Cacabot attribue le rôle de MJ au hasard. La personne en charge consulte la carte secrète et répond aux questions.'],
+        ['❓ Enquête', 'À tour de rôle, pose une question Oui/Non, propose une carte en privé ou passe. Tu as **1 minute** par tour et un quota de 3 à 5 questions selon le nombre d’enquêteur.rices.'],
+        ['⏳ Absences', 'Après deux tours expirés, tu peux revenir avec Reprendre ma place. Le MJ dispose d’une minute pour répondre ; sinon, les joueur.euses peuvent attendre ou voter pour arrêter.'],
+        ['🎯 Dernière chance', 'Quand les questions sont épuisées, chaque joueur.euse dispose d’une minute pour faire une dernière proposition privée. La première bonne réponse gagne.']
     ],
     classement: [
         ['🃏 Tirage commun', 'Tout le monde reçoit les mêmes quatre cartes (Personnages ou Items) et la même consigne.'],
@@ -923,7 +923,7 @@ function arcadeRulesEmbed(game) {
     const [name, desc] = GUIDES[game];
     return embed('📖 ' + name + ' • Règles détaillées', gameColor(game))
         .setAuthor({ name: 'RegaDex Arcade' })
-        .setDescription(desc + '\n\n👥 **Minimum :** ' + MIN_PLAYERS[game] + ' personnes')
+        .setDescription(desc + '\n\n👥 **Minimum :** ' + MIN_PLAYERS[game] + ' joueur.euses')
         .addFields(...ARCADE_RULE_CHAPTERS[game].map(([name,value]) => ({ name,value,inline:false })))
         .setFooter({ text: 'RegaDex Arcade • ' + name });
 }
@@ -933,16 +933,16 @@ function undercoverRulesEmbed() {
         .setAuthor({ name: 'RegaDex Arcade' })
         .setDescription('Décris ta carte sans trahir ton équipe et repère les personnes Undercover.')
         .addFields(
-            { name: '🃏 Distribution des cartes', value: 'À partir de 3 personnes : 1 Undercover pour 3 à 5 personnes, puis 1 de plus par tranche de 5. L’équipe civile partage une carte et l’équipe Undercover une autre carte liée. Personne ne connaît son propre rôle. Consulte ta carte via **Voir ma carte**, sans MP.' },
+            { name: '🃏 Distribution des cartes', value: 'À partir de 3 joueur.euses : 1 Undercover pour 3 à 5 joueur.euses, puis 1 de plus par tranche de 5. Les civil.e.s partagent une carte et les Undercover une autre carte liée. Personne ne connaît son propre rôle. Consulte ta carte via **Voir ma carte**, sans MP.' },
             { name: '💬 Proposition des indices', value: 'À tour de rôle, donne un mot inédit lié à ta carte. Tu as **2 minutes**, puis **30 secondes** supplémentaires après un rappel. Le nom de la carte est interdit.' },
-            { name: '🗳️ Votes', value: 'Après chaque tour, vote en privé pendant **3 minutes** pour éliminer une personne suspectée ou continuer. Si au moins la moitié des personnes choisit de continuer, aucune élimination n’a lieu. Il n’y a qu’un seul scrutin par manche. Une élimination exige le plus de voix, sans égalité, et au moins la moitié des votes possibles.' },
+            { name: '🗳️ Votes', value: 'Après chaque tour, vote en privé pendant **3 minutes** pour éliminer une personne suspectée ou continuer. Si au moins la moitié des joueur.euses choisit de continuer, aucune élimination n’a lieu. Il n’y a qu’un seul scrutin par manche. Une élimination exige le plus de voix, sans égalité, et au moins la moitié des votes possibles.' },
             { name: '⚖️ Éliminations et égalités', value: 'Le rôle et la carte de la personne éliminée sont révélés. Une égalité ou une majorité insuffisante entraîne directement une nouvelle manche, sans élimination.' },
             { name: '🏆 Finale et victoire', value: 'Une équipe gagne lorsque l’autre équipe est entièrement éliminée. S’il reste une personne de chaque équipe, les personnes éliminées départagent les finalistes en **1 minute**. En cas d’égalité, les finalistes proposent un nouveau mot avant de revoter.' }
         )
         .setFooter({ text: 'RegaDex Arcade • Undercover' });
 }
 
-const UNDERCOVER_LOBBY_GUIDE = '🃏 Découvre secrètement ta carte.\n💬 Donne un indice à chaque manche.\n🔍 Repère les personnes suspectées.\n🗳️ Vote pour éliminer ou continuer.\n\n*Attention : personne ne connaît son propre rôle !*';
+const UNDERCOVER_LOBBY_GUIDE = '🃏 Découvre secrètement ta carte.\n💬 Donne un indice à chaque manche.\n🔍 Repère les joueur.euses suspect.e.s.\n🗳️ Vote pour éliminer ou continuer.\n\n*Attention : personne ne connaît son propre rôle !*';
 
 function sessionButtons(session, joinLabel = 'Rejoindre') {
     const rules = [arcadeRulesButton(session)];
@@ -1000,12 +1000,12 @@ function lobbyPayload(session, joined = []) {
         .setDescription((isUndercover ? 'Décrivez votre carte sans en révéler le nom et repérez les personnes Undercover parmi vous.' : desc) + '\n' + '────────────────────' + '\n' + timing +
             (session.forced && !session.scheduled ? '\n⏩ Epsys peut démarrer immédiatement dès que le minimum est atteint.' : ''))
         .addFields(
-            { name: '👥 Personnes (' + session.players.size + ')', value: cut(list, 1024), inline: true },
+            { name: '👥 Participant.e.s (' + session.players.size + ')', value: cut(list, 1024), inline: true },
             {
                 name: '⚙️ Paramètres',
                 value:
                     '• **Accès :** ' + (session.test ? '🧪 Mode test (' + session.bots.size + ' bots' + (hasRounds ? ' • Manche ' + chosenRound + '/' + totalRounds : '') + ')' : session.invited ? '🎟️ Sur invitation' : '🌐 Ouvert') + '\n' +
-                    '• **Minimum :** `' + minP + '` personne(s)\n' +
+                    '• **Minimum :** `' + minP + '` joueur.euse.s\n' +
                     (isUndercover ? '• **Undercover :** `' + (session.players.size >= minP ? undercoverRoleCount(session.players.size) : '—') + '`\n' : '') +
                     '• **Arrivées en cours :** ' + (session.allowLate ? '✅ Ouvertes' : '🔒 Fermées'),
                 inline: true
@@ -1101,7 +1101,7 @@ async function maybeStartLobbyCountdown(session) {
     phaseTimer(session, ms, () => prepareGameStart(session));
     armLobbyReminder(session);
     await updateLobby(session);
-    await session.channel.send(silent({ content: '⏳ Le minimum de personnes est atteint. **Départ ' + expiry(session.deadline) + '** ; les inscriptions restent ouvertes jusque-là.' })).catch(() => {});
+    await session.channel.send(silent({ content: '⏳ Le minimum de participant.e.s est atteint. **Départ ' + expiry(session.deadline) + '** ; les inscriptions restent ouvertes jusque-là.' })).catch(() => {});
 }
 
 async function checkLobbyDeadline(session) {
@@ -1111,7 +1111,7 @@ async function checkLobbyDeadline(session) {
         return maybeStartLobbyCountdown(session);
     }
     if (Date.now() >= session.lobbyHardDeadline) {
-        return closeSession(session, isScheduledPublic(session) ? PUBLIC_CLOSED_REASON : 'Le lobby est fermé : le nombre minimum de personnes n’a pas été atteint en 20 minutes.');
+        return closeSession(session, isScheduledPublic(session) ? PUBLIC_CLOSED_REASON : 'Le lobby est fermé : le nombre minimum de participant.e.s n’a pas été atteint en 20 minutes.');
     }
     phaseTimer(session, Math.max(1, session.lobbyHardDeadline - Date.now()), () => checkLobbyDeadline(session));
     await updateLobby(session);
@@ -1127,7 +1127,7 @@ async function forceLobbyStart(interaction, session, parts) {
     if (session.stopVoteActive)
         return privateResponse(interaction, 'La partie est en pause.');
     if (session.players.size < MIN_PLAYERS[session.game])
-        return privateResponse(interaction, 'Il faut encore ' + (MIN_PLAYERS[session.game] - session.players.size) + ' personne(s).');
+        return privateResponse(interaction, 'Il faut encore ' + (MIN_PLAYERS[session.game] - session.players.size) + ' participant.e.s.');
     await interaction.deferUpdate();
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
@@ -1165,7 +1165,7 @@ async function updateLobby(session) {
         const [name, , icon] = GUIDES[session.game];
         const page = embed(icon + ' ' + name + ' • Partie en cours', gameColor(session.game))
             .setDescription(
-                '**' + session.players.size + '** personne(s) en lice • ' +
+                '**' + session.players.size + '** joueur.euse.s en lice • ' +
                 (session.test ? 'Mode test en cours.' : session.allowLate ? 'Les arrivées rejoignent dès la manche/partie suivante.' : 'Les arrivées en cours sont fermées.')
             )
             .addFields({ name: '📘 Rappel des règles', value: arcadeShortRules(session.game), inline: false });
@@ -1296,7 +1296,7 @@ async function drawBmcCard(session, id, category) {
     if (!available.length) {
         if (!session.bmcWarned.has(category)) {
             session.bmcWarned.add(category);
-            await session.channel.send(silent({ content: '⚠️ Le stock de cartes **' + category + '** est épuisé. Cacabot peut désormais distribuer des cartes déjà apparues à d’autres personnes; personne ne recevra deux fois la même carte pendant cette session.' })).catch(() => {});
+            await session.channel.send(silent({ content: '⚠️ Le stock de cartes **' + category + '** est épuisé. Cacabot peut désormais distribuer des cartes déjà apparues à d’autres joueur.euses; personne ne recevra deux fois la même carte pendant cette session.' })).catch(() => {});
         }
         available = pool.filter(card => !seen.has(card.id));
     }
@@ -1462,7 +1462,7 @@ async function pickPayload(session, joined = []) {
         )
         .setImage('attachment://phrase.png')
         .addFields({
-            name: '👥 Membres de cette manche',
+            name: '👥 Joueur.euses de cette manche',
             value: cut(statusLines || '*Personne*', 900),
             inline: false
         })
@@ -1524,7 +1524,7 @@ async function startRound(session) {
     session.holes = session.prompt.split(PROMPT_BLANK).length - 1;
     session.roundPlayers = new Set([...session.players.keys()].filter(id => bmcCardsForPrompt(session, id).length >= session.holes));
     if (session.roundPlayers.size < 2) {
-        await closeSession(session, 'Il faut au moins deux personnes avec assez de cartes éligibles pour cette manche.');
+        await closeSession(session, 'Il faut au moins deux joueur.euses avec assez de cartes éligibles pour cette manche.');
         return;
     }
     session.phase = 'pick';
@@ -3086,7 +3086,7 @@ async function devineSecretCanvas(session){
         cavaleText(ctx,label,x+172,y+32,20,'#D6C1FF',310);
         cavaleText(ctx,value,x+172,y+79,34,color,310);
     }
-    cavaleText(ctx,'RÉSERVÉ AU RÔLE DE MJ',988,849,22,'#D6C1FF',724);
+    cavaleText(ctx,'RÉSERVÉ AU RÔLE DE MAÎTRE.SSE DU JEU',988,849,22,'#D6C1FF',724);
     return encodeJpeg(canvas,.94);
 }
 async function devineVictoryCanvas(session,winner){
@@ -3118,7 +3118,7 @@ async function devineVictoryCanvas(session,winner){
     }
     drawGlassCard(ctx,x+35,590,pw-70,148,{radius: ARCADE_CORNER_RADIUS,fill:'#201832',border:'#70569B',lineWidth:1.5});
     drawAvatar(ctx,mjAv,mjPlayer,x+116,664,52,'#B99AEF');
-    cavaleText(ctx,'RÔLE DE MJ',x+442,633,21,'#D6C1FF',480);
+    cavaleText(ctx,'MAÎTRE.SSE DU JEU',x+442,633,21,'#D6C1FF',480);
     cavaleText(ctx,mjPlayer?.name||'MJ',x+442,686,32,'#FFFFFF',480);
     const stats=devineStats(state);
     drawGlassCard(ctx,60,808,w-120,116,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.95)',border:gold,lineWidth:3,glow:'rgba(255,196,45,.25)'});
@@ -3186,7 +3186,7 @@ async function rankingVictoryCanvas(session, leaders, votes) {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#FFD700';
     ctx.font = 'bold 18px "LemonMilk", "Sans"';
-    ctx.fillText(leaders.length > 1 ? 'VICTOIRES EX ÆQUO' : 'MEILLEUR CLASSEMENT DÉFENDU', 210, 206);
+    ctx.fillText(leaders.length > 1 ? 'GAGNANT.E.S EX ÆQUO' : 'MEILLEUR CLASSEMENT DÉFENDU', 210, 206);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = 'bold 30px "LemonMilk", "Sans"';
     ctx.fillText(cleanCanvasText(leaders.map(id => session.people.get(id)?.name || 'Membre').join(' & ')), 210, 248, 950);
@@ -3421,7 +3421,7 @@ async function menuInteraction(interaction, action, menu) {
         case 'invite': {
             if (menu.test || !menu.game) return privateResponse(interaction, 'Ce lancement est indisponible.');
             const users = new UserSelectMenuBuilder().setCustomId(idFor('inviteusers', menu.id))
-                .setPlaceholder('Choisir les personnes à inviter').setMinValues(1).setMaxValues(25);
+                .setPlaceholder('Choisir les membres invité.e.s').setMinValues(1).setMaxValues(25);
             return interaction.update({
                 embeds: [embed('🎟️ Sur invitation', gameColor(menu.game)).setDescription('Sélectionne les membres qui pourront jouer.')],
                 components: [row(users), row(button(idFor('game', menu.id), 'Retour', ButtonStyle.Secondary, '⬅️'))]
@@ -3595,14 +3595,14 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (action === 'join') {
         if (session.test || (session.optedOut.has(user) && !isScheduledPublic(session)) || (session.invited && !session.invited.has(user)))
             return privateResponse(interaction, 'Cette partie ne t’est pas ouverte.');
-        if (session.players.has(user) || session.pending.has(user)) return privateResponse(interaction, 'Ton inscription est déjà enregistrée.');
+        if (session.players.has(user) || session.pending.has(user)) return privateResponse(interaction, 'Tu es déjà inscrit.e.');
         if (session.phase === 'starting' || (session.phase === 'lobby' && (Date.now() >= session.deadline || !publicWindowOpen(session)))) return privateResponse(interaction, 'Les inscriptions viennent de se terminer.');
         if (session.phase !== 'lobby' && !session.allowLate) return privateResponse(interaction, 'Les arrivées en cours sont fermées.');
         const target = session.phase === 'lobby' ? session.players : session.pending;
         target.set(user, player);
         session.people.set(user, player);
         if (session.phase === 'lobby') {
-            await privateResponse(interaction, '✅ Inscription enregistrée !');
+            await privateResponse(interaction, '✅ Tu es inscrit.e !');
             await updateLobby(session);
             await maybeStartLobbyCountdown(session);
             return;
@@ -3625,7 +3625,7 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (action === 'quit') {
         if (session.test) return privateResponse(interaction, 'Indisponible en mode test.');
         if (!session.players.has(user) && !session.pending.has(user))
-            return privateResponse(interaction, 'Ton inscription à cette partie est manquante.');
+            return privateResponse(interaction, 'Tu n’es pas inscrit.e à cette partie.');
                 session.players.delete(user);
         session.pending.delete(user);
         if (session.phase !== 'lobby') session.optedOut.add(user);
@@ -3635,7 +3635,7 @@ async function sessionInteraction(interaction, session, action, parts) {
         if (session.phase === 'lobby') {
             if (!isScheduledPublic(session) && !session.players.size && !session.pending.size) {
                 await interaction.deferUpdate();
-                await closeSession(session, 'Tout le monde a quitté la partie.');
+                await closeSession(session, 'Tou.te.s les participant.e.s ont quitté la partie.');
                 return;
             }
             await privateResponse(interaction, '🚪 Tu as quitté les inscriptions.');
@@ -3645,7 +3645,7 @@ async function sessionInteraction(interaction, session, action, parts) {
         }
         await privateResponse(interaction, '🚪 Tu as quitté la partie.');
         
-        if (!session.players.size && !session.pending.size) await closeSession(session, 'Tout le monde a quitté la partie.');
+        if (!session.players.size && !session.pending.size) await closeSession(session, 'Tou.te.s les participant.e.s ont quitté la partie.');
         else if(session.phase==='rating')await refreshBmcRating(session);
         return;
     }
@@ -3772,7 +3772,7 @@ async function triggerStopVote(session, message) {
     }
     const uid = message.author.id;
     if (!session.players.has(uid) && !session.pending.has(uid) && session.host !== uid) {
-        await message.reply(silent({ content: '🛑 La proposition d’arrêt est réservée aux personnes qui participent.' })).catch(() => {});
+        await message.reply(silent({ content: '🛑 Seul.e.s les participant.e.s peuvent proposer d’arrêter la partie.' })).catch(() => {});
         return true;
     }
     if (session.stopVoteActive) {
@@ -4070,7 +4070,7 @@ function ballotPayload(session, ballot) {
     const options = ballot.options;
     const customId = controlId(session, 'ballot', ballot.id);
     const controls = options.length > 25
-        ? new UserSelectMenuBuilder().setCustomId(customId).setPlaceholder('Sélectionner une personne')
+        ? new UserSelectMenuBuilder().setCustomId(customId).setPlaceholder('Sélectionner un.e participant.e')
         : new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder('Choisir ton vote')
             .addOptions(options.map(({ value, label, emoji }) => ({ value, label: cut(label, 100), ...(emoji ? { emoji } : {}) })));
     const voteRows=[row(controls)];
@@ -4522,10 +4522,10 @@ async function renderDevineVolunteers(session) {
         if(bots.length)controls.push(row(gameSelect(session,'testmjbot',bots.map(id=>({label:session.bots.get(id).name,value:id})), 'Choisir précisément le bot MJ')));
         return gameBoard(session,'**Mode test :** choisis qui assurera le rôle de MJ. Sans choix, tirage au sort '+expiry(session.deadline)+'.',controls,null,[],'🎯 Devine-carte · Choix du MJ');
     }
-    const list = [...state.volunteers].map(id => '• ' + playerRef(session, id)).join('\n') || '*Aucune candidature pour le moment*';
+    const list = [...state.volunteers].map(id => '• ' + playerRef(session, id)).join('\n') || '*Aucun.e volontaire pour le moment*';
     await gameBoard(
         session,
-        'Qui souhaite incarner le rôle de **MJ** ?\nLe tirage au sort aura lieu ' + expiry(session.deadline) + '.',
+        'Qui souhaite incarner le rôle de **Maître.sse du Jeu (MJ)** ?\nLe tirage au sort aura lieu ' + expiry(session.deadline) + '.',
         [row(
             gameButton(session, 'volunteer', 'Être volontaire', ButtonStyle.Primary, '', '✋'),
             gameButton(session, 'drawmj', 'Lancer le tirage', ButtonStyle.Success, '', '🎲').setDisabled(state.volunteers.size === 0)
@@ -4552,7 +4552,7 @@ async function setupDevine(session, forcedMj = null) {
         if(forcedMj&&!session.players.has(forcedMj))return;
         state.mj=forcedMj||shuffled(session.players.keys())[0];
     }else{
-        if (!state.volunteers.size) return finishGame(session, 'Personne ne souhaite assurer le rôle de MJ. On passe au vote du prochain jeu.');
+        if (!state.volunteers.size) return finishGame(session, 'Aucun.e volontaire pour être MJ. On passe au vote du prochain jeu.');
         state.mj = shuffled(state.volunteers)[0];
     }
     state.card = sampleCards(1, new Set(), true)[0];
@@ -4576,8 +4576,8 @@ async function setupDevine(session, forcedMj = null) {
     gameStep(session, 'mjReady');
     await gameBoard(
         session,
-        playerRef(session, state.mj) + (session.test ? ' assure le rôle de **MJ** !\n' : ' obtient le rôle de **MJ** par tirage au sort !\n') +
-        'Clique ci-dessous pour découvrir la carte secrète et lancer la partie *(**' + limit + '** questions par personne)*.\n\n' +
+        playerRef(session, state.mj) + (session.test ? ' est désigné.e comme **Maître.sse du Jeu** !\n' : ' est tiré.e au sort comme **Maître.sse du Jeu** !\n') +
+        'Clique ci-dessous pour découvrir la carte secrète et lancer la partie *(**' + limit + '** questions par joueur.euse)*.\n\n' +
         'Expiration ' + expiry(Date.now() + CONTINUE_MS) + '.',
         [row(gameButton(session, 'secret', 'Ouvrir la carte secrète', ButtonStyle.Primary, '', '🗝️'))],
         null, [state.mj]
@@ -4620,9 +4620,9 @@ async function devineBoard(session,status,controls,mentions=[]){
     }
     const quotas=players.map(([id,p])=>(p.paused?'💤 ':id===state.current?'▶️ ':'• ')+playerRef(session,id)+' : **'+p.left+'/'+state.questionLimit+'**').join('\n');
     const fields=[
-        {name:'🎭 Rôle de MJ',value:playerRef(session,state.mj),inline:false},
+        {name:'🎭 Maître.sse du jeu',value:playerRef(session,state.mj),inline:false},
         {name:'📊 Questions utilisées',value:progressBar(used,total,14)+' **'+used+'/'+total+'**\n'+remaining+' restante(s) · '+(state.questionsAsked??state.log.length)+' posée(s), reformulations comprises',inline:false},
-        {name:'👥 Questions restantes par personne',value:cut(quotas||'—',1024),inline:false},
+        {name:'👥 Questions restantes par joueur.euse',value:cut(quotas||'—',1024),inline:false},
         {name:'📜 Dernières questions ('+state.log.length+')',value:recent.join('\n\n')||'*Aucune question répondue pour le moment.*',inline:false}
     ];
     await gameBoard(session,status,[...controls,devineUtilities(session)],null,mentions,'🎯 Devine-carte',fields,{inPlace:true});
@@ -4656,7 +4656,7 @@ async function devineTurn(session, samePlayer = null) {
         'Au tour de ' + playerRef(session, current) + ' · **' + investigator.left + '** question(s) restante(s)\nFin du tour ' + expiry(session.deadline),
         [], []
     );
-    const currentName = session.people.get(current)?.name || 'Membre';
+    const currentName = session.people.get(current)?.name || 'Enquêteur.rice';
     const turnEmbed = embed('❓ Question de ' + currentName, gameColor('devine'))
         .setDescription(
             playerRef(session, current) + ', à toi de jouer ! **' + investigator.left + '** question(s) restante(s).\n' +
@@ -4710,7 +4710,7 @@ async function devineLastChance(session) {
     session.deadline = Date.now() + CONTINUE_MS;
     await devineBoard(
         session,
-        '⏳ **Dernière chance** — Chaque personne peut tenter une ultime proposition en privé avant ' + expiry(session.deadline) + '.',
+        '⏳ **Dernière chance** — Chaque joueur.euse peut tenter une ultime proposition en privé avant ' + expiry(session.deadline) + '.',
         [row(gameButton(session, 'guess', 'Proposer ma dernière carte', ButtonStyle.Success, '', '🎯'))]
     );
     phaseTimer(session, CONTINUE_MS, () => finishDevine(session, 'Personne n’a trouvé pendant la dernière chance.'));
@@ -4727,7 +4727,7 @@ async function devineWaitingMJ(session) {
         [row(gameButton(session, 'mjpanel', 'Ouvrir le pupitre MJ', ButtonStyle.Primary, '', '🎛️'))],
         []
     );
-    const askerName = session.people.get(pendingQuestion.asker)?.name || 'Membre';
+    const askerName = session.people.get(pendingQuestion.asker)?.name || 'Enquêteur.rice';
     const mjEmbed = embed('🎛️ Question de ' + askerName, gameColor('devine'))
         .setDescription(
             playerRef(session, mj) + ', réponds à ' + playerRef(session, pendingQuestion.asker) + ' :\n\n' +
@@ -4831,7 +4831,7 @@ async function devineAction(interaction, session, op, argument) {
     }
     if (op === 'drawmj' && state.step === 'volunteer') {
         if (user !== session.host) return privateResponse(interaction, 'Le lancement du tirage est réservé à la personne qui organise.');
-        if (!state.volunteers.size) return privateResponse(interaction, 'Il faut au moins une candidature.');
+        if (!state.volunteers.size) return privateResponse(interaction, 'Il faut au moins un.e volontaire.');
         touchInteraction(session, interaction);
         await interaction.deferUpdate();
         return setupDevine(session);
@@ -4882,7 +4882,7 @@ async function devineAction(interaction, session, op, argument) {
     if (op === 'stop' && state.step === 'stopVote' && investigator) {
         state.stopVotes.add(user);
         await ack('🛑 Ton vote d’arrêt est enregistré.');
-        if (state.stopVotes.size >= Math.ceil(state.investigators.size / 2)) return finishDevine(session, 'Le groupe a choisi d’arrêter la partie.');
+        if (state.stopVotes.size >= Math.ceil(state.investigators.size / 2)) return finishDevine(session, 'Les joueur.euses ont arrêté la partie.');
         return showDevineStop(session);
     }
     if (op === 'mjpanel' && user === state.mj && state.pendingQuestion && ['waitingMJ','stopVote'].includes(state.step)) {
@@ -5106,7 +5106,7 @@ async function startUndercover(session) {
     state.finalTieRound=0;state.startedAt=Date.now();state.privateCanvases=new Map();state.testSpeed='fast';
     state.teamCards={civil:civilCard,undercover:undercoverCard};
     gameStep(session,'undercoverIntro');
-    await undercoverBoard(session,'**La partie commence !** Chaque personne dispose d’une carte secrète. Aucun rôle n’est indiqué. Consulte ta carte via le bouton ci-dessous : aucun MP ne sera envoyé.',[],[],'🎮 Undercover · Distribution',[], '', '', await undercoverIntroCanvas(session));
+    await undercoverBoard(session,'**La partie commence !** Chaque joueur.euse dispose d’une carte secrète. Aucun rôle n’est indiqué. Consulte ta carte via le bouton ci-dessous : aucun MP ne sera envoyé.',[],[],'🎮 Undercover · Distribution',[], '', '', await undercoverIntroCanvas(session));
     return startUndercoverRound(session);
 }
 
@@ -5165,7 +5165,7 @@ async function undercoverIntroCanvas(session){
     }
     drawGlassCard(ctx,54,footerY,w-108,58,{radius: ARCADE_CORNER_RADIUS,fill:'#100E20',border:'#FFD700',lineWidth:2});
     const count=session.state.undercoverCount;
-    cavaleText(ctx,ids.length+' PERSONNES • '+count+' UNDERCOVER'+(count>1?'S':''),w/2,footerY+29,23,'#FFD700',w-150,true);
+    cavaleText(ctx,ids.length+' JOUEUR.EUSES • '+count+' UNDERCOVER'+(count>1?'S':''),w/2,footerY+29,23,'#FFD700',w-150,true);
     return encodeJpeg(c,.92);
 }
 async function undercoverPrivateCardCanvas(session,userId){
@@ -5185,13 +5185,13 @@ async function undercoverPrivateCardCanvas(session,userId){
 async function undercoverEliminationCanvas(session,id,votes,total,reason=''){
     const w=1200,h=840,c=createCanvas(w,h),ctx=c.getContext('2d'),state=session.state;
     const card=state.cards.get(id),theme=cardTheme(card),role=state.roles.get(id),accent=role==='civil'?'#80BFFF':'#B99AEF',p=session.people.get(id);
-    undercoverFrame(ctx,w,h,'ÉLIMINATION');
+    undercoverFrame(ctx,w,h,'JOUEUR.EUSE ÉLIMINÉ.E');
     const x=54,y=156,pw=600,ph=552,cx=x+pw/2,cardX=678,cardPanelW=468,cardCX=cardX+cardPanelW/2;
     drawGlassCard(ctx,x,y,pw,ph,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.92)',border:accent,lineWidth:2});
     drawAvatar(ctx,await loadAvatar(p),p,cx,287,88,accent);
     cavaleText(ctx,p?.name||'Membre',cx,402,36,'#FFFFFF',pw-56);
     drawGlassCard(ctx,x+68,446,pw-136,72,{radius: ARCADE_CORNER_RADIUS,fill:role==='civil'?'#15283F':'#2A1D43',border:accent,lineWidth:1.5});
-    cavaleText(ctx,role==='civil'?'ÉQUIPE CIVILE':'UNDERCOVER',cx,482,37,accent,pw-170,true);
+    cavaleText(ctx,role==='civil'?'CIVIL.E':'UNDERCOVER',cx,482,37,accent,pw-170,true);
     drawGlassCard(ctx,x+68,548,pw-136,116,{radius: ARCADE_CORNER_RADIUS,fill:'#171326',border:'#70569B',lineWidth:1.5});
     cavaleText(ctx,total?'VOTES REÇUS':'MOTIF DE L’ÉLIMINATION',cx,576,18,'#FFFFFF',pw-160);
     cavaleText(ctx,total?votes+' / '+total:(reason||'DÉLAI DÉPASSÉ'),cx,625,total?38:23,'#FFD700',pw-170,true);
@@ -5200,7 +5200,7 @@ async function undercoverEliminationCanvas(session,id,votes,total,reason=''){
     cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,cardCX,681,20,theme.hex,cardPanelW-38);
     drawGlassCard(ctx,x,732,w-2*x,78,{radius: ARCADE_CORNER_RADIUS,fill:'#100E20',border:'#FFD700',lineWidth:2,glow:'rgba(255,215,0,.24)'});
     const remaining=[...state.alive].filter(i=>state.roles.get(i)==='undercover').length;
-    for(const [i,[label,value]] of [['EN JEU',state.alive.size+' / '+state.roles.size],['UNDERCOVER EN JEU',remaining]].entries()){
+    for(const [i,[label,value]] of [['SURVIVANT.E.S',state.alive.size+' / '+state.roles.size],['UNDERCOVER RESTANT.E.S',remaining]].entries()){
         const sx=x+(i+.5)*(w-2*x)/2;
         cavaleText(ctx,label,sx,754,17,'#FFFFFF',480);
         cavaleText(ctx,value,sx,785,29,'#FFD700',480,true);
@@ -5214,13 +5214,13 @@ async function undercoverFinalCanvas(session,winner){
     const cardW=440,cardH=616,cardY=250,rosterY=934,rowH=100,rosterH=maxRows*rowH;
     const panelBottom=rosterY+rosterH+22,footerY=panelBottom+24,h=footerY+116;
     const c=createCanvas(w,h),ctx=c.getContext('2d');
-    undercoverFrame(ctx,w,h,winner==='civil'?'VICTOIRE DE L’ÉQUIPE CIVILE':'VICTOIRE DES UNDERCOVER');
+    undercoverFrame(ctx,w,h,winner==='civil'?'VICTOIRE DES CIVIL.E.S':'VICTOIRE DES UNDERCOVER');
     // La carte est l'élément principal ; les personnes ont chacun un cartouche indépendant.
     for(const [t,team] of teams.entries()){
         const x=54+t*678,cx=x+panelW/2,win=winner===team.role,edge=win?gold:'#B99AEF';
         const card=state.teamCards[team.role],theme=cardTheme(card);
         drawGlassCard(ctx,x,panelY,panelW,panelBottom-panelY,{radius: ARCADE_CORNER_RADIUS,fill:'rgba(13,10,29,.92)',border:edge,lineWidth:3,glow:win?'rgba(255,215,0,.4)':null});
-        cavaleText(ctx,team.role==='civil'?'ÉQUIPE CIVILE':'UNDERCOVER',cx,190,34,edge,panelW-42,true);
+        cavaleText(ctx,team.role==='civil'?'CIVIL.E.S':'UNDERCOVER',cx,190,34,edge,panelW-42,true);
         cavaleText(ctx,win?'ÉQUIPE GAGNANTE':'ÉQUIPE ADVERSE',cx,226,19,'#FFFFFF',panelW-42);
         await drawCard(ctx,card,cx-cardW/2,cardY,cardW,cardH,{radius: ARCADE_CORNER_RADIUS,border:theme.hex,glow:theme.glow});
         cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,cx,893,24,theme.hex,panelW-50);
@@ -5237,11 +5237,11 @@ async function undercoverFinalCanvas(session,winner){
             drawAvatar(ctx,avatars[i],p,ax,ay,27,alive?edge:'#82768F');
             const tx=left+82+(cellW-96)/2;
             cavaleText(ctx,p?.name||'Membre',tx,top+29,20,'#FFFFFF',cellW-98);
-            cavaleText(ctx,alive?'EN JEU':'HORS JEU',tx,top+59,15,alive?edge:'#B9ACC9',cellW-98);
+            cavaleText(ctx,alive?'SURVIVANT.E':'ÉLIMINÉ.E',tx,top+59,15,alive?edge:'#B9ACC9',cellW-98);
         }
     }
     drawGlassCard(ctx,54,footerY,w-108,86,{radius: ARCADE_CORNER_RADIUS,fill:'#100E20',border:gold,lineWidth:2,glow:'rgba(255,215,0,.24)'});
-    for(const [i,[label,value]] of [['MANCHES',state.round],['DURÉE',devineDuration((state.finishedAt||Date.now())-state.startedAt)],['ÉLIMINATIONS',state.eliminated.length],['EN JEU',state.alive.size+'/'+state.roles.size]].entries()){
+    for(const [i,[label,value]] of [['MANCHES',state.round],['DURÉE',devineDuration((state.finishedAt||Date.now())-state.startedAt)],['ÉLIMINATIONS',state.eliminated.length],['SURVIVANT.E.S',state.alive.size+'/'+state.roles.size]].entries()){
         const x=54+(i+.5)*(w-108)/4;
         cavaleText(ctx,label,x,footerY+24,18,'#FFFFFF',310);
         cavaleText(ctx,value,x,footerY+58,30,gold,310,true);
@@ -5270,7 +5270,7 @@ function undercoverClueFields(session,{budget=3800,showWaiting=false,current=nul
         const alive=state.alive.has(id),entries=byId.get(id);
         const name=escapeText(cut(session.people.get(id)?.name||session.bots.get(id)?.name||'Membre',48));
         const latest=final?state.finalWords?.get(id):state.roundWords?.get(id);
-        const prefix=(id===current?'▶️ ':alive||!showRoles?'':'❌ ')+'**'+name+'**'+(!alive&&showRoles?' ('+(state.roles.get(id)==='civil'?'Équipe civile':'Undercover')+' — hors jeu)':'')+' — ';
+        const prefix=(id===current?'▶️ ':alive||!showRoles?'':'❌ ')+'**'+name+'**'+(!alive&&showRoles?' ('+(state.roles.get(id)==='civil'?'Civil.e':'Undercover')+' éliminé.e)':'')+' — ';
         const tokens=entries.map(e=>{
             const value=escapeText(undercoverDisplayWord(e.word));
             return highlightLatest&&(final?e.final&&e.word===latest:!e.final&&e.round===state.round)?'**'+value+'**':value;
@@ -5295,7 +5295,7 @@ function undercoverClueFields(session,{budget=3800,showWaiting=false,current=nul
         chunk+=(chunk?'\n':'')+line;
     }
     if(chunk)chunks.push(chunk);
-    return chunks.slice(0,10).map((value,i)=>({name:i?'↳ Suite des indices':'💬 Indices par personne',value,inline:false}));
+    return chunks.slice(0,10).map((value,i)=>({name:i?'↳ Suite des indices':'💬 Indices par joueur.euse',value,inline:false}));
 }
 
 async function undercoverBoard(session,text,components=[],mentions=[],title=gameTitle(session),fields=[],canvasTitle='',canvasDetail='',image=null,{archive=false,separateResult=false}={}){
@@ -5350,7 +5350,7 @@ async function undercoverArchiveBoard(session,description='Les propositions de c
 
 function undercoverVoteComponents(session){
     return [row(gameButton(session,'undercoverContinue','Continuer sans élimination',ButtonStyle.Secondary,'','⏩'),
-        gameButton(session,'undercoverSuspectOpen','Voter contre une personne',ButtonStyle.Danger,'','🗳️'))];
+        gameButton(session,'undercoverSuspectOpen','Voter contre un.e joueur.euse',ButtonStyle.Danger,'','🗳️'))];
 }
 function undercoverFinalVoteComponents(session){
     return [row(gameSelect(session,'undercoverFinalVote',session.state.finalCandidates.map(id=>({label:cut(session.people.get(id)?.name||'Membre',100),value:id})),'Choisir la personne à éliminer'))];
@@ -5373,7 +5373,7 @@ function undercoverSuspectPicker(session, user, requestedPage = 0) {
     }));
     const select = new StringSelectMenuBuilder()
         .setCustomId(controlId(session, 'gameaction', session.lobbyId, state.revision, 'undercoverSuspectSelect', page))
-        .setPlaceholder('Choisir une personne en jeu')
+        .setPlaceholder('Choisir un.e joueur.euse encore en jeu')
         .addOptions(options);
     const components = [row(select)];
     if (pageCount > 1) components.push(row(
@@ -5415,7 +5415,7 @@ async function undercoverNextWord(session){
 async function undercoverWordExtension(session){
     const state=session.state,current=state.order[state.wordIndex];if(!current||!state.alive.has(current))return undercoverNextWord(session);
     const ms=undercoverMs(session,'extension');session.deadline=Date.now()+ms;
-    await undercoverBoard(session,'⏰ Dernière chance : '+expiry(session.deadline)+'. Sans indice, tu quittes la partie.',undercoverWordButton(session),[current],'💬 Undercover · Manche '+state.round);
+    await undercoverBoard(session,'⏰ Dernière chance : '+expiry(session.deadline)+'. Sans indice, tu seras éliminé.e.',undercoverWordButton(session),[current],'💬 Undercover · Manche '+state.round);
     phaseTimer(session,ms,async()=>{await eliminateUndercover(session,current,'délai dépassé',true);state.wordIndex++;return undercoverNextWord(session);});
 }
 function undercoverDisplayWord(word){
@@ -5456,7 +5456,7 @@ async function startUndercoverVote(session){
 async function undercoverRefreshVote(session){
     const state=session.state,done=state.votes.size,total=state.voters.size;
     const text='Vote contre une personne suspectée ou choisis de continuer sans élimination.';
-    await undercoverBoard(session,text+'\nSi au moins la moitié des personnes choisit de continuer, ou si aucune personne n’obtient la majorité requise sans égalité, la manche suivante commence sans élimination. Les votes sont anonymes et modifiables jusqu’à la clôture. '+expiry(session.deadline)+'.',undercoverVoteComponents(session),[],'🗳️ Manche '+state.round+' · Vote d’élimination',[{name:'📥 Votes reçus',value:progressBar(done,total,14)+' **'+done+'/'+total+'**'}]);
+    await undercoverBoard(session,text+'\nSi au moins la moitié des joueur.euses choisit de continuer, ou si aucune personne n’obtient la majorité requise sans égalité, la manche suivante commence sans élimination. Les votes sont anonymes et modifiables jusqu’à la clôture. '+expiry(session.deadline)+'.',undercoverVoteComponents(session),[],'🗳️ Manche '+state.round+' · Vote d’élimination',[{name:'📥 Votes reçus',value:progressBar(done,total,14)+' **'+done+'/'+total+'**'}]);
 }
 async function submitUndercoverVote(interaction,session,target){
     const state=session.state,user=interaction.user.id;
@@ -5472,7 +5472,7 @@ function undercoverVoteDecision(state){
     const total=state.votes.size,eligible=state.voters.size,threshold=Math.ceil(eligible/2);
     const continueCount=[...state.votes.values()].filter(v=>!v).length;
     const result={tally,max,total,continueCount,chosen:null};
-    if(threshold>0&&continueCount>=threshold)return {...result,reason:'Au moins la moitié des personnes a choisi de continuer.'};
+    if(threshold>0&&continueCount>=threshold)return {...result,reason:'Au moins la moitié des joueur.euses a choisi de continuer.'};
     if(!max||max<threshold)return {...result,reason:top.length>1?'Égalité entre les personnes suspectées.':'Aucune personne suspectée n’a obtenu assez de voix.'};
     if(top.length!==1)return {...result,reason:'Égalité entre les personnes suspectées.'};
     return {...result,chosen:top[0],reason:''};
@@ -5483,8 +5483,8 @@ async function finishUndercoverVote(session){
     const summary=[...tally].sort((a,b)=>b[1]-a[1]).map(([id,n])=>undercoverName(session,id)+' : **'+n+'**').concat(continueCount?['Continuer : **'+continueCount+'**']:[]).join('\n')||'Aucun vote.';
     await undercoverArchiveBoard(session,'Les indices sont conservés ci-dessous. Le scrutin est clôturé.');
     gameStep(session,'undercoverResult');
-    if(chosen)await eliminateUndercover(session,chosen,'vote des personnes',true,max,total,summary);
-    else await undercoverBoard(session,'**Aucune élimination.** '+reason,[],[],'🎯 Manche '+state.round+' · Résultats',[{name:'🗳️ Dépouillement',value:cut(summary,1024),inline:false}]);
+    if(chosen)await eliminateUndercover(session,chosen,'vote des joueur.euses',true,max,total,summary);
+    else await undercoverBoard(session,'**Personne n’est éliminée.** '+reason,[],[],'🎯 Manche '+state.round+' · Résultats',[{name:'🗳️ Dépouillement',value:cut(summary,1024),inline:false}]);
     if(await checkUndercoverEnd(session))return;
     const ms=undercoverMs(session,'between');
     phaseTimer(session,ms,()=>startUndercoverRound(session));
@@ -5494,9 +5494,9 @@ async function eliminateUndercover(session,id,reason,revealRole,votes=0,total=0,
     const duringWords=['undercoverWords','undercoverFinalWord'].includes(state.step);
     if(duringWords)await undercoverArchiveBoard(session,'Tour interrompu par une élimination. Les indices restent consultables.');
     state.alive.delete(id);state.eliminated.push(id);
-    const role=state.roles.get(id)==='undercover'?'Undercover':'Équipe civile';
+    const role=state.roles.get(id)==='undercover'?'Undercover':'Civil.e';
     let image=null;try{image=await undercoverEliminationCanvas(session,id,votes,total,reason);}catch(e){console.warn('[PLAY] Undercover élimination :',e);}
-    const verdict='**'+undercoverName(session,id)+' quitte la partie !**\n'+(image?'':('Rôle : **'+role+'** · Carte : **'+escapeText(state.cards.get(id).name)+'**\n'))+(total?'**'+votes+'/'+total+' votes**':escapeText(reason));
+    const verdict='**'+undercoverName(session,id)+' est éliminé.e !**\n'+(image?'':('Rôle : **'+role+'** · Carte : **'+escapeText(state.cards.get(id).name)+'**\n'))+(total?'**'+votes+'/'+total+' votes**':escapeText(reason));
     const voteField=summary?[{name:'🗳️ Dépouillement',value:cut(summary,1024),inline:false}]:[];
     await undercoverBoard(session,verdict,[],[],'🎯 Undercover · Élimination',voteField,'','',image,{separateResult:true});
     if(duringWords)state.pendingRoundBoard=true;
@@ -5505,8 +5505,8 @@ async function finishUndercover(session,winner){
     const state=session.state;if(state.finishedAt)return;state.finishedAt=Date.now();
     let image=null;try{image=await undercoverFinalCanvas(session,winner);}catch(e){console.warn('[PLAY] Undercover final :',e);}
     const winners=[...state.roles].filter(([,v])=>v===winner).map(([id])=>id);
-    const page=embed(winner==='civil'?'🏆 Victoire de l’équipe civile !':'🏆 Victoire des Undercover !',gameColor('undercover')).setAuthor({name:'RegaDex Arcade • Undercover'})
-        .setDescription(image?'Retour sur les indices proposés pendant la partie.':(['civil','undercover'].map(role=>'**'+(role==='civil'?'Équipe civile':'Undercover')+' — '+escapeText(state.teamCards[role].name)+'**\n'+[...state.roles].filter(([,v])=>v===role).map(([id])=>undercoverName(session,id)+(state.alive.has(id)?'':' (hors jeu)')).join(', ')).join('\n\n')));
+    const page=embed(winner==='civil'?'🏆 Victoire des civil.e.s !':'🏆 Victoire des Undercover !',gameColor('undercover')).setAuthor({name:'RegaDex Arcade • Undercover'})
+        .setDescription(image?'Retour sur les indices proposés pendant la partie.':(['civil','undercover'].map(role=>'**'+(role==='civil'?'Civil.e.s':'Undercover')+' — '+escapeText(state.teamCards[role].name)+'**\n'+[...state.roles].filter(([,v])=>v===role).map(([id])=>undercoverName(session,id)+(state.alive.has(id)?'':' (éliminé.e)')).join(', ')).join('\n\n')));
     const attachment=image?new AttachmentBuilder(image,{name:'undercover-final.jpg'}):null;if(attachment)page.setImage('attachment://'+attachment.name);
     const description=page.data.description||'';
     const historyFields=undercoverClueFields(session,{budget:Math.max(0,Math.min(4200,5500-description.length)),final:Boolean(state.inFinalStage),highlightLatest:false,showRoles:false});
@@ -6118,7 +6118,7 @@ async function gameResultPages(interaction, session, [rawLobby, rawPage, rawRoun
     const pages = Math.max(1, Math.ceil(items.length / 4));
     const page = Math.max(0, Math.min(Number(rawPage) || 0, pages - 1));
     const selected = items.slice(page * 4, page * 4 + 4);
-    const display = embed('💌 FMK · Choix des personnes', gameColor('fmk'))
+    const display = embed('💌 FMK · Choix des participant.e.s', gameColor('fmk'))
         .setFooter({ text: 'Page ' + (page + 1) + '/' + pages });
     const canvas = await fmkPeopleCanvas(result.people?{...session,people:result.people}:session, selected, page, pages).catch(error => {
         console.warn('[PLAY] Canvas FMK des choix :', error);
@@ -6150,7 +6150,7 @@ function drawFmkSummary(ctx,W,y,slot,slots){
     const locked=[...slots.values()].filter(s=>s.locked),colors=['#ec4899','#34d399','#a78bfa'];
     drawGlassCard(ctx,36,y,W-72,46,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,12,28,.88)',border:'#ec4899'});
     ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 20px "LemonMilk", "Sans"';ctx.fillStyle='#f472b6';
-    ctx.fillText('RÉPARTITION DES CHOIX  •  '+locked.length+' PERSONNE'+(locked.length===1?'':'S'),W/2,y+23,W-150);
+    ctx.fillText('RÉPARTITION DES CHOIX  •  '+locked.length+' PARTICIPANT.E'+(locked.length===1?'':'.S'),W/2,y+23,W-150);
     for(let i=0;i<3;i++){
         const card=slot.cards.find(c=>c.id===slot.order[i]),x=36+i*454,cw=420;
         drawGlassCard(ctx,x,y+58,cw,176,{radius:ARCADE_CORNER_RADIUS,fill:'rgba(14,17,30,.86)',border:'rgba(255,255,255,.15)'});
@@ -6256,7 +6256,7 @@ async function fmkScoreCanvas(snapshot,selected,page=0){
         if(!focus){text('AUCUN SCORE',right+rightW/2,440,48);return exportPng(canvas);}
         drawAvatar(ctx,await loadAvatar(player),player,right+100,284,58,rankColor(focus.rank));
         text(player?.name||'Membre',right+186,250,42,white,'left',rightW-560);
-        text((focus.rank?'#'+focus.rank:'HORS CLASSEMENT')+' • '+focus.affinity+' AFFINITÉ + '+focus.bonus+' BONUS',right+186,312,30,muted,'left',rightW-570);
+        text((focus.rank?'#'+focus.rank:'NON CLASSÉ.E')+' • '+focus.affinity+' AFFINITÉ + '+focus.bonus+' BONUS',right+186,312,30,muted,'left',rightW-570);
         text(focus.total+' PTS',right+rightW-42,280,64,gold,'right',410);
         if(snapshot.round&&focus.eligible){
             const cw=492,gap=24,top=370;
@@ -6306,7 +6306,7 @@ function fmkScoreControls(session,lobby,snapshot,focus,page,privateView=false){
     const visible=entries.slice(page*FMK_SCORE_PAGE_SIZE,(page+1)*FMK_SCORE_PAGE_SIZE),rows=[];
     if(privateView&&visible.length){
         rows.push(row(new StringSelectMenuBuilder().setCustomId(controlId(session,'fmkScoreSelect',lobby,snapshot.round,page))
-            .setPlaceholder('Choisir une personne').addOptions(visible.map(e=>({label:cut(snapshot.people.get(e.id)?.name||'Membre',100),value:e.id,default:e.id===focus})))));
+            .setPlaceholder('Choisir un.e participant.e').addOptions(visible.map(e=>({label:cut(snapshot.people.get(e.id)?.name||'Membre',100),value:e.id,default:e.id===focus})))));
         if(pages>1)rows.push(row(button(controlId(session,'fmkScore',lobby,snapshot.round,page-1,'first'),'Précédent',ButtonStyle.Secondary,'⬅️').setDisabled(page===0),button(controlId(session,'fmkScore',lobby,snapshot.round,page+1,'first'),'Suivant',ButtonStyle.Secondary,'➡️').setDisabled(page+1>=pages)));
         const rounds=[...session.fmkScoreResults.get(lobby).keys()].sort((a,b)=>a-b);
         if(rounds.length>1)rows.push(row(new StringSelectMenuBuilder().setCustomId(controlId(session,'fmkScoreRound',lobby,focus)).setPlaceholder('Choisir une manche').addOptions(rounds.map(r=>({value:String(r),label:r?'Manche '+r:'Classement final',default:r===snapshot.round})))));
@@ -7012,10 +7012,10 @@ function settingsPayload(session, invites = false) {
     }
     const components = [row(
         button(controlId(session, 'settingsLate', session.lobbyId), session.allowLate ? 'Fermer les arrivées' : 'Ouvrir les arrivées', ButtonStyle.Secondary, '🔓'),
-        button(controlId(session, 'settingsInvite', session.lobbyId), 'Inviter des personnes', ButtonStyle.Primary, '🎟️').setDisabled(!session.invited)
+        button(controlId(session, 'settingsInvite', session.lobbyId), 'Ajouter des invité.e.s', ButtonStyle.Primary, '🎟️').setDisabled(!session.invited)
     )];
     if (invites) components.push(row(new UserSelectMenuBuilder().setCustomId(controlId(session, 'settingsUsers', session.lobbyId))
-        .setPlaceholder('Ajouter des personnes à la liste').setMaxValues(25)));
+        .setPlaceholder('Ajouter des membres à la liste des invité.e.s').setMaxValues(25)));
     return { embeds: [view], components };
 }
 
