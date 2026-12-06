@@ -1283,35 +1283,19 @@ async function bmcDeckPayload(session, id, newCards = []) {
     return { embeds: [page], files: [new AttachmentBuilder(image, { name: 'deck.png' })], components: [] };
 }
 
-async function sendBmcDeckEphemeral(session, id, newCards = []) {
-    const interaction = session.bmcInteractions?.get(id);
-    const payload = await bmcDeckPayload(session, id, newCards);
-    if (interaction?.followUp) {
-        try {
-            await interaction.followUp({ ...payload, flags: MessageFlags.Ephemeral });
-            return;
-        } catch {}
-    }
-    const user = await session.channel.client.users.fetch(id).catch(() => null);
-    await user?.send(payload).catch(() => {});
-}
-
-async function replenishBmcDecks(session, notify = true) {
-    const newByPlayer = new Map();
+async function replenishBmcDecks(session) {
     for (const id of session.players.keys()) {
         const answer = session.answers.get(id);
         const counts = new Map();
         for (const card of answer?.cards || []) counts.set(card.category, (counts.get(card.category) || 0) + 1);
-        const hand = session.bmcDecks.get(id), added = [];
+        const hand = session.bmcDecks.get(id);
         for (const [category, count] of counts) {
             for (let i = 0; i < count; i++) {
                 const card = await drawBmcCard(session, id, category);
-                if (card) { hand[category].push(card); added.push(card); }
+                if (card) hand[category].push(card);
             }
         }
-        newByPlayer.set(id, added);
     }
-    if (notify) await Promise.all([...newByPlayer].map(([id, cards]) => sendBmcDeckEphemeral(session, id, cards)));
 }
 
 async function pickPayload(session, joined = []) {
@@ -1673,9 +1657,8 @@ function ranked(entries) {
 
 async function finishRound(session) {
     session.phase = 'reveal';
-    // La dernière manche ne nécessite aucune notification de deck.
-    // Le renouvellement interne reste intact pour la consultation manuelle et la suite.
-    await replenishBmcDecks(session, session.round < ROUND_COUNT);
+    // Le deck actualisé est déjà visible dans le canvas de sélection privé suivant.
+    await replenishBmcDecks(session);
     await restoreSlowmode(session);
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
 
