@@ -6327,11 +6327,14 @@ async function updateFmkPresentationFooter(session,text,final=false){
     const view=session.state?.fmkPresentationView;
     if(!view?.message)return;
     const page=new EmbedBuilder(view.page.toJSON()).setFooter({text});
-    // Conserver les pièces jointes par identifiant et référencer leur nom d'origine.
-    // Ne jamais réutiliser l'URL CDN retournée par Discord, ni recréer un message si supprimé.
-    const attachments=[...view.message.attachments.values()].map(file=>({id:file.id,filename:file.name}));
+    // Discord peut perdre la résolution attachment:// lors d'une édition qui
+    // conserve seulement les anciens IDs. Réattacher les octets déjà en mémoire
+    // dans la même requête que l'embed, en remplaçant les anciennes pièces jointes.
+    const files=view.files.map(file=>new AttachmentBuilder(file.attachment,{name:file.name}));
     try{
-        view.message=await session.channel.messages.edit(view.message.id,{embeds:[page],attachments,...(final?{components:[]}:{})});
+        view.message=await session.channel.messages.edit(view.message.id,{
+            embeds:[page],attachments:[],files,...(final?{components:[]}:{})
+        });
         session.board=view.message;
     }catch(error){if(!IGNORABLE_DISCORD_CODES.has(error?.code))console.warn('[PLAY] Chrono FMK :',error);}
 }
@@ -6398,7 +6401,7 @@ async function presentNext(session) {
     page.setFooter({text:'⏳ Présentation suivante dans 10 s'});
     const payload={embeds:[page],files,components:withLateJoin(session,[]),allowedMentions:{parse:[]}};
     session.board=await session.channel.send(silent(payload));
-    state.fmkPresentationView={message:session.board,page};
+    state.fmkPresentationView={message:session.board,page,files:files.map(file=>({attachment:file.attachment,name:file.name}))};
     phaseTimer(session,ms,()=>presentNext(session));
     armFmkPresentationFooter(session);
 }
