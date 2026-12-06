@@ -898,7 +898,7 @@ const ARCADE_RULE_CHAPTERS = {
     fmk: [
         ['🃏 Tirage commun', 'Les mêmes trois cartes Personnage sont proposées à tous. Répartis-les entre 💖 Fuck, 💍 Marry et 💀 Kill, une carte par catégorie.'],
         ['🔒 Choix et justifications', 'Ouvre Faire mes choix, place les cartes, valide puis explique tes choix. Tu peux aussi passer les justifications. Tu disposes de **4 min 30 maximum**.'],
-        ['🎙️ Présentations', 'Un nouvel embed présente chaque trio pendant 10 secondes. Le chrono est actualisé en pied de page, puis la présentation suivante est envoyée automatiquement.'],
+        ['🎙️ Présentations', 'Un nouvel embed présente chaque trio pendant 10 secondes. Le pied de page annonce le délai, puis indique que la présentation est terminée.'],
         ['🗳️ Récapitulatif et vote', 'Après les présentations, le vote final s’ouvre. Le récapitulatif global et la meilleure justification seront réunis dans le résultat final. Ouvre Comparer les présentations pour revoir les cartes et leurs justifications, puis vote pour ton choix préféré. Le vote dure de 1 à 3 minutes selon le nombre de candidats.']
     ]
 };
@@ -1925,7 +1925,6 @@ async function finishContinue(session) {
 async function closeSession(session, reason) {
     if (session.phase === 'closed') return;
     session.phase = 'closed'; session.stopVoteActive = false; session.pausedState = null;
-    clearTimeout(session.fmkFooterTimer);
     if(session.state?.fmkPresentationView){await updateFmkPresentationFooter(session,'🛑 Présentation interrompue',true);session.state.fmkPresentationView=null;}
     clearTimeout(session.timer); clearTimeout(session.botTimer); clearTimeout(session.curfewTimer); clearTimeout(session.lobbyReminderTimer);
     await restoreSlowmode(session);
@@ -3800,7 +3799,6 @@ async function triggerStopVote(session, message) {
         ballotDeadlineRemaining: session.phase === 'ballot' && session.ballot ? Math.max(5_000, (session.deadline || now) - now) : 0
     };
     session.stopVoteActive = true;
-    clearTimeout(session.fmkFooterTimer);
     if(session.state?.fmkPresentationView)await updateFmkPresentationFooter(session,'⏸️ Présentation en pause');
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
@@ -3864,7 +3862,7 @@ async function resumeFromStopVote(session) {
     else if (saved.phase === 'pick' && session.board) await editPlayMessage(session, session.board, await pickPayload(session));
     else if(saved.phase==='rating')await refreshBmcRating(session);
     else if (saved.phase === 'game' && session.state?.step === 'socialChoices') await renderSocialBoard(session);
-    else if(saved.phase==='game'&&session.state?.fmkPresentationView){await updateFmkPresentationFooter(session,'⏳ Présentation suivante dans '+Math.ceil(Math.max(0,session.deadline-Date.now())/1000)+' s');armFmkPresentationFooter(session);}
+    else if(saved.phase==='game'&&session.state?.fmkPresentationView){await updateFmkPresentationFooter(session,'⏳ Présentation suivante dans '+Math.ceil(Math.max(0,session.deadline-Date.now())/1000)+' s');}
 }
 
 function promotePending(session) {
@@ -6339,23 +6337,8 @@ async function updateFmkPresentationFooter(session,text,final=false){
     }catch(error){if(!IGNORABLE_DISCORD_CODES.has(error?.code))console.warn('[PLAY] Chrono FMK :',error);}
 }
 
-function armFmkPresentationFooter(session){
-    clearTimeout(session.fmkFooterTimer);
-    const revision=session.timerRevision,state=session.state;
-    const tick=()=>{
-        void enqueue(session,async()=>{
-            if(session.state!==state||session.timerRevision!==revision||session.phase!=='game'||state.step!=='presenting'||session.stopVoteActive)return;
-            const left=Math.ceil((session.deadline-Date.now())/1000);
-            if(left<=0)return;
-            await updateFmkPresentationFooter(session,'⏳ Présentation suivante dans '+left+' s');
-            if(session.timerRevision===revision)session.fmkFooterTimer=setTimeout(tick,Math.max(1,session.deadline-Date.now()-(left-1)*1000));
-        }).catch(error=>console.warn('[PLAY] Chrono FMK :',error));
-    };
-    session.fmkFooterTimer=setTimeout(tick,1000);
-}
 
 async function archiveFmkPresentation(session){
-    clearTimeout(session.fmkFooterTimer);
     if(session.state?.fmkPresentationView){
         await updateFmkPresentationFooter(session,'✅ Présentation terminée',true);
         session.state.fmkPresentationView=null;
@@ -6398,12 +6381,11 @@ async function presentNext(session) {
             .setDescription(playerRef(session,presenter)+'\n\n'+socialLines(state,slot)+'\n\n'+cut(details,2900));
         if(details.length>2900)files.push(fmkFullReasonsAttachment(slot));
     }
-    page.setFooter({text:'⏳ Présentation suivante dans 10 s'});
+    page.setFooter({text:'⏳ Présentation suivante dans 10 sec'});
     const payload={embeds:[page],files,components:withLateJoin(session,[]),allowedMentions:{parse:[]}};
     session.board=await session.channel.send(silent(payload));
     state.fmkPresentationView={message:session.board,page,files:files.map(file=>({attachment:file.attachment,name:file.name}))};
     phaseTimer(session,ms,()=>presentNext(session));
-    armFmkPresentationFooter(session);
 }
 
 function rankVoteButtons(session, presenter) {
