@@ -5096,7 +5096,7 @@ function undercoverControls(session,components=[]){
     return rows.slice(0,5);
 }
 // Historique public uniquement : aucun rôle encore secret ni carte privée.
-function undercoverClueFields(session,{budget=3800,showWaiting=false,current=null,final=false}={}){
+function undercoverClueFields(session,{budget=3800,showWaiting=false,current=null,final=false,highlightLatest=true}={}){
     const state=session.state,ids=state.rotationOrder||[...state.roles.keys()],history=state.history||[];
     const byId=new Map(ids.map(id=>[id,[]]));
     for(const entry of history)if(byId.has(entry.id))byId.get(entry.id).push(entry);
@@ -5106,8 +5106,8 @@ function undercoverClueFields(session,{budget=3800,showWaiting=false,current=nul
         const latest=final?state.finalWords?.get(id):state.roundWords?.get(id);
         const prefix=(id===current?'▶️ ':alive?'':'❌ ')+'**'+name+'**'+(!alive?' ('+(state.roles.get(id)==='civil'?'Civil':'Undercover')+' éliminé)':'')+' — ';
         const tokens=entries.map(e=>{
-            const value=(e.final?'F':'M'+e.round)+' : '+escapeText(e.word);
-            return (final?e.final&&e.word===latest:!e.final&&e.round===state.round)?'**'+value+'**':value;
+            const value=escapeText(e.word);
+            return highlightLatest&&(final?e.final&&e.word===latest:!e.final&&e.round===state.round)?'**'+value+'**':value;
         });
         if(showWaiting&&alive&&!latest&&(!final||state.finalCandidates?.includes(id)))tokens.push('⏳ En attente');
         return {prefix,tokens};
@@ -5129,7 +5129,7 @@ function undercoverClueFields(session,{budget=3800,showWaiting=false,current=nul
         chunk+=(chunk?'\n':'')+line;
     }
     if(chunk)chunks.push(chunk);
-    return chunks.slice(0,10).map((value,i)=>({name:i?'↳ Suite des indices':'💬 Indices par joueur · M = manche, F = finale',value,inline:false}));
+    return chunks.slice(0,10).map((value,i)=>({name:i?'↳ Suite des indices':'💬 Indices par joueur',value,inline:false}));
 }
 
 async function undercoverBoard(session,text,components=[],mentions=[],title=gameTitle(session),fields=[],canvasTitle='',canvasDetail='',image=null){
@@ -5188,7 +5188,7 @@ function undercoverSuspectPicker(session, user, requestedPage = 0) {
     const options = targets.slice(page * pageSize, (page + 1) * pageSize).map(id => ({
         label: cut(session.people.get(id)?.name || session.bots.get(id)?.name || 'Participant·e', 100),
         value: id,
-        description: cut((state.history||[]).filter(e=>e.id===id).slice(-3).map(e=>(e.final?'F':'M'+e.round)+': '+e.word).join(' · ')||'Aucun indice',100)
+        description: cut((state.history||[]).filter(e=>e.id===id).slice(-3).map(e=>e.word).join(' · ')||'Aucun indice',100)
     }));
     const select = new StringSelectMenuBuilder()
         .setCustomId(controlId(session, 'gameaction', session.lobbyId, state.revision, 'undercoverSuspectSelect', page))
@@ -5310,12 +5310,10 @@ async function finishUndercover(session,winner){
         .setDescription('**Équipe gagnante :** '+winners.map(id=>undercoverName(session,id)).join(', ')+'\n\n'+['civil','undercover'].map(role=>'**'+(role==='civil'?'Civils':'Undercover')+' — '+escapeText(state.teamCards[role].name)+'**\n'+[...state.roles].filter(([,v])=>v===role).map(([id])=>undercoverName(session,id)+(state.alive.has(id)?'':' (éliminé)')).join(', ')).join('\n\n'));
     const attachment=image?new AttachmentBuilder(image,{name:'undercover-final.jpg'}):null;if(attachment)page.setImage('attachment://'+attachment.name);
     const description=page.data.description||'';
-    const historyFields=undercoverClueFields(session,{budget:Math.max(0,Math.min(4200,5500-description.length)),final:Boolean(state.inFinalStage)});
+    const historyFields=undercoverClueFields(session,{budget:Math.max(0,Math.min(4200,5500-description.length)),final:Boolean(state.inFinalStage),highlightLatest:false});
     if(historyFields.length)page.addFields(historyFields);
-    const fullHistory=(state.history||[]).map(e=>'M'+e.round+(e.final?' (finale)':'')+' · '+undercoverName(session,e.id)+' : '+e.word).join('\n');
-    const historyFile=fullHistory?new AttachmentBuilder(Buffer.from(fullHistory,'utf8'),{name:'historique-undercover.txt'}):null;
     await rewardMinigameWinners(session,winners);
-    return finishGame(session,page,attachment,[],false,historyFile);
+    return finishGame(session,page,attachment);
 }
 async function checkUndercoverEnd(session){
     const state=session.state;if(!state?.roles)return false;
@@ -5358,6 +5356,35 @@ function undercoverBotVote(session,id,targets,allowContinue){return UndercoverBo
 function stateCard(session,id){return session.state.cards.get(id);}
 
 
+// Le journal complet reste consultable en éphémère, sans pièce jointe.
+function undercoverHistoryPayload(session,requestedPage=0){
+    const history=session.state.history||[],pages=[];
+    let body='',lastGroup=null;
+    for(const entry of history){
+        const group=entry.final?'Derniers mots':'Manche '+entry.round;
+        const line='• **'+undercoverName(session,entry.id)+'** — '+escapeText(entry.word);
+        const heading='**'+group+'**\n';
+        let block=(group!==lastGroup?(body?'\n\n':'')+heading:'\n')+line;
+        if(body&&body.length+block.length>3500){
+            pages.push(body);body='';block=heading+line;
+        }
+        body+=block;lastGroup=group;
+    }
+    if(body)pages.push(body);
+    if(!pages.length)pages.push('*Aucun indice pour le moment.*');
+    const pageIndex=Math.max(0,Math.min(Math.floor(Number(requestedPage)||0),pages.length-1));
+    const page=embed('📜 Historique des indices',gameColor('undercover')).setDescription(pages[pageIndex]);
+    const components=[];
+    if(pages.length>1){
+        page.setFooter({text:'Page '+(pageIndex+1)+'/'+pages.length});
+        components.push(row(
+            gameButton(session,'undercoverHistoryPage','Précédent',ButtonStyle.Secondary,Math.max(0,pageIndex-1),'⬅️').setDisabled(pageIndex===0),
+            gameButton(session,'undercoverHistoryPage','Suivant',ButtonStyle.Secondary,Math.min(pages.length-1,pageIndex+1),'➡️').setDisabled(pageIndex===pages.length-1)
+        ));
+    }
+    return {embeds:[page],components,allowedMentions:{parse:[]}};
+}
+
 async function undercoverAction(interaction,session,op,argument){
     const state=session.state,user=interaction.user.id;
     if(op==='undercoverCard'){
@@ -5367,12 +5394,9 @@ async function undercoverAction(interaction,session,op,argument){
         const page=embed('🃏 Ta carte · Undercover',gameColor('undercover')).setDescription('Garde cette carte pour toi. Ton rôle reste secret.').setImage('attachment://carte-undercover.jpg');
         return interaction.editReply({embeds:[page],files:[new AttachmentBuilder(jpg,{name:'carte-undercover.jpg'})],allowedMentions:{parse:[]}});
     }
-    if(op==='undercoverHistory'){
-        const history=state.history.map(e=>'M'+e.round+(e.final?' (final)':'')+' · '+undercoverName(session,e.id)+' : '+escapeText(e.word)).join('\n')||'Aucun indice pour le moment.';
-        const page=embed('📜 Historique des indices',gameColor('undercover')).setDescription(cut(history,3900));
-        const payload={embeds:[page],flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}};
-        if(history.length>3900)payload.files=[new AttachmentBuilder(Buffer.from(history),{name:'historique-undercover.txt'})];
-        return interaction.reply(payload);
+    if(op==='undercoverHistory'||op==='undercoverHistoryPage'){
+        const payload=undercoverHistoryPayload(session,op==='undercoverHistoryPage'?argument:0);
+        return op==='undercoverHistoryPage'?interaction.update(payload):interaction.reply({...payload,flags:MessageFlags.Ephemeral});
     }
     if(op.startsWith('undercoverTest')){
         if(!session.test||user!==session.host)return privateResponse(interaction,'Réservé à l’hôte du mode test.');
@@ -6436,7 +6460,7 @@ async function gameInteraction(interaction, session, [lobby, revision, op, argum
     if (session.stopVoteActive) return privateResponse(interaction, '⏸️ La partie est en pause pendant le vote d’arrêt (`!stop`).');
     const state = session.state;
     const isDevineSecretView = session.game === 'devine' && op === 'secretView' && state?.step !== 'finished';
-    const isUndercoverUtility=session.game==='undercover'&&['undercoverCard','undercoverHistory','undercoverTest'].includes(op)&&state?.step!=='finished';
+    const isUndercoverUtility=session.game==='undercover'&&['undercoverCard','undercoverHistory','undercoverHistoryPage','undercoverTest'].includes(op)&&state?.step!=='finished';
     if (!state || session.phase !== 'game' || session.lobbyId !== Number(lobby) ||
         (!isDevineSecretView && !isUndercoverUtility && (state.revision !== Number(revision) || (session.deadline > 0 && Date.now() >= session.deadline))))
         return privateResponse(interaction, 'Cette action a expiré.');
