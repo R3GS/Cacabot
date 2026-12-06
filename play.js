@@ -5048,33 +5048,45 @@ async function undercoverEliminationCanvas(session,id,votes,total,reason=''){
     return encodeJpeg(c,.92);
 }
 async function undercoverFinalCanvas(session,winner){
-    const state=session.state,w=1440,teams=['civil','undercover'].map(role=>({role,ids:[...state.roles].filter(([,v])=>v===role).map(([id])=>id)}));
-    const maxRows=Math.max(...teams.map(t=>Math.ceil(t.ids.length/3))),h=1010+maxRows*117,c=createCanvas(w,h),ctx=c.getContext('2d'),gold='#FFD700';
+    const state=session.state,w=1440,gold='#FFD700',panelW=654,panelY=156;
+    const teams=['civil','undercover'].map(role=>({role,ids:[...state.roles].filter(([,v])=>v===role).map(([id])=>id)}));
+    const maxRows=Math.max(1,...teams.map(t=>Math.ceil(t.ids.length/2)));
+    const cardW=440,cardH=616,cardY=250,rosterY=934,rowH=100,rosterH=maxRows*rowH;
+    const panelBottom=rosterY+rosterH+22,footerY=panelBottom+24,h=footerY+116;
+    const c=createCanvas(w,h),ctx=c.getContext('2d');
     undercoverFrame(ctx,w,h,winner==='civil'?'VICTOIRE DES CIVILS':'VICTOIRE DES UNDERCOVER');
-    // Décor festif limité aux marges, sans couvrir les informations.
-    for(let i=0;i<80;i++){const x=26+i*193%(w-52),y=143+i*113%(h-180);ctx.fillStyle=['#FFD700','#A855F7','#33C9FF'][i%3];ctx.globalAlpha=.35;ctx.fillRect(x,y,4,8);}ctx.globalAlpha=1;
-    const panelH=h-260;
+    // La carte est l'élément principal ; les joueurs ont chacun un cartouche indépendant.
     for(const [t,team] of teams.entries()){
-        const x=54+t*678,pw=654,cx=x+pw/2,win=winner===team.role,edge=win?gold:'#B99AEF',card=state.teamCards[team.role],theme=cardTheme(card);
-        drawGlassCard(ctx,x,154,pw,panelH,{radius:20,fill:'rgba(13,10,29,.92)',border:edge,lineWidth:3,glow:win?'rgba(255,215,0,.55)':null});
-        cavaleText(ctx,team.role==='civil'?'CIVILS':'UNDERCOVER',cx,193,35,edge,pw-40,true);
-        cavaleText(ctx,win?'ÉQUIPE GAGNANTE':'ÉQUIPE ADVERSE',cx,228,17,'#FFFFFF',pw-40);
+        const x=54+t*678,cx=x+panelW/2,win=winner===team.role,edge=win?gold:'#B99AEF';
+        const card=state.teamCards[team.role],theme=cardTheme(card);
+        drawGlassCard(ctx,x,panelY,panelW,panelBottom-panelY,{radius:20,fill:'rgba(13,10,29,.92)',border:edge,lineWidth:3,glow:win?'rgba(255,215,0,.4)':null});
+        cavaleText(ctx,team.role==='civil'?'CIVILS':'UNDERCOVER',cx,190,34,edge,panelW-42,true);
+        cavaleText(ctx,win?'ÉQUIPE GAGNANTE':'ÉQUIPE ADVERSE',cx,226,19,'#FFFFFF',panelW-42);
+        await drawCard(ctx,card,cx-cardW/2,cardY,cardW,cardH,{radius:20,border:theme.hex,glow:theme.glow});
+        cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,cx,893,24,theme.hex,panelW-50);
         const avatars=await Promise.all(team.ids.map(id=>loadAvatar(session.people.get(id))));
+        const nRows=Math.ceil(team.ids.length/2),offsetY=(maxRows-nRows)*rowH/2;
+        const cellW=(panelW-52-14)/2,cellH=86;
         for(const [i,id] of team.ids.entries()){
-            const n=Math.min(3,team.ids.length-Math.floor(i/3)*3),ax=cx+(i%3-(n-1)/2)*198,ay=288+Math.floor(i/3)*117,p=session.people.get(id);
-            if(win){ctx.save();ctx.shadowColor=gold;ctx.shadowBlur=18;ctx.strokeStyle=gold;ctx.lineWidth=4;ctx.beginPath();ctx.arc(ax,ay,36,0,Math.PI*2);ctx.stroke();ctx.restore();}
-            drawAvatar(ctx,avatars[i],p,ax,ay,34,edge);cavaleText(ctx,p?.name||'Joueur',ax,ay+51,17,'#FFFFFF',185);
-            cavaleText(ctx,state.alive.has(id)?'SURVIVANT':'ÉLIMINÉ',ax,ay+74,13,state.alive.has(id)?edge:'#A49AB4',180);
+            const n=Math.min(2,team.ids.length-Math.floor(i/2)*2);
+            const left=cx+(i%2-(n-1)/2)*(cellW+14)-cellW/2;
+            const top=rosterY+offsetY+Math.floor(i/2)*rowH;
+            const alive=state.alive.has(id),p=session.people.get(id),ax=left+44,ay=top+43;
+            drawGlassCard(ctx,left,top,cellW,cellH,{radius:20,fill:'#1C172B',border:alive?edge:'#60566C',lineWidth:1.5});
+            if(win&&alive){ctx.save();ctx.shadowColor=gold;ctx.shadowBlur=14;ctx.strokeStyle=gold;ctx.lineWidth=3;ctx.beginPath();ctx.arc(ax,ay,31,0,Math.PI*2);ctx.stroke();ctx.restore();}
+            drawAvatar(ctx,avatars[i],p,ax,ay,27,alive?edge:'#82768F');
+            const tx=left+82+(cellW-96)/2;
+            cavaleText(ctx,p?.name||'Joueur',tx,top+29,20,'#FFFFFF',cellW-98);
+            cavaleText(ctx,alive?'SURVIVANT':'ÉLIMINÉ',tx,top+59,15,alive?edge:'#B9ACC9',cellW-98);
         }
-        const cy=275+maxRows*117;
-        await drawCard(ctx,card,cx-145,cy,290,406,{radius:20,border:theme.hex,glow:theme.glow});
-        cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,cx,cy+432,21,theme.hex,pw-40);
     }
-    drawGlassCard(ctx,54,h-88,w-108,66,{radius:20,fill:'#100E20',border:gold,lineWidth:2});
+    drawGlassCard(ctx,54,footerY,w-108,86,{radius:20,fill:'#100E20',border:gold,lineWidth:2,glow:'rgba(255,215,0,.24)'});
     for(const [i,[label,value]] of [['MANCHES',state.round],['DURÉE',devineDuration((state.finishedAt||Date.now())-state.startedAt)],['ÉLIMINATIONS',state.eliminated.length],['SURVIVANTS',state.alive.size+'/'+state.roles.size]].entries()){
-        const x=54+(i+.5)*(w-108)/4;cavaleText(ctx,label,x,h-69,15,'#FFFFFF',310);cavaleText(ctx,value,x,h-41,25,gold,310,true);
+        const x=54+(i+.5)*(w-108)/4;
+        cavaleText(ctx,label,x,footerY+24,18,'#FFFFFF',310);
+        cavaleText(ctx,value,x,footerY+58,30,gold,310,true);
     }
-    return encodeJpeg(c,.92);
+    return encodeJpeg(c,.94);
 }
 function undercoverName(session,id){return escapeText(session.people.get(id)?.name||session.bots.get(id)?.name||'Joueur');}
 function undercoverControls(session,components=[]){
@@ -5083,6 +5095,43 @@ function undercoverControls(session,components=[]){
     if(session.test)rows.push(row(gameButton(session,'undercoverTest','Pupitre test',ButtonStyle.Secondary,'','⚙️')));
     return rows.slice(0,5);
 }
+// Historique public uniquement : aucun rôle encore secret ni carte privée.
+function undercoverClueFields(session,{budget=3800,showWaiting=false,current=null,final=false}={}){
+    const state=session.state,ids=state.rotationOrder||[...state.roles.keys()],history=state.history||[];
+    const byId=new Map(ids.map(id=>[id,[]]));
+    for(const entry of history)if(byId.has(entry.id))byId.get(entry.id).push(entry);
+    const rows=ids.map(id=>{
+        const alive=state.alive.has(id),entries=byId.get(id);
+        const name=escapeText(cut(session.people.get(id)?.name||session.bots.get(id)?.name||'Joueur',48));
+        const latest=final?state.finalWords?.get(id):state.roundWords?.get(id);
+        const prefix=(id===current?'▶️ ':alive?'':'❌ ')+'**'+name+'**'+(!alive?' ('+(state.roles.get(id)==='civil'?'Civil':'Undercover')+' éliminé)':'')+' — ';
+        const tokens=entries.map(e=>{
+            const value=(e.final?'F':'M'+e.round)+' : '+escapeText(e.word);
+            return (final?e.final&&e.word===latest:!e.final&&e.round===state.round)?'**'+value+'**':value;
+        });
+        if(showWaiting&&alive&&!latest&&(!final||state.finalCandidates?.includes(id)))tokens.push('⏳ En attente');
+        return {prefix,tokens};
+    }).filter(row=>row.tokens.length);
+    if(!rows.length)return [];
+    // Répartir le budget entre les joueurs, puis supprimer seulement les indices
+    // les plus anciens si une très longue partie dépasse les limites de Discord.
+    const perRow=Math.max(80,Math.min(990,Math.floor((budget-100)/rows.length)-2));
+    const lines=rows.map(({prefix,tokens})=>{
+        let omitted=false;
+        while(tokens.length>1&&prefix.length+tokens.join(' · ').length>perRow-6){tokens.shift();omitted=true;}
+        const value=prefix+(omitted?'… · ':'')+tokens.join(' · ');
+        return cut(value,Math.min(1010,Math.max(perRow,prefix.length+tokens.at(-1).length+6)));
+    });
+    const chunks=[];let chunk='',used=0;
+    for(const line of lines){
+        if(chunk&&chunk.length+line.length+1>1024){chunks.push(chunk);used+=chunk.length;chunk='';}
+        if(used+chunk.length+line.length+1>budget-100)break;
+        chunk+=(chunk?'\n':'')+line;
+    }
+    if(chunk)chunks.push(chunk);
+    return chunks.slice(0,10).map((value,i)=>({name:i?'↳ Suite des indices':'💬 Indices par joueur · M = manche, F = finale',value,inline:false}));
+}
+
 async function undercoverBoard(session,text,components=[],mentions=[],title=gameTitle(session),fields=[],canvasTitle='',canvasDetail='',image=null){
     const state=session.state,step=state.step;
     const newRound=Boolean(state.pendingRoundBoard);state.pendingRoundBoard=false;
@@ -5090,13 +5139,6 @@ async function undercoverBoard(session,text,components=[],mentions=[],title=game
     const final=step==='undercoverFinalWord'||step==='undercoverFinal'||(result&&state.inFinalStage);
     const words=final?(state.finalWords?.size?state.finalWords:state.roundWords):state.roundWords;
     const current=step==='undercoverWords'?state.order?.[state.wordIndex]:step==='undercoverFinalWord'?state.finalTurnOrder?.[state.finalWordIndex]:null;
-    const lines=(state.rotationOrder||[]).map(id=>{
-        const name=undercoverName(session,id),word=words?.get(id);
-        if(!state.alive.has(id))return result&&word?'• ~~'+name+'~~ — '+escapeText(word)+' · '+(state.roles.get(id)==='civil'?'Civil':'Undercover')+' éliminé':null;
-        if(result&&!word)return null;
-        if(final&&!result&&!word&&!state.finalCandidates?.includes(id))return null;
-        return (result?'• ':id===current?'▶️ ':word?'✅ ':'▫️ ')+'**'+name+'** — '+(word?'**'+escapeText(word)+'**':'En attente');
-    }).filter(Boolean);
     const data=[...fields];
     if(step!=='undercoverIntro'&&step!=='finished'){
         data.push({name:'👥 En jeu',value:state.alive.size+'/'+state.roles.size+' · '+[...state.alive].filter(id=>state.roles.get(id)==='undercover').length+' Undercover restant(s)',inline:false});
@@ -5104,10 +5146,13 @@ async function undercoverBoard(session,text,components=[],mentions=[],title=game
             const total=step==='undercoverWords'?state.order.length:state.finalTurnOrder.length,done=words?.size||0;
             data.push({name:'📥 Indices reçus',value:progressBar(done,total,14)+' **'+done+'/'+total+'**',inline:false});
         }
-        // Le résultat met en avant le canvas, sans réafficher une liste de statuts obsolètes.
-        if(lines.length&&(!result||!image))data.push({name:result?'💬 Indices proposés':'💬 Indices de la manche',value:cut(lines.join('\n'),1024),inline:false});
-        const eliminated=(state.eliminated||[]).map(id=>'~~'+undercoverName(session,id)+'~~ ('+(state.roles.get(id)==='civil'?'Civil':'Undercover')+')');
-        if(eliminated.length&&!result)data.push({name:'Éliminés',value:cut(eliminated.join(' · '),1024),inline:false});
+        const descriptionLength=Math.min(text.length,3900);
+        const existingLength=data.reduce((n,f)=>n+f.name.length+f.value.length,0);
+        const budget=Math.max(0,Math.min(4300,5600-descriptionLength-existingLength-title.length));
+        if(budget>=120)data.push(...undercoverClueFields(session,{
+            budget,showWaiting:!result&&(step==='undercoverWords'||step==='undercoverFinalWord'),current,final
+        }));
+
     }
     const page=embed(title,gameColor('undercover')).setAuthor({name:'RegaDex Arcade • Undercover'}).setDescription(cut(text,3900));
     if(data.length)page.addFields(data);
@@ -5143,7 +5188,7 @@ function undercoverSuspectPicker(session, user, requestedPage = 0) {
     const options = targets.slice(page * pageSize, (page + 1) * pageSize).map(id => ({
         label: cut(session.people.get(id)?.name || session.bots.get(id)?.name || 'Participant·e', 100),
         value: id,
-        description: cut(state.roundWords?.get(id)||'Aucun indice',100)
+        description: cut((state.history||[]).filter(e=>e.id===id).slice(-3).map(e=>(e.final?'F':'M'+e.round)+': '+e.word).join(' · ')||'Aucun indice',100)
     }));
     const select = new StringSelectMenuBuilder()
         .setCustomId(controlId(session, 'gameaction', session.lobbyId, state.revision, 'undercoverSuspectSelect', page))
@@ -5264,8 +5309,13 @@ async function finishUndercover(session,winner){
     const page=embed(winner==='civil'?'🏆 Victoire des civils !':'🏆 Victoire des Undercover !',gameColor('undercover')).setAuthor({name:'RegaDex Arcade • Undercover'})
         .setDescription('**Équipe gagnante :** '+winners.map(id=>undercoverName(session,id)).join(', ')+'\n\n'+['civil','undercover'].map(role=>'**'+(role==='civil'?'Civils':'Undercover')+' — '+escapeText(state.teamCards[role].name)+'**\n'+[...state.roles].filter(([,v])=>v===role).map(([id])=>undercoverName(session,id)+(state.alive.has(id)?'':' (éliminé)')).join(', ')).join('\n\n'));
     const attachment=image?new AttachmentBuilder(image,{name:'undercover-final.jpg'}):null;if(attachment)page.setImage('attachment://'+attachment.name);
+    const description=page.data.description||'';
+    const historyFields=undercoverClueFields(session,{budget:Math.max(0,Math.min(4200,5500-description.length)),final:Boolean(state.inFinalStage)});
+    if(historyFields.length)page.addFields(historyFields);
+    const fullHistory=(state.history||[]).map(e=>'M'+e.round+(e.final?' (finale)':'')+' · '+undercoverName(session,e.id)+' : '+e.word).join('\n');
+    const historyFile=fullHistory?new AttachmentBuilder(Buffer.from(fullHistory,'utf8'),{name:'historique-undercover.txt'}):null;
     await rewardMinigameWinners(session,winners);
-    return finishGame(session,page,attachment);
+    return finishGame(session,page,attachment,[],false,historyFile);
 }
 async function checkUndercoverEnd(session){
     const state=session.state;if(!state?.roles)return false;
