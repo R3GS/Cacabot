@@ -88,6 +88,7 @@ function getMaxFreeBoosters(u) {
 }
 const MAX_WEEKLY_BOOSTERS = 2; // Plafond de boosters du vendredi 8h
 const MAX_COMMUNITY_BOOSTERS = 2; // Plafond de boosters communautaires
+const COMMUNITY_QUEST_POINTS=100, COMMUNITY_QUEST_GEMS=50;
 const MAX_WISHLIST = 5;
 const COMPLETION_MILESTONES = [
     { pct: 25, reward: 25 },
@@ -645,7 +646,8 @@ const MARKET_PROXY_FORMATS = [
     { w: 210, h: 294, glow: true, label: 'Marché classique' },
     { w: 236, h: 330, glow: true, label: 'Historique' },
     { w: 420, h: 588, glow: false, label: 'Aperçu achat' },
-    { w: 250, h: 350, glow: false, label: 'Notification wishlist' }
+    { w: 250, h: 350, glow: false, label: 'Notification wishlist doublon' },
+    { w: 280, h: 392, glow: false, label: 'Notification wishlist marché' }
 ];
 const marketStaticCanvases = new Map();
 const marketProxyQueue = new Map();
@@ -1385,9 +1387,9 @@ async function renderMarketHistoryCanvas(card, rows, allRows, quote, days) {
     } else drawMarketBackdrop(ctx, W, H, isSet1 ? 'set1' : 'set2');
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.save(); ctx.font = 'bold 34px "LemonMilk", "Sans"'; ctx.fillStyle = accent;
-    ctx.shadowColor = accent; ctx.shadowBlur = 12; ctx.fillText('ÉVOLUTION DU PRIX', W / 2, 55, W - 100); ctx.restore();
+    ctx.shadowColor = accent; ctx.shadowBlur = 12; ctx.fillText('ÉVOLUTION DU PRIX', W / 2, 60, W - 100); ctx.restore();
     ctx.fillStyle = '#F2F4FF'; ctx.font = 'bold 24px "LemonMilk", "Sans"';
-    ctx.fillText(card.name + ' · ' + card.id, W / 2, 99, W - 100);
+    ctx.fillText(card.name + ' · ' + card.id, W / 2, 105, W - 100);
     const left = 366, right = 1130, top = 207, bottom = 515;
     ctx.fillStyle = 'rgba(8,10,20,.88)'; drawRoundRect(ctx, 318, 140, 843, 438, 22); ctx.fill();
     ctx.strokeStyle = 'rgba(220,230,255,.25)'; ctx.lineWidth = 1.5; drawRoundRect(ctx, 318, 140, 843, 438, 22); ctx.stroke();
@@ -1395,6 +1397,9 @@ async function renderMarketHistoryCanvas(card, rows, allRows, quote, days) {
     const proxy = await loadMarketCardProxy(card, cardW, cardH, true);
     if (proxy?.img) ctx.drawImage(proxy.img, cardX - proxy.pad, cardY - proxy.pad);
     else drawMissingMarketCard(ctx,cardX,cardY,cardW,cardH,card);
+    const rarity=RARITY_META[card.rarity]||RARITY_META.Commune;
+    ctx.save();ctx.strokeStyle=rarity.hex;ctx.lineWidth=2.5;ctx.shadowColor=rarity.glow;ctx.shadowBlur=18;
+    drawRoundRect(ctx,cardX-3,cardY-3,cardW+6,cardH+6,20);ctx.stroke();ctx.restore();
     ctx.fillStyle = 'rgba(8,10,20,.82)'; drawRoundRect(ctx, 43, 510, 236, 68, 13); ctx.fill();
     ctx.font = 'bold 16px "LemonMilk", "Sans"'; ctx.fillStyle = '#DCE3F4'; ctx.fillText('PRIX ACTUEL', cardCenter, 528, 210);
     ctx.font = 'bold 32px "LemonMilk", "Sans"'; ctx.fillStyle = '#A9DCFF';
@@ -2915,14 +2920,19 @@ function communityQuestCanvas315(quest,nextResetTs){
     round(48,404,1224,220,22,rewards,'#689DFA',2.5);
     goldText('RÉCOMPENSES',660,434,29,1120);
     round(90,456,1140,1.5,.75,'rgba(149,190,255,.36)');
-    round(68,472,582,132,22,'rgba(5,16,42,.66)','rgba(120,169,255,.52)',1.5);
-    round(670,472,582,132,22,'rgba(5,16,42,.66)','rgba(120,169,255,.52)',1.5);
-    drawTcgGalleryIcon(ctx,'booster',130,538,32,ink);
-    drawTcgGalleryIcon(ctx,'coin',732,538,32,ink);
-    txt('JUSQU’À +2 BOOSTERS',381,513,29,white,454);
-    txt('COMMUNAUTAIRES • STOCK MAX '+MAX_COMMUNITY_BOOSTERS,381,558,17,muted,454);
-    goldText('+50 POINTS',983,513,38,454);
-    txt('PAR PARTICIPANT.E',983,558,20,muted,454);
+    const rewardTiles=[
+        {x:68,icon:'booster',value:'JUSQU’À +2 BOOSTERS',sub:'COMMUNAUTAIRES • STOCK MAX '+MAX_COMMUNITY_BOOSTERS},
+        {x:470,icon:'coin',value:'+'+COMMUNITY_QUEST_POINTS+' POINTS',sub:'PAR PARTICIPANT.E'},
+        {x:872,icon:'gem',value:'+'+COMMUNITY_QUEST_GEMS+' GEMMES',sub:'PAR PARTICIPANT.E'}
+    ];
+    for(const tile of rewardTiles){
+        const w=380,cx=tile.x+w/2;
+        round(tile.x,472,w,132,22,'rgba(5,16,42,.66)','rgba(120,169,255,.52)',1.5);
+        if(tile.icon==='gem'){ctx.save();ctx.shadowColor='#53B8FF';ctx.shadowBlur=15;drawMarketDiamond(ctx,cx,500,18,'#53B8FF');ctx.restore();}
+        else drawTcgGalleryIcon(ctx,tile.icon,cx,500,18,ink);
+        goldText(tile.value,cx,543,tile.icon==='booster'?23:30,w-24);
+        txt(tile.sub,cx,578,15,muted,w-24);
+    }
     // Condition de participation distincte de la date de fin.
     round(48,646,1224,114,22,'rgba(7,18,47,.95)','#769BD4',2);
     txt('CONDITION DE PARTICIPATION',660,674,23,'#B6D7FF',1140);
@@ -2940,6 +2950,7 @@ function communityQuestCanvas315(quest,nextResetTs){
 
 async function wishlistDuplicateCanvas315(card,name,copies,opener=null){
     const W=1100,H=590,{canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'UN DOUBLON DE TA WISHLIST !','REGADEX  •  CARTE DISPONIBLE POUR UN ÉCHANGE');
+    for(const y of [18,H-18]){ctx.save();ctx.fillStyle=TCG_CANVAS_TEXT_GOLD;ctx.shadowColor=TCG_CANVAS_GOLD_GLOW;ctx.shadowBlur=18;ctx.beginPath();ctx.moveTo(W/2,y-9);ctx.lineTo(W/2+7,y);ctx.lineTo(W/2,y+9);ctx.lineTo(W/2-7,y);ctx.closePath();ctx.fill();ctx.restore();}
     // Même taille et position que la carte de la notification Wishlist au marché.
     const cardW=250,cardH=350,cardX=139,cardY=170;
     const rarity=RARITY_META[card.rarity]||RARITY_META.Commune;
@@ -2983,8 +2994,8 @@ async function wishlistDuplicateCanvas315(card,name,copies,opener=null){
     txt(displayName,cx,rowY,nameSize,'#FFF8E9',nameMaxW);
     txt('VIENT DE TIRER UN DOUBLON',cx,subtitleY,21,'#D8CFE8',518);
     round(475,427,560,118,22,'#1B172E','#BCA16A',2);
-    txt(copies+' EXEMPLAIRE'+(copies===1?'':'S')+' POSSÉDÉ'+(copies===1?'':'S'),cx,462,29,TCG_CANVAS_TEXT_GOLD,518);
-    txt('PROPOSE UN ÉCHANGE SUR REGAÏA',cx,507,19,'#FFF8E9',518);
+    txt('PROPOSE UN ÉCHANGE',cx,462,29,TCG_CANVAS_TEXT_GOLD,518);
+    txt('!TRADE '+displayName,cx,507,21,'#FFF8E9',518);
     return finishCanvas315(canvas,'wishlist-doublon.png');
 }
 
@@ -3017,47 +3028,74 @@ async function tcgOptionalCanvas(render){
 }
 
 async function buildCommunityQuestAnnouncement315(quest,nextResetTs){
-    const embed = new EmbedBuilder()
-        .setColor(0x3498db)
+    const embed=new EmbedBuilder().setColor(0x3498db)
         .setTitle('🤝 Nouvelle Quête Communautaire de la semaine !')
-        .setDescription(
-            `Une nouvelle semaine RegaDex commence !\n\n` +
-            `🎯 **Objectif :** ${quest.label}\n` +
-            `🎁 **Récompense collective :** **jusqu'à 2 boosters communautaires** *(selon la place disponible, stock max ${MAX_COMMUNITY_BOOSTERS})* + **50 points RegaDex par participant.e**\n` +
-            `👥 **Comment être éligible :** ouvre un booster ou participe directement à l’objectif pendant que la quête est en cours !\n` +
-            `⏳ **Réinitialisation :** <t:${nextResetTs}:R>`
+        .addFields(
+            {name:'🎯 Objectif',value:quest.label,inline:true},
+            {name:'🎁 Récompense',value:'Jusqu’à **2 boosters** + **'+COMMUNITY_QUEST_POINTS+' pts** + **'+COMMUNITY_QUEST_GEMS+' 💎**',inline:true},
+            {name:'👥 Éligibilité',value:'Ouvrir un booster ou contribuer à l’objectif',inline:true},
+            {name:'⏳ Réinitialisation',value:'<t:'+nextResetTs+':R>',inline:true}
         )
-        .setFooter({ text: `RegaDex ${SET1_NAME} • Quête du lundi 8h` })
-        .setTimestamp();
+        .setFooter({text:'Quête du lundi 8h • Visuel non généré par IA ⚠️'});
     const file=await tcgOptionalCanvas(()=>communityQuestCanvas315(quest,nextResetTs));
     if(file)embed.setImage('attachment://'+file.name);
     return {embeds:[embed],files:file?[file]:[]};
 }
 
-async function verifierQueteCommunautaireTcg(client) {
-    try {
-        const data = getStoreData();
-        const { weekKey, nextResetTs, parisNow } = getCurrentQuestWeekInfoParis();
-        const prevQuest = data.communityQuest;
-        if (prevQuest && prevQuest.weekKey === weekKey) return false;
-
-        const shouldAnnounce = Boolean(prevQuest) || (parisNow.getDay() === 1 && parisNow.getHours() === 8);
-        const quest = getOrEnsureCommunityQuest();
-        await tcgBridge.saveAll().catch(() => tcgBridge.demanderSauvegarde());
-
-        if (shouldAnnounce && client) {
-            const tcgChan = client.channels.cache.get(TCG_CHANNEL_ID)
-                || await client.channels.fetch(TCG_CHANNEL_ID).catch(() => null);
-            if (tcgChan) {
-                const payload=await buildCommunityQuestAnnouncement315(quest,nextResetTs);
-                await sendSilent(tcgChan, payload).catch(() => {});
-            }
+let communityQuestAnnouncementBusy315=false;
+async function verifierQueteCommunautaireTcg(client){
+    if(communityQuestAnnouncementBusy315)return false;
+    communityQuestAnnouncementBusy315=true;
+    try{
+        const data=getStoreData();
+        const {weekKey,nextResetTs}=getCurrentQuestWeekInfoParis();
+        const quest=getOrEnsureCommunityQuest();
+        if(!client)return false;
+        const receipt=data.communityQuestAnnouncement315;
+        if(receipt?.weekKey===weekKey&&receipt.pinned===true&&receipt.cleanupDone===true)return false;
+        const channel=client.channels.cache.get(TCG_CHANNEL_ID)||await client.channels.fetch(TCG_CHANNEL_ID).catch(()=>null);
+        if(!channel?.messages)return false;
+        const isAnnouncement=m=>m?.author?.id===client.user?.id&&!m.components?.length&&m.embeds?.some(e=>e.title==='🤝 Nouvelle Quête Communautaire de la semaine !');
+        const resetMarker='<t:'+nextResetTs+':R>';
+        const isCurrent=m=>isAnnouncement(m)&&m.embeds.some(e=>e.description?.includes(resetMarker)||e.fields?.some(f=>f.value?.includes(resetMarker)));
+        let message=receipt?.weekKey===weekKey&&receipt.messageId?await channel.messages.fetch(receipt.messageId).catch(()=>null):null;
+        let pins=[];
+        if(typeof channel.messages.fetchPinned==='function'){
+            const result=await channel.messages.fetchPinned().catch(()=>null);
+            if(result)pins=[...result.values()];
+        }else if(typeof channel.messages.fetchPins==='function'){
+            const result=await channel.messages.fetchPins().catch(()=>null);
+            if(result)pins=(result.items||[]).map(item=>item.message||item);
         }
+        if(!message)message=pins.find(isCurrent)||null;
+        if(!message){
+            const recent=await channel.messages.fetch({limit:100}).catch(()=>null);
+            if(recent)message=recent.find(isCurrent)||null;
+        }
+        if(!message){
+            const payload=await buildCommunityQuestAnnouncement315(quest,nextResetTs);
+            message=await sendSilent(channel,payload);
+        }else if(receipt?.weekKey!==weekKey||receipt.messageId!==message.id){
+            // Adopte l'annonce existante lors d'un redémarrage ou de la migration, sans doublon.
+            const payload=await buildCommunityQuestAnnouncement315(quest,nextResetTs);
+            await message.edit({...payload,attachments:[]});
+        }
+        const previousId=receipt?.weekKey===weekKey?receipt.previousId:receipt?.messageId;
+        data.communityQuestAnnouncement315={weekKey,messageId:message.id,previousId:previousId||null,pinned:Boolean(message.pinned),cleanupDone:false};
+        await tcgBridge.saveAll().catch(()=>tcgBridge.demanderSauvegarde());
+        if(!message.pinned)await message.pin('Quête communautaire RegaDex de la semaine');
+        data.communityQuestAnnouncement315.pinned=true;
+        const oldPins=new Map(pins.filter(m=>isAnnouncement(m)&&m.id!==message.id).map(m=>[m.id,m]));
+        if(previousId&&previousId!==message.id&&!oldPins.has(previousId)){
+            const previous=await channel.messages.fetch(previousId).catch(()=>null);
+            if(isAnnouncement(previous)&&previous.pinned)oldPins.set(previous.id,previous);
+        }
+        for(const old of oldPins.values())await old.unpin('Nouvelle quête communautaire RegaDex');
+        data.communityQuestAnnouncement315.cleanupDone=true;
+        await tcgBridge.saveAll().catch(()=>tcgBridge.demanderSauvegarde());
         return true;
-    } catch (err) {
-        console.error('Erreur verifierQueteCommunautaireTcg:', err);
-        return false;
-    }
+    }catch(error){console.error('[TCG] Annonce/épinglage quête communautaire :',error);return false;}
+    finally{communityQuestAnnouncementBusy315=false;}
 }
 
 async function progressCommunityQuest(client, events, boosterOpenerId = null) {
@@ -3086,7 +3124,9 @@ async function progressCommunityQuest(client, events, boosterOpenerId = null) {
 
         for (const uid of quest.participants) {
             const u = getOrCreateTcgUser(uid);
-            P315.credit(u, 50);
+            P315.credit(u, COMMUNITY_QUEST_POINTS);
+            u.gems=(Number(u.gems)||0)+COMMUNITY_QUEST_GEMS;
+            P315.stat(u,'gemsGained',COMMUNITY_QUEST_GEMS);
             u.inventory.communityBooster = Math.min(MAX_COMMUNITY_BOOSTERS, (u.inventory.communityBooster || 0) + 2);
         }
 
@@ -3132,7 +3172,7 @@ async function progressCommunityQuest(client, events, boosterOpenerId = null) {
                     `Bravo la team ! L'objectif de la semaine a été atteint : ${quest.label} (**${quest.progress}/${quest.target}**)\n\n` +
                     `🎁 **Récompenses de la quête communautaire :**\n` +
                     `• **Jusqu'à +2 Boosters communautaires** *(selon la place disponible, stock max ${MAX_COMMUNITY_BOOSTERS})*\n` +
-                    `• **+50 points RegaDex par participant.e**\n\n` +
+                    `• **+${COMMUNITY_QUEST_POINTS} points RegaDex et +${COMMUNITY_QUEST_GEMS} gemmes par participant.e**\n\n` +
                     `💰 **Nouveaux soldes des participants :**\n` +
                     (texteSoldes || '*Aucun participant*') +
                     `\n\n⏳ Prochaine quête communautaire : <t:${nextResetTs}:R>`
@@ -5339,24 +5379,33 @@ function drawFittedWrappedText(ctx, text, centerX, startY, maxWidth, startSize =
 async function renderMasterSetCanvas(member, u, setNumber = DEFAULT_SET_NUMBER) {
     const W = 1600;
     const H = 900;
-    const MID_Y = H / 2; // Méridienne centrale (450)
+    const MID_Y = 500; // Centre de la zone utile sous le titre
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = true;
     ctx.patternQuality = 'best';
 
-    const isLight = u?.theme === 'W';
+    const isLight = false; // Visuel Panthéon dédié, indépendant du thème du classeur.
     const textColor = isLight ? '#111111' : '#FFFFFF';
     const shadowCol = isLight ? 'rgba(0, 0, 0, 0.25)' : 'rgba(0, 0, 0, 0.85)';
 
-    // Background en résolution native 900p (1600x900)
-    drawBackground(ctx, isLight ? 'W' : 'B', W, H);
+    // Sanctuaire astral : fond dessiné en Canvas, sans image générée.
+    const night=ctx.createLinearGradient(0,0,W,H);
+    night.addColorStop(0,'#080c28');night.addColorStop(.52,'#211039');night.addColorStop(1,'#08091c');ctx.fillStyle=night;ctx.fillRect(0,0,W,H);
+    for(const [x,y,r,color] of [[W*.5,H*.47,550,'rgba(119,75,220,.25)'],[W*.18,H*.72,420,'rgba(37,103,206,.21)'],[W*.85,H*.32,400,'rgba(170,55,153,.18)']]){
+        const halo=ctx.createRadialGradient(x,y,0,x,y,r);halo.addColorStop(0,color);halo.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=halo;ctx.fillRect(0,0,W,H);
+    }
+    ctx.save();ctx.strokeStyle='rgba(221,177,87,.16)';ctx.lineWidth=1.5;
+    for(const radius of [270,340,415]){ctx.beginPath();ctx.arc(W/2,MID_Y,radius,0,Math.PI*2);ctx.stroke();}
+    for(let i=0;i<12;i++){const a=i*Math.PI/6;ctx.beginPath();ctx.moveTo(W/2+Math.cos(a)*340,MID_Y+Math.sin(a)*340);ctx.lineTo(W/2+Math.cos(a)*415,MID_Y+Math.sin(a)*415);ctx.stroke();}
+    ctx.restore();
+    for(let i=0;i<145;i++){const x=50+(i*137+59)%(W-100),y=125+(i*83+29)%(H-170);ctx.fillStyle=i%5===0?'rgba(255,218,122,.65)':'rgba(190,189,255,.31)';ctx.beginPath();ctx.arc(x,y,i%9===0?2.3:1,0,Math.PI*2);ctx.fill();}
 
     // Aura & contour doré identique au God Pack
     const grad = ctx.createRadialGradient(W / 2, H / 2, 90, W / 2, H / 2, W * 0.72);
-    grad.addColorStop(0, 'rgba(255, 215, 0, 0.22)');
-    grad.addColorStop(0.55, 'rgba(241, 196, 15, 0.11)');
-    grad.addColorStop(1, 'rgba(255, 165, 0, 0.04)');
+    grad.addColorStop(0, 'rgba(255, 215, 0, 0.09)');
+    grad.addColorStop(0.55, 'rgba(241, 196, 15, 0.04)');
+    grad.addColorStop(1, 'rgba(255, 165, 0, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
@@ -5404,12 +5453,12 @@ async function renderMasterSetCanvas(member, u, setNumber = DEFAULT_SET_NUMBER) 
     if (activeLogoPath && fs.existsSync(activeLogoPath)) {
         try {
             const logoImg = await loadImage(activeLogoPath);
-            const logoH = 132;
-            const logoW = Math.round((logoImg.width / logoImg.height) * logoH);
+            const logoScale=Math.min(380/logoImg.width,140/logoImg.height);
+            const logoH=Math.round(logoImg.height*logoScale),logoW=Math.round(logoImg.width*logoScale);
             ctx.save();
             ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
             ctx.shadowBlur = 14;
-            ctx.drawImage(logoImg, Math.round((W - logoW) / 2), 120, logoW, logoH);
+            ctx.drawImage(logoImg, Math.round((W - logoW) / 2), 160+(140-logoH)/2, logoW, logoH);
             ctx.restore();
         } catch (err) { console.warn('[TCG] Dessin du logo impossible :', err); }
     }
@@ -5417,7 +5466,7 @@ async function renderMasterSetCanvas(member, u, setNumber = DEFAULT_SET_NUMBER) 
     // 3. Colonne gauche : Booster du Set + Boosters ouverts + Cartes totales du Set
     const activeBoosterPath = setAssets[setNumber]?.boosterPng || assetPaths.boosterPng;
     const leftCenterX = 330;
-    const leftCenterY = 490; // Milieu de la zone sous le bandeau doré
+    const leftCenterY = MID_Y;
     const boosterH = 490;
     const boosterGap = 16;
     const boosterTextH = 110;
@@ -5471,9 +5520,9 @@ async function renderMasterSetCanvas(member, u, setNumber = DEFAULT_SET_NUMBER) 
     // 4. Colonne centrale : PP centrée sur la méridienne + pseudo dessous
     const ppSize = 315;
     const ppX = Math.round((W - ppSize) / 2);
-    const ppY = Math.round(MID_Y - ppSize / 2);
-    const avatarUrl = (member?.user || member)?.displayAvatarURL?.({ extension: 'png', size: 1024 })
-        || member?.displayAvatarURL?.({ extension: 'png', size: 1024 });
+    const ppY = 334;
+    const avatarUrl = member?.displayAvatarURL?.({ extension: 'png', size: 512 })
+        || member?.user?.displayAvatarURL?.({ extension: 'png', size: 512 });
 
     ctx.save();
     ctx.shadowColor = 'rgba(241, 196, 15, 0.85)';
@@ -5550,16 +5599,12 @@ async function renderMasterSetCanvas(member, u, setNumber = DEFAULT_SET_NUMBER) 
         ctx.restore();
 
         const meta = RARITY_META[flexCard.rarity] || RARITY_META['Commune'];
-        if (flexCard.filePath && fs.existsSync(flexCard.filePath)) {
-            const cImg = await loadImage(flexCard.filePath);
-            ctx.save();
-            ctx.shadowColor = meta.glow || 'rgba(255, 255, 255, 0.55)';
-            ctx.shadowBlur = 32;
-            ctx.shadowOffsetX = 0;
-            ctx.shadowOffsetY = 0;
-            ctx.drawImage(cImg, cX, cY, cW, cH);
-            ctx.restore();
-        }
+        const job=marketCardJob(flexCard,cW,cH,false);
+        const proxy=job&&(await readMarketProxy(job)||await getOrCreateProxyImage(job.source,job.file,job.w,job.h,job.fx));
+        if(proxy?.img){
+            ctx.save();ctx.shadowColor=meta.glow;ctx.shadowBlur=32;
+            ctx.drawImage(proxy.img,cX,cY,cW,cH);ctx.restore();
+        }else drawMissingMarketCard(ctx,cX,cY,cW,cH,flexCard);
 
         // Nom de la carte sous la carte
         ctx.save();
@@ -5881,7 +5926,7 @@ function buildHubEmbed(member, u) {
             `• 🔄 Prochaine quête : <t:${nextResetTs}:R>`
         ]
         : [
-            `• Récompense : **2 boosters communautaires** + **50 pts**`,
+            `• Récompense : **2 boosters communautaires** + **${COMMUNITY_QUEST_POINTS} pts** + **${COMMUNITY_QUEST_GEMS} 💎**`,
             `• Participant.es : **${quest.participants.length}** *(participe à la quête ou ouvre un booster)*`,
             `• Fin : <t:${nextResetTs}:R>`
         ];
@@ -6092,13 +6137,25 @@ function sortedCollectionEntries315(def,state){
         return rank(a)-rank(b)||(a.c?.sortIndex??Infinity)-(b.c?.sortIndex??Infinity)||a.id.localeCompare(b.id,'fr',{numeric:true});
     });
 }
+function collectionProgressColor315(fraction){
+    const p=Math.max(0,Math.min(1,Number(fraction)||0));
+    if(p>=1)return TCG_CANVAS_TEXT_GOLD;
+    const a=p<.5?[242,63,75]:[255,164,50],b=p<.5?[255,164,50]:[46,204,113],t=p<.5?p*2:(p-.5)*2;
+    return 'rgb('+a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')+')';
+}
+function drawCollectionProgress315(ctx,round,x,y,w,h,r,count,total){
+    const p=total?Math.min(1,Math.max(0,count/total)):0;
+    round(x,y,w,h,r,'#39344b');
+    if(!p)return;
+    ctx.save();if(p===1){ctx.shadowColor=TCG_CANVAS_GOLD_GLOW;ctx.shadowBlur=12;}
+    round(x,y,w*p,h,Math.min(r,w*p/2),collectionProgressColor315(p));ctx.restore();
+}
 async function collectionCanvas315(u,def=null){
     const states=P315.ensure(u).collections;
     if(!def){
         const W=1200,H=890,defs=P315.COLLECTIONS,completed=defs.filter(d=>d.cards.every(id=>states[d.id]?.cards?.[id])).length;
         const {canvas,ctx,gold,round,txt}=collectionStyle315(W,H,'COLLECTIONS THÉMATIQUES',completed+'/'+defs.length+' COLLECTIONS COMPLÉTÉES');
-        round(48,132,1104,9,5,'#302b42');
-        if(completed)round(48,132,1104*completed/defs.length,9,5,gold(48,132,1104,9));
+        drawCollectionProgress315(ctx,round,48,132,1104,9,5,completed,defs.length);
         defs.forEach((d,i)=>{
             const x=48+(i%3)*373,y=165+Math.floor(i/3)*205,w=358,h=190;
             const count=d.cards.filter(id=>states[d.id]?.cards?.[id]).length,pct=Math.round(count/d.cards.length*100),done=count===d.cards.length;
@@ -6110,8 +6167,7 @@ async function collectionCanvas315(u,def=null){
             const ink=done?'#352009':'#f5f7ff';
             txt(d.name,x+w/2,y+36,23,ink,w-30);
             txt(count+'/'+d.cards.length+' CARTES  •  '+pct+'%',x+w/2,y+76,21,ink,w-30);
-            round(x+25,y+104,w-50,10,5,done?'#7b591d':'#39344b');
-            if(count)round(x+25,y+104,(w-50)*count/d.cards.length,10,5,done?'#fff0a1':gold(x+25,y+104,w-50,10));
+            drawCollectionProgress315(ctx,round,x+25,y+104,w-50,10,5,count,d.cards.length);
             txt('+'+d.reward+'pts',x+w/2,y+139,27,done?'#352009':TCG_CANVAS_TEXT_GOLD);
             txt(done?'TERMINÉE':count?'EN COURS':'À DÉCOUVRIR',x+w/2,y+169,14,done?'#352009':'#b0a9bf');
         });
@@ -6124,8 +6180,7 @@ async function collectionCanvas315(u,def=null){
     const {w:cardW,h:cardH,cols,cellW}=collectionCardDimensions(def);
     const count=def.cards.filter(id=>state.cards?.[id]).length,done=count===def.cards.length,rows=Math.ceil(def.cards.length/cols),W=1200,H=220+rows*337;
     const {canvas,ctx,gold,round,txt}=collectionStyle315(W,H,def.name.toUpperCase(),count+'/'+def.cards.length+' CARTES  •  +'+def.reward+'pts'+(state.claimed?'  •  TERMINÉE':''));
-    round(48,130,1104,10,5,'#302b42');
-    if(count)round(48,130,1104*count/def.cards.length,10,5,gold(48,130,1104,10));
+    drawCollectionProgress315(ctx,round,48,130,1104,10,5,count,def.cards.length);
     const proxies=[];
     for(let i=0;i<entries.length;i+=4){
         proxies.push(...await Promise.all(entries.slice(i,i+4).map(e=>readMarketProxy(collectionCardJob(e.c,cardW,cardH,e.obtained)))));
@@ -6299,7 +6354,7 @@ async function build315Page(member,uid,page,arg='',context='',previewUser=null){
             title='🌍 Quête communautaire';
             description=menuSections315('Un objectif commun à tous les collectionneur.euses ! Participe à sa réalisation pour obtenir ta part des récompenses.',[
                 menuSection315('🎯 Objectif de la semaine',q.label,bar(q.progress,q.target,16)),
-                menuSection315('🎁 Récompenses','**50 points RegaDex** et jusqu’à **2 boosters communautaires**.',q.completed?'✅ Quête terminée':'-# Renouvellement <t:'+week.nextResetTs+':R>')
+                menuSection315('🎁 Récompenses','**'+COMMUNITY_QUEST_POINTS+' points RegaDex**, **'+COMMUNITY_QUEST_GEMS+' gemmes** et jusqu’à **2 boosters communautaires**.',q.completed?'✅ Quête terminée':'-# Renouvellement <t:'+week.nextResetTs+':R>')
             ]);
         }else{
             description=menuSections315('De nouveaux objectifs et des récompenses t’attendent chaque jour ! Choisis une catégorie pour consulter ta progression.',[
@@ -6370,7 +6425,10 @@ async function handle315Interaction(interaction,parts){
     return true;
 }
 async function buildWishlistDuplicateNotification315(c,name,copies,opener){
-    const embed=new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Un doublon de ta Wishlist !').setDescription('**'+name+'** vient de tirer un doublon de **'+c.name+'** ('+c.id+'). Nombre d’exemplaires possédés : **'+copies+'**. Tu peux lui proposer un échange sur Regaïa.');const file=await tcgOptionalCanvas(()=>wishlistDuplicateCanvas315(c,name,copies,opener));if(file)embed.setImage('attachment://'+file.name);
+    const commandName=String(name||opener?.user?.username||opener?.username||'?').replace(/[`\r\n]/g,' ').trim();
+    const embed=new EmbedBuilder().setColor(0xe91e63).setTitle("Un doublon d'une carte de ta Wishlist a été tirée !")
+        .setDescription('**'+name+'** vient de tirer un doublon de **'+c.name+'** ('+c.id+').\nPropose-lui un échange dans le salon TCG : `!trade '+commandName+'`');
+    const file=await tcgOptionalCanvas(()=>wishlistDuplicateCanvas315(c,name,copies,opener));if(file)embed.setImage('attachment://'+file.name);
     return {embeds:[embed],files:file?[file]:[],allowedMentions:{parse:[]}};
 }
 
@@ -6400,8 +6458,9 @@ async function notifyWishlistDuplicates315(client,openerId,cards,name){
 async function wishlistMarketCanvas315(card,quote){
     const W=1100,H=590,canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
     const gold='#FFD700',softGold='#F5D98E',cx=755;
-    const nameBoxY=164,nameBoxH=96,stockBoxY=452,stockBoxH=73;
-    const cardW=250,cardH=350,cardX=139;
+    const nameBoxY=144,nameBoxH=112,stockBoxY=445,stockBoxH=95;
+    const cardW=280,cardH=392,cardX=124;
+    const rarity=RARITY_META[card.rarity]||RARITY_META.Commune;
     const cardY=Math.round((nameBoxY+stockBoxY+stockBoxH-cardH)/2);
     // Fond violet profond, halos localisés et vignette.
     const bg=ctx.createLinearGradient(0,0,W,H);
@@ -6453,7 +6512,7 @@ async function wishlistMarketCanvas315(card,quote){
     };
     sideLine(365,496);sideLine(604,735);
     // Cadre arrondi à 25 px, sans cercles ni socle décoratif.
-    ctx.save();ctx.fillStyle='#110C1C';ctx.shadowColor='rgba(255,196,68,.65)';ctx.shadowBlur=21;
+    ctx.save();ctx.fillStyle='#110C1C';ctx.shadowColor=rarity.glow;ctx.shadowBlur=23;
     drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,25);ctx.fill();ctx.restore();
     const proxy=await loadMarketCardProxy(card,cardW,cardH,false);
     // Masquer uniquement les coins de l'image pour éviter qu'ils dépassent du cadre.
@@ -6461,15 +6520,15 @@ async function wishlistMarketCanvas315(card,quote){
     if(proxy?.img)ctx.drawImage(proxy.img,cardX-proxy.pad,cardY-proxy.pad);
     else drawMissingMarketCard(ctx,cardX,cardY,cardW,cardH,card);
     ctx.restore();
-    ctx.save();ctx.strokeStyle=softGold;ctx.lineWidth=2;ctx.shadowColor='rgba(255,196,68,.55)';ctx.shadowBlur=8;
+    ctx.save();ctx.strokeStyle=rarity.hex;ctx.lineWidth=2.5;ctx.shadowColor=rarity.glow;ctx.shadowBlur=18;
     drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,25);ctx.stroke();ctx.restore();
     // Cartouche agrandi en hauteur, nom et numéro officiel de carte (X-Y).
     ctx.fillStyle='rgba(16,11,28,.76)';drawRoundRect(ctx,475,nameBoxY,560,nameBoxH,16);ctx.fill();
     ctx.strokeStyle='rgba(245,217,142,.46)';ctx.lineWidth=1.5;
     drawRoundRect(ctx,475,nameBoxY,560,nameBoxH,16);ctx.stroke();
     star(475,nameBoxY+nameBoxH/2,6);star(1035,nameBoxY+nameBoxH/2,6);
-    ctx.font='bold 33px "LemonMilk", "Sans"';ctx.fillStyle='#FFF6E7';ctx.fillText(card.name,cx,nameBoxY+30,518);
-    ctx.font='bold 19px "LemonMilk", "Sans"';ctx.fillStyle='#DCCEEF';ctx.fillText(String(card.id),cx,nameBoxY+66,518);
+    ctx.font='bold 39px "LemonMilk", "Sans"';ctx.fillStyle='#FFF6E7';ctx.fillText(card.name,cx,nameBoxY+36,518);
+    ctx.font='bold 23px "LemonMilk", "Sans"';ctx.fillStyle='#DCCEEF';ctx.fillText(String(card.id),cx,nameBoxY+81,518);
     // Prix réel et ancien prix du marché, jamais le prix de base du catalogue.
     const oldPrice=quote.discounted?getMarketEntry(card).price:quote.price;
     const onSale=quote.discounted&&oldPrice>quote.price;
@@ -6486,8 +6545,8 @@ async function wishlistMarketCanvas315(card,quote){
         ctx.fillStyle='#FFC2CC';ctx.fillText(discountText,cx+49,286);
     }
     const priceY=onSale?365:345,priceText=String(quote.price);
-    ctx.font='bold 76px "LemonMilk", "Sans"';
-    const priceWidth=ctx.measureText(priceText).width,gemSize=25,gap=20;
+    ctx.font='bold 90px "LemonMilk", "Sans"';
+    const priceWidth=ctx.measureText(priceText).width,gemSize=30,gap=20;
     const priceX=cx-(priceWidth+gap+gemSize*2)/2;
     halo(cx,priceY,126,'rgba(113,64,185,.11)');
     ctx.save();ctx.textAlign='left';ctx.fillStyle='#E9F5FF';
@@ -6510,8 +6569,8 @@ async function wishlistMarketCanvas315(card,quote){
     ctx.fillStyle='rgba(16,11,28,.73)';drawRoundRect(ctx,cx-145,stockBoxY,290,stockBoxH,14);ctx.fill();
     ctx.strokeStyle='rgba(245,217,142,.38)';ctx.lineWidth=1.2;
     drawRoundRect(ctx,cx-145,stockBoxY,290,stockBoxH,14);ctx.stroke();
-    ctx.font='22px "LemonMilk", "Sans"';ctx.fillStyle='#F0E7FA';ctx.fillText('Stock '+stock+'/'+MARKET_STOCK_LIMIT,cx,stockBoxY+24);
-    const barX=cx-95,barY=stockBoxY+46,barW=190,barH=7;
+    ctx.font='bold 26px "LemonMilk", "Sans"';ctx.fillStyle='#F0E7FA';ctx.fillText('Stock '+stock+'/'+MARKET_STOCK_LIMIT,cx,stockBoxY+30);
+    const barX=cx-110,barY=stockBoxY+61,barW=220,barH=9;
     ctx.fillStyle='rgba(255,255,255,.12)';drawRoundRect(ctx,barX,barY,barW,barH,4);ctx.fill();
     if(stock>0){
         ctx.fillStyle=stock<=2?'#FF8799':'#A6E5BC';
@@ -6521,7 +6580,9 @@ async function wishlistMarketCanvas315(card,quote){
 }
 async function buildWishlistMarketNotification315(card,quote){
     const file=await wishlistMarketCanvas315(card,quote);
-    return {embeds:[new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Ta Wishlist au marché !').setImage('attachment://'+file.name)],files:[file]};
+    const embed=new EmbedBuilder().setColor(0xe91e63).setImage('attachment://'+file.name).setFooter({text:'Dans le salon TCG, utilise !market pour acheter la carte.'});
+    const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('Aller au salon TCG').setEmoji('📍').setStyle(ButtonStyle.Link).setURL('https://discord.com/channels/'+GUILD_ID+'/'+TCG_CHANNEL_ID));
+    return {embeds:[embed],files:[file],components:[row]};
 }
 let verifier315EnCours=false;
 async function verifierRegaDex315(client){
@@ -7277,9 +7338,8 @@ async function boosterSetChoiceCanvas315(sets){
     // Bandeau compact et transparent : les visuels restent en bas de l'embed
     // et les deux boosters gardent une taille lisible sur Discord mobile.
     const width = 760;
-    const height = 340;
-    const previewHeight = 300;
-    const gap = 26;
+    const height = 390;
+    const previewHeight = 322;
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
     const loadedSets = [];
@@ -7288,18 +7348,17 @@ async function boosterSetChoiceCanvas315(sets){
         if (!imagePath || !fs.existsSync(imagePath)) continue;
         loadedSets.push({ setCfg, image: await loadImage(imagePath) });
     }
-    const previewWidth = loadedSets.length > 1
-        ? Math.min(250, (width - 100 - gap * (loadedSets.length - 1)) / loadedSets.length)
-        : 250;
-    const totalWidth = loadedSets.length * previewWidth + Math.max(0, loadedSets.length - 1) * gap;
-    const startX = (width - totalWidth) / 2;
+    loadedSets.sort((a,b)=>a.setCfg.number-b.setCfg.number);
+    const previewWidth=250;
+    const pair=loadedSets.length===2;
+    const step=pair?Math.max(70,Math.min(...loadedSets.map(({image})=>Math.min(previewWidth,previewHeight*image.width/image.height)))*.76):0;
     for (let index = 0; index < loadedSets.length; index++) {
         const { setCfg, image } = loadedSets[index];
         const scale = Math.min(previewWidth / image.width, previewHeight / image.height);
         const drawWidth = image.width * scale;
         const drawHeight = image.height * scale;
-        const x = startX + index * (previewWidth + gap) + (previewWidth - drawWidth) / 2;
-        const y = (height - drawHeight) / 2;
+        const centerX=width/2+(pair?(index===0?-step/2:step/2):0),centerY=height/2+(pair?(index===0?-9:9):0);
+        const x=centerX-drawWidth/2,y=centerY-drawHeight/2;
 
         const glow = ctx.createRadialGradient(
             x + drawWidth / 2, y + drawHeight / 2, drawWidth * 0.12,
@@ -7312,7 +7371,8 @@ async function boosterSetChoiceCanvas315(sets){
         ctx.save();
         ctx.shadowColor = setCfg.number === 1 ? 'rgba(72, 152, 255, 0.32)' : 'rgba(188, 105, 255, 0.32)';
         ctx.shadowBlur = 18;
-        ctx.drawImage(image, x, y, drawWidth, drawHeight);
+        ctx.translate(centerX,centerY);ctx.rotate(pair?(index===0?-.13:.12):0);
+        ctx.drawImage(image,-drawWidth/2,-drawHeight/2,drawWidth,drawHeight);
         ctx.restore();
     }
     return finishCanvas315(canvas,'choix_boosters.png');
@@ -8169,9 +8229,8 @@ function buildBoosterRecapEmbed(member, session, u) {
         );
     }
 
-    const cooldownLine = nextTs
-        ? `\n⏱️ **Prochain booster gratuit :** <t:${Math.floor(nextTs / 1000)}:R>`
-        : `\n✅ **Jauge gratuite pleine :** \`${u.freeBoosters}/${getMaxFreeBoosters(u)}\``;
+    const remainingMinutes=nextTs?Math.max(0,Math.ceil((nextTs-Date.now())/60000)):0;
+    const cooldownText=nextTs?'Prochain booster gratuit : dans '+(remainingMinutes>=60?Math.floor(remainingMinutes/60)+' h ':'')+(remainingMinutes%60||remainingMinutes<60?remainingMinutes%60+' min':''): 'Réserve gratuite pleine : '+u.freeBoosters+'/'+getMaxFreeBoosters(u);
 
     const recapColor = session.isGodPack
         ? 0xFFD700
@@ -8199,10 +8258,8 @@ function buildBoosterRecapEmbed(member, session, u) {
     const events=[...bonusInfo,...progressNotes];
     const sectionBonus=events.length?separator+events.join('\n'):'';
     const sectionStats =
-        separator+`🪙 **Points RegaDex gagnés :** **+${session.ptsEarned} pts**${milestoneNote}` +
-        `\n💰 **Nouveau solde : ${u.points} points RegaDex**` +
-        `\n📚 **Progression ${setCfg.name} :** **${comp.uniqueCount}/${comp.totalSet}** (${pctSet}%)` +
-        cooldownLine;
+        separator+`🪙 **Points RegaDex gagnés :** **+${session.ptsEarned} pts** (Solde : ${u.points} pts)${milestoneNote}` +
+        `\n📚 **Progression ${setCfg.name} :** **${comp.uniqueCount}/${comp.totalSet}** (${pctSet}%)`;
 
     return new EmbedBuilder()
         .setColor(recapColor)
@@ -8218,9 +8275,7 @@ function buildBoosterRecapEmbed(member, session, u) {
         )
         .setImage('attachment://recap_booster.jpg')
         .setFooter({
-            text:
-                `Boosters restants : ${totalAvail} • ` +
-                `Mode ${u.theme === 'W' ? 'Clair (W)' : 'Nuit (B)'}`
+            text:cooldownText.trim()
         });
 }
 
@@ -8539,9 +8594,7 @@ async function buildGodPackPantheonPayload(member, cards, isNewFlags, theme = 'B
             cardLines.join('\n')
         )
         .addFields(
-            { name: '👤 Collectionneur·euse', value: `<@${member.id}>`, inline: true },
-            { name: '🎲 Taux du God Pack', value: godBoostUsed ? '**1 %** *(×10 actif)*' : '**0,1%** *(Base)*', inline: true },
-            { name: '📅 Date du tirage', value: `<t:${Math.floor(Date.now() / 1000)}:F>`, inline: false }
+            { name: '🎲 Taux du God Pack', value: godBoostUsed ? '**1 %** *(×10 actif)*' : '**0,1%** *(Base)*', inline: true }
         )
         .setImage('attachment://godpack_pantheon.jpg')
         .setFooter({ text: 'Panthéon RegaDex • Regaïa' })
@@ -8571,7 +8624,7 @@ async function envoyerGodPackPantheonTcg(client, member, session) {
     if (pantheonReceipts()[key]?.messageId) return true;
     const payload = await buildGodPackPantheonPayload(member, session.cards, session.isNewFlags, u.theme, Boolean(session.godBoostUsed), false, session.setNumber || DEFAULT_SET_NUMBER);
     const legacyMatch = old => old.title === '🌟 GOD PACK AU PANTHÉON ! 🌟' &&
-        old.fields?.some(field => field.name === '👤 Collectionneur·euse' && field.value === `<@${member.id}>`) &&
+        (old.description?.includes(`<@${member.id}>`)||old.fields?.some(field => field.name === '👤 Collectionneur·euse' && field.value === `<@${member.id}>`)) &&
         session.cards.every(card => old.description?.includes('`' + card.id + '`'));
     return sendPantheonOnce(salon, key, payload, pantheonBoosterOptions(session, legacyMatch));
 }
@@ -10750,21 +10803,22 @@ async function handleCarteCommand(targetResponder, authorMember, rawArg, channel
     );
 }
 
-async function buildFlexCardAttachment(card) {
-    if (!card?.filePath || !fs.existsSync(card.filePath)) return null;
-    try {
-        const img = await loadImage(card.filePath);
-        const targetW = Math.max(1, Math.round(img.width * 0.5));
-        const targetH = Math.max(1, Math.round(img.height * 0.5));
-        const canvas = createCanvas(targetW, targetH);
-        const ctx = canvas.getContext('2d');
-        ctx.imageSmoothingEnabled = true;
-        ctx.patternQuality = 'best';
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-        return new AttachmentBuilder(toPng(canvas), { name: 'flex_card.png' });
-    } catch {
-        return new AttachmentBuilder(card.filePath, { name: 'flex_card.png' });
-    }
+async function buildFlexCardAttachment(card){
+    if(!card?.filePath||!fs.existsSync(card.filePath))return null;
+    const w=250,h=350,pad=32,meta=RARITY_META[card.rarity]||RARITY_META.Commune;
+    try{
+        const job=marketCardJob(card,w,h,false);
+        const proxy=job&&(await readMarketProxy(job)||await getOrCreateProxyImage(job.source,job.file,w,h,job.fx));
+        if(!proxy?.img)throw Error('Proxy flex indisponible');
+        const canvas=createCanvas(w+pad*2,h+pad*2),ctx=canvas.getContext('2d');
+        ctx.imageSmoothingEnabled=true;ctx.patternQuality='best';
+        ctx.save();ctx.fillStyle=meta.hex;ctx.shadowColor=meta.glow;ctx.shadowBlur=22;
+        drawRoundRect(ctx,pad-2,pad-2,w+4,h+4,20);ctx.fill();ctx.restore();
+        ctx.save();drawRoundRect(ctx,pad,pad,w,h,18);ctx.clip();ctx.drawImage(proxy.img,pad,pad,w,h);ctx.restore();
+        ctx.save();ctx.strokeStyle=meta.hex;ctx.lineWidth=2;ctx.shadowColor=meta.glow;ctx.shadowBlur=16;
+        drawRoundRect(ctx,pad,pad,w,h,18);ctx.stroke();ctx.restore();
+        return new AttachmentBuilder(toPng(canvas),{name:'flex_card.png'});
+    }catch(error){console.warn('[TCG] Flex proxy :',error?.message||error);return new AttachmentBuilder(card.filePath,{name:'flex_card.png'});}
 }
 
 async function handleFlexCommand(targetResponder, authorMember, guild, rawArg) {
@@ -13801,7 +13855,11 @@ async function tcgCanvasGalleryPayload(member,key=''){
         case 'collections':payload=await build315Page(member,member.id,'collections','','',u);break;
         case 'collection':payload=await build315Page(member,member.id,'collection',P315.COLLECTIONS[0].id,'',u);break;
         case 'fidelity':payload=await build315Page(member,member.id,'fidelity','1','',u);break;
-        case 'wrapped':payload=await build315Page(member,member.id,'wrapped','','',u);break;
+        case 'wrapped':{
+            const m=P315.ensure(u).months,keyMonth=P315.previousMonth(),best=picks(DEFAULT_SET_NUMBER,1,true)[0]||card;
+            m[keyMonth]={boosters:87,cards:279,newCards:64,recycled:112,pointsGained:2385,pointsSpent:1320,gemsGained:496,gemsSpent:375,trades:14,fidelity:23,bestCard:best?.id};
+            payload=await build315Page(member,member.id,'wrapped','','',u);break;
+        }
         case 'flex':{
             const favorite=u.favoriteCardId?getCardByIdAny(u.favoriteCardId):null;
             const fav=favorite||card;if(!fav)break;
