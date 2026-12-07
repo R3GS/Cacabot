@@ -5305,12 +5305,26 @@ function arcadeLobbyArt315(page,game){
                     }else if(kind==='magnifier'){
                         circle(-11,-13,40);
                         shape(()=>{ctx.arc(-11,-13,29,Math.PI*1.08,Math.PI*1.55);});
-                        line([[17,16],[28,27]]);
-                        shape(()=>{ctx.moveTo(28,25);ctx.lineTo(62,59);ctx.quadraticCurveTo(68,65,61,72);ctx.quadraticCurveTo(54,79,48,72);ctx.lineTo(14,38);ctx.closePath();});
+                        // Deux côtés parallèles relient le cercle au manche fermé.
+                        line([[21,11],[32,22]]);
+                        line([[13,19],[24,30]]);
+                        shape(()=>{ctx.moveTo(32,22);ctx.lineTo(66,56);ctx.quadraticCurveTo(72,62,65,69);ctx.quadraticCurveTo(58,76,52,70);ctx.lineTo(18,36);ctx.closePath();});
                     }else if(kind==='question'){
-                        ctx.lineWidth=7;
-                        shape(()=>{ctx.moveTo(-28,-28);ctx.bezierCurveTo(-27,-65,36,-66,36,-28);ctx.bezierCurveTo(36,-10,17,-4,7,5);ctx.quadraticCurveTo(-1,13,-1,27);});
-                        circle(-1,48,4);
+                        // Silhouette fermée du point d'interrogation, sans remplissage.
+                        shape(()=>{
+                            ctx.moveTo(-37,-28);
+                            ctx.bezierCurveTo(-37,-51,-20,-64,3,-64);
+                            ctx.bezierCurveTo(30,-64,46,-49,46,-28);
+                            ctx.bezierCurveTo(46,-8,32,1,18,11);
+                            ctx.bezierCurveTo(10,17,8,22,8,32);
+                            ctx.lineTo(-9,32);
+                            ctx.bezierCurveTo(-9,13,-4,5,9,-4);
+                            ctx.bezierCurveTo(21,-13,28,-19,28,-29);
+                            ctx.bezierCurveTo(28,-41,18,-48,3,-48);
+                            ctx.bezierCurveTo(-11,-48,-19,-41,-20,-28);
+                            ctx.closePath();
+                        });
+                        circle(0,51,8);
                     }else if(kind==='disguise'){
                         circle(0,0,58);
                         for(const x of [-26,26]){
