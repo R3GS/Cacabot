@@ -457,6 +457,8 @@ function enqueue(session, action) {
 }
 
 function phaseTimer(session, ms, action) {
+    // Une galerie de visuels ne planifie jamais de transition ni de bot.
+    if(session.canvasPreview){session.deadline=Date.now()+ms;return;}
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
     const revision = session.timerRevision = (session.timerRevision || 0) + 1;
@@ -609,6 +611,11 @@ function launchMenu(menu) {
 async function handlePlayMessage(message) {
     if (message.author.bot) return false;
     const trimmed = message.content.trim();
+    if(/^!playcanvas$/i.test(trimmed)){
+        if(message.guild?.id!==REGAIA_GUILD_ID||message.author.id!==PLAY_TEST_OWNER_ID)return false;
+        await message.reply(silent(await playCanvasGallery315(message.channel,'vitrine','lobby')));
+        return true;
+    }
     const active = sessions.get(message.channelId);
     if (active?.game === 'undercover' && active.phase !== 'closed' && active.state?.eliminated?.includes(message.author.id)) {
         await message.delete().catch(() => {});
@@ -3783,6 +3790,14 @@ async function sessionInteraction(interaction, session, action, parts) {
 async function handlePlayInteraction(interaction) {
     if (!interaction.customId?.startsWith('play:')) return false;
     const [, action, id, ...parts] = interaction.customId.split(':');
+    if(action==='canvasgallery'){
+        if(interaction.guildId!==REGAIA_GUILD_ID||interaction.user.id!==PLAY_TEST_OWNER_ID){await privateResponse(interaction,'Cette galerie est réservée à Epsys.');return true;}
+        if(!interaction.isStringSelectMenu())return true;
+        await interaction.deferUpdate();
+        const game=id==='game'?interaction.values[0]:parts[0],view=id==='game'?'lobby':interaction.values[0];
+        await interaction.editReply({attachments:[],...await playCanvasGallery315(interaction.channel,game,view)});
+        return true;
+    }
     if (action === 'notify') {
         try {
             await handlePlayNotification(interaction, id);
@@ -7597,6 +7612,171 @@ async function runTestBot(session, id) {
             }
             break;
     }
+}
+
+// Galerie Epsys : les générateurs réels travaillent sur un état fictif isolé.
+const PLAY_CANVAS_VIEWS315={
+    vitrine:[['pick','Pendant · Phrase à compléter'],['deck','Privé · Deck'],['draft','Privé · Choix de la réponse'],['rating','Pendant · Vote anonyme'],['round','Après · Résultats de manche'],['podium','Après · Podium final'],['standings','Après · Classement complet']],
+    cavale:[['zoom0','Pendant · Indice 1/5'],['zoom2','Pendant · Indice 3/5'],['zoom4','Pendant · Indice 5/5'],['reveal','Après · Carte trouvée'],['miss','Après · Carte non trouvée'],['podium','Après · Podium final']],
+    undercover:[['intro','Avant · Distribution des cartes'],['private','Privé · Carte secrète'],['words','Pendant · Indices'],['vote','Pendant · Vote d’élimination'],['archive','Pendant · Récapitulatif des mots'],['history','Privé · Historique des indices'],['elimination','Après · Élimination'],['finalword','Pendant · Derniers mots'],['finalvote','Pendant · Vote final'],['civil','Après · Victoire des civil.e.s'],['undercover','Après · Victoire des Undercover']],
+    devine:[['volunteers','Avant · Choix du MJ'],['mj','Avant · MJ désigné.e'],['secret','Privé · Carte secrète du MJ'],['questions','Pendant · Tour de questions'],['answer','Pendant · Réponse du MJ'],['last','Pendant · Dernière chance'],['history','Privé · Historique'],['win','Après · Carte trouvée'],['lose','Après · Carte révélée']],
+    classement:[['choice','Pendant · Tirage commun'],['private','Privé · Mon classement'],['present','Pendant · Présentation et votes'],['victory','Après · Victoire'],['recap','Après · Récapitulatif global'],['individual','Après · Classements individuels']],
+    fmk:[['choice','Pendant · Tirage commun'],['private','Privé · Choix en cours'],['locked','Privé · Choix verrouillés'],['present','Pendant · Présentation des choix'],['round','Après · Scores de manche'],['scoreDetail','Après · Détail individuel'],['final','Après · Récapitulatif final'],['personal','Après · Mes stats de session'],['podium','Après · Podium final']]
+};
+function playCanvasViews315(game){
+    return [['lobby','Avant · Inscriptions'],['rules','Avant · Règles du jeu'],...(PLAY_CANVAS_VIEWS315[game]||[]),['running','Pendant · Partie en cours'],['continue','Après · Rejouer une session']];
+}
+function playCanvasFixture315(channel,game){
+    const ids=['preview-moka','preview-pixel','preview-biscotte','preview-cookie'];
+    const people=new Map(ids.map((id,i)=>[id,{id,name:['Moka','Pixel','Biscotte','Cookie'][i]}]));
+    const now=Date.now(),catalog=getPlayCatalog().filter(c=>c?.id&&c?.name),characters=catalog.filter(c=>c.category==='Personnages'&&!c.isHolo&&c.rarity!=='Full Art'),items=catalog.filter(c=>c.category==='Items'&&!c.isHolo&&c.rarity!=='Full Art');
+    const cards=(characters.length>=4?characters:catalog).slice(0,8),picked=cards.slice(0,4);
+    const captures=[];
+    // Aucun appel Discord réel depuis les fonctions de rendu qui écrivent normalement dans un salon.
+    const capture=async payload=>{captures.push(payload);return {id:'canvas-preview',attachments:new Map(),delete:async()=>{},edit:async p=>capture(p)};};
+    const fakeChannel={id:'canvas-preview',client:{user:channel.client.user},send:capture,messages:{edit:async(id,p)=>capture(p)}};
+    const session={canvasPreview:true,channel:fakeChannel,host:ids[0],game,test:false,scheduled:true,sunday:false,allowLate:game!=='undercover',invited:null,
+        phase:'lobby',people,players:new Map(people),bots:new Map(people),pending:new Map(),optedOut:new Set(),scores:new Map(ids.map((id,i)=>[id,150-i*35])),
+        lobbyId:1,runId:'canvas-preview',round:2,deadline:now+60_000,lobbyOpenedAt:now,lobbyHardDeadline:now+600_000,signupDeadline:now+600_000,publicCutoffAt:now+600_000,
+        startRound:1,board:null,results:new Map(),continuing:new Set([ids[0],ids[1]]),leaving:new Set([ids[2]]),participants315:new Set(ids),
+        answers:new Map(),roundPlayers:new Set(ids),bmcDecks:new Map(ids.map(id=>[id,{Personnages:characters.slice(0,8),Items:items.slice(0,8)}])),best:[],
+        state:{revision:1,step:'',startedAt:now-420_000,finishedAt:now}};
+    return {session,ids,cards,picked,catalog,captures,now};
+}
+function previewImage315(game,title,description,image,name='apercu.jpg',components=[]){
+    const page=embed(title,gameColor(game));
+    if(description)page.setDescription(description);
+    if(image)page.setImage('attachment://'+name);
+    return {embeds:[page],files:image?[new AttachmentBuilder(image,{name})]:[],components};
+}
+async function renderPlayCanvas315(channel,game,view){
+    const {session:s,ids,cards,picked,catalog,captures,now}=playCanvasFixture315(channel,game),st=s.state;
+    const [a,b,c,d]=ids;
+    const rendered=()=>{const p=captures.slice().reverse().find(x=>x?.embeds?.length);if(!p)throw Error('Aucun embed généré.');return p;};
+    const image=(title,desc,art,name,components)=>previewImage315(game,title,desc,art,name,components);
+    if(view==='lobby')return lobbyPayload(s);
+    if(view==='rules')return {embeds:[arcadeRulesEmbed(game)]};
+    if(view==='running'){s.phase='game';s.lobby={id:'canvas-preview'};await updateLobby(s);return rendered();}
+    if(view==='continue'){s.phase='continue';return continuePayload(s);}
+    if(picked.length<4)throw Error('Catalogue Arcade indisponible : quatre cartes sont nécessaires pour cet aperçu.');
+    s.phase='game';
+    const standings=ranked(ids.map((user,i)=>({user,score:150-i*35})));
+    const publicControls=(...buttons)=>[row(...buttons)];
+    const ctrl=(op,label,style=ButtonStyle.Primary,emoji)=>gameButton(s,op,label,style,'',emoji);
+    if(game==='vitrine'){
+        s.prompt=PROMPTS.find(p=>BMC_PROMPT_DECKS.get(p)?.deck==='Personnages')||PROMPTS[0];
+        s.bmcRoundCategory='Personnages';s.holes=(s.prompt.match(/〔…〕/g)||[]).length||1;
+        const hand=bmcCardsForPrompt(s,a);if(hand.length<s.holes)throw Error('Deck de démonstration incomplet.');
+        const entries=ranked(ids.map((user,i)=>({user,score:150-i*35,cards:Array.from({length:s.holes},(_,j)=>hand[(i+j)%hand.length]),prompt:s.prompt,votes:new Map([[b,50]])})));
+        s.answers=new Map([[a,entries[0]],[b,entries[1]]]);s.entries=entries;s.voteIndex=0;s.best=[entries[0]];
+        if(view==='pick')return pickPayload(s);
+        if(view==='deck')return bmcDeckPayload(s,a);
+        if(view==='draft')return draftPayload(s,a,{cards:[],page:0,query:''});
+        if(view==='rating'){await showRating(s);return rendered();}
+        if(view==='round'){await sendBmcRoundResults(s,entries,'La prochaine manche commence bientôt.');return rendered();}
+        if(view==='podium'){await sendResult(s,'🏆 Blanc Manger Caca · Podium',entries.slice(0,3),{podium:true,best:s.best,standings:entries});return rendered();}
+        if(view==='standings'){s.results.set(1,{entries,best:s.best});return standingsPayload(s,1,0);}
+    }
+    if(game==='cavale'){
+        const roundCards=Array.from({length:8},(_,i)=>cards[i%cards.length]);
+        const records=roundCards.map((card,i)=>({card,winner:i===7?null:ids[i%3],elapsed:9000+i*4200,zoom:i%5,skipped:false}));
+        s.scores=new Map([[a,3],[b,2],[c,2],[d,0]]);
+        Object.assign(st,{cards:roundCards,records,index:1,zoom:0,step:'guess',roundStarted:now-25_000,lateJoined:[]});
+        if(view.startsWith('zoom')){
+            st.zoom=Number(view.slice(4));st.image=await loadArcadeCardProxy(roundCards[1],700);
+            if(!st.image)throw Error('Proxy de la carte indisponible.');
+            await cavaleZoom(s);return rendered();
+        }
+        if(view==='reveal'||view==='miss'){
+            const record=view==='reveal'?records[1]:{...records[1],winner:null,elapsed:150000,zoom:4};
+            return image('🔍 Cartes Zoom · Carte révélée',record.winner?'🎉 '+playerRef(s,record.winner)+' **remporte la carte !**':'⌛ Personne n’a trouvé la carte.',await cavaleRevealCanvas(s,record,2,8),'zoom-reveal.jpg');
+        }
+        if(view==='podium'){
+            const entries=ranked([...s.scores].map(([user,score])=>({user,score}))).filter(e=>e.rank<=3);
+            return image('🔍 Cartes Zoom • Podium','7 cartes trouvées sur 8.',await cavaleFinalCanvas(s,entries,records),'zoom-podium.jpg');
+        }
+    }
+    if(game==='undercover'){
+        Object.assign(st,{round:2,rotationOrder:ids,order:ids,wordIndex:2,undercoverCount:1,
+            cards:new Map([[a,picked[0]],[b,picked[0]],[c,picked[1]],[d,picked[0]]]),teamCards:{civil:picked[0],undercover:picked[1]},
+            roles:new Map([[a,'civil'],[b,'civil'],[c,'undercover'],[d,'civil']]),alive:new Set(ids),eliminated:[],privateCanvases:new Map(),
+            roundWords:new Map([[a,'Mystère'],[b,'Lumière']]),history:[{id:a,round:1,word:'Ancien'},{id:b,round:1,word:'Objet'},{id:a,round:2,word:'Mystère'},{id:b,round:2,word:'Lumière'}],
+            finalWords:new Map([[a,'Secret']]),finalTurnOrder:[a,c],finalWordIndex:1,finalCandidates:[a,c],voters:new Set(ids),votes:new Map([[a,c],[b,c]]),finalVoters:new Set([b,d]),finalVotes:new Map([[b,c]])});
+        if(view==='intro'){st.step='undercoverIntro';await undercoverBoard(s,'**La partie commence !** Consulte ta carte privée sans révéler son nom.',[],[],'🎮 Undercover · Distribution',[],'','',await undercoverIntroCanvas(s));return rendered();}
+        if(view==='private')return image('🃏 Ta carte · Undercover','Garde cette carte pour toi. Ton rôle reste secret.',await undercoverPrivateCardCanvas(s,a),'carte-undercover.jpg');
+        if(view==='history')return undercoverHistoryPayload(s);
+        if(view==='words'||view==='archive'||view==='vote'||view==='finalword'||view==='finalvote'){
+            const steps={words:'undercoverWords',archive:'undercoverWords',vote:'undercoverVote',finalword:'undercoverFinalWord',finalvote:'undercoverFinal'};
+            st.step=steps[view];
+            if(view.startsWith('final')){st.alive=new Set([a,c]);st.eliminated=[b,d];}
+            const voting=view==='vote'||view==='finalvote',text=voting?'Vote pour éliminer une personne suspectée ou continuer.':'Donne un mot inédit lié à ta carte, sans en révéler le nom.';
+            const controls=view==='archive'?[]:voting?publicControls(ctrl('undercoverVote','Voter',ButtonStyle.Primary,'🗳️')):publicControls(ctrl('undercoverWord','Donner un indice',ButtonStyle.Primary,'💬'));
+            const fields=voting?[{name:'📥 Votes reçus',value:progressBar(2,4,14)+' **2/4**'}]:[];
+            await undercoverBoard(s,view==='archive'?'Les propositions de cette manche sont terminées.':text,controls,[],'🕵️ Undercover · '+(voting?'Vote':'Manche 2'),fields,'','',null,{archive:view==='archive'});return rendered();
+        }
+        if(view==='elimination'){st.alive.delete(b);st.eliminated=[b];st.step='undercoverResult';await undercoverBoard(s,'**Pixel** est éliminé.e.',[],[],'🕵️ Undercover · Élimination',[],'','',await undercoverEliminationCanvas(s,b,3,4),{separateResult:true});return rendered();}
+        if(view==='civil'||view==='undercover'){st.alive=new Set(view==='civil'?[a,d]:[c]);st.eliminated=ids.filter(id=>!st.alive.has(id));return image('🏆 Undercover · Fin de la partie',view==='civil'?'Victoire des civil.e.s !':'Victoire des Undercover !',await undercoverFinalCanvas(s,view),'undercover-podium.jpg');}
+    }
+    if(game==='devine'){
+        Object.assign(st,{step:'question',mj:a,card:picked[0],volunteers:new Set([a,b]),questionLimit:5,current:b,investigators:new Map([[b,{left:3}],[c,{left:4}],[d,{left:5}]]),
+            log:[{asker:b,question:'Est-ce un personnage ?',answer:'Oui'},{asker:c,question:'Est-ce une carte rare ?',answer:'Non'}],questionsAsked:2,proposals:1,wrongProposals:1});
+        if(view==='volunteers'){st.step='volunteer';await renderDevineVolunteers(s);return rendered();}
+        if(view==='mj'){await gameBoard(s,playerRef(s,a)+' est tiré.e au sort comme **Maître.sse du Jeu** !\nClique ci-dessous pour découvrir la carte secrète et lancer la partie.',publicControls(ctrl('secret','Ouvrir la carte secrète',ButtonStyle.Primary,'🗝️')),null,[],'🎯 Devine-carte · MJ désigné.e');return rendered();}
+        if(view==='secret')return devinePrivatePayload(s,'🗝️ Ta carte secrète','Réponds aux questions des autres sans dévoiler son nom.',publicControls(ctrl('secretready','Lancer la partie',ButtonStyle.Success,'✅')));
+        if(view==='history')return {embeds:[embed('📜 Historique des questions',gameColor(game)).setDescription(devineHistory(s).join('\n\n'))]};
+        if(['questions','answer','last'].includes(view)){
+            const status=view==='answer'?'**Question :** Est-ce un personnage ?\nLe MJ doit répondre.':view==='last'?'⏳ Dernière chance : propose une carte !':playerRef(s,b)+' : à toi de poser une question ou de proposer une carte.';
+            const controls=view==='answer'?publicControls(ctrl('answer','Oui',ButtonStyle.Success,'✅'),ctrl('answer','Non',ButtonStyle.Danger,'❌')):publicControls(ctrl('ask','Poser une question',ButtonStyle.Primary,'❓'),ctrl('guess','Proposer une carte',ButtonStyle.Success,'🎯'),ctrl('pass','Passer',ButtonStyle.Secondary,'⏩'));
+            await devineBoard(s,status,controls);return rendered();
+        }
+        if(view==='win'||view==='lose')return image('🎯 Devine-carte · '+(view==='win'?'Carte trouvée !':'Carte révélée'),view==='win'?'**Pixel** a deviné la carte secrète.':'Personne n’a trouvé la carte.',await devineVictoryCanvas(s,view==='win'?b:null),'devine-resultat.jpg');
+    }
+    if(game==='classement'||game==='fmk'){
+        const fmk=game==='fmk',shared=picked.slice(0,fmk?3:4);
+        const slots=new Map(ids.map((id,i)=>[id,{cards:shared,order:shared.map((_,j)=>shared[(j+(i===3?1:0))%shared.length].id),locked:true,reasons:['Un choix évident !','Très bon choix pour le groupe.','Il fallait bien choisir.']}]));
+        Object.assign(st,{kind:game,step:'socialChoice',members:ids,slots,prompt:'Du plus au moins drôle.',rankingCategory:'Personnages',choiceDeadline:now+120_000,fmkRound:2});
+        const slot=slots.get(a);
+        if(view==='choice'){slots.get(d).locked=false;slots.get(d).order=[];const png=await drawVoteCards(shared,{header:fmk?'TIRAGE COMMUN • FMK':'TIRAGE COMMUN',accent:fmk?'#ec4899':'#1abc9c',numbered:!fmk});await renderSocialBoard(s,new AttachmentBuilder(png,{name:'tirage-commun.png'}));return rendered();}
+        if(view==='private'){slot.locked=false;slot.order=slot.order.slice(0,1);return fmk?fmkSelectionPayload(s,slot):socialPanel(s,slot);}
+        if(view==='locked'){slot.reasons=null;return fmkSelectionPayload(s,slot);}
+        if(view==='present'){
+            const art=fmk?await fmkPresenterCanvas(s,a,slot,1,4):await drawVoteCards(slot.order.map(id=>shared.find(c=>c.id===id)),{header:'CLASSEMENT DE MOKA',numbered:true,accent:'#1abc9c'});
+            return image(fmk?'💌 FMK · Présentation':'📋 Classement impossible · Présentation','**Moka** présente ses choix.',art,'presentation.png',fmk?publicControls(ctrl('skip','Passer à la suite',ButtonStyle.Secondary,'⏩')):publicControls(ctrl('agree','D’accord (+50)',ButtonStyle.Success,'👍'),ctrl('disagree','Pas d’accord (-50)',ButtonStyle.Danger,'👎')));
+        }
+        if(!fmk){
+            const recap={prompt:st.prompt,cards:shared,slots,presentationOrder:ids,standings};
+            if(view==='victory')return image('🏆 Classement impossible · Victoire','Moka remporte la partie !',await rankingVictoryCanvas(s,[a],new Map([[b,a],[c,a],[d,b]])),'classement-victoire.jpg');
+            s.rankingRecaps=new Map([[1,recap]]);
+            if(view==='recap'||view==='individual')return classementRecapPayload(s,1,view==='recap'?0:1);
+        }else{
+            const entries=rankFmkScores(computeFmkScores(slots)),rounds=[1,2,3].map(round=>({round,entries,people:s.people,slots}));
+            const final={round:0,entries:fmkCumulative(rounds),history:rounds,people:s.people,slots};
+            s.fmkScoreResults=new Map([[1,new Map([[0,final],...rounds.map(r=>[r.round,r])])]]);
+            if(view==='round'||view==='scoreDetail')return fmkScorePayload(s,1,rounds[1],a,0,view==='scoreDetail');
+            if(view==='final'||view==='personal')return fmkScorePayload(s,1,{...final,personal:view==='personal'},a,0,view==='personal');
+            if(view==='podium')return image('🏆 FMK · Podium final','Classement cumulé des trois manches.',await bmcFinalPodiumCanvas(s,final.entries.filter(e=>e.rank&&e.rank<=3).map(e=>({user:e.id,rank:e.rank,score:e.total})),{fmk:true}),'fmk-podium.jpg');
+        }
+    }
+    throw Error('Aperçu non disponible.');
+}
+async function playCanvasGallery315(channel,rawGame,rawView){
+    const game=Object.hasOwn(GUIDES,rawGame)?rawGame:'vitrine',views=playCanvasViews315(game);
+    const view=views.some(([key])=>key===rawView)?rawView:'lobby';
+    const gameMenu=row(new StringSelectMenuBuilder().setCustomId('play:canvasgallery:game').setPlaceholder('Choisir un mini-jeu').addOptions(Object.entries(GUIDES).map(([id,[label,,emoji]])=>({label,value:id,emoji,default:id===game}))));
+    const viewMenu=row(new StringSelectMenuBuilder().setCustomId('play:canvasgallery:view:'+game).setPlaceholder('Choisir un embed à prévisualiser').addOptions(views.map(([key,label])=>({label,value:key,default:key===view}))));
+    let payload;
+    try{payload=await renderPlayCanvas315(channel,game,view);}
+    catch(error){console.warn('[PLAY] Galerie '+game+'/'+view+' :',error?.message||error);payload={embeds:[embed('⚠️ Aperçu indisponible',gameColor(game)).setDescription(cut(String(error?.message||error),300))],files:[],components:[]};}
+    // Aucun composant issu d'une partie ne conserve son identifiant ou son action.
+    const originalRows=(payload.components||[]).slice(0,3).map((r,i)=>{
+        const data=typeof r.toJSON==='function'?r.toJSON():r;
+        return {...data,components:(data.components||[]).map((c,j)=>{
+            if(c.style===ButtonStyle.Link)return {...c,disabled:true};
+            return {...c,custom_id:'play:canvasdisabled:'+i+':'+j,disabled:true};
+        })};
+    }).filter(r=>r.components.length);
+    return {content:'🧪 **Galerie RegaDex Arcade** · '+GUIDES[game][0]+' · '+views.find(([key])=>key===view)[1]+'\nDonnées fictives • Contrôles de jeu désactivés.',embeds:payload.embeds||[],files:payload.files||[],
+        components:[gameMenu,viewMenu,...originalRows],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}};
 }
 
 module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler };
