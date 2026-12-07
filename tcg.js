@@ -6348,21 +6348,101 @@ async function wrappedCanvas315(member,u,page=0,preview=false){
     const monthName=new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric',timeZone:'Europe/Paris'}).format(new Date(key+'-15T12:00:00Z')).toUpperCase();
     const halo=(x,y,r,color)=>{const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);};
     ctx.save();drawRoundRect(ctx,20,20,W-40,H-40,25);ctx.clip();
-    halo(W*.5,H*.33,440,palette[2]+'28');halo(W*.76,H*.84,350,palette[3]+'25');
-    // Rubans en escaliers aux extrémités, inspirés des stories : fond original RegaDex.
-    const ribbon=(x,y,angle,mirror=false)=>{
-        ctx.save();ctx.translate(x,y);ctx.rotate(angle);if(mirror)ctx.scale(-1,1);
+    // Une composition originale par story, avec une zone de lecture toujours sombre.
+    const polygon=(points,fill,stroke=null,width=1)=>{
+        ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
+        if(fill){ctx.fillStyle=fill;ctx.fill();}
+        if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
+    };
+    const diamond=(x,y,w,h,fill,stroke=null)=>polygon([[x,y-h/2],[x+w/2,y],[x,y+h/2],[x-w/2,y]],fill,stroke);
+    const arc=(x,y,r,a,b,color,width=1)=>{
+        ctx.beginPath();ctx.arc(x,y,r,a,b);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+    };
+    const line=(points,color,width=1)=>{
+        ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+    };
+    const ribbon=(x,y,angle)=>{
+        ctx.save();ctx.translate(x,y);ctx.rotate(angle);
         for(let i=11;i>=0;i--){
-            const off=i*24,grad=ctx.createLinearGradient(-230,off,420,off+100);
-            grad.addColorStop(0,palette[3]+'10');grad.addColorStop(.48,palette[2]+'AD');grad.addColorStop(1,palette[3]+'60');
-            ctx.fillStyle=grad;ctx.beginPath();ctx.moveTo(-360+off,off);ctx.lineTo(400+off,off);ctx.lineTo(490+off,off+24);ctx.lineTo(-290+off,off+24);ctx.closePath();ctx.fill();
+            const off=i*24,g=ctx.createLinearGradient(-230,off,420,off+100);
+            g.addColorStop(0,palette[3]+'08');g.addColorStop(.48,palette[2]+'90');g.addColorStop(1,palette[3]+'30');
+            polygon([[-360+off,off],[400+off,off],[490+off,off+24],[-290+off,off+24]],g);
         }
         ctx.restore();
     };
-    ribbon(-270,-195,.51);ribbon(W+155,H+205,Math.PI+.51,true);
-    ctx.strokeStyle=palette[2]+'24';ctx.lineWidth=1.3;
-    for(const rad of [165,205,252]){ctx.beginPath();ctx.arc(W/2,H*.43,rad,0,Math.PI*2);ctx.stroke();}
-    for(let i=0;i<48;i++){const x=48+(i*137+59)%(W-96),y=100+(i*89+17)%(H-200);ctx.fillStyle=i%6===0?'#FFD70045':'#C9BBFF32';ctx.beginPath();ctx.arc(x,y,i%6===0?2:1,0,Math.PI*2);ctx.fill();}
+    switch(page){
+    case 0: // Ouverture : rubans obliques et portail violet.
+        halo(450,480,520,palette[2]+'29');
+        ribbon(-270,-175,.51);ribbon(1130,1435,Math.PI+.51);
+        for(const r of [175,220,270])arc(450,455,r,0,Math.PI*2,palette[2]+'23',1.8);
+        break;
+    case 1: // Tirages : trajectoires orbitales, bleu électrique et indigo.
+        halo(450,470,510,palette[2]+'22');halo(900,1030,390,palette[3]+'31');
+        for(let i=0;i<8;i++){
+            arc(-100,300,155+i*43,-1.05,1.08,palette[2]+(i%2?'25':'40'),2.1);
+            arc(1000,910,145+i*43,Math.PI*.67,Math.PI*1.35,palette[3]+(i%2?'22':'42'),2.1);
+        }
+        for(const [x,y] of [[85,184],[110,511],[795,723],[805,1064]])diamond(x,y,13,22,palette[2]+'75');
+        break;
+    case 2: // Raretés : éventails de bandes prismatiques sur les côtés.
+        halo(450,275,400,palette[2]+'26');
+        for(let i=0;i<7;i++){
+            const offset=i*24,c=['#E5E5F0','#68B5FF','#AF68FF','#FFD700','#F18BF5','#65D5AB','#AFA4FF'][i];
+            polygon([[20,168+offset],[20,205+offset],[224,20+offset*.38],[175,20]],c+'27');
+            polygon([[880,1110-offset],[880,1150-offset],[680,1240-offset*.38],[740,1240]],c+'25');
+        }
+        break;
+    case 3: // Meilleures cartes : halo de couronne et rayons dorés.
+        halo(450,450,460,'#B8862430');halo(450,965,370,palette[3]+'1C');
+        for(let i=0;i<24;i++){
+            const a=i*Math.PI/12,delta=.035,r1=226,r2=560;
+            polygon([[450+Math.cos(a-delta)*r1,450+Math.sin(a-delta)*r1],[450+Math.cos(a-delta)*r2,450+Math.sin(a-delta)*r2],[450+Math.cos(a+delta)*r2,450+Math.sin(a+delta)*r2],[450+Math.cos(a+delta)*r1,450+Math.sin(a+delta)*r1]],'#FFD70012');
+        }
+        for(const r of [215,245,273])arc(450,452,r,0,Math.PI*2,'#FFD70023',1.5);
+        for(const [x,y] of [[125,315],[775,315],[110,755],[790,755]])diamond(x,y,22,32,'#FFD70026','#FFD70055');
+        break;
+    case 4: // Économie : maillage de facettes et cristaux cyan.
+        halo(80,480,430,palette[2]+'30');halo(820,880,430,palette[3]+'35');
+        for(const side of [-1,1]){
+            const edge=side<0?20:880;
+            for(let i=0;i<5;i++){
+                const y=160+i*215,x=edge-side*(i%2?53:10);
+                diamond(x,y,side<0?210:190,270,i%2?palette[3]+'19':palette[2]+'20',palette[2]+'40');
+                line([[x,y-135],[x,y+135]],palette[2]+'29');
+            }
+        }
+        break;
+    case 5: // Marché : gemmes imbriquées et lignes de facettes, sans rubans.
+        halo(450,292,350,palette[2]+'30');halo(810,900,410,palette[3]+'24');
+        for(const [x,y,scale] of [[70,236,1],[846,1020,.9]]){
+            for(let i=0;i<4;i++)diamond(x,y,(126+i*63)*scale,(178+i*88)*scale,i===3?palette[2]+'0C':null,palette[i%2?2:3]+'38');
+            line([[x-100*scale,y],[x,y-140*scale],[x+100*scale,y],[x,y+140*scale],[x-100*scale,y]],palette[2]+'43',1.5);
+        }
+        break;
+    case 6: // Activité : vagues fluides et arcs ascendants rose/cuivre.
+        halo(450,425,460,palette[2]+'25');halo(820,1120,440,palette[3]+'28');
+        for(let i=0;i<8;i++){
+            ctx.beginPath();ctx.moveTo(20,315+i*30);ctx.bezierCurveTo(150,210+i*31,165,490+i*28,20,600+i*24);
+            ctx.strokeStyle=palette[2]+(i%2?'24':'43');ctx.lineWidth=2;ctx.stroke();
+            ctx.beginPath();ctx.moveTo(880,790+i*28);ctx.bezierCurveTo(745,670+i*26,735,1020+i*24,880,1130+i*22);
+            ctx.strokeStyle=palette[3]+(i%2?'24':'43');ctx.lineWidth=2;ctx.stroke();
+        }
+        break;
+    case 7: // Finale : cadre intérieur en losanges et constellation solennelle.
+        halo(450,400,480,palette[2]+'24');halo(450,450,330,'#FFD70019');
+        for(let i=0;i<4;i++)diamond(450,403,420+i*115,410+i*105,null,i===0?'#FFD70046':palette[2]+'23');
+        for(const [x,y,dx,dy] of [[65,185,1,1],[835,185,-1,1],[65,1100,1,-1],[835,1100,-1,-1]]){
+            line([[x,y+dy*85],[x,y],[x+dx*85,y]],'#FFD70060',2);
+            diamond(x,y,13,18,'#FFD70080');
+            line([[x+dx*17,y+dy*67],[x+dx*17,y+dy*17],[x+dx*67,y+dy*17]],palette[2]+'70',1.4);
+        }
+        break;
+    }
+    // Particules fixes, distinctes pour chaque slide ; aucun mouvement au changement de page.
+    for(let i=0;i<40;i++){
+        const x=48+(i*137+59+page*73)%(W-96),y=100+(i*89+17+page*61)%(H-200);
+        ctx.fillStyle=i%6===0?'#FFD70045':'#C9BBFF32';ctx.beginPath();ctx.arc(x,y,i%6===0?2:1,0,Math.PI*2);ctx.fill();
+    }
     ctx.restore();
     ctx.save();ctx.strokeStyle=gold;ctx.lineWidth=2.2;ctx.shadowColor=TCG_CANVAS_GOLD_GLOW;ctx.shadowBlur=10;drawRoundRect(ctx,20,20,W-40,H-40,25);ctx.stroke();ctx.restore();
     // Frise de progression façon stories, avec le segment courant mis en lumière.
@@ -6466,10 +6546,19 @@ async function wrappedCanvas315(member,u,page=0,preview=false){
         txt('PRIX MOYEN : '+(m.marketTracked?number(Math.round(m.marketSpent/m.marketTracked))+' GEMMES':'—'),450,790,23,muted,780);
         const c=bought&&getCardByIdAny(bought[0]);
         if(c){
-            await showCard(c,208,836,165,231);
-            txt('CARTE LA PLUS ACHETÉE',340,883,20,muted,470,'left');
-            txt(c.name,340,943,29,gold,470,'left');
-            txt(number(bought[1])+' EXEMPLAIRES',340,995,23,white,470,'left');
+            // Centrer le groupe entier (carte + colonne de texte) selon le nom réel.
+            const cardW=165,cardH=231,gap=40,maxTextW=465;
+            const labels=[['CARTE LA PLUS ACHETÉE',20], [c.name,29], [number(bought[1])+' EXEMPLAIRE'+(Number(bought[1])===1?'':'S'),23]];
+            ctx.save();
+            const textW=Math.min(maxTextW,Math.ceil(Math.max(240,...labels.map(([value,size])=>{
+                ctx.font='bold '+size+'px "LemonMilk", "Sans"';return ctx.measureText(String(value)).width;
+            })))+8);
+            ctx.restore();
+            const groupLeft=(W-cardW-gap-textW)/2,textX=groupLeft+cardW+gap+textW/2;
+            await showCard(c,groupLeft+cardW/2,836,cardW,cardH);
+            txt(labels[0][0],textX,891,20,muted,textW);
+            txt(labels[1][0],textX,951,29,gold,textW);
+            txt(labels[2][0],textX,1007,23,white,textW);
         }else txt('CARTE LA PLUS ACHETÉE : —',450,947,22,muted,780);
         note(hasMarket?'DÉTAILS DU MARCHÉ DEPUIS LE '+m.marketDetailSince:'DÉTAILS DES ACHATS NON ENREGISTRÉS POUR CE MOIS',1140);
     }else if(page===6){
@@ -6504,11 +6593,14 @@ async function wrappedCanvas315(member,u,page=0,preview=false){
             ['POINTS GAGNÉS',number(m.pointsGained)],['GEMMES GAGNÉES',number(m.gemsGained)],
             ['ACHATS',number(m.marketBuys)],['ÉCHANGES',number(m.trades)]
         ];
+        // Deux colonnes centrées, libellés lisibles et valeurs sur leur axe.
         items.forEach(([label,value],i)=>{
-            const col=i%2,y=716+Math.floor(i/2)*83,x=col?475:62;
-            txt(label,x,y,16,muted,355,'left');
-            txt(value,x,y+33,34,gold,355,'left');
+            const col=i%2,y=711+Math.floor(i/2)*91,x=col?650:250;
+            txt(label,x,y,19,white,355);
+            txt(value,x,y+38,40,gold,355);
         });
+        // Un séparateur discret structure le récap sans revenir à une grille de cartouches.
+        line([[450,695],[450,1039]],'#FFD70028',1.2);
         txt('À TRÈS VITE POUR UN NOUVEAU MOIS !',450,1100,22,white,780);
     }
     txt(WRAPPED_PAGES315[page].toUpperCase()+'  •  '+(page+1)+' / '+WRAPPED_PAGES315.length,450,1201,18,gold,780);
