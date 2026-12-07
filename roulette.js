@@ -321,6 +321,35 @@ function getRouletteGifAsset(filename, attachName) {
     return new AttachmentBuilder(filePath, { name: attachName });
 }
 
+const ROULETTE_DEDICATED_GIFS = new Map([
+    ['malus-bebe', { file: 'Baby.gif', name: 'rlt_baby.gif' }],
+    ['malus-begaiement', { file: 'Begaie.gif', name: 'rlt_begaie.gif' }],
+    ['bonus-commande-perso', { file: 'Command.gif', name: 'rlt_command.gif' }],
+    ['malus-existentiel', { file: 'Crise.gif', name: 'rlt_crise.gif' }],
+    ['bonus-couronne', { file: 'Crown.gif', name: 'rlt_crown.gif' }],
+    ['malus-echo', { file: 'Echo.gif', name: 'rlt_echo.gif' }],
+    ['malus-emoji-only', { file: 'EmojiOnly.gif', name: 'rlt_emoji_only.gif' }],
+    ['malus-linkedin', { file: 'Gourou.gif', name: 'rlt_gourou.gif' }],
+    ['malus-limite-100', { file: 'Limit.gif', name: 'rlt_limit.gif' }],
+    ['malus-limite-30', { file: 'Limit.gif', name: 'rlt_limit.gif' }],
+    ['bonus-role-superieur', { file: 'Medal.gif', name: 'rlt_medal.gif' }],
+    ['malus-mocking', { file: 'Mocking.gif', name: 'rlt_mocking.gif' }],
+    ['bonus-epsys-5e', { file: 'Money.gif', name: 'rlt_money.gif' }],
+    ['bonus-echangeur-poison', { file: 'Poison.gif', name: 'rlt_poison.gif' }],
+    ['malus-publicite', { file: 'Pub.gif', name: 'rlt_pub.gif' }],
+    ['malus-purgatoire', { file: 'Purgatory.gif', name: 'rlt_purgatory.gif' }],
+    ['bonus-redirect-malus', { file: 'RedirectHasard.gif', name: 'rlt_redirect_hasard.gif' }],
+    ['malus-leet', { file: 'Robot.gif', name: 'rlt_robot.gif' }],
+    ['bonus-partage-bonus', { file: 'Share.gif', name: 'rlt_share.gif' }],
+    ['bonus-legendaire', { file: 'Trophy.gif', name: 'rlt_trophy.gif' }],
+    ['malus-uwu-24h', { file: 'UwU.gif', name: 'rlt_uwu.gif' }],
+    ['bonus-youtube-credit', { file: 'Video.gif', name: 'rlt_video.gif' }],
+    ['special-vote-immunite-exclusion', { file: 'Vote.gif', name: 'rlt_vote.gif' }],
+    ['malus-exclu-heure', { file: 'Ban.gif', name: 'rlt_ban.gif' }],
+    ['malus-exclu-jour', { file: 'Ban.gif', name: 'rlt_ban.gif' }],
+    ['malus-exclu-semaine', { file: 'Ban.gif', name: 'rlt_ban.gif' }],
+]);
+
 function getRouletteGifForOutcome(outcomeId, texte = '', gifOptions = {}) {
     if (gifOptions?.shieldBlocked) {
         return { file: 'Shield.gif', name: 'rlt_shield.gif' };
@@ -332,16 +361,13 @@ function getRouletteGifForOutcome(outcomeId, texte = '', gifOptions = {}) {
     }
     if (outcomeId === 'bonus-elu-roulette') return { file: 'Élu.gif', name: 'rlt_elu.gif' };
     if (outcomeId === 'bonus-epsys-photo') return { file: 'Photo.gif', name: 'rlt_photo.gif' };
-    if (outcomeId === 'bonus-epsys-goodies' || outcomeId === 'bonus-partage-bonus') {
+    if (outcomeId === 'bonus-epsys-goodies') {
         return { file: 'Cadeau.gif', name: 'rlt_cadeau.gif' };
     }
 
     const entry = ROULETTE_TABLE.find(e => e.id === outcomeId);
-    // 777.gif pour les autres bonus Hall of Fame (testé avant TCG pour bonus-regadex-perso)
-    if (entry && entry.type === 'bonus' && probaReelle(entry) < ROULETTE_HOF_SEUIL) {
-        return { file: '777.gif', name: 'rlt_777.gif' };
-    }
-    if (outcomeId === 'malus-purgatoire') return { file: 'Ban.gif', name: 'rlt_purgatoire.gif' };
+    const dedicated = ROULETTE_DEDICATED_GIFS.get(outcomeId);
+    if (dedicated) return dedicated;
     if (outcomeId === 'malus-prime') return { file: 'Explosion.gif', name: 'rlt_explosion.gif' };
     if (outcomeId === 'special-tournee-generale') return { file: 'Tournée.gif', name: 'rlt_tournee.gif' };
     if (outcomeId === 'malus-chat-noir') return { file: 'Chat noir.gif', name: 'rlt_chat_noir.gif' };
@@ -351,7 +377,7 @@ function getRouletteGifForOutcome(outcomeId, texte = '', gifOptions = {}) {
     if (outcomeId === 'bonus-gif-ou-audio') return { file: 'Papayou.gif', name: 'rlt_papayou.gif' };
     if (outcomeId === 'bonus-epingle') return { file: 'Pin.gif', name: 'rlt_pin.gif' };
     if (outcomeId === 'bonus-jackpot-boost') return { file: 'Boost.gif', name: 'rlt_boost.gif' };
-    if (['bonus-redirect-malus', 'bonus-redirect-choix'].includes(outcomeId)) {
+    if (outcomeId === 'bonus-redirect-choix') {
         return { file: 'Redirection.gif', name: 'rlt_redirection.gif' };
     }
     if (['bonus-tcg-15pts', 'bonus-tcg-50pts', 'bonus-tcg-1000pts'].includes(outcomeId)) {
@@ -363,13 +389,20 @@ function getRouletteGifForOutcome(outcomeId, texte = '', gifOptions = {}) {
     if (['bonus-cooldown-court', 'bonus-coup-triple'].includes(outcomeId)) {
         return { file: 'Fast.gif', name: 'rlt_fast.gif' };
     }
-    if (outcomeId?.startsWith('bonus-tcg-') || outcomeId === 'bonus-booster-consolation') {
+    if (['bonus-tcg-1booster', 'bonus-tcg-5boosters', 'bonus-tcg-10boosters', 'bonus-booster-consolation'].includes(outcomeId)) {
+        return { file: 'TCG.gif', name: 'rlt_tcg.gif' };
+    }
+    // Le GIF Hall of Fame ne remplace jamais un GIF dédié.
+    if (entry && entry.type === 'bonus' && probaReelle(entry) < ROULETTE_HOF_SEUIL) {
+        return { file: '777.gif', name: 'rlt_777.gif' };
+    }
+    if (outcomeId?.startsWith('bonus-tcg-')) {
         return { file: 'TCG.gif', name: 'rlt_tcg.gif' };
     }
     if (outcomeId === 'bonus-vote-gagnant') return { file: 'Dove.gif', name: 'rlt_dove.gif' };
     if (outcomeId === 'aucun-resultat') return { file: 'No.gif', name: 'rlt_no.gif' };
     if (texte && texte.includes('Miracle !')) return { file: 'Luck.gif', name: 'rlt_luck.gif' };
-    if (ROULETTE_MUTE_MALUS_IDS.has(outcomeId) || ['malus-exclu-heure', 'malus-exclu-jour', 'malus-exclu-semaine'].includes(outcomeId)) {
+    if (ROULETTE_MUTE_MALUS_IDS.has(outcomeId)) {
         return { file: 'Mute.gif', name: 'rlt_mute.gif' };
     }
     if (outcomeId === 'malus-cooldown-45' || outcomeId === 'malus-looong-cooldown') {
@@ -389,7 +422,7 @@ function getRouletteGifForOutcome(outcomeId, texte = '', gifOptions = {}) {
             { file: 'Laugh.gif', name: 'rlt_laugh.gif' },
             { file: 'Bandage.gif', name: 'rlt_bandage.gif' },
             { file: 'Frown.gif', name: 'rlt_frown.gif' },
-            { file: 'Peu.gif', name: 'rlt_peu.gif' }
+            { file: 'Peur.gif', name: 'rlt_peur.gif' }
         ]);
     }
     if (entry?.type === 'bonus') return { file: 'Luck.gif', name: 'rlt_luck.gif' };
@@ -398,7 +431,7 @@ function getRouletteGifForOutcome(outcomeId, texte = '', gifOptions = {}) {
             { file: 'Ghost.gif', name: 'rlt_ghost.gif' },
             { file: 'Bandage.gif', name: 'rlt_bandage.gif' },
             { file: 'Frown.gif', name: 'rlt_frown.gif' },
-            { file: 'Peu.gif', name: 'rlt_peu.gif' }
+            { file: 'Peur.gif', name: 'rlt_peur.gif' }
         ]);
     }
     return null;
@@ -3062,7 +3095,7 @@ function buildVoteRouletteEmbed(membre, pourCount = 0, contreCount = 0, expireAt
     const nom = membre?.displayName || membre?.user?.username || 'Membre';
     const avatarUrl = membre?.displayAvatarURL?.({ dynamic: true }) || membre?.user?.displayAvatarURL?.({ dynamic: true }) || undefined;
 
-    return new EmbedBuilder()
+    const embed = new EmbedBuilder()
         .setColor(0xffd20a)
         .setAuthor({ name: `${nom} • Tribunal de la Roulette`, iconURL: avatarUrl })
         .setTitle(`${isTest ? '🧪 [TEST] ' : ''}🗳️ VOTE PUBLIC ! (${libelleProbaRoulette('special-vote-immunite-exclusion')})`)
@@ -3077,6 +3110,17 @@ function buildVoteRouletteEmbed(membre, pourCount = 0, contreCount = 0, expireAt
             `-# *(L'accusé.e n'a pas le droit de voter sur son propre sort — Canvas actualisé toutes les 10s en cas de vote)*`
         )
         .setImage('attachment://rlt_vote.jpg');
+    if (fs.existsSync(path.join(ROULETTE_GIFS_DIR, 'Vote.gif'))) {
+        embed.setThumbnail('attachment://rlt_vote.gif');
+    }
+    return embed;
+}
+
+function buildRouletteVoteFiles(canvasBuffer) {
+    const files = canvasBuffer ? [new AttachmentBuilder(canvasBuffer, { name: 'rlt_vote.jpg' })] : [];
+    const gif = getRouletteOutcomeGifAttachment('special-vote-immunite-exclusion');
+    if (gif) files.push(gif);
+    return files;
 }
 
 async function encodeRouletteJpeg(canvas, quality) {
@@ -3202,13 +3246,12 @@ function planifierMajCanvasVoteRoulette(msgId, voteData, client, guild) {
             const contreList = (Array.isArray(latest.contre) ? latest.contre : []).filter(id => latest.isTest || id !== latest.targetId);
 
             const buf = await renderRouletteVoteCanvas(membre, pourList.length, contreList.length, latest.expireAt, Boolean(latest.isTest));
-            const att = new AttachmentBuilder(buf, { name: 'rlt_vote.jpg' });
             const embedMaj = buildVoteRouletteEmbed(membre, pourList.length, contreList.length, latest.expireAt, Boolean(latest.isTest));
 
             await msg.edit({
                 embeds: [embedMaj],
                 components: [buildVoteRouletteRow(pourList.length, contreList.length, false)],
-                files: [att],
+                files: buildRouletteVoteFiles(buf),
                 attachments: []
             }).catch((err) => { if (err?.code !== 10008) console.warn('[ROULETTE] Modification du vote échouée :', err); });
         } catch (err) { console.warn('[ROULETTE] Actualisation du vote échouée :', err); }
@@ -3279,7 +3322,7 @@ async function cloturerVoteRoulette(timerEntry, client) {
                 components: [buildVoteRouletteRow(oui, non, true)]
             };
             if (bufFin) {
-                editPayload.files = [new AttachmentBuilder(bufFin, { name: 'rlt_vote.jpg' })];
+                editPayload.files = buildRouletteVoteFiles(bufFin);
                 editPayload.attachments = [];
             }
             await targetMsg.edit(editPayload).catch(() => {});
@@ -3359,7 +3402,7 @@ async function cloturerVoteRoulette(timerEntry, client) {
                 }
             }
 
-            const muteGif = getRouletteGifAsset('Mute.gif', 'rlt_mute.gif');
+            const banGif = getRouletteGifAsset('Ban.gif', 'rlt_ban.gif');
             const embedDefaite = new EmbedBuilder()
                 .setColor(0x9e0000)
                 .setAuthor({ name: `${nomVictime} • Jugement Populaire`, iconURL: avatarVictime })
@@ -3371,12 +3414,12 @@ async function cloturerVoteRoulette(timerEntry, client) {
                     `> ❌ **Celleux qui ont voté contre :** ${ciblesNon}\n` +
                     `> ✅ **Celleux qui ont tenté de te sauver :** ${ciblesOui}`
                 );
-            if (muteGif) embedDefaite.setThumbnail('attachment://rlt_mute.gif');
+            if (banGif) embedDefaite.setThumbnail('attachment://rlt_ban.gif');
 
             await salonRoulette.send({
                 content: `💀 <@${voteData.targetId}>, la sentence est tombée...`,
                 embeds: [embedDefaite],
-                files: muteGif ? [muteGif] : [],
+                files: banGif ? [banGif] : [],
                 flags: [MessageFlags.SuppressNotifications]
             }).catch(() => {});
         }
@@ -3495,7 +3538,7 @@ async function demarrerVoteRoulette(msg, membre, isTest = false) {
         components: [buildVoteRouletteRow(0, 0, false)]
     };
     if (buf) {
-        editPayload.files = [new AttachmentBuilder(buf, { name: 'rlt_vote.jpg' })];
+        editPayload.files = buildRouletteVoteFiles(buf);
         editPayload.attachments = [];
     }
     await msg.edit(editPayload).catch(() => {});
@@ -6376,7 +6419,7 @@ async function tirerEtConstruireResultatRoulette(authorId, guild, channel, clien
     } else {
         voteExpireAt = Date.now() + 2 * 60 * 60 * 1000;
         const voteBuf = await renderRouletteVoteCanvas(voteObj, 0, 0, voteExpireAt, false).catch(() => null);
-        if (voteBuf) allFiles.push(new AttachmentBuilder(voteBuf, { name: 'rlt_vote.jpg' }));
+        allFiles.push(...buildRouletteVoteFiles(voteBuf));
     }
 
     const roleMaxId = ROULETTE_RANGS[ROULETTE_RANGS.length - 1].id;
@@ -7764,7 +7807,7 @@ async function handleRouletteMessage(message, response, client, helpers) {
             const envoye = await message.reply({
                 embeds: [buildVoteRouletteEmbed(cible, 0, 0, expireTest, true)],
                 components: [buildVoteRouletteRow(0, 0, false)],
-                files: bufTest ? [new AttachmentBuilder(bufTest, { name: 'rlt_vote.jpg' })] : [],
+                files: buildRouletteVoteFiles(bufTest),
                 flags: [MessageFlags.SuppressNotifications],
                 allowedMentions: { parse: [], repliedUser: false }
             });
@@ -7782,8 +7825,9 @@ async function handleRouletteMessage(message, response, client, helpers) {
                 'No.gif', 'Luck.gif', 'Mute.gif', 'Cooldown.gif',
                 'Laugh.gif', 'Ghost.gif', 'Ban.gif', 'Bandage.gif',
                 'Boost.gif', 'Cadeau.gif', 'Élu.gif', 'Frown.gif',
-                'Name.gif', 'Papayou.gif', 'Peu.gif', 'Photo.gif',
-                'Pin.gif', 'Points.gif', 'Redirection.gif', 'gem.gif'
+                'Name.gif', 'Papayou.gif', 'Peur.gif', 'Photo.gif',
+                'Pin.gif', 'Points.gif', 'Redirection.gif', 'gem.gif',
+                ...new Set([...ROULETTE_DEDICATED_GIFS.values()].map(gif => gif.file).filter(file => file !== 'Ban.gif'))
             ];
             const gifsOk = [];
             const gifsManquants = [];
@@ -7964,7 +8008,8 @@ async function handleRouletteMessage(message, response, client, helpers) {
             if (proxy.vote) {
                 const envoye = await message.reply({
                     embeds: [buildVoteRouletteEmbed(proxy.vote)],
-                    components: [buildVoteRouletteRow(0, 0, false)]
+                    components: [buildVoteRouletteRow(0, 0, false)],
+                    files: buildRouletteVoteFiles(null)
                 });
                 await demarrerVoteRoulette(envoye, proxy.vote);
                 return true;
