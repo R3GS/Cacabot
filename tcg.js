@@ -1508,9 +1508,7 @@ async function buildMarketHistoryPayload(card, userId, view, period) {
     );
     return { embeds: [embed], files: [file], components: [periods, nav] };
 }
-function buildRecycleHub(userId) {
-    const u = getOrCreateTcgUser(userId);
-    const duplicates = cardCatalog.reduce((n,card)=>n+Math.max(0,(u.cards?.[card.id]||0)-1),0);
+function recycleCanvas315(u,duplicates){
     const canvas = createCanvas(1200, 440), ctx = canvas.getContext('2d');
     const gameBg = ctx.createLinearGradient(0, 0, 0, 440);
     gameBg.addColorStop(0, '#130e24'); gameBg.addColorStop(0.62, '#26143d'); gameBg.addColorStop(1, '#0c0a18');
@@ -1544,7 +1542,13 @@ function buildRecycleHub(userId) {
     ctx.fillText(duplicates === 0 ? 'Aucun doublon recyclable dans l’inventaire' : duplicates === 1 ? '1 doublon recyclable  •  dernière copie toujours protégée' : `${duplicates} doublons recyclables  •  dernières copies toujours protégées`, 600, 374, 1080);
     ctx.fillStyle = '#9caecc'; ctx.font = '16px "LemonMilk", "Sans"';
     ctx.fillText('Montants entiers uniquement · chaque conversion demande confirmation', 600, 400, 1080);
-    const banner = canvas.toBuffer('image/png'); canvas.width = canvas.height = 0;
+    return finishCanvas315(canvas,'regadex_recycle.png');
+
+}
+function buildRecycleHub(userId) {
+    const u = getOrCreateTcgUser(userId);
+    const duplicates = cardCatalog.reduce((n,card)=>n+Math.max(0,(u.cards?.[card.id]||0)-1),0);
+    const banner=recycleCanvas315(u,duplicates);
 
     const embed = new EmbedBuilder()
         .setColor(0x55aaff)
@@ -1578,7 +1582,7 @@ function buildRecycleHub(userId) {
             conversionButtons,
             new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:0:Toutes`).setLabel('Retour au marché').setEmoji('🛍️').setStyle(ButtonStyle.Secondary), buildAccueilButton(userId), buildCloseButton(userId))
         ],
-        files: [new AttachmentBuilder(banner, { name: 'regadex_recycle.png' })]
+        files: [banner]
     };
 }
 
@@ -2832,6 +2836,94 @@ function getOrEnsureCommunityQuest() {
     return data.communityQuest;
 }
 
+
+function drawTcgGalleryIcon(ctx,kind,x,y,r,color='#F5D98E'){
+    ctx.save();ctx.translate(x,y);ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=3.5;ctx.lineCap='round';ctx.lineJoin='round';
+    ctx.shadowColor=color;ctx.shadowBlur=10;
+    const line=(...points)=>{ctx.beginPath();points.forEach(([a,b],i)=>i?ctx.lineTo(a,b):ctx.moveTo(a,b));ctx.stroke();};
+    const ellipse=(rx,ry)=>{ctx.beginPath();ctx.ellipse(0,0,rx,ry,0,0,Math.PI*2);ctx.stroke();};
+    if(kind==='globe'){
+        ellipse(r,r);ellipse(r*.47,r);ellipse(r,r*.43);line([-r,0],[r,0]);
+    }else if(kind==='coin'){
+        ellipse(r,r);ellipse(r*.78,r*.78);line([r*.32,-r*.36],[-r*.29,-r*.36],[-r*.29,0],[r*.24,0],[r*.24,r*.36],[-r*.32,r*.36]);line([0,-r*.55],[0,r*.55]);
+    }else if(kind==='hourglass'){
+        line([-r,-r],[r,-r]);line([-r,r],[r,r]);line([-r*.72,-r],[-r*.63,-r*.52],[0,0],[r*.63,r*.52],[r*.72,r]);
+        line([r*.72,-r],[r*.63,-r*.52],[0,0],[-r*.63,r*.52],[-r*.72,r]);line([-r*.38,r*.7],[r*.38,r*.7]);
+    }else if(kind==='booster'){
+        drawRoundRect(ctx,-r*.72,-r,r*1.44,r*2,5);ctx.stroke();line([-r*.72,-r*.65],[r*.72,-r*.65]);line([-r*.72,r*.65],[r*.72,r*.65]);
+        drawFivePointStar(ctx,0,0,r*.45,r*.2,color,color);
+    }else if(kind==='heart'){
+        ctx.beginPath();ctx.moveTo(0,r*.75);ctx.bezierCurveTo(-r*1.5,-r*.2,-r*.9,-r*1.2,0,-r*.43);ctx.bezierCurveTo(r*.9,-r*1.2,r*1.5,-r*.2,0,r*.75);ctx.stroke();
+    }
+    ctx.restore();
+}
+
+function tcgAnnouncementStyle(W,H,title,subtitle){
+    const art=collectionStyle315(W,H,title,subtitle),{ctx,gold,round,txt}=art;
+    for(const [x,y] of [[85,58],[W-85,58]])drawFivePointStar(ctx,x,y,13,6,'#FFD700','rgba(255,215,0,.7)');
+    round(40,130,W-80,2,1,gold(40,130,W-80,2));
+    return art;
+}
+
+function communityQuestCanvas315(quest,nextResetTs){
+    const W=1320,H=710;
+    const {canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'NOUVELLE QUÊTE COMMUNAUTAIRE','REGADEX  •  OBJECTIF DE LA SEMAINE');
+    const ink='#F5D98E',white='#FFF8E9',muted='#D8CFE8';
+    const labels={open_boosters:'BOOSTERS À OUVRIR',pull_rare:'CARTES RARES À OBTENIR',pull_epic:'CARTES ÉPIQUES À OBTENIR',pull_legendary:'CARTES LÉGENDAIRES À OBTENIR',pull_fullart:'CARTES FULL ART À OBTENIR',trades:'ÉCHANGES À EFFECTUER',recycle:'DOUBLONS À RECYCLER',pull_holo:'CARTES HOLOGRAPHIQUES À OBTENIR',market_buy:'CARTES À ACHETER AU MARCHÉ'};
+    const date=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'long'}).format(new Date(nextResetTs*1000));
+    round(48,154,1224,226,22,'rgba(14,12,28,.94)',gold(48,154,1224,226),2.5);
+    drawTcgGalleryIcon(ctx,'globe',194,268,69,ink);
+    txt('OBJECTIF COLLECTIF',780,191,23,ink,910);
+    ctx.save();ctx.shadowColor='#FFD700';ctx.shadowBlur=18;txt(quest.target,780,258,84,gold(560,218,440,80),850);ctx.restore();
+    txt(labels[quest.type]||String(quest.label||'').replace(/\*\*/g,''),780,330,32,white,910);
+    round(48,402,598,150,22,'rgba(27,30,51,.93)','#BCA16A',2);
+    round(674,402,598,150,22,'rgba(27,30,51,.93)','#BCA16A',2);
+    drawTcgGalleryIcon(ctx,'booster',114,475,36,ink);
+    drawTcgGalleryIcon(ctx,'coin',740,475,36,ink);
+    txt('JUSQU’À +2 BOOSTERS',368,451,29,white,480);
+    txt('COMMUNAUTAIRES • STOCK MAX '+MAX_COMMUNITY_BOOSTERS,368,499,17,muted,480);
+    txt('+50 POINTS',994,451,38,ink,470);
+    txt('PAR PARTICIPANT.E',994,499,20,muted,470);
+    round(48,574,1224,90,22,'rgba(14,12,28,.94)','#796C97',1.8);
+    drawTcgGalleryIcon(ctx,'hourglass',104,619,24,ink);
+    txt('OUVRE UN BOOSTER OU CONTRIBUE À L’OBJECTIF',685,602,21,white,1100);
+    txt('FIN DE LA QUÊTE : LUNDI '+date.toUpperCase()+' À 8 H',685,638,19,ink,1100);
+    return finishCanvas315(canvas,'quete-communautaire.png');
+}
+
+async function wishlistDuplicateCanvas315(card,name,copies){
+    const W=1100,H=590,{canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'UN DOUBLON DE TA WISHLIST !','REGADEX  •  CARTE DISPONIBLE POUR UN ÉCHANGE');
+    const proxy=await loadMarketCardProxy(card,280,392,true);
+    round(66,151,312,424,22,'#171326','#BCA16A',2);
+    if(proxy?.img)ctx.drawImage(proxy.img,82-proxy.pad,167-proxy.pad);
+    else drawMissingMarketCard(ctx,82,167,280,392,card);
+    round(404,160,642,126,22,'#1B172E','#BCA16A',2);
+    txt(card.name,725,205,31,'#FFF8E9',600);txt(card.id+' • '+card.rarity,725,252,19,'#D8CFE8',600);
+    drawTcgGalleryIcon(ctx,'heart',479,350,28,'#F5D98E');
+    txt(name,759,337,29,'#FFF8E9',500);txt('VIENT DE TIRER UN DOUBLON',759,379,17,'#D8CFE8',500);
+    round(404,427,642,118,22,'#1B172E','#BCA16A',2);
+    txt(copies+' EXEMPLAIRE'+(copies===1?'':'S')+' POSSÉDÉ'+(copies===1?'':'S'),725,462,29,'#F5D98E',600);
+    txt('PROPOSE UN ÉCHANGE SUR REGAÏA',725,507,19,'#FFF8E9',600);
+    return finishCanvas315(canvas,'wishlist-doublon.png');
+}
+
+async function boosterAvailableCanvas315(free,max){
+    const W=1100,H=490,{canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'BOOSTER GRATUIT DISPONIBLE !','REGADEX  •  TA RÉSERVE GRATUITE');
+    drawTcgGalleryIcon(ctx,'booster',200,285,88,'#F5D98E');
+    round(360,158,680,246,22,'#1B172E','#BCA16A',2);
+    txt('BOOSTERS DISPONIBLES',700,201,23,'#D8CFE8',610);
+    txt(free+' / '+max,700,269,68,'#F5D98E',610);
+    round(410,325,580,14,7,'#39344B');
+    if(free>0)round(410,325,580*Math.min(1,free/Math.max(1,max)),14,7,gold(410,325,580,14));
+    txt('OUVRE UN BOOSTER OU GARDE-LE EN RÉSERVE',700,371,17,'#FFF8E9',610);
+    txt('!TCG  •  !OPEN',550,449,23,'#F5D98E',1000);
+    return finishCanvas315(canvas,'booster-disponible.png');
+}
+
+async function tcgOptionalCanvas(render){
+    try{return await render();}catch(error){console.warn('[TCG] Canvas notification :',error?.message||error);return null;}
+}
+
 async function verifierQueteCommunautaireTcg(client) {
     try {
         const data = getStoreData();
@@ -2859,7 +2951,9 @@ async function verifierQueteCommunautaireTcg(client) {
                     )
                     .setFooter({ text: `RegaDex ${SET1_NAME} • Quête du lundi 8h` })
                     .setTimestamp();
-                await sendSilent(tcgChan, { embeds: [embed] }).catch(() => {});
+                const file=await tcgOptionalCanvas(()=>communityQuestCanvas315(quest,nextResetTs));
+                if(file)embed.setImage('attachment://'+file.name);
+                await sendSilent(tcgChan, { embeds: [embed],files:file?[file]:[] }).catch(() => {});
             }
         }
         return true;
@@ -3136,6 +3230,9 @@ function armerNotifBooster(userId, client) {
                     `*(Sinon, tu peux aussi le garder au chaud dans ton inventaire jusqu'à **${getMaxFreeBoosters(userObj)} boosters gratuits** max !)*`
                 );
 
+            const notificationCanvas=await tcgOptionalCanvas(()=>boosterAvailableCanvas315(userObj.freeBoosters,getMaxFreeBoosters(userObj)));
+            if(notificationCanvas)notifEmbed.setImage('attachment://'+notificationCanvas.name);
+            const notificationFiles=notificationCanvas?[notificationCanvas]:[];
             const channelRow = new ActionRowBuilder().addComponents(
                 new ButtonBuilder()
                     .setCustomId(`tcg:open:${userId}`)
@@ -3155,6 +3252,7 @@ function armerNotifBooster(userId, client) {
                         `Stock gratuit actuel : **${userObj.freeBoosters}/${getMaxFreeBoosters(userObj)}**\n\n` +
                         `👉 Rejoins le salon <#${TCG_CHANNEL_ID}> et fais \`!tcg\` ou \`!open\` pour l'ouvrir, ou garde-le au chaud dans ton stock !`
                     );
+                if(notificationCanvas)dmEmbed.setImage('attachment://'+notificationCanvas.name);
                 const dmRow = new ActionRowBuilder().addComponents(
                     new ButtonBuilder()
                         .setLabel('Aller ouvrir dans #tcg')
@@ -3166,7 +3264,7 @@ function armerNotifBooster(userId, client) {
                 const user = await c.users.fetch(userId).catch(() => null);
                 let dmOk = false;
                 if (user) {
-                    dmOk = await user.send({ embeds: [dmEmbed], components: [dmRow] }).then(() => true).catch(() => false);
+                    dmOk = await user.send({ embeds: [dmEmbed], components: [dmRow],files:notificationFiles }).then(() => true).catch(() => false);
                 }
                 if (!dmOk) {
                     const fallbackCh = await c.channels.fetch(latestNotif.channelId || TCG_CHANNEL_ID).catch(() => null);
@@ -3174,7 +3272,7 @@ function armerNotifBooster(userId, client) {
                         await fallbackCh.send({
                             content: `<@${userId}> *(Tes MP Discord étant fermés, je te préviens ici)*`,
                             embeds: [notifEmbed],
-                            components: [channelRow]
+                            components: [channelRow],files:notificationFiles
                         }).catch(() => {});
                     }
                 }
@@ -3184,7 +3282,7 @@ function armerNotifBooster(userId, client) {
                     await ch.send({
                         content: `<@${userId}>`,
                         embeds: [notifEmbed],
-                        components: [channelRow]
+                        components: [channelRow],files:notificationFiles
                     }).catch(() => {});
                 }
             }
@@ -6181,7 +6279,7 @@ async function notifyWishlistDuplicates315(client,openerId,cards,name){
         for(const c of cards){
             const state=P315.syncWishlist(u)[c.id];if(!state||state.duplicateNotified||p.duplicateNotifications===false)continue;
             state.duplicateNotified=true;tcgBridge.demanderSauvegarde();
-            try{const user=recipient.user;await user.send({embeds:[new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Un doublon de ta Wishlist !').setDescription('**'+name+'** vient de tirer un doublon de **'+c.name+'** ('+c.id+'). Nombre d’exemplaires possédés : **'+(getOrCreateTcgUser(openerId).cards[c.id]||0)+'**. Tu peux lui proposer un échange sur Regaïa.')],allowedMentions:{parse:[]}});}catch(err){console.warn('[RegaDex] Notification Wishlist doublon non délivrée :',err?.code||err.message);}
+            try{const user=recipient.user,copies=getOrCreateTcgUser(openerId).cards[c.id]||0;const embed=new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Un doublon de ta Wishlist !').setDescription('**'+name+'** vient de tirer un doublon de **'+c.name+'** ('+c.id+'). Nombre d’exemplaires possédés : **'+copies+'**. Tu peux lui proposer un échange sur Regaïa.');const file=await tcgOptionalCanvas(()=>wishlistDuplicateCanvas315(c,name,copies));if(file)embed.setImage('attachment://'+file.name);await user.send({embeds:[embed],files:file?[file]:[],allowedMentions:{parse:[]}});}catch(err){console.warn('[RegaDex] Notification Wishlist doublon non délivrée :',err?.code||err.message);}
         }
     }
 }
@@ -7061,15 +7159,7 @@ function buildCreditsPayload(userId, fromHub = true, parent = 'more') {
     return { embeds: [embed], components };
 }
 
-async function buildSetSelectionPayload(member, boosterType = 'normal') {
-    const sets = getPlayableSets(isSandboxId(member.id));
-    const u = getOrCreateTcgUser(member.id);
-    const totalAvailable = getTotalAvailableBoosters(u);
-    const fiveCardCount = u.inventory?.fiveCardBooster || 0;
-    const nextTs = getNextBoosterTimestamp(u);
-    const maxFree = getMaxFreeBoosters(u);
-    const hasNotif = Boolean(getStoreData().notifs?.[member.id]);
-
+async function boosterSetChoiceCanvas315(sets){
     // Bandeau compact et transparent : les visuels restent en bas de l'embed
     // et les deux boosters gardent une taille lisible sur Discord mobile.
     const width = 760;
@@ -7111,6 +7201,19 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
         ctx.drawImage(image, x, y, drawWidth, drawHeight);
         ctx.restore();
     }
+    return finishCanvas315(canvas,'choix_boosters.png');
+}
+
+async function buildSetSelectionPayload(member, boosterType = 'normal') {
+    const sets = getPlayableSets(isSandboxId(member.id));
+    const u = getOrCreateTcgUser(member.id);
+    const totalAvailable = getTotalAvailableBoosters(u);
+    const fiveCardCount = u.inventory?.fiveCardBooster || 0;
+    const nextTs = getNextBoosterTimestamp(u);
+    const maxFree = getMaxFreeBoosters(u);
+    const hasNotif = Boolean(getStoreData().notifs?.[member.id]);
+
+    const selectionCanvas=await boosterSetChoiceCanvas315(sets);
     const isTest = isSandboxId(member.id);
     const stockBreakdown = [
         u.freeBoosters > 0 ? `Gratuits **${u.freeBoosters}/${maxFree}**` : null,
@@ -7160,7 +7263,7 @@ async function buildSetSelectionPayload(member, boosterType = 'normal') {
         buildCloseButton(member.id)
     );
     return {
-        files: [new AttachmentBuilder(canvas.toBuffer('image/png'), { name: 'choix_boosters.png' })],
+        files: [selectionCanvas],
         // Pas de miniature en haut à droite : les boosters sont le visuel bas de l'embed.
         embeds: [embed.setImage('attachment://choix_boosters.png')],
         components: [row, utilityRow]
@@ -13466,10 +13569,127 @@ async function handleWishlistCommand(targetResponder, authorMember, rawArg) {
     });
 }
 
+
+const TCG_CANVAS_GALLERY=[
+    ['quest','Quête communautaire du lundi','🌍','Annonce hebdomadaire'],
+    ['booster-notif','MP • Booster disponible','🎁','Notification de réserve gratuite'],
+    ['wishlist-duplicate','MP • Doublon de Wishlist','❤️','Carte disponible pour un échange'],
+    ['wishlist-market','MP • Wishlist au marché','💎','Notification du marché'],
+    ['wishlist-sale','MP • Wishlist en promotion','🏷️','Notification avec ancien prix barré'],
+    ['showcase','Marché • Vitrine','🌟','Offres quotidiennes'],
+    ['market1','Marché • Set 1','📺','Vestiges Regaïens'],
+    ['market2','Marché • Set 2','💀','Terreurs Obscures'],
+    ['history','Marché • Historique des prix','📈','Graphique sur 30 jours'],
+    ['recycle','Centre de recyclage','♻️','Points et gemmes'],
+    ['binder1','Classeur • Set 1','📚','Vue 18 cartes'],
+    ['binder2','Classeur • Set 2','📚','Vue 18 cartes'],
+    ['booster-choice','Choix du booster','🎴','Bandeau des Sets'],
+    ['recap3','Récapitulatif • Booster 3 cartes','🃏','Tirage standard'],
+    ['recap5','Récapitulatif • Booster 5 cartes','🎴','Tirage cinq cartes'],
+    ['godpack','Panthéon • God Pack','✨','Récapitulatif doré'],
+    ['master1','Panthéon • Maître du Set 1','👑','Carte favorite et statistiques'],
+    ['master2','Panthéon • Maître du Set 2','👑','Carte favorite et statistiques'],
+    ['trade','Échange terminé','🔄','Récapitulatif des deux offres'],
+    ['collections','Collections thématiques • Accueil','🗂️','Progression des collections'],
+    ['collection','Collections • Détail / complétion','🏆','Exemple de collection'],
+    ['fidelity','Fidélité quotidienne','🔥','Grille des quinze jours'],
+    ['wrapped','RegaDex Wrapped','⭐','Bilan mensuel'],
+    ['flex','Carte flexée','🖼️','Visuel individuel']
+];
+function tcgCanvasGalleryMenu(selected=''){
+    return new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('tcg:canvasgallery:'+EPSYS_ID)
+        .setPlaceholder('Choisir un canvas RegaDex').addOptions(TCG_CANVAS_GALLERY.map(([value,label,emoji,description])=>({value,label,emoji,description,default:value===selected}))));
+}
+function tcgCanvasPreviewUser(member){
+    const original=tcgBridge.getTcgData()?.users?.[member.id];
+    const u=structuredClone(original||{});
+    u.cards||={};u.inventory||={};u.stats||={};u.theme||='B';u.points??=0;u.gems??=0;
+    return u;
+}
+async function tcgCanvasGalleryPayload(member,key=''){
+    const entry=TCG_CANVAS_GALLERY.find(e=>e[0]===key);
+    const embed=new EmbedBuilder().setColor(0xD4AF37).setAuthor({name:'RegaDex • Galerie des canvas'}).setTitle(entry?entry[2]+' '+entry[1]:'🎨 Galerie des canvas RegaDex')
+        .setDescription(entry?'Aperçu du véritable canvas. Aucun tirage, achat, échange, crédit ou MP envoyé.':'Sélectionne un visuel dans le menu contextuel pour afficher son aperçu.\n\n**'+TCG_CANVAS_GALLERY.length+' visuels** • TCG uniquement • Epsys-only')
+        .setFooter({text:'RegaDex • Prévisualisation administrative'});
+    const components=[tcgCanvasGalleryMenu(entry?key:'')];
+    if(!entry)return {embeds:[embed],components,files:[]};
+    const u=tcgCanvasPreviewUser(member);
+    const publicCards=cardCatalog.filter(c=>!c.isSecret&&!c.isPerso&&isSetPublic(c.setNumber));
+    const pool=set=>publicCards.filter(c=>Number(c.setNumber)===set&&!c.isHolo);
+    const picks=(set,n,rare=false)=>{
+        const list=pool(set).filter(c=>!rare||['Légendaire','Full Art','Négative'].includes(c.rarity));
+        return [...list,...pool(set).filter(c=>!list.includes(c))].slice(0,n);
+    };
+    const card=publicCards.find(c=>c.rarity==='Épique'&&!c.isHolo)||publicCards[0];
+    const image=(buffer,name)=>new AttachmentBuilder(buffer,{name});
+    let file;
+    try{
+        switch(key){
+        case 'quest':{
+            const info=getCurrentQuestWeekInfoParis(),stored=tcgBridge.getTcgData()?.communityQuest;
+            const quest=stored?.weekKey===info.weekKey?stored:COMMUNITY_QUEST_POOL[0];
+            file=communityQuestCanvas315(quest,info.nextResetTs);break;
+        }
+        case 'booster-notif':file=await boosterAvailableCanvas315(Math.max(1,Number(u.freeBoosters)||1),getMaxFreeBoosters(u));break;
+        case 'wishlist-duplicate':if(card)file=await wishlistDuplicateCanvas315(card,member.displayName,2);break;
+        case 'wishlist-market':case 'wishlist-sale':{
+            if(!card)break;
+            const base=getMarketEntry(card),promo=key==='wishlist-sale';
+            file=await wishlistMarketCanvas315(card,{...base,entry:{...base.entry,stock:Math.max(1,base.entry.stock)},discounted:promo,price:promo?marketDiscountedPrice(card,base.price):base.price});break;
+        }
+        case 'showcase':case 'market1':case 'market2':{
+            const view=key==='showcase'?0:Number(key.slice(-1));
+            if(view&&!isSetPublic(view))throw Error('Set non public.');
+            file=image(await renderMarketCanvas(view,'Toutes',u.theme,u),'galerie-marche.jpg');break;
+        }
+        case 'history':{
+            if(!card)break;
+            const history=tcgBridge.getTcgData()?.market?.priceHistory||{},today=parisDateKey(),quote=quoteMarketCard(card);
+            file=await renderMarketHistoryCanvas(card,getMarketHistoryRows(history,card.id,today,30),getMarketHistoryRows(history,card.id,today,MARKET_HISTORY_DAYS),quote,30);break;
+        }
+        case 'recycle':file=recycleCanvas315(u,cardCatalog.reduce((n,c)=>n+Math.max(0,(u.cards[c.id]||0)-1),0));break;
+        case 'binder1':case 'binder2':{
+            const setNumber=Number(key.slice(-1));if(!isSetPublic(setNumber))throw Error('Set non public.');
+            const result=await renderBinderCanvas(member,u,{setNumber,perPageMode:'18',page:0});
+            file=image(result.buffer,'galerie-classeur.jpg');break;
+        }
+        case 'booster-choice':file=await boosterSetChoiceCanvas315(getPlayableSets(false));break;
+        case 'recap3':case 'recap5':case 'godpack':{
+            const n=key==='recap5'?5:3,cards=picks(DEFAULT_SET_NUMBER,n,key==='godpack');
+            if(cards.length<n)throw Error('Catalogue insuffisant.');
+            file=image(await renderBoosterRecapCanvas(cards,cards.map((_,i)=>i%2===0),u.theme,key==='godpack',DEFAULT_SET_NUMBER),'galerie-booster.jpg');break;
+        }
+        case 'master1':case 'master2':{
+            const setNumber=Number(key.slice(-1));if(!isSetPublic(setNumber))throw Error('Set non public.');
+            file=image(await renderMasterSetCanvas(member,u,setNumber),'galerie-maitre.jpg');break;
+        }
+        case 'trade':{
+            const cards=picks(DEFAULT_SET_NUMBER,4);if(cards.length<4)throw Error('Catalogue insuffisant.');
+            file=image(await renderTradeRecapCanvas(member.displayName,cards.slice(0,2).map(c=>c.id),'Membre exemple',cards.slice(2).map(c=>c.id)),'galerie-echange.jpg');break;
+        }
+        case 'collections':file=await collectionCanvas315(u);break;
+        case 'collection':file=await collectionCanvas315(u,P315.COLLECTIONS[0]);break;
+        case 'fidelity':file=fidelityCanvas315(u,1).file;break;
+        case 'wrapped':file=wrappedCanvas315(member,u);break;
+        case 'flex':if(card)file=await buildFlexCardAttachment(card);break;
+        }
+        if(!file)throw Error('Aucun visuel disponible.');
+        embed.setImage('attachment://'+file.name);
+    }catch(error){
+        console.warn('[TCG] Galerie canvas '+key+' :',error?.message||error);
+        embed.setDescription('Aperçu indisponible : '+String(error?.message||'erreur de rendu').slice(0,300)+'\nChoisis un autre visuel.');file=null;
+    }
+    return {embeds:[embed],components,files:file?[file]:[],allowedMentions:{parse:[]}};
+}
+
 async function handleTcgMessage(message) {
     if (!message.guild || message.guild.id !== GUILD_ID) return false;
     const raw = message.content.trim();
     if (!raw.startsWith('!')) return false;
+    if(/^!tcgcanvas\s*$/i.test(raw)){
+        if(message.author.id===EPSYS_ID)await replyPanelSilent(message,await tcgCanvasGalleryPayload(message.member),EPSYS_ID);
+        return true;
+    }
 
     if (await handleAdminTcgCommand(message, raw.toLowerCase())) return true;
     const special315=raw.match(/^!(?:(?:tcg|regadex|rgdx)\s*(quest(?:s)?|collection|wrapped)|(wrapped))\s*$/i);
@@ -13987,6 +14207,14 @@ async function handleTcgInteraction(interaction) {
     const action = parts[1];
     if (boosterShutdown && ['open','open5','setpick','focuspick','halfcdpick','bstep','secondchance','brecap'].includes(action)) {
         await replySilent(interaction,{content:'🔄 Cacabot redémarre. Réessaie après son retour.',flags:64});
+        return true;
+    }
+    if(action==='canvasgallery'){
+        if(interaction.guildId!==GUILD_ID||interaction.user.id!==EPSYS_ID||parts[2]!==EPSYS_ID||!interaction.isStringSelectMenu()){
+            await interaction.reply({content:'Accès réservé à Epsys.',flags:64});return true;
+        }
+        await interaction.deferUpdate();
+        await withMarketPanelQueue(interaction.message?.id,async()=>interaction.editReply({attachments:[],...await tcgCanvasGalleryPayload(interaction.member,interaction.values[0])}));
         return true;
     }
     if (action === 'admin') return tcgAdminInteraction(interaction, parts);
