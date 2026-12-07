@@ -5283,33 +5283,81 @@ function arcadeLobbyArt315(page,game){
                 for(const [x,y,color] of [[120,170,art.secondary+'48'],[1080,360,accent+'22'],[600,100,accent+'1A']]){
                     const g=ctx.createRadialGradient(x,y,0,x,y,460);g.addColorStop(0,color);g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
                 }
-                // Motifs latéraux propres à chaque jeu ; la zone centrale reste dégagée.
-                const motif=(x,y,mirror)=>{
-                    ctx.save();ctx.translate(x,y);if(mirror)ctx.scale(-1,1);
-                    ctx.strokeStyle=accent+'45';ctx.fillStyle=accent+'13';ctx.lineWidth=3;ctx.lineCap='round';ctx.lineJoin='round';
-                    const line=(points)=>{ctx.beginPath();points.forEach(([a,b],i)=>i?ctx.lineTo(a,b):ctx.moveTo(a,b));ctx.stroke();};
-                    const circle=(r)=>{ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.stroke();};
-                    if(art.motif==='speech'){
-                        for(let i=0;i<3;i++){drawRoundRect(ctx,-65+i*20,-55+i*20,125,83,20);ctx.stroke();line([[-42+i*20,28+i*20],[-52+i*20,45+i*20],[-13+i*20,28+i*20]]);}
-                    }else if(art.motif==='zoom'){
-                        circle(66);circle(45);circle(22);line([[47,47],[88,88]]);
-                        for(const a of [0,Math.PI/2,Math.PI,Math.PI*1.5])line([[Math.cos(a)*53,Math.sin(a)*53],[Math.cos(a)*79,Math.sin(a)*79]]);
-                    }else if(art.motif==='secret'){
-                        ctx.beginPath();ctx.ellipse(0,0,71,35,0,0,Math.PI*2);ctx.stroke();circle(23);
-                        line([[-76,-54],[0,-83],[76,-54]]);line([[-76,54],[0,83],[76,54]]);
-                    }else if(art.motif==='target'){
-                        for(const r of [25,49,74])circle(r);
-                        line([[-92,0],[-45,0]]);line([[45,0],[92,0]]);line([[0,-92],[0,-45]]);line([[0,45],[0,92]]);
-                    }else if(art.motif==='rank'){
-                        for(let i=0;i<4;i++){drawRoundRect(ctx,-71,-67+i*38,50+i*25,22,6);ctx.stroke();}
-                    }else{
-                        for(const scale of [1,.68]){
-                            ctx.save();ctx.scale(scale,scale);ctx.beginPath();ctx.moveTo(0,63);ctx.bezierCurveTo(-120,-15,-69,-94,0,-38);ctx.bezierCurveTo(69,-94,120,-15,0,63);ctx.closePath();ctx.stroke();ctx.restore();
+                // Pictogrammes vectoriels monochromes : aucun emoji bitmap, aucun remplissage coloré.
+                const motif=(x,y,kind,right=false)=>{
+                    ctx.save();ctx.translate(x,y);ctx.rotate((right?1:-1)*Math.PI/15);
+                    const scale=kind==='target'?.59:.76;
+                    ctx.scale(scale,scale);
+                    ctx.strokeStyle=accent+'78';ctx.lineWidth=3.6;ctx.lineCap='round';ctx.lineJoin='round';
+                    const shape=(draw)=>{ctx.beginPath();draw();ctx.stroke();};
+                    const line=(points)=>shape(()=>points.forEach(([a,b],i)=>i?ctx.lineTo(a,b):ctx.moveTo(a,b)));
+                    const ellipse=(x,y,rx,ry,angle=0)=>shape(()=>ctx.ellipse(x,y,rx,ry,angle,0,Math.PI*2));
+                    const circle=(x,y,r)=>ellipse(x,y,r,r);
+                    if(kind==='speech'){
+                        shape(()=>{ctx.moveTo(-44,-43);ctx.lineTo(44,-43);ctx.quadraticCurveTo(63,-43,63,-24);ctx.lineTo(63,21);ctx.quadraticCurveTo(63,40,44,40);ctx.lineTo(-7,40);ctx.lineTo(-34,62);ctx.lineTo(-30,40);ctx.lineTo(-44,40);ctx.quadraticCurveTo(-63,40,-63,21);ctx.lineTo(-63,-24);ctx.quadraticCurveTo(-63,-43,-44,-43);ctx.closePath();});
+                        for(const a of [-25,0,25])circle(a,-1,3);
+                    }else if(kind==='laugh'){
+                        circle(0,0,55);
+                        for(const x of [-23,23])shape(()=>{ctx.moveTo(x-12,-12);ctx.quadraticCurveTo(x,-27,x+12,-12);});
+                        shape(()=>{ctx.moveTo(-31,5);ctx.quadraticCurveTo(0,18,31,5);ctx.bezierCurveTo(28,45,-28,45,-31,5);ctx.closePath();});
+                        shape(()=>{ctx.moveTo(-20,25);ctx.quadraticCurveTo(0,17,20,25);});
+                        for(const sign of [-1,1])shape(()=>{ctx.moveTo(sign*41,-8);ctx.bezierCurveTo(sign*48,1,sign*67,8,sign*65,19);ctx.bezierCurveTo(sign*62,33,sign*42,25,sign*41,-8);ctx.closePath();});
+                    }else if(kind==='magnifier'){
+                        circle(-11,-13,40);
+                        shape(()=>{ctx.arc(-11,-13,29,Math.PI*1.08,Math.PI*1.55);});
+                        line([[17,16],[28,27]]);
+                        shape(()=>{ctx.moveTo(28,25);ctx.lineTo(62,59);ctx.quadraticCurveTo(68,65,61,72);ctx.quadraticCurveTo(54,79,48,72);ctx.lineTo(14,38);ctx.closePath();});
+                    }else if(kind==='question'){
+                        ctx.lineWidth=7;
+                        shape(()=>{ctx.moveTo(-28,-28);ctx.bezierCurveTo(-27,-65,36,-66,36,-28);ctx.bezierCurveTo(36,-10,17,-4,7,5);ctx.quadraticCurveTo(-1,13,-1,27);});
+                        circle(-1,48,4);
+                    }else if(kind==='disguise'){
+                        circle(0,0,58);
+                        for(const x of [-26,26]){
+                            circle(x,-6,20);
+                            shape(()=>{ctx.moveTo(x-18,-34);ctx.quadraticCurveTo(x,-45,x+18,-34);ctx.quadraticCurveTo(x,-30,x-18,-34);});
                         }
+                        shape(()=>{ctx.moveTo(-6,-9);ctx.quadraticCurveTo(0,-14,6,-9);});
+                        shape(()=>{ctx.moveTo(0,-8);ctx.bezierCurveTo(-8,1,-17,18,-5,21);ctx.quadraticCurveTo(0,23,5,21);ctx.bezierCurveTo(17,18,8,1,0,-8);});
+                        shape(()=>{ctx.moveTo(0,28);ctx.bezierCurveTo(-12,19,-22,35,-39,28);ctx.bezierCurveTo(-32,49,-12,45,0,35);ctx.bezierCurveTo(12,45,32,49,39,28);ctx.bezierCurveTo(22,35,12,19,0,28);ctx.closePath();});
+                    }else if(kind==='eyes'){
+                        for(const x of [-31,31]){
+                            ellipse(x,0,25,44,-.10);
+                            ellipse(x-7,1,10,19,-.10);
+                            circle(x-10,-5,3);
+                        }
+                    }else if(kind==='thinking'){
+                        circle(0,-5,55);
+                        shape(()=>{ctx.moveTo(-34,-29);ctx.quadraticCurveTo(-22,-40,-10,-29);});
+                        line([[11,-29],[34,-36]]);
+                        ellipse(-22,-13,3,7);ellipse(23,-13,3,7);
+                        shape(()=>{ctx.moveTo(9,12);ctx.quadraticCurveTo(22,5,34,11);});
+                        shape(()=>{ctx.moveTo(-30,49);ctx.bezierCurveTo(-42,37,-33,22,-23,25);ctx.lineTo(-4,30);ctx.lineTo(17,20);ctx.quadraticCurveTo(25,19,25,25);ctx.lineTo(7,40);ctx.lineTo(18,43);ctx.quadraticCurveTo(23,51,13,57);ctx.quadraticCurveTo(-9,69,-30,49);ctx.closePath();});
+                    }else if(kind==='target'){
+                        for(const r of [25,49,74])circle(0,0,r);
+                        line([[-92,0],[-45,0]]);line([[45,0],[92,0]]);line([[0,-92],[0,-45]]);line([[0,45],[0,92]]);
+                    }else if(kind==='rank'){
+                        for(let i=0;i<4;i++){drawRoundRect(ctx,-65,-63+i*34,38+i*24,20,8,true);ctx.stroke();}
+                    }else if(kind==='trophy'){
+                        shape(()=>{ctx.moveTo(-32,-47);ctx.lineTo(32,-47);ctx.lineTo(28,-14);ctx.quadraticCurveTo(25,14,0,22);ctx.quadraticCurveTo(-25,14,-28,-14);ctx.closePath();});
+                        for(const a of [-1,1])shape(()=>{ctx.moveTo(a*31,-35);ctx.lineTo(a*49,-35);ctx.quadraticCurveTo(a*54,-6,a*27,1);});
+                        line([[0,22],[0,40]]);line([[-15,40],[15,40]]);
+                        drawRoundRect(ctx,-32,41,64,15,4,true);ctx.stroke();
+                        shape(()=>{for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?7:15;const x=Math.cos(a)*r,y=-17+Math.sin(a)*r;i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.closePath();});
+                    }else if(kind==='heart'){
+                        shape(()=>{ctx.moveTo(0,55);ctx.bezierCurveTo(-15,43,-65,12,-65,-22);ctx.bezierCurveTo(-65,-57,-25,-67,0,-33);ctx.bezierCurveTo(25,-67,65,-57,65,-22);ctx.bezierCurveTo(65,12,15,43,0,55);ctx.closePath();});
+                        shape(()=>{ctx.moveTo(-49,-21);ctx.quadraticCurveTo(-48,-38,-33,-42);});
+                    }else if(kind==='knife'){
+                        // Lame et manche en contours, sans aplat ni texture.
+                        shape(()=>{ctx.moveTo(-53,62);ctx.quadraticCurveTo(-58,24,-14,-13);ctx.lineTo(0,-24);ctx.lineTo(24,0);ctx.quadraticCurveTo(-16,42,-53,62);ctx.closePath();});
+                        shape(()=>{ctx.moveTo(0,-24);ctx.lineTo(34,-58);ctx.quadraticCurveTo(45,-69,55,-59);ctx.lineTo(59,-55);ctx.quadraticCurveTo(68,-45,58,-34);ctx.lineTo(24,0);ctx.closePath();});
+                        circle(39,-39,3);circle(49,-49,3);
                     }
                     ctx.restore();
                 };
-                motif(117,322,false);motif(1083,322,true);
+                const motifs={speech:['speech','laugh'],zoom:['magnifier','question'],secret:['disguise','eyes'],target:['thinking','target'],rank:['rank','trophy'],heart:['heart','knife']};
+                const [leftMotif,rightMotif]=motifs[art.motif];
+                motif(112,329,leftMotif);motif(1088,329,rightMotif,true);
                 for(let i=0;i<32;i++){
                     const x=35+(i*137+17)%(w-70),y=40+(i*83+11)%(h-80);
                     if(x>210&&x<w-210)continue;
@@ -5320,14 +5368,41 @@ function arcadeLobbyArt315(page,game){
                 drawGlassCard(ctx,47,38,w-94,188,{radius:25,fill:'rgba(13,10,29,.68)',border:accent+'70',lineWidth:2});
                 cavaleText(ctx,'REGADEX ARCADE',w/2,79,22,white,w-150);
                 const title=GUIDES[game][0].toUpperCase();
-                cavaleText(ctx,title,w/2,155,title.length>19?72:94,white,w-152,true);
+                // Centrage optique entre le bas du libellé et le haut du losange.
+                // Réduction de la police elle-même : fillText sans maxWidth évite tout écrasement horizontal.
+                ctx.save();
+                ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillStyle=white;
+                ctx.shadowColor=white;ctx.shadowBlur=15;
+                const titleText=cleanCanvasText(title),titleCenterY=(99+194)/2;
+                let titleSize=game==='vitrine'?76:title.length>19?72:94;
+                let titleMetrics;
+                while(true){
+                    ctx.font='bold '+titleSize+'px "LemonMilk", "Sans"';
+                    titleMetrics=ctx.measureText(titleText);
+                    const height=(titleMetrics.actualBoundingBoxAscent||titleSize*.78)+(titleMetrics.actualBoundingBoxDescent||0);
+                    if((titleMetrics.width<=w-184&&height<=84)||titleSize<=32)break;
+                    titleSize--;
+                }
+                const titleAscent=titleMetrics.actualBoundingBoxAscent||titleSize*.78;
+                const titleDescent=titleMetrics.actualBoundingBoxDescent||0;
+                ctx.fillText(titleText,w/2,titleCenterY+(titleAscent-titleDescent)/2);
+                ctx.restore();
                 ctx.save();ctx.strokeStyle=accent;ctx.shadowColor=accent;ctx.shadowBlur=12;ctx.lineWidth=2;
                 for(const [from,to] of [[350,568],[632,850]]){ctx.beginPath();ctx.moveTo(from,207);ctx.lineTo(to,207);ctx.stroke();}
                 ctx.fillStyle=accent;ctx.beginPath();ctx.moveTo(600,197);ctx.lineTo(610,207);ctx.lineTo(600,217);ctx.lineTo(590,207);ctx.closePath();ctx.fill();ctx.restore();
                 cavaleText(ctx,'LE PRINCIPE',w/2,265,23,gold,900,true);
                 art.rules.forEach((rule,i)=>{
                     const y=315+i*57;
-                    cavaleText(ctx,rule,w/2,y,25,white,950);
+                    // Laisser une marge entre les pictogrammes et les lignes de règles.
+                    ctx.save();let ruleSize=25;
+                    const ruleText=cleanCanvasText(String(rule));
+                    while(ruleSize>18){
+                        ctx.font='bold '+ruleSize+'px "LemonMilk", "Sans"';
+                        if(ctx.measureText(ruleText).width<=860)break;
+                        ruleSize--;
+                    }
+                    ctx.font='bold '+ruleSize+'px "LemonMilk", "Sans"';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=white;
+                    ctx.fillText(ruleText,w/2,y);ctx.restore();
                 });
                 // Le seul cartouche bas contient les deux renseignements pratiques.
                 drawGlassCard(ctx,190,477,820,91,{radius:25,fill:'rgba(10,11,26,.88)',border:accent+'85',lineWidth:2});
