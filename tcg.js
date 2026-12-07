@@ -2858,36 +2858,49 @@ function drawTcgGalleryIcon(ctx,kind,x,y,r,color='#F5D98E'){
     ctx.restore();
 }
 
-function tcgAnnouncementStyle(W,H,title,subtitle){
-    const art=collectionStyle315(W,H,title,subtitle),{ctx,gold,round,txt}=art;
+function tcgAnnouncementStyle(W,H,title,subtitle,options={}){
+    const art=collectionStyle315(W,H,title,subtitle,options),{ctx,gold,round,txt}=art;
     for(const [x,y] of [[85,58],[W-85,58]])drawFivePointStar(ctx,x,y,13,6,'#FFD700','rgba(255,215,0,.7)');
     round(40,130,W-80,2,1,gold(40,130,W-80,2));
     return art;
 }
 
 function communityQuestCanvas315(quest,nextResetTs){
-    const W=1320,H=710;
-    const {canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'NOUVELLE QUÊTE COMMUNAUTAIRE','REGADEX  •  OBJECTIF DE LA SEMAINE');
-    const ink='#F5D98E',white='#FFF8E9',muted='#D8CFE8';
+    const W=1320,H=850;
+    const {canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'NOUVELLE QUÊTE COMMUNAUTAIRE','REGADEX  •  DÉFI HEBDOMADAIRE',{colorful:true});
+    const ink='#F5D98E',white='#FFF8E9',muted='#D8CFE8',blue='#ADD9FF';
     const labels={open_boosters:'BOOSTERS À OUVRIR',pull_rare:'CARTES RARES À OBTENIR',pull_epic:'CARTES ÉPIQUES À OBTENIR',pull_legendary:'CARTES LÉGENDAIRES À OBTENIR',pull_fullart:'CARTES FULL ART À OBTENIR',trades:'ÉCHANGES À EFFECTUER',recycle:'DOUBLONS À RECYCLER',pull_holo:'CARTES HOLOGRAPHIQUES À OBTENIR',market_buy:'CARTES À ACHETER AU MARCHÉ'};
     const date=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'long'}).format(new Date(nextResetTs*1000));
-    round(48,154,1224,226,22,'rgba(14,12,28,.94)',gold(48,154,1224,226),2.5);
-    drawTcgGalleryIcon(ctx,'globe',194,268,69,ink);
-    txt('OBJECTIF COLLECTIF',780,191,23,ink,910);
-    ctx.save();ctx.shadowColor='#FFD700';ctx.shadowBlur=18;txt(quest.target,780,258,84,gold(560,218,440,80),850);ctx.restore();
-    txt(labels[quest.type]||String(quest.label||'').replace(/\*\*/g,''),780,330,32,white,910);
-    round(48,402,598,150,22,'rgba(27,30,51,.93)','#BCA16A',2);
-    round(674,402,598,150,22,'rgba(27,30,51,.93)','#BCA16A',2);
-    drawTcgGalleryIcon(ctx,'booster',114,475,36,ink);
-    drawTcgGalleryIcon(ctx,'coin',740,475,36,ink);
-    txt('JUSQU’À +2 BOOSTERS',368,451,29,white,480);
-    txt('COMMUNAUTAIRES • STOCK MAX '+MAX_COMMUNITY_BOOSTERS,368,499,17,muted,480);
-    txt('+50 POINTS',994,451,38,ink,470);
-    txt('PAR PARTICIPANT.E',994,499,20,muted,470);
-    round(48,574,1224,90,22,'rgba(14,12,28,.94)','#796C97',1.8);
-    drawTcgGalleryIcon(ctx,'hourglass',104,619,24,ink);
-    txt('OUVRE UN BOOSTER OU CONTRIBUE À L’OBJECTIF',685,602,21,white,1100);
-    txt('FIN DE LA QUÊTE : LUNDI '+date.toUpperCase()+' À 8 H',685,638,19,ink,1100);
+    // Objectif : un bloc bleu-violet autonome, le chiffre reste l'élément dominant.
+    const objective=ctx.createLinearGradient(48,154,1272,382);
+    objective.addColorStop(0,'rgba(52,42,110,.94)');objective.addColorStop(1,'rgba(24,44,83,.90)');
+    round(48,154,1224,228,22,objective,'#93B9FF',2.5);
+    txt('OBJECTIF DE LA SEMAINE',660,186,25,blue,1120);
+    round(90,209,1140,1.5,.75,'rgba(173,217,255,.35)');
+    drawTcgGalleryIcon(ctx,'globe',194,288,57,blue);
+    ctx.save();ctx.shadowColor='#9EBEFF';ctx.shadowBlur=18;txt(quest.target,750,269,87,'#EAF4FF',940);ctx.restore();
+    txt(labels[quest.type]||String(quest.label||'').replace(/\*\*/g,''),750,341,32,white,960);
+    // Récompenses : un seul cadre doré regroupant les deux gains.
+    const rewards=ctx.createLinearGradient(48,404,1272,626);
+    rewards.addColorStop(0,'rgba(84,58,43,.93)');rewards.addColorStop(.55,'rgba(56,40,52,.94)');rewards.addColorStop(1,'rgba(75,49,47,.93)');
+    round(48,404,1224,220,22,rewards,gold(48,404,1224,220),2.5);
+    txt('RÉCOMPENSES',660,434,29,ink,1120);
+    round(90,456,1140,1.5,.75,'rgba(245,217,142,.40)');
+    round(68,472,582,132,22,'rgba(25,20,36,.64)','rgba(245,217,142,.47)',1.5);
+    round(670,472,582,132,22,'rgba(25,20,36,.64)','rgba(245,217,142,.47)',1.5);
+    drawTcgGalleryIcon(ctx,'booster',130,538,32,ink);
+    drawTcgGalleryIcon(ctx,'coin',732,538,32,ink);
+    txt('JUSQU’À +2 BOOSTERS',381,513,29,white,454);
+    txt('COMMUNAUTAIRES • STOCK MAX '+MAX_COMMUNITY_BOOSTERS,381,558,17,muted,454);
+    txt('+50 POINTS',983,513,38,ink,454);
+    txt('PAR PARTICIPANT.E',983,558,20,muted,454);
+    // Condition de participation distincte de la date de fin.
+    round(48,646,1224,114,22,'rgba(40,38,85,.86)','#AD9DDC',2);
+    txt('CONDITION DE PARTICIPATION',660,674,23,'#D6C7FF',1140);
+    txt('OUVRE UN BOOSTER OU CONTRIBUE À L’OBJECTIF',660,711,23,white,1140);
+    txt('PENDANT LA QUÊTE POUR ÊTRE ÉLIGIBLE AUX RÉCOMPENSES',660,739,16,muted,1140);
+    drawTcgGalleryIcon(ctx,'hourglass',238,794,17,ink);
+    txt('FIN DE LA QUÊTE : LUNDI '+date.toUpperCase()+' À 8 H',710,794,20,ink,920);
     return finishCanvas315(canvas,'quete-communautaire.png');
 }
 
@@ -5924,11 +5937,22 @@ function parseBinderContext315(token){
 function collectionSelect315(uid,selected='',context=''){
     return row315(new StringSelectMenuBuilder().setCustomId('tcg:v315:'+uid+':selectcollection'+(context?':'+context:'')).setPlaceholder('Choisir une collection thématique').addOptions(P315.COLLECTIONS.map(d=>({label:d.name,value:d.id,default:d.id===selected,description:d.cards.length+' cartes · '+d.reward+' points'}))));
 }
-function collectionStyle315(W,H,title,subtitle){
+function collectionStyle315(W,H,title,subtitle,options={}){
     const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
-    const bg=ctx.createLinearGradient(0,0,0,H);
-    bg.addColorStop(0,'#130e24');bg.addColorStop(.62,'#26143d');bg.addColorStop(1,'#0c0a18');
+    const colorful=options.colorful===true;
+    const bg=ctx.createLinearGradient(0,0,colorful?W:0,H);
+    if(colorful){
+        bg.addColorStop(0,'#28205B');bg.addColorStop(.38,'#38245D');bg.addColorStop(.73,'#203C63');bg.addColorStop(1,'#382053');
+    }else{
+        bg.addColorStop(0,'#130e24');bg.addColorStop(.62,'#26143d');bg.addColorStop(1,'#0c0a18');
+    }
     ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+    if(colorful){
+        for(const [x,y,r,color] of [[W*.12,H*.22,W*.46,'rgba(125,85,245,.36)'],[W*.86,H*.45,W*.48,'rgba(67,154,245,.28)'],[W*.42,H*.82,W*.44,'rgba(193,76,151,.23)']]){
+            const halo=ctx.createRadialGradient(x,y,0,x,y,r);halo.addColorStop(0,color);halo.addColorStop(1,'rgba(0,0,0,0)');
+            ctx.fillStyle=halo;ctx.fillRect(0,0,W,H);
+        }
+    }
     const gold=(x,y,w,h)=>{
         const g=ctx.createLinearGradient(x,y,x+w,y+h);
         [[0,'#85500e'],[.18,'#dca73b'],[.36,'#fff0a1'],[.53,'#e7b74a'],[.73,'#b67a17'],[.9,'#ffdb73'],[1,'#a46b13']].forEach(([pos,color])=>g.addColorStop(pos,color));
@@ -5943,7 +5967,7 @@ function collectionStyle315(W,H,title,subtitle){
         ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.fillStyle=color;ctx.fillText(String(value),x,y,limit);
     };
     ctx.textAlign='center';ctx.textBaseline='middle';
-    round(22,18,W-44,H-36,24,'rgba(10,12,22,.58)',gold(22,18,W-44,H-36),3);
+    round(22,18,W-44,H-36,colorful?22:24,colorful?'rgba(13,15,37,.22)':'rgba(10,12,22,.58)',gold(22,18,W-44,H-36),3);
     txt(title,W/2,58,39,gold(150,35,W-300,45));
     txt(subtitle,W/2,105,19,'#d9d4e7');
     return {canvas,ctx,gold,round,txt};
