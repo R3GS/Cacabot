@@ -1,3 +1,4 @@
+const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 /**
  * Module Battle Pass pour Cacabot (Regaïa)
  * Commandes : !bp, !pass, !battlepass et leurs équivalents Slash
@@ -1200,6 +1201,7 @@ function buildBPButtons(authorId, targetId = null) {
             new ButtonBuilder().setCustomId(`bp_ladder_${authorId}_${tid}`).setLabel('🪜 Paliers').setStyle(ButtonStyle.Secondary),
             new ButtonBuilder().setCustomId(`bp_addxp_${authorId}_${tid}`).setLabel('⚡ Ajouter XP').setStyle(ButtonStyle.Success)
         );
+        row.addComponents(qolCloseButton('bp_close_'+authorId));
         return [row];
     }
 
@@ -1217,6 +1219,7 @@ function buildBPButtons(authorId, targetId = null) {
         new ButtonBuilder().setCustomId(`bp_notifs_${authorId}`).setLabel('🔔 Notifications MP').setStyle(ButtonStyle.Secondary)
     );
 
+    row2.addComponents(qolCloseButton('bp_close_'+authorId));
     return [row1, row2];
 }
 
@@ -1499,7 +1502,7 @@ async function handleBattlePassMessage(message, helpers = {}) {
                         if (mb) {
                             const embed = buildBPHomeEmbed(mb);
                             const rows = buildBPButtons(message.author.id, mb.id);
-                            message.reply({ embeds: [embed], components: rows });
+                            sendPersonalMenu(message,'battlepass',{ embeds: [embed], components: rows });
                         }
                     });
                 }
@@ -1774,6 +1777,7 @@ async function handleBattlePassInteraction(interaction) {
         return interaction.reply({ content: "Ce n'est pas ton menu 😌", flags: 64 });
     }
 
+    if(action==='close'&&interaction.isButton())return closePersonalMenu(interaction);
     // Clic sur "🎁 Tout récupérer"
     if (action === 'claim' && parts[2] === 'all') {
         const claimResult = reclamerRecompensesEtXP(interaction.member);
@@ -1860,7 +1864,7 @@ async function handleBattlePassInteraction(interaction) {
             .setFooter({ text: 'Sélectionne une option dans le menu ci-dessous' });
 
         const rowMenu = buildNotifSettingsRow(p.notifs);
-        await interaction.reply({ embeds: [embed], components: [rowMenu], flags: 64 });
+        await interaction.reply({ embeds: [embed], components: [rowMenu,qolCloseRow('bp_close_'+interaction.user.id)], flags: 64 });
         return true;
     }
 

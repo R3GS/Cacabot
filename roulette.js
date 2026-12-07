@@ -1,3 +1,4 @@
+const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -2952,7 +2953,7 @@ function buildInventaireEmbed(membre) {
     for (const [key, qte] of Object.entries(inv)) {
         if (qte > 0 && ROULETTE_ITEMS_METADATA[key]) {
             const meta = ROULETTE_ITEMS_METADATA[key];
-            items.push(`${meta.emoji} **${meta.label}** : x${qte}\n> *${meta.desc}*`);
+            items.push(`${meta.emoji} **${meta.label} ×${qte}** — ${meta.desc}`);
             options.push({
                 label: `${meta.label} (x${qte})`.slice(0, 100),
                 description: meta.desc.slice(0, 100),
@@ -2992,7 +2993,7 @@ function buildInventaireEmbed(membre) {
         .setTitle(`🎒 Inventaire de récompenses`)
         .setDescription(
             items.length > 0
-                ? items.join('\n\n') + "\n\n*Choisis la récompense à activer dans le menu déroulant ci-dessous :*"
+                ? items.join('\n') + "\n\n*Choisis la récompense à activer dans le menu déroulant ci-dessous :*"
                 : "*Ton inventaire est vide pour le moment.*"
         )
         .addFields({
@@ -3858,6 +3859,21 @@ function buildRoulettePresentationEmbed(authorId, guildId = null) {
     return embed;
 }
 
+function buildRouletteHistoryPayload(uid,page=0,limit=10){
+    const history=(rouletteStats.get(uid)?.rollHistory||[]).slice(0,limit);
+    const max=Math.max(0,Math.ceil(history.length/10)-1);page=Math.max(0,Math.min(max,page));
+    const lines=history.slice(page*10,page*10+10).map(e=>{
+        const emoji=e.type==='bonus'?'🟢':e.type==='malus'?'🔴':'⚪';
+        return emoji+' **'+e.name+'** • <t:'+Math.floor(e.at/1000)+':R>'+ (Number.isFinite(e.probability)?' • '+(e.probability*100).toLocaleString('fr-FR',{maximumFractionDigits:4})+' %':'');
+    });
+    const panel=new EmbedBuilder().setColor(0xffd20a).setTitle('📜 Mes derniers tirages').setDescription(lines.join('\n')||'Aucun tirage enregistré depuis la mise à jour.').setFooter({text:'Historique depuis la mise à jour • '+history.length+' résultats • Page '+(page+1)+'/'+(max+1)});
+    const nav=new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('rlt_hub:history:'+uid+':'+limit+'-'+(page-1)).setEmoji('⬅️').setStyle(ButtonStyle.Secondary).setDisabled(page===0),
+        new ButtonBuilder().setCustomId('rlt_hub:history:'+uid+':'+limit+'-'+(page+1)).setEmoji('➡️').setStyle(ButtonStyle.Secondary).setDisabled(page>=max),
+        buildRouletteAccueilButton(uid),buildRouletteCloseButton(uid));
+    const filters=new ActionRowBuilder().addComponents(...[10,25,50].map(n=>new ButtonBuilder().setCustomId('rlt_hub:history:'+uid+':'+n+'-0').setLabel(n+' tirages').setStyle(limit===n?ButtonStyle.Primary:ButtonStyle.Secondary).setDisabled(limit===n)));
+    return {embeds:[panel],components:[filters,nav]};
+}
 function buildRouletteHubPayload(authorId, guildId = null, origMsgId = '') {
     const embed = buildRoulettePresentationEmbed(authorId, guildId);
     const hasNotif = aUneNotifRouletteActive(authorId) || Boolean(rouletteNotifRepeat.get(authorId));
@@ -3869,7 +3885,8 @@ function buildRouletteHubPayload(authorId, guildId = null, origMsgId = '') {
     const row2 = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`rlt_hub:state:${authorId}`).setLabel('Mon état').setEmoji('📊').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId(`rlt_hub:stats:${authorId}`).setLabel('Mes stats').setEmoji('📈').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`rlt_hub:claim:${authorId}`).setLabel('Inventaire').setEmoji('🎒').setStyle(ButtonStyle.Secondary)
+        new ButtonBuilder().setCustomId(`rlt_hub:claim:${authorId}`).setLabel('Inventaire').setEmoji('🎒').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('rlt_hub:history:'+authorId+':10-0').setLabel('Historique').setEmoji('📜').setStyle(ButtonStyle.Secondary)
     );
     const row3 = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`rlt_hub:guide:${authorId}`).setLabel('Guide').setEmoji('📖').setStyle(ButtonStyle.Secondary),
@@ -4060,6 +4077,9 @@ function collectRouletteStateLists(cible, guildId = null) {
         }
     }
 
+    const expiryOf=entry=>{const match=entry.txtEmbed.match(/<t:(\d+):R>/);return match?Number(match[1]):Infinity;};
+    const byExpiry=(x,y)=>expiryOf(x)===expiryOf(y)?0:expiryOf(x)-expiryOf(y);
+    bonus.sort(byExpiry);malus.sort(byExpiry);
     return { bonus, malus };
 }
 
@@ -4527,6 +4547,12 @@ async function renderRouletteAchievementsCanvas(cible, page = 0) {
     return encodeRouletteJpeg(canvas, 0.92);
 }
 
+function rouletteNearAchievements(uid){
+    const stats=rouletteStats.get(uid)||{},ach=rouletteAchievements.get(uid)||{};
+    const raw=rouletteBouclierActif.get(uid), shields=typeof raw==='number'?raw:raw?1:0;
+    const measured=[['forteresse',shields,10],['veteran-250',stats.tirages||0,250],['centurion-500',stats.tirages||0,500],['enchainement-fatal',stats.serieActuelle||0,3]];
+    return measured.filter(([id,n,max])=>!ach[id]&&n>0&&n<max).sort((a,b)=>b[1]/b[2]-a[1]/a[2]).map(([id,n,max])=>{const def=ROULETTE_ACHIEVEMENTS.find(x=>x.id===id);return def.emoji+' **'+def.nom+'** — '+n+'/'+max+' ('+Math.floor(n/max*100)+' %)';});
+}
 async function buildRouletteAchievementsPayload(cible, page = 0, authorId = null, viewMode = 'img', fromHub = false) {
     const uid = authorId || cible.id;
     const isImg = viewMode !== 'txt';
@@ -4542,6 +4568,8 @@ async function buildRouletteAchievementsPayload(cible, page = 0, authorId = null
     if (selectMenu) components.push(new ActionRowBuilder().addComponents(selectMenu));
     components.push(rowNav);
 
+    const near=rouletteNearAchievements(cible.id);
+    if(near.length)embed.addFields({name:'🎯 Succès en approche',value:near.join('\n')});
     if (!isImg) {
         return { embeds: [embed], components, files: [] };
     }
@@ -4557,6 +4585,7 @@ async function buildRouletteAchievementsPayload(cible, page = 0, authorId = null
         .setTitle(`🎖️ Succès de ${cible.displayName} (${debl}/${ROULETTE_ACHIEVEMENTS.length})`)
         .setImage('attachment://rlt_succes.jpg')
         .setFooter({ text: `Page ${safePage + 1}/${totalPages}` });
+    if(near.length)imgEmbed.addFields({name:'🎯 Succès en approche',value:near.join('\n')});
     return { embeds: [imgEmbed], components, files: [att] };
 }
 
@@ -4849,6 +4878,9 @@ function updateRouletteStats(userId, outcomeId, entry, client) {
         stats.serieActuelle++;
         stats.pireSerie = Math.max(stats.pireSerie, stats.serieActuelle);
     }
+    const history=Array.isArray(stats.rollHistory)?stats.rollHistory:[];
+    history.unshift({at:Date.now(),id:outcomeId||'aucun-resultat',name:entry?.nom||'Rien',type:entry?.type||'nul',probability:entry?probaReelle(entry):null});
+    stats.rollHistory=history.slice(0,50);
     rouletteStats.set(userId, stats);
 
     if (outcomeId && outcomeId !== 'aucun-resultat' && entry) {
@@ -8645,8 +8677,7 @@ async function handleRouletteButton(interaction, client) {
         const msg = interaction.message;
         cancelRouletteHubAutoDelete(msg?.id);
         if (msg?.flags?.has?.(MessageFlags.Ephemeral)) {
-            await interaction.update({ content: '🗑️ Menu fermé.', embeds: [], components: [], files: [], attachments: [] }).catch(() => {});
-            return true;
+            return closePersonalMenu(interaction);
         }
         await interaction.deferUpdate().catch(() => {});
         const refId = msg?.reference?.messageId;
@@ -9268,6 +9299,10 @@ async function handleRouletteButton(interaction, client) {
 
         const member = interaction.member || interaction.guild?.members?.cache?.get(authorId) || await interaction.guild?.members?.fetch?.(authorId).catch(() => null);
 
+        if(action==='history'){
+            const [limit,page]=origMsgId.split('-').map(Number);
+            await interaction.update({content:null,...buildRouletteHistoryPayload(authorId,Number.isFinite(page)?page:0,[10,25,50].includes(limit)?limit:10),files:[],attachments:[]});return true;
+        }
         if (action === 'claim') {
             if (interaction.message?.id && rouletteHubAutoDeleteTimers.has(interaction.message.id)) {
                 scheduleRouletteHubAutoDelete(interaction.message);

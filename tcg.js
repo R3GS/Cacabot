@@ -1,3 +1,4 @@
+const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 // ==========================================
 //   MODULE REGADEX (TCG) — CACABOT (REGAÏA)
 // ==========================================
@@ -6688,7 +6689,7 @@ async function buildWrappedPayload315(member,uid,u,page=0,preview=false,visitedL
     ];
     // Le raccourci reste invisible tant que la dernière story n'a pas été consultée.
     if(unlocked)buttons.push(button(last,'⏩','last',page===last));
-    const rows=[row315(...buttons)];
+    const rows=[row315(...buttons,...(preview?[]:[buildCloseButton(uid)]))];
     if(page===last){
         const share=new ButtonBuilder().setCustomId((preview?'tcg:wrappedsharepreview:'+EPSYS_ID:'tcg:wrappedshare:'+uid)+':'+P315.previousMonth())
             .setLabel('Partager mon Wrapped').setEmoji('📤').setStyle(ButtonStyle.Success);
@@ -15213,8 +15214,7 @@ async function handleTcgInteraction(interaction) {
         const msg = interaction.message;
         cancelPanelAutoDelete(msg?.id);
         if (msg?.flags?.has?.(MessageFlags.Ephemeral)) {
-            await interaction.update({ content: '🗑️ Menu fermé.', embeds: [], components: [], files: [], attachments: [] }).catch(() => {});
-            return true;
+            return closePersonalMenu(interaction);
         }
         await interaction.deferUpdate().catch(() => {});
         const refId = msg?.reference?.messageId;

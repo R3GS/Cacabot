@@ -1,3 +1,4 @@
+const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 /**
  * Module Pendu Quotidien pour Cacabot (Regaïa)
  * Rendez-vous tous les soirs à 21h00 dans #pendu (1559041872868024370)
@@ -14,6 +15,7 @@ const {
     MessageFlags
 } = require('discord.js');
 
+const {notifyDailyGame}=require('./minijeux.js');
 const PENDU_CHANNEL_ID = '1559041872868024370';
 const EPSYS_ID = '436218312574107658';
 
@@ -522,6 +524,7 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
         // reste présent tant que sa persistance n'est pas confirmée.
         penduBridge.setPenduData(nouvelleSession);
         penduBridge.demanderSauvegarde();
+        if(!force&&!mancheSuivante)void notifyDailyGame(guild,'pendu').catch(console.error);
 
         try {
             // Première sauvegarde :
@@ -769,6 +772,7 @@ function buildClassementHebdomadaireEmbed(guild, authorId) {
             .setStyle(ButtonStyle.Secondary)
     );
 
+    row.addComponents(qolCloseButton('pendu_close_'+authorId));
     return { embed, row };
 }
 
@@ -840,6 +844,7 @@ function buildTop10GlobalEmbed(guild, authorId) {
             .setStyle(ButtonStyle.Secondary)
     );
 
+    row.addComponents(qolCloseButton('pendu_close_'+authorId));
     return { embed, row };
 }
 
@@ -1939,7 +1944,8 @@ async function handlePenduMessage(message, response, client, helpers) {
                 new ButtonBuilder().setCustomId('pendu_my_stats').setLabel('Mes stats').setEmoji('📊').setStyle(ButtonStyle.Primary),
                 new ButtonBuilder().setCustomId('pendu_view_guide').setLabel('Guide').setEmoji('📘').setStyle(ButtonStyle.Secondary)
             );
-            await message.reply({ content: `🪢 **Une partie de Pendu est actuellement EN COURS dans <#${PENDU_CHANNEL_ID}> !**`, embeds: [embed], components: [rowInfo] });
+            rowInfo.addComponents(qolCloseButton('pendu_close_'+message.author.id));
+            await sendPersonalMenu(message,'pendu',{ content: `🪢 **Une partie de Pendu est actuellement EN COURS dans <#${PENDU_CHANNEL_ID}> !**`, embeds: [embed], components: [rowInfo] });
             return true;
         }
 
@@ -1966,7 +1972,8 @@ async function handlePenduMessage(message, response, client, helpers) {
                 .setStyle(ButtonStyle.Success)
         );
 
-        await message.reply({ embeds: [embedAttente], components: [row] });
+        row.addComponents(qolCloseButton('pendu_close_'+message.author.id));
+        await sendPersonalMenu(message,'pendu',{ embeds: [embedAttente], components: [row] });
         return true;
     }
 
@@ -2003,7 +2010,7 @@ async function handlePenduMessage(message, response, client, helpers) {
         }
 
         const embed = buildPenduStatsEmbed(cible);
-        await message.reply({ embeds: [embed] });
+        await sendPersonalMenu(message,'pendustats',{ embeds: [embed], components:[qolCloseRow('pendu_close_'+message.author.id)] });
 
         return true;
     }
@@ -2036,6 +2043,7 @@ async function handlePenduSlash(interaction) {
                 new ButtonBuilder().setCustomId('pendu_my_stats').setLabel('Mes stats').setEmoji('📊').setStyle(ButtonStyle.Primary),
                 new ButtonBuilder().setCustomId('pendu_view_guide').setLabel('Guide').setEmoji('📘').setStyle(ButtonStyle.Secondary)
             );
+            rowInfo.addComponents(qolCloseButton('pendu_close_'+interaction.user.id));
             return interaction.reply({ content: '🪢 **Une partie de Pendu est actuellement EN COURS !**', embeds: [embed], components: [rowInfo] });
         }
 
@@ -2062,6 +2070,7 @@ async function handlePenduSlash(interaction) {
                 .setStyle(ButtonStyle.Success)
         );
 
+        row.addComponents(qolCloseButton('pendu_close_'+interaction.user.id));
         return interaction.reply({ embeds: [embedAttente], components: [row] });
     }
 
@@ -2076,7 +2085,7 @@ async function handlePenduSlash(interaction) {
             };
 
         return interaction.reply({
-            embeds: [buildPenduStatsEmbed(member)]
+            embeds: [buildPenduStatsEmbed(member)],components:[qolCloseRow('pendu_close_'+interaction.user.id)]
         });
     }
 
@@ -2299,6 +2308,10 @@ async function attribuerRecompensesRevelationPendu(
 async function handlePenduButton(interaction) {
     if (!interaction.isButton()) return false;
     const customId = interaction.customId;
+    if(customId.startsWith('pendu_close_')){
+        if(customId.slice('pendu_close_'.length)!==interaction.user.id)return interaction.reply({content:'Ce menu ne t’appartient pas.',flags:64});
+        return closePersonalMenu(interaction);
+    }
 
     // Gestion du Pacte du Pendu (Vote démocratique : 3 votes = 1 vie sacrifiée contre 1 lettre)
     if (customId === 'pendu_pacte_indice') {
@@ -2528,13 +2541,13 @@ async function handlePenduButton(interaction) {
             };
 
         return interaction.reply({
-            embeds: [buildPenduStatsEmbed(membre)],
-            flags: 64
+            embeds: [buildPenduStatsEmbed(membre).addFields({name:'🎯 Tes essais restants',value:(()=>{const s=penduBridge.getPenduData();return s?.mot&&!s.termine&&s.expireAt>Date.now()?String(Math.max(0,3-(s.tentativesJoueurs?.[interaction.user.id]||0)))+'/3':'Aucune manche active';})()})],
+            components:[qolCloseRow('pendu_close_'+interaction.user.id)],flags: 64
         });
     }
 
     if (customId === 'pendu_view_guide') {
-        return interaction.reply({ embeds: [buildPenduGuideEmbed()], flags: 64 });
+        return interaction.reply({ embeds: [buildPenduGuideEmbed()], components:[qolCloseRow('pendu_close_'+interaction.user.id)],flags: 64 });
     }
 
     if (customId.startsWith('pendu_view_hebdo_') || customId.startsWith('pendu_hebdo_')) {
@@ -2542,21 +2555,11 @@ async function handlePenduButton(interaction) {
             ? 'pendu_view_hebdo_'
             : 'pendu_hebdo_';
 
-        const authorId = customId.slice(prefix.length) || interaction.user.id;
-        const { embed, row } = buildClassementHebdomadaireEmbed(interaction.guild, authorId);
-
-        if (interaction.message?.editable) {
-            return interaction.update({
-                embeds: [embed],
-                components: [row]
-            });
-        }
-
-        return interaction.reply({
-            embeds: [embed],
-            components: [row],
-            flags: 64
-        });
+        const authorId=interaction.user.id;
+        const {embed,row}=buildClassementHebdomadaireEmbed(interaction.guild,authorId);
+        if(customId.startsWith('pendu_hebdo_')&&interaction.message?.flags?.has(MessageFlags.Ephemeral)&&customId.slice(prefix.length)===authorId)
+            return interaction.update({embeds:[embed],components:[row]});
+        return interaction.reply({embeds:[embed],components:[row],flags:64});
     }
 
     if (customId.startsWith('pendu_top10_')) {
@@ -2568,10 +2571,9 @@ async function handlePenduButton(interaction) {
             authorId
         );
 
-        return interaction.update({
-            embeds: [embed],
-            components: [row]
-        });
+        if(authorId!==interaction.user.id)return interaction.reply({content:'Ce menu ne t’appartient pas.',flags:64});
+        const payload={embeds:[embed],components:[row]};
+        return interaction.message?.flags?.has(MessageFlags.Ephemeral)?interaction.update(payload):interaction.reply({...payload,flags:64});
     }
 
     return false;

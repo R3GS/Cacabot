@@ -1,3 +1,4 @@
+const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 const { 
     EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
     StringSelectMenuBuilder, UserSelectMenuBuilder,
@@ -17,6 +18,8 @@ let minijeuxBridge = {
     getMotusData: () => ({ dateKey: 0, mot: '', termine: false, vainqueurId: null, tentatives: {}, messageId: null }),
     setMotusData: () => {},
     getMotusStats: () => ({}),
+    getPenduData: () => ({}),
+    getDailyGamePrefs: () => ({}),
     setMotusStats: () => {},
     getRebusStats: () => ({}),
     setRebusStats: () => {},
@@ -423,7 +426,7 @@ function buildMotusGuideEmbed() {
             `• **10h00 :** Mot de **6 lettres** *(normal)*\n` +
             `• **19h00 :** Mot de **7 lettres** *(difficile)*\n\n` +
             `### 🎯 Règles du jeu\n` +
-            `• Chaque session comporte **3 manches** *(la suivante démarre 30s après chaque victoire)*.\n` +
+            `• Chaque session comporte **3 manches** *(la suivante démarre 15s après chaque victoire)*.\n` +
             `• Tu as **3 essais individuels** par manche. Écris simplement un mot de la bonne longueur commençant par la **1ère lettre** affichée.\n` +
             `• 🟩 **Vert :** Lettre bien placée • 🟨 **Jaune :** Présente mais mal placée • ⬛ **Noir :** Absente.\n\n` +
             `### 🏆 Récompenses\n` +
@@ -595,6 +598,7 @@ async function envoyerMotusQuotidien(guild, heureSession = 10) {
     nouvelleData.messageId = sent.id;
     minijeuxBridge.setMotusData(nouvelleData);
     minijeuxBridge.demanderSauvegarde();
+    void notifyDailyGame(guild,heureSession===19?'motus-pm':'motus-am').catch(console.error);
 }
 
 function tempsAvantProchainMotus() {
@@ -639,6 +643,51 @@ async function envoyerSolutionPrivee(message, titre, description, couleur) {
     return true;
 }
 
+const DAILY_GAMES_QOL=[['motus-am','🟩 Motus du matin','10h00',MOTUS_CHANNEL_ID],['rebus','🧩 Rébus','15h00',REBUS_CHANNEL_ID],['motus-pm','🟥 Motus du soir','19h00',MOTUS_CHANNEL_ID],['pendu','🪢 Pendu','21h00','1559041872868024370']];
+function dailyGameHub(uid,guildId,mode='home'){
+    const motus=minijeuxBridge.getMotusData(),pendu=minijeuxBridge.getPenduData(),rebus=rebusSession;
+    const active=s=>s?.mot&&!s.termine&&s.expireAt>Date.now();
+    const button=(action,label,emoji,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId('dailygames:'+action+':'+uid).setLabel(label).setEmoji(emoji).setStyle(style);
+    const page=new EmbedBuilder().setColor(0xD4AF37).setTitle('🎮 Mini-jeux de Regaïa');
+    const nav=new ActionRowBuilder().addComponents(button('home','Accueil','🏠'),button('refresh','Actualiser','🔄'),qolCloseButton('dailygames:close:'+uid));
+    if(mode==='notifications'){
+        const prefs=minijeuxBridge.getDailyGamePrefs()[uid]||[];
+        page.setTitle('🔔 Notifications des mini-jeux').setDescription('Choisis les sessions pour lesquelles tu souhaites recevoir un MP au lancement. Aucun rappel sans activation.');
+        return {embeds:[page],components:[new ActionRowBuilder().addComponents(...DAILY_GAMES_QOL.map(([key,label])=>button('toggle-'+key,label.replace(/^\S+ /,''),prefs.includes(key)?'✅':'🔕',prefs.includes(key)?ButtonStyle.Success:ButtonStyle.Secondary))),nav]};
+    }
+    if(mode==='stats'){
+        const x=minijeuxBridge.getMotusStats()[uid]||{},y=minijeuxBridge.getRebusStats()[uid]||{},z=minijeuxBridge.getPenduStats()[uid]||{};
+        page.setTitle('📊 Mes statistiques').setDescription('🟩 **Motus** — '+(x.victoires||0)+' victoires • '+(x.parties||0)+' parties\n🧩 **Rébus** — '+(y.victoires||0)+' victoires • '+(y.points||0)+' points de classement\n🪢 **Pendu** — '+(z.victoires||0)+' victoires • '+(z.parties||0)+' parties');
+        return {embeds:[page],components:[nav]};
+    }
+    page.setDescription(DAILY_GAMES_QOL.map(([key,label,time,channel])=>{
+        const status=key==='rebus'?(rebus.active?(rebus.enPause?'⏸️ En pause':'🟢 Manche '+rebus.manche+'/'+(rebus.items?.length||7)):'—'):key==='pendu'?(active(pendu)?'🟢 Manche '+(pendu.manche||1)+'/'+(pendu.totalManches||1)+' • '+Math.max(0,3-(pendu.tentativesJoueurs?.[uid]||0))+' essais restants':'—'):(active(motus)&&motus.heureSession===(key==='motus-am'?10:19)?'🟢 Manche '+(motus.manche||1)+'/'+(motus.totalManches||3)+' • '+Math.max(0,3-(motus.tentatives?.[uid]?.length||0))+' essais restants':'—');
+        return '**'+label+' • '+time+'** — <#'+channel+'>\n'+status;
+    }).join('\n\n')).setFooter({text:'Récompenses RegaDex réservées aux collectionneur.euses.'});
+    return {embeds:[page],components:[new ActionRowBuilder().addComponents(button('stats','Mes stats','📊'),new ButtonBuilder().setCustomId('pendu_hebdo_'+uid).setLabel('Classement').setEmoji('🏆').setStyle(ButtonStyle.Primary),button('notifications','Notifications','🔔')),new ActionRowBuilder().addComponents(button('refresh','Actualiser','🔄'),qolCloseButton('dailygames:close:'+uid))]};
+}
+async function notifyDailyGame(guild,key){
+    const game=DAILY_GAMES_QOL.find(g=>g[0]===key);if(!guild||!game)return;
+    const subscribers=Object.entries(minijeuxBridge.getDailyGamePrefs()).filter(([,prefs])=>Array.isArray(prefs)&&prefs.includes(key));
+    for(let n=0;n<subscribers.length;n+=5)await Promise.allSettled(subscribers.slice(n,n+5).map(async([uid])=>{
+        const member=await guild.members.fetch(uid).catch(()=>null);if(!member||member.user.bot)return;
+        await member.send({content:'🔔 **'+game[1]+' commence !** https://discord.com/channels/'+guild.id+'/'+game[3],allowedMentions:{parse:[]}}).catch(()=>{});
+    }));
+}
+async function handleDailyGameHub(interaction){
+    const [,action,uid]=interaction.customId.split(':');
+    if(uid!==interaction.user.id){await interaction.reply({content:'Ce menu ne t’appartient pas.',flags:64});return true;}
+    if(action==='close')return closePersonalMenu(interaction);
+    let mode=action;
+    if(action.startsWith('toggle-')){
+        const key=action.slice(7);if(!DAILY_GAMES_QOL.some(g=>g[0]===key))return true;
+        const all=minijeuxBridge.getDailyGamePrefs(),prefs=new Set(all[uid]||[]);
+        if(prefs.has(key))prefs.delete(key);else prefs.add(key);
+        all[uid]=[...prefs];minijeuxBridge.demanderSauvegarde();mode='notifications';
+    }
+    await interaction.update(dailyGameHub(uid,interaction.guildId,mode));return true;
+}
+
 async function handleMotusMessage(message, response, client, helpers) {
     const motusData = minijeuxBridge.getMotusData();
     const motusStats = minijeuxBridge.getMotusStats();
@@ -646,6 +695,7 @@ async function handleMotusMessage(message, response, client, helpers) {
     const args = rawContent.split(/\s+/);
     const cmd = args[0]?.toLowerCase();
 
+    if(cmd==='!jeux'){await sendPersonalMenu(message,'dailygames',dailyGameHub(message.author.id,message.guildId));return true;}
     if (cmd === '!motussolve') {
         if (message.author.id !== EPSYS_ID) return true;
         const test = args[1]?.toLowerCase() === 'test';
@@ -850,7 +900,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                 const rowStats = buildMotusActionRow();
 
                 if (mancheActuelle < totalManches) {
-                    // Préparation de la manche suivante dans 30 secondes
+                    // Préparation de la manche suivante dans 15 secondes
                     const prochaineManche = mancheActuelle + 1;
                     motusData.termine = true;
                     minijeuxBridge.demanderSauvegarde();
@@ -877,9 +927,9 @@ async function handleMotusMessage(message, response, client, helpers) {
                             `Félicitations à <@${message.author.id}> qui trouve le mot en **${essaiNum} essai${essaiNum > 1 ? 's' : ''}** !\n\n` +
                             `🔤 **Le mot était :** \`${motDuJour}\`\n` +
                             ligneTcgM1.trimEnd() + formatMotusParticipation(participationM1) + `\n\n` +
-                            `⏳ **La manche ${prochaineManche} commence dans 30 secondes !** Vos 3 essais seront réinitialisés pour le prochain mot !`
+                            `⏳ **La manche ${prochaineManche} commence dans 15 secondes !** Vos 3 essais seront réinitialisés pour le prochain mot !`
                         )
-                        .setFooter({ text: `Manche ${prochaineManche} dans 30 secondes chrono !` });
+                        .setFooter({ text: `Manche ${prochaineManche} dans 15 secondes chrono !` });
 
                     await message.channel.send({ embeds: [embedManche1], components: [rowStats] });
 
@@ -946,7 +996,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                                 error
                             );
                         }
-                    }, 30000);
+                    }, 15000);
                     return true;
                 }
 
@@ -1104,6 +1154,7 @@ async function handleMotusMessage(message, response, client, helpers) {
 
     if (!interaction.isButton()) return false;
 
+    if(interaction.customId.startsWith('dailygames:'))return handleDailyGameHub(interaction);
     const motusHomeMatch = interaction.customId.match(/^minijeux:(home|close):motus:(\d{17,20})$/);
     if (motusHomeMatch) {
         const [, action, ownerId] = motusHomeMatch;
@@ -1117,7 +1168,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                 components: [buildMiniJeuxHomeRow('motus', ownerId)]
             });
         } else {
-            await interaction.update({ content: '🗑️ Menu fermé.', embeds: [], components: [] });
+            await closePersonalMenu(interaction);
         }
         return true;
     }
@@ -1152,7 +1203,8 @@ async function handleMotusMessage(message, response, client, helpers) {
         const longueur = motusData.longueur || 6;
         const mot = motusData.mot || getMotDuJour(dateKey, longueur);
         const embed = buildMotusEmbed(mot, dateKey, longueur, motusData.manche || 1, motusData.totalManches || 2);
-        await interaction.reply({ embeds: [embed], flags: 64 });
+        embed.addFields({name:'🎯 Tes essais restants',value:String(Math.max(0,3-(motusData.tentatives?.[interaction.user.id]?.length||0)))+'/3'});
+        await interaction.reply({ embeds: [embed], components:[qolCloseRow('minijeux:close:motus:'+interaction.user.id)], flags: 64 });
         return true;
     }
 
@@ -1763,6 +1815,7 @@ async function executerLancementRebus(guild, channel, dateKey) {
         embeds: [embedAnnonceRebus]
     });
 
+    if(!force)void notifyDailyGame(guild,'rebus').catch(console.error);
     const sessionLancee = rebusSession;
 
     setTimeout(() => {
@@ -2574,7 +2627,7 @@ async function handleRebusButton(interaction) {
                 components: [buildMiniJeuxHomeRow('rebus', ownerId)]
             });
         } else {
-            await interaction.update({ content: '🗑️ Menu fermé.', embeds: [], components: [] });
+            await closePersonalMenu(interaction);
         }
         return true;
     }
@@ -3135,7 +3188,7 @@ function isRebusSessionActive() {
 }
 
 module.exports = {
-    prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation,
+    prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, notifyDailyGame,
     buildJeuPtsEmbed, buildJeuPtsComponents,
     MOTUS_CHANNEL_ID,
     REBUS_CHANNEL_ID,

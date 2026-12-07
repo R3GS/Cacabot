@@ -774,6 +774,8 @@ const {
 
 initMinijeuxState({
     getMotusData: () => motusData,
+    getPenduData: () => penduData,
+    getDailyGamePrefs: () => (tcgData.dailyGamePrefs ||= {}),
     setMotusEmojiIds: ids => {tcgData.motusEmojiIds=ids;},
     setMotusData: (d) => { motusData = d; },
     getMotusStats: () => motusStats,

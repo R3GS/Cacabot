@@ -1,3 +1,4 @@
+const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 'use strict';
 
 const fs = require('node:fs');
@@ -713,20 +714,24 @@ function readPlayer(interaction) {
 function playNotificationPanel(userId) {
     const current = scheduleState.notificationPrefs?.[userId];
     const currentLabel = current === 'channel' ? 'dans le salon des mini-jeux' : current === 'dm' ? 'par message privé' : 'désactivées';
+    const games=scheduleState.notificationGames?.[userId]||Object.keys(GUIDES);
     return {
         embeds: [embed('🔔 Notifications RegaDex Arcade', 0x5865f2)
             .setDescription('Choisis comment recevoir une alerte quand un nouveau lobby public ouvre.\n\n**Réglage actuel :** ' + currentLabel + '\n\nTu pourras modifier ce choix depuis le dernier message de fin de session.')],
         components: [row(
             button(idFor('notify', 'channel'), 'Dans le salon', ButtonStyle.Primary, '📣'),
             button(idFor('notify', 'dm'), 'Par message privé', ButtonStyle.Primary, '✉️'),
-            button(idFor('notify', 'off'), 'Désactiver', ButtonStyle.Secondary, '🔕')
-        )]
+            button(idFor('notify', 'off'), 'Désactiver', ButtonStyle.Secondary, '🔕'),qolCloseButton(idFor('qolclose',userId))
+        ),row(new StringSelectMenuBuilder().setCustomId(idFor('notify','games')).setPlaceholder('Mini-jeux à suivre').setMinValues(0).setMaxValues(Object.keys(GUIDES).length).addOptions(Object.entries(GUIDES).map(([key,v])=>({label:v[0],value:key,default:games.includes(key)}))))]
     };
 }
 
 async function handlePlayNotification(interaction, choice) {
     const userId = interaction.user.id;
     if (choice === 'open') return interaction.reply({ ...playNotificationPanel(userId), flags: MessageFlags.Ephemeral });
+    if(choice==='games'&&interaction.isStringSelectMenu()){
+        scheduleState.notificationGames ||= {};scheduleState.notificationGames[userId]=interaction.values.filter(key=>GUIDES[key]);saveScheduleState();return interaction.update(playNotificationPanel(userId));
+    }
     if (!['channel', 'dm', 'off'].includes(choice)) return privateResponse(interaction, 'Ce réglage de notification n’est pas reconnu.');
     scheduleState.notificationPrefs ||= {};
     if (choice === 'off') delete scheduleState.notificationPrefs[userId];
@@ -745,8 +750,9 @@ async function notifyPlaySubscribers(session, selection = false) {
         session.publicNotified = true;
     }
     const prefs = scheduleState.notificationPrefs || {};
-    const channelUsers = Object.entries(prefs).filter(([, route]) => route === 'channel').map(([id]) => id);
-    const dmUsers = Object.entries(prefs).filter(([, route]) => route === 'dm').map(([id]) => id);
+    const allowed=id=>{const games=scheduleState.notificationGames?.[id];return !Array.isArray(games)||(selection?games.length>0:games.includes(session.game));};
+    const channelUsers = Object.entries(prefs).filter(([id,route]) => route === 'channel'&&allowed(id)).map(([id]) => id);
+    const dmUsers = Object.entries(prefs).filter(([id,route]) => route === 'dm'&&allowed(id)).map(([id]) => id);
     for (let i = 0; i < channelUsers.length; i += 50) {
         const users = channelUsers.slice(i, i + 50);
         const content = (selection ? '🔔 Dimanche RegaDex : le vote pour choisir le mini-jeu est ouvert ! ' : '🔔 Nouveau lobby public : **' + GUIDES[session.game][0] + '**. Les inscriptions sont ouvertes. ') +
@@ -870,7 +876,7 @@ function arcadeRulesButton(session) {
 
 function withArcadeRules(session, rows = [], extra = null) {
     if (!GUIDES[session.game] || session.state?.step === 'finished' || rows.length >= 5) return rows;
-    return [...rows, row(...(extra ? [extra] : []), arcadeRulesButton(session))];
+    return [...rows, row(...(extra ? [extra] : []), arcadeRulesButton(session),button(controlId(session,'qolpanel',session.lobbyId),'Mon état',ButtonStyle.Secondary,'📊'))];
 }
 
 function withLateJoin(session, rows = []) {
@@ -1122,6 +1128,7 @@ function lobbyPayload(session, joined = []) {
         )
         .setFooter({ text: 'RegaDex Arcade • ' + name });
     if (!session.test) page.addFields({ name: '⏳ Départ', value: isPublic ? '5 min maximum après avoir atteint le minimum. Les inscriptions ferment à 21 h.' : '5 min maximum après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
+    page.addFields({name:'🎁 Récompenses RegaDex',value:ARCADE_PODIUM_GAMES.has(session.game)?'🥇 20 pts + 5 💎 • 🥈 15 pts + 3 💎 • 🥉 10 pts + 1 💎\n🎮 Participation : 5 pts':'🏆 Victoire : 10 pts + 3 💎 • 🎮 Participation : 3 pts',inline:false});
     const art = arcadeLobbyArt315(page,session.game);
     if(!art.files)page.addFields({name:'📘 Comment jouer',value:arcadeShortRules(session.game),inline:false});
     const realJoined = joined.filter(id => !session.bots.has(id));
@@ -3654,11 +3661,31 @@ async function pickInteraction(interaction, session, action, parts) {
 async function sessionInteraction(interaction, session, action, parts) {
     const player = readPlayer(interaction);
     const user = player.id;
+    if(action==='qolpanel'||action==='qolrecap'){
+        const lobby=Number(parts[0]);
+        if(action==='qolrecap'){
+            const record=session.qolRewards?.get(lobby)?.get(user);
+            const page=embed('📊 Mon bilan',gameColor(session.game)).setDescription(record?record.label+'\n**+'+record.points+' points RegaDex'+(record.gems?' et '+record.gems+' gemme(s)':'')+'** crédités.':'Aucune récompense confirmée pour toi dans cette session.');
+            return interaction.reply({embeds:[page],components:[qolCloseRow(idFor('qolclose',user))],flags:MessageFlags.Ephemeral});
+        }
+        if(lobby!==session.lobbyId||!session.players.has(user))return privateResponse(interaction,'Cette partie ne t’est pas ouverte.');
+        const state=session.state||{},score=session.scores?.get(user),slot=state.slots?.get(user),investigator=state.investigators?.get(user);
+        const fields=[];
+        if(score!==undefined)fields.push('**Score :** '+score);
+        if(session.phase==='pick')fields.push('**Réponse :** '+(session.answers?.has(user)?'validée':'à valider')+' • '+[...(session.roundPlayers||[])].filter(id=>!session.answers?.has(id)).length+' en attente');
+        if(state.step==='socialChoices')fields.push('**Choix :** '+(slot?.locked?'validés':'à valider')+' • '+[...(state.slots?.values()||[])].filter(s=>!s.locked).length+' en attente');
+        if(investigator)fields.push('**Questions restantes :** '+investigator.left);
+        if(state.alive)fields.push('**État :** '+(state.alive.has(user)?'En jeu':'Éliminé.e'));
+        if(session.deadline>Date.now())fields.push('**Fin de l’étape :** '+expiry(session.deadline));
+        if(session.ballot?.voters&&session.phase==='ballot')fields.push('**Votes restants :** '+Math.max(0,session.ballot.voters.size-session.ballot.votes.size));
+        const page=embed('📊 Mon état • '+GUIDES[session.game][0],gameColor(session.game)).setDescription(fields.join('\n')||'Partie en cours.');
+        return interaction.reply({embeds:[page],components:[qolCloseRow(idFor('qolclose',user))],flags:MessageFlags.Ephemeral});
+    }
     if (action === 'arcadeRules' || action === 'undercoverRules') {
         const game = action === 'undercoverRules' ? 'undercover' : parts[1];
         if (!GUIDES[game] || game !== session.game || Number(parts[0]) !== session.lobbyId || session.phase === 'closed')
             return privateResponse(interaction, 'Ce guide a expiré.');
-        return interaction.reply({ embeds: [arcadeRulesEmbed(game)], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+        return interaction.reply({ embeds: [arcadeRulesEmbed(game)],components:[qolCloseRow(idFor('qolclose',user))], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
     }
     if (action === 'bmcdeck') return privateResponse(interaction, 'Le deck est désormais intégré au visuel de sélection privé.');
     if (action === 'standing') {
@@ -3798,6 +3825,10 @@ async function handlePlayInteraction(interaction) {
         const game=id==='game'?interaction.values[0]:parts[0],view=id==='game'?'lobby':interaction.values[0];
         await interaction.editReply({attachments:[],...await playCanvasGallery315(interaction.channel,game,view)});
         return true;
+    }
+    if(action==='qolclose'){
+        if(id!==interaction.user.id||!interaction.message?.flags?.has(MessageFlags.Ephemeral))return true;
+        await closePersonalMenu(interaction);return true;
     }
     if (action === 'notify') {
         try {
@@ -4143,6 +4174,9 @@ async function rewardMinigameWinners(session, userIds, standings = null) {
     const key = 'play-' + session.runId + '-' + session.lobbyId + '-' + session.game;
     const winnersRewarded = [];
     const lines = [], recipients = [];
+    session.qolRewards ||= new Map();
+    if(!session.qolRewards.has(session.lobbyId))session.qolRewards.set(session.lobbyId,new Map());
+    const rewardRecords=session.qolRewards.get(session.lobbyId);
     try {
         for (const group of arcadeRewardGroups(session, userIds, standings)) {
             if (!group.ids.length) continue;
@@ -4150,6 +4184,7 @@ async function rewardMinigameWinners(session, userIds, standings = null) {
             if (!credited.length) continue;
             if (group.rank === 1) winnersRewarded.push(...credited);
             recipients.push(...credited);
+            for(const uid of credited)rewardRecords.set(uid,{label:group.label,points:group.points,gems:group.gems});
             const reward = '+' + group.points + ' points RegaDex' + (group.gems ? ' et ' + group.gems + ' gemme' + (group.gems>1?'s':'') : '');
             lines.push(group.label + ' — **' + reward + '** : ' + credited.map(id=>playerRef(session,id)).join(', '));
         }
@@ -4157,7 +4192,7 @@ async function rewardMinigameWinners(session, userIds, standings = null) {
         console.error('[PLAY] Récompenses RegaDex :', error);
         lines.push('⚠️ Certaines récompenses n’ont pas pu être confirmées. L’équipe a été avertie.');
     }
-    if (lines.length) await session.channel.send(silent({content:lines.join('\n'),allowedMentions:{parse:[],users:[...new Set(recipients)]}})).catch(error=>console.error('[PLAY] Annonce des récompenses :',error));
+    if (lines.length) await session.channel.send(silent({content:lines.join('\n'),components:[row(button(controlId(session,'qolrecap',session.lobbyId),'Mon bilan',ButtonStyle.Secondary,'📊'))],allowedMentions:{parse:[],users:[...new Set(recipients)]}})).catch(error=>console.error('[PLAY] Annonce des récompenses :',error));
     return winnersRewarded;
 }
 
@@ -7442,6 +7477,7 @@ function settingsPayload(session, invites = false) {
     )];
     if (invites) components.push(row(new UserSelectMenuBuilder().setCustomId(controlId(session, 'settingsUsers', session.lobbyId))
         .setPlaceholder('Ajouter des membres à la liste des invité.e.s').setMaxValues(25)));
+    components.push(qolCloseRow(idFor('qolclose',session.host)));
     return { embeds: [view], components };
 }
 
