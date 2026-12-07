@@ -2957,23 +2957,31 @@ async function wishlistDuplicateCanvas315(card,name,copies,opener=null){
     const cx=755;
     round(475,160,560,126,22,'#1B172E','#BCA16A',2);
     txt(card.name,cx,205,31,'#FFF8E9',518);txt(card.id+' • '+card.rarity,cx,252,19,'#D8CFE8',518);
-    // Avatar de la personne ayant tiré le doublon, et texte centré dans l'espace restant.
-    const avatarSize=88,avatarX=499,avatarY=312,avatarRadius=25;
+    // Les deux lignes de texte suivent exactement l'axe des cartouches (cx).
+    const avatarSize=46,avatarGap=12,rowY=336,subtitleY=378;
+    const displayName=String(name||'?').trim()||'?';
+    const nameMaxW=2*(cx-475-20-avatarSize-avatarGap);
+    let nameSize=34;
+    ctx.save();
+    ctx.font=`bold ${nameSize}px "LemonMilk", "Sans"`;
+    while(nameSize>22&&ctx.measureText(displayName).width>nameMaxW){
+        nameSize--;ctx.font=`bold ${nameSize}px "LemonMilk", "Sans"`;
+    }
+    const nameWidth=Math.min(nameMaxW,ctx.measureText(displayName).width);ctx.restore();
+    const avatarX=cx-nameWidth/2-avatarGap-avatarSize,avatarY=rowY-avatarSize/2;
+    const avatarCx=avatarX+avatarSize/2,avatarCy=rowY;
     const avatarUrl=opener?.displayAvatarURL?.({extension:'png',size:128})||opener?.user?.displayAvatarURL?.({extension:'png',size:128});
     let avatarImg=null;
     if(avatarUrl)try{avatarImg=await loadImage(avatarUrl);}catch(error){console.warn('[TCG] Avatar wishlist :',error?.message||error);}
-    round(avatarX,avatarY,avatarSize,avatarSize,avatarRadius,'#242039');
-    if(avatarImg){
-        ctx.save();drawRoundRect(ctx,avatarX,avatarY,avatarSize,avatarSize,avatarRadius);ctx.clip();
-        ctx.drawImage(avatarImg,avatarX,avatarY,avatarSize,avatarSize);ctx.restore();
-    }else{
-        txt(Array.from(String(name||'?').trim())[0]?.toUpperCase()||'?',avatarX+avatarSize/2,avatarY+avatarSize/2,38,TCG_CANVAS_TEXT_GOLD,avatarSize-20);
-    }
+    ctx.save();ctx.beginPath();ctx.arc(avatarCx,avatarCy,avatarSize/2,0,Math.PI*2);
+    ctx.fillStyle='#242039';ctx.fill();ctx.clip();
+    if(avatarImg)ctx.drawImage(avatarImg,avatarX,avatarY,avatarSize,avatarSize);
+    else txt(Array.from(displayName)[0]?.toUpperCase()||'?',avatarCx,avatarCy,22,TCG_CANVAS_TEXT_GOLD,avatarSize-8);
+    ctx.restore();
     ctx.save();ctx.strokeStyle=TCG_CANVAS_TEXT_GOLD;ctx.lineWidth=2;ctx.shadowColor=TCG_CANVAS_GOLD_GLOW;ctx.shadowBlur=10;
-    drawRoundRect(ctx,avatarX,avatarY,avatarSize,avatarSize,avatarRadius);ctx.stroke();ctx.restore();
-    const textLeft=avatarX+avatarSize+20,textRight=1011,textCenter=(textLeft+textRight)/2,textWidth=textRight-textLeft;
-    txt(name,textCenter,336,34,'#FFF8E9',textWidth);
-    txt('VIENT DE TIRER UN DOUBLON',textCenter,377,21,'#D8CFE8',textWidth);
+    ctx.beginPath();ctx.arc(avatarCx,avatarCy,avatarSize/2,0,Math.PI*2);ctx.stroke();ctx.restore();
+    txt(displayName,cx,rowY,nameSize,'#FFF8E9',nameMaxW);
+    txt('VIENT DE TIRER UN DOUBLON',cx,subtitleY,21,'#D8CFE8',518);
     round(475,427,560,118,22,'#1B172E','#BCA16A',2);
     txt(copies+' EXEMPLAIRE'+(copies===1?'':'S')+' POSSÉDÉ'+(copies===1?'':'S'),cx,462,29,TCG_CANVAS_TEXT_GOLD,518);
     txt('PROPOSE UN ÉCHANGE SUR REGAÏA',cx,507,19,'#FFF8E9',518);
