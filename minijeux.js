@@ -356,7 +356,7 @@ function evaluerMotus(guess, solution, longueur = 6) {
     return res.join('');
 }
 
-function buildMotusEmbed(mot, dateKey, longueur = 6, manche = 1, totalManches = 2) {
+function buildMotusEmbed(mot, dateKey, longueur = 6, manche = 1, totalManches = 3) {
     const premiereLettre = mot.charAt(0);
     const masque = `${premiereLettre} ` + '_ '.repeat(longueur - 1).trim();
 
@@ -422,7 +422,7 @@ function buildMotusGuideEmbed() {
             `• **10h00 :** Mot de **6 lettres** *(normal)*\n` +
             `• **19h00 :** Mot de **7 lettres** *(difficile)*\n\n` +
             `### 🎯 Règles du jeu\n` +
-            `• Chaque session comporte **2 manches** *(la manche 2 démarre 30s après la victoire de la manche 1)*.\n` +
+            `• Chaque session comporte **3 manches** *(la suivante démarre 30s après chaque victoire)*.\n` +
             `• Tu as **3 essais individuels** par manche. Écris simplement un mot de la bonne longueur commençant par la **1ère lettre** affichée.\n` +
             `• 🟩 **Vert :** Lettre bien placée • 🟨 **Jaune :** Présente mais mal placée • ⬛ **Noir :** Absente.\n\n` +
             `### 🏆 Récompenses\n` +
@@ -568,7 +568,8 @@ async function envoyerMotusQuotidien(guild, heureSession = 10) {
         heureSession: heureSession,
         termine: false,
         manche: 1,
-        totalManches: 2,
+        totalManches: 3,
+        motsDeSession: [mot],
         enAttenteManche2: false,
         vainqueurId: null,
         vainqueurs: [],
@@ -578,12 +579,12 @@ async function envoyerMotusQuotidien(guild, heureSession = 10) {
 
     minijeuxBridge.setMotusData(nouvelleData);
 
-    const embed = buildMotusEmbed(mot, dateKey, longueur, 1, 2);
+    const embed = buildMotusEmbed(mot, dateKey, longueur, 1, nouvelleData.totalManches);
     embed.setDescription(`📢 **Alerte :** <@&1558966826564845590>\n\n` + embed.data.description);
 
     const texteAnnonce = heureSession === 19 
-        ? `# 🟥 LE MOTUS DU SOIR (${longueur} LETTRES - MANCHE 1/2) EST LANCÉ !` 
-        : `# 🟩 LE MOTUS DU MATIN (${longueur} LETTRES - MANCHE 1/2) EST LANCÉ !`;
+        ? `# 🟥 LE MOTUS DU SOIR (${longueur} LETTRES - MANCHE 1/${nouvelleData.totalManches}) EST LANCÉ !` 
+        : `# 🟩 LE MOTUS DU MATIN (${longueur} LETTRES - MANCHE 1/${nouvelleData.totalManches}) EST LANCÉ !`;
 
     const sent = await channel.send({ 
         content: `📢 <@&1558966826564845590>\n${texteAnnonce}`, 
@@ -848,7 +849,8 @@ async function handleMotusMessage(message, response, client, helpers) {
                 const rowStats = buildMotusActionRow();
 
                 if (mancheActuelle < totalManches) {
-                    // Préparation de la manche 2 dans 30 secondes
+                    // Préparation de la manche suivante dans 30 secondes
+                    const prochaineManche = mancheActuelle + 1;
                     motusData.termine = true;
                     minijeuxBridge.demanderSauvegarde();
 
@@ -873,9 +875,9 @@ async function handleMotusMessage(message, response, client, helpers) {
                             `Félicitations à <@${message.author.id}> qui trouve le mot en **${essaiNum} essai${essaiNum > 1 ? 's' : ''}** !\n\n` +
                             `🔤 **Le mot était :** \`${motDuJour}\`\n` +
                             ligneTcgM1.trimEnd() + formatMotusParticipation(participationM1) + `\n\n` +
-                            `⏳ **La manche 2 commence dans 30 secondes !** Vos 3 essais seront réinitialisés pour le prochain mot !`
+                            `⏳ **La manche ${prochaineManche} commence dans 30 secondes !** Vos 3 essais seront réinitialisés pour le prochain mot !`
                         )
-                        .setFooter({ text: `Manche 2 dans 30 secondes chrono !` });
+                        .setFooter({ text: `Manche ${prochaineManche} dans 30 secondes chrono !` });
 
                     await message.channel.send({ embeds: [embedManche1], components: [rowStats] });
 
@@ -900,21 +902,22 @@ async function handleMotusMessage(message, response, client, helpers) {
 
                             const longueurM2 = heureSessionMotus === 19 ? 7 : 6;
                             const dateMotus = Number(String(dateSessionMotus).split('_', 1)[0]);
-                            const nouveauMot = getMotDuJour(
-                                dateMotus + 5555,
-                                longueurM2
-                            );
+                            const motsJoues = sessionActuelle.motsDeSession || [sessionActuelle.mot];
+                            const dico = longueurM2 === 7 ? MOTUS_7_LETTRES : MOTUS_6_LETTRES;
+                            let nouveauMot = getMotDuJour(dateMotus + 5555 * (prochaineManche - 1), longueurM2);
+                            if (motsJoues.includes(nouveauMot)) nouveauMot = dico.find(mot => !motsJoues.includes(mot));
+                            if (!nouveauMot) throw new Error('Aucun nouveau mot disponible');
 
                             const embedM2 = buildMotusEmbed(
                                 nouveauMot,
                                 dateSessionMotus,
                                 longueurM2,
-                                2,
-                                2
+                                prochaineManche,
+                                totalManches
                             );
 
                             const sentM2 = await message.channel.send({
-                                content: '📢 **C\'EST PARTI POUR LA MANCHE 2/2 !** Nouveau mot en jeu :',
+                                content: `📢 **C'EST PARTI POUR LA MANCHE ${prochaineManche}/${totalManches} !** Nouveau mot en jeu :`,
                                 embeds: [embedM2],
                                 components: [buildMotusActionRow()]
                             });
@@ -927,7 +930,8 @@ async function handleMotusMessage(message, response, client, helpers) {
 
                             sessionActuelle.mot = nouveauMot;
                             sessionActuelle.longueur = longueurM2;
-                            sessionActuelle.manche = 2;
+                            sessionActuelle.manche = prochaineManche;
+                            sessionActuelle.motsDeSession = [...motsJoues, nouveauMot];
                             sessionActuelle.termine = false;
                             sessionActuelle.tentatives = {};
                             sessionActuelle.expireAt = Date.now() + 60 * 60 * 1000;
@@ -936,7 +940,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                             minijeuxBridge.demanderSauvegarde();
                         } catch (error) {
                             console.error(
-                                '[MOTUS] Impossible de lancer la manche 2 :',
+                                `[MOTUS] Impossible de lancer la manche ${prochaineManche} :`,
                                 error
                             );
                         }
@@ -944,7 +948,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                     return true;
                 }
 
-                // Fin définitive de la session (après manche 2)
+                // Fin définitive de la session après la dernière manche
                 motusData.termine = true;
                 motusData.vainqueurId = message.author.id;
                 minijeuxBridge.demanderSauvegarde();
@@ -971,7 +975,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                     .setColor(0x2ecc71)
                     .setTitle('🏆 MOTUS TERMINÉ ! VICTOIRE DE LA SESSION !')
                     .setDescription(
-                        `Félicitations à <@${message.author.id}> qui a trouvé le mot de la manche 2 en **${essaiNum} essai${essaiNum > 1 ? 's' : ''}** !\n\n` +
+                        `Félicitations à <@${message.author.id}> qui a trouvé le mot de la manche ${mancheActuelle} en **${essaiNum} essai${essaiNum > 1 ? 's' : ''}** !\n\n` +
                         `🔤 **Le mot était :** \`${motDuJour}\` (${longueurAttendue} lettres)\n` +
                         `🏆 **Total de victoires de ${message.member?.displayName ?? message.author.username} :** **${motusStats[message.author.id].victoires}**` +
                         ligneTcgM2 + formatMotusParticipation(participationM2)
@@ -1563,7 +1567,7 @@ function buildRebusGuideEmbed() {
         .setTitle('📘 Guide du Rébus Regaïen')
         .setDescription(
             `Le Rébus Regaïen se joue tous les jours à **15h00** dans <#${REBUS_CHANNEL_ID}> (jusqu'à **16h00** max) :\n\n` +
-            `• **5 manches** de **5 minutes** chacune.\n` +
+            `• **7 manches** de **5 minutes** chacune.\n` +
             `• Un thème différent chaque jour : 🎬 Films, 🎮 Jeux Vidéo, 📺 Séries TV ou ⛩️ Animés & Mangas.\n\n` +
             `### 🎯 Règles du jeu\n` +
             `• Déchiffre les emojis et écris directement le titre dans le salon *(les petites fautes de frappe déclenchent une réaction 🔥)*.\n` +
@@ -1640,17 +1644,19 @@ function distanceLevenshtein(a, b) {
     return dp[a.length][b.length];
 }
 
+function totalManchesRebus() { return rebusSession.items?.length || 7; }
+
 function buildRebusEmbed(manche, item, expireAt) {
     return new EmbedBuilder()
         .setColor(0xf39c12)
-        .setTitle(`🧩 Manche ${manche}/5`)
+        .setTitle(`🧩 Manche ${manche}/${totalManchesRebus()}`)
         .setDescription(
             `Devine ce que représentent ces emojis :\n\n` +
             `# ${item[0]}\n\n` +
             `⏳ **Temps limite :** 5 minutes (<t:${Math.floor(expireAt / 1000)}:R>) !\n` +
             `💬 *Tape directement le titre dans ce salon !*`
         )
-        .setFooter({ text: `Manche ${manche}/5 • Le/la premier.e qui trouve marque 1 point` });
+        .setFooter({ text: `Manche ${manche}/${totalManchesRebus()} • Le/la premier.e qui trouve marque 1 point` });
 }
 
 let lancementRebusEnCours = false;
@@ -1690,12 +1696,14 @@ async function executerLancementRebus(guild, channel, dateKey) {
     const theme = getRebusThemeDuJour(dateKey);
 
     const shuffled = [...theme.pool].sort(() => 0.5 - Math.random());
-    const cinqItems = shuffled.slice(0, 5);
+    const itemsSession = shuffled.slice(0, 7);
 
     // Injection du rébus forcé par Epsys si configuré
     const motusDataRef = minijeuxBridge.getMotusData() || {};
     if (motusDataRef.prochainRebusForce) {
-        cinqItems[0] = motusDataRef.prochainRebusForce;
+        const force = motusDataRef.prochainRebusForce;
+        const autres = shuffled.filter(item => item[0] !== force[0]);
+        itemsSession.splice(0, itemsSession.length, force, ...autres.slice(0, 6));
         delete motusDataRef.prochainRebusForce;
     }
 
@@ -1718,7 +1726,7 @@ async function executerLancementRebus(guild, channel, dateKey) {
         manche: 0,
         themeNom: theme.nom,
         themeCouleur: theme.couleur,
-        items: cinqItems,
+        items: itemsSession,
         currentItem: null,
         expireAt: 0,
         timer: null,
@@ -1730,7 +1738,7 @@ async function executerLancementRebus(guild, channel, dateKey) {
         prochaineTransitionAt: Date.now() + 4000
     };
 
-    // Enregistrer les cinq énigmes et l'heure exacte
+    // Enregistrer les sept énigmes et l'heure exacte
     // du lancement de la première manche.
     sauvegarderEtatRebus();
 
@@ -1740,7 +1748,7 @@ async function executerLancementRebus(guild, channel, dateKey) {
         .setDescription(
             `📢 **Notification :** <@&1559041004114542592>\n\n` +
             `🎭 **Thème du jour :** ${theme.nom}\n` +
-            `🎯 **5 manches au programme** • **5 minutes** par manche !\n` +
+            `🎯 **7 manches au programme** • **5 minutes** par manche !\n` +
             `⏳ **Session ouverte jusqu'à 16h00 pile !**\n\n` +
             `*La première manche commence dans quelques secondes...*`
         )
@@ -1789,7 +1797,7 @@ function mettreEnPauseSessionRebus(channel, guild, mancheTerminee) {
         .setColor(0xe67e22)
         .setTitle('⏸️ SESSION RÉBUS EN PAUSE (Inactivité)')
         .setDescription(
-            `Aucun membre n'a participé à la manche ${mancheTerminee}/5.\n\n` +
+            `Aucun membre n'a participé à la manche ${mancheTerminee}/${totalManchesRebus()}.\n\n` +
             `Pour ne pas dérouler la session dans le vide, **le Rébus est mis en pause** !\n\n` +
             `👉 Cliquez sur **« Reprendre le Rébus »** (ou écrivez un message ici) pour lancer la manche suivante.\n` +
             `⏳ *Si la session n'est pas reprise avant **16h00**, elle sera automatiquement annulée.*`
@@ -1849,7 +1857,7 @@ async function passerMancheSuivanteRebus(guild) {
 
     rebusSession.manche++;
 
-    if (rebusSession.manche > 5) {
+    if (rebusSession.manche > totalManchesRebus()) {
         return terminerSessionRebus(channel);
     }
 
@@ -1935,10 +1943,10 @@ async function passerMancheSuivanteRebus(guild) {
         sauvegarderEtatRebus();
 
         await channel.send({
-            content: `⏰ **Temps écoulé !** Personne n'a trouvé la manche ${mancheEnCours}/5, c'était **${titreReponse}** !`
+            content: `⏰ **Temps écoulé !** Personne n'a trouvé la manche ${mancheEnCours}/${totalManchesRebus()}, c'était **${titreReponse}** !`
         }).catch(console.error);
 
-        if (mancheEnCours >= 5) {
+        if (mancheEnCours >= totalManchesRebus()) {
             setTimeout(() => {
                 if (
                     rebusSession === sessionMinuterie &&
@@ -2381,7 +2389,7 @@ async function handleRebusMessage(message, response, client, helpers) {
         const transitionAt = rebusSession.prochaineTransitionAt;
 
         await message.channel.send(
-            `▶️ Un membre est présent ! <@${message.author.id}> relance la partie. La manche **${manchePrecedente + 1}/5** commence dans 4 secondes...`
+            `▶️ Un membre est présent ! <@${message.author.id}> relance la partie. La manche **${manchePrecedente + 1}/${totalManchesRebus()}** commence dans 4 secondes...`
         ).catch(console.error);
 
         setTimeout(() => {
@@ -2480,7 +2488,7 @@ async function handleRebusMessage(message, response, client, helpers) {
         rebusSession.enPause = false;
         rebusSession.currentItem = null;
 
-        await message.reply("♻️ **Session Rébus précédente fermée !** Lancement immédiat d'une toute nouvelle session (5 manches de 5 min)...");
+        await message.reply("♻️ **Session Rébus précédente fermée !** Lancement immédiat d'une toute nouvelle session (7 manches de 5 min)...");
         if (message.guild) {
             await lancerSessionRebus(message.guild, true);
         }
@@ -2497,13 +2505,13 @@ async function handleRebusMessage(message, response, client, helpers) {
         if (rebusSession.active && rebusSession.enPause) {
             desc = `⏸️ **Le Rébus Regaïen est EN PAUSE pour inactivité !**\n\n` +
                    `📍 **Salon officiel :** <#${REBUS_CHANNEL_ID}>\n` +
-                   `📍 **Prochaine manche :** ${rebusSession.manche + 1}/5\n` +
+                   `📍 **Prochaine manche :** ${rebusSession.manche + 1}/${totalManchesRebus()}\n` +
                    `👉 Rendez-vous dans le salon et écrivez un message (ou cliquez sur le bouton) pour relancer la partie avant **16h00** !`;
         } else if (rebusSession.active && rebusSession.currentItem) {
             const expireTimestamp = Math.floor(rebusSession.expireAt / 1000);
             desc = `🎮 **Le Rébus Regaïen est EN COURS !**\n\n` +
                    `📍 **Joue directement dans :** <#${REBUS_CHANNEL_ID}>\n` +
-                   `📍 **Manche en cours :** ${rebusSession.manche}/5\n` +
+                   `📍 **Manche en cours :** ${rebusSession.manche}/${totalManchesRebus()}\n` +
                    `⏳ **Fin de la manche :** <t:${expireTimestamp}:R> !\n\n` +
                    `Prochaine session complète : **${jourStr} à 15h00** (<t:${timestamp}:R>).`;
         }
@@ -2608,7 +2616,7 @@ async function handleRebusButton(interaction) {
         const transitionAt = rebusSession.prochaineTransitionAt;
 
         await interaction.reply({
-            content: `▶️ <@${interaction.user.id}> relance le Rébus ! La manche **${manchePrecedente + 1}/5** commence dans 4 secondes...`
+            content: `▶️ <@${interaction.user.id}> relance le Rébus ! La manche **${manchePrecedente + 1}/${totalManchesRebus()}** commence dans 4 secondes...`
         });
 
         setTimeout(() => {
@@ -2650,7 +2658,7 @@ async function handleRebusSlash(interaction) {
         if (rebusSession.active && rebusSession.currentItem) {
             const expireTimestamp = Math.floor(rebusSession.expireAt / 1000);
             desc = `🎮 **Le Rébus Regaïen est EN COURS dans <#${REBUS_CHANNEL_ID}> !**\n\n` +
-                   `📍 **Manche en cours :** ${rebusSession.manche}/5\n` +
+                   `📍 **Manche en cours :** ${rebusSession.manche}/${totalManchesRebus()}\n` +
                    `⏳ **Fin de la manche :** <t:${expireTimestamp}:R> !\n\n` +
                    `Prochaine session complète : **${jourStr} à 15h00** (<t:${timestamp}:R>).`;
         }
@@ -2659,7 +2667,7 @@ async function handleRebusSlash(interaction) {
             .setColor(0xf39c12)
             .setTitle(rebusSession.active ? '🧩 RÉBUS REGAÏEN EN COURS !' : '🧩 Rébus Regaïen Quotidien (15h00)')
             .setDescription(desc)
-            .setFooter({ text: 'Salon dédié : #rébus • 5 manches de 5 minutes chaque jour à 15h00' });
+            .setFooter({ text: 'Salon dédié : #rébus • 7 manches de 5 minutes chaque jour à 15h00' });
 
         return interaction.reply({ embeds: [embed], components: [buildRebusActionRow()] });
     }
@@ -2921,7 +2929,7 @@ async function restaurerSessionRebus(guild) {
 
     if (
         !Array.isArray(etat.items) ||
-        etat.items.length !== 5 ||
+        ![5, 7].includes(etat.items.length) ||
         !Number.isFinite(etat.limite16hTimestamp)
     ) {
         console.error('[RÉBUS] Sauvegarde de session invalide.');
@@ -2986,7 +2994,7 @@ async function restaurerSessionRebus(guild) {
         rebusSession.prochaineTransitionAt = 0;
         sauvegarderEtatRebus();
 
-        if (rebusSession.manche >= 5) {
+        if (rebusSession.manche >= totalManchesRebus()) {
             return terminerSessionRebus(channel);
         }
 
@@ -3074,10 +3082,10 @@ async function restaurerSessionRebus(guild) {
             const titre = item[1].charAt(0).toUpperCase() + item[1].slice(1);
 
             await channel.send(
-                `⏰ **Temps écoulé !** Personne n'a trouvé la manche ${manche}/5, c'était **${titre}** !`
+                `⏰ **Temps écoulé !** Personne n'a trouvé la manche ${manche}/${totalManchesRebus()}, c'était **${titre}** !`
             ).catch(console.error);
 
-            if (manche >= 5 || rebusSession.aEuActiviteManche) {
+            if (manche >= totalManchesRebus() || rebusSession.aEuActiviteManche) {
                 programmerTransition();
             } else {
                 rebusSession.prochaineTransitionAt = 0;
@@ -3085,7 +3093,7 @@ async function restaurerSessionRebus(guild) {
             }
         }, Math.max(0, expireAt - Date.now()));
 
-        console.log(`[RÉBUS] Manche ${manche}/5 restaurée.`);
+        console.log(`[RÉBUS] Manche ${manche}/${totalManchesRebus()} restaurée.`);
         return true;
     }
 

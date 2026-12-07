@@ -580,7 +580,8 @@ const {
     handlePenduSlash,
     handlePenduButton,
     reprendreRecompensesPendu,
-    reconcilierPublicationPendu
+    reconcilierPublicationPendu,
+    verifierManchesPendu
 } = require('./pendu.js');
 
 ///rolembed.js
@@ -2866,15 +2867,8 @@ client.once('clientReady', async () => {
             }
         }
 
-        // 5. Arrêt automatique du Pendu après 1h de jeu (à 22h00)
-        if (penduData.mot && !penduData.termine && penduData.expireAt && Date.now() >= penduData.expireAt) {
-            penduData.termine = true;
-            const salonPendu = client.channels.cache.get(PENDU_CHANNEL_ID);
-            if (salonPendu) {
-                salonPendu.send(`⏰ **Temps écoulé pour le Pendu !** Personne n'a trouvé le mot.\n🔤 Le mot était : **${penduData.mot}** ! Rendez-vous demain soir à 21h00 !`).catch(() => {});
-            }
-            demanderSauvegarde();
-        }
+        // 5. Clôture de la manche du Pendu et lancement de la suivante.
+        if (guildRegaia) await verifierManchesPendu(guildRegaia).catch(error => console.error('[PENDU] Vérification des manches :', error));
 
         // Arrêt automatique après 1h de jeu si le mot n'a pas été trouvé
         if (motusData.mot && !motusData.termine && motusData.expireAt && Date.now() >= motusData.expireAt) {

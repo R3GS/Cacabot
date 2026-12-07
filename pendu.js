@@ -263,7 +263,7 @@ function buildPenduEmbed(session) {
         .setTitle(
             estModeTest
                 ? '🧪 PENDU — MODE TEST'
-                : '🪢 LE PENDU QUOTIDIEN DE REGAÏA (21h00)'
+                : `🪢 LE PENDU QUOTIDIEN — MANCHE ${session.manche || 1}/${session.totalManches || 1}`
         )
         .setDescription(
             (
@@ -323,7 +323,7 @@ function buildPenduRow(session) {
 
 let lancementPenduEnCours = false;
 
-async function lancerPenduQuotidien(guild, force = false) {
+async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false) {
     const channel = guild.channels.cache.get(PENDU_CHANNEL_ID);
     if (!channel) {
         console.warn('[PENDU] Salon officiel introuvable.');
@@ -350,7 +350,8 @@ async function lancerPenduQuotidien(guild, force = false) {
         return false;
     }
 
-    if (!force && sessionActuelle?.dateKey === dateKey) {
+    if (mancheSuivante && (!sessionActuelle?.termine || sessionActuelle.dateKey !== dateKey || sessionActuelle.manche !== 1 || sessionActuelle.totalManches !== 2)) return false;
+    if (!force && !mancheSuivante && sessionActuelle?.dateKey === dateKey) {
         console.log(
             `[PENDU] Session du ${dateKey} déjà enregistrée : lancement ignoré.`
         );
@@ -437,11 +438,15 @@ async function lancerPenduQuotidien(guild, force = false) {
             return false;
         }
 
-        const mot = getMotDuPendu(dateKey);
+        const manche = mancheSuivante ? 2 : 1;
+        let mot = getMotDuPendu(dateKey + (manche - 1) * 5555);
+        if (mancheSuivante && mot === sessionActuelle.mot) mot = PENDU_DICTIONNAIRE.find(m => m !== sessionActuelle.mot);
         const expireAt = Date.now() + 60 * 60 * 1000;
 
         const nouvelleSession = {
             dateKey,
+            manche,
+            totalManches: 2,
             mot,
             lettresTrouvees: [],
             lettresFausses: [],
@@ -502,8 +507,8 @@ async function lancerPenduQuotidien(guild, force = false) {
         // Il permettra de retrouver exactement cette publication.
         const sent = await channel.send({
             content:
-                `📢 <@&1559041461230505994> ` +
-                `**LE PENDU QUOTIDIEN DE 21H EST LANCÉ !** 🪢\n` +
+                (manche === 1 ? `📢 <@&1559041461230505994> **LE PENDU QUOTIDIEN DE 21H EST LANCÉ !** 🪢\n` : '') +
+                `**MANCHE ${manche}/2 — ${manche === 2 ? 'C’EST REPARTI ! Vos 3 essais sont réinitialisés.' : 'C’EST PARTI !'}**\n` +
                 `Venez deviner le mot mystère de 7 lettres !\n` +
                 `-# Référence Pendu : ${publicationToken}`,
             embeds: [embed],
@@ -631,7 +636,7 @@ function buildPenduGuideEmbed() {
         .setColor(0x9b59b6)
         .setTitle('📘 Guide du Pendu Quotidien')
         .setDescription(
-            `Le Pendu se joue tous les soirs à **21h00** dans <#${PENDU_CHANNEL_ID}> (jusqu'à **22h00**) :\n\n` +
+            `Le Pendu se joue tous les soirs à **21h00** dans <#${PENDU_CHANNEL_ID}> (**2 manches**, 1 heure maximum chacune) :\n\n` +
             `• **Mot mystère :** strictement **7 lettres**.\n` +
             `• **Essais personnels :** **3 essais** par joueur *(1 lettre unique ou directement le mot de 7 lettres)*.\n` +
             `• **Potence collective :** **6 erreurs max** pour tout le salon *(indice de survie auto à 4/6 erreurs + bouton Pacte à 3 votes)*.\n\n` +
@@ -1203,7 +1208,7 @@ async function handlePenduMessage(message, response, client, helpers) {
             }
 
             await message.channel.send(
-                `⏰ **TEMPS ÉCOULÉ !** La partie officielle du Pendu est terminée.\n` +
+                `⏰ **TEMPS ÉCOULÉ !** La manche ${session.manche || 1}/${session.totalManches || 1} est terminée.\n` +
                 `🔤 Le mot mystère était : **${session.mot}**.`
             ).catch(console.error);
 
@@ -1582,7 +1587,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                             `📝 **Mots tentés :** \`${motsTentesFinal}\`\n\n` +
                             `👥 **__Bilan des participant(e)s :__**\n${lignesParticipants || '*Aucun participant*'}`
                         )
-                        .setFooter({ text: 'Rendez-vous demain soir à 21h00 pour le prochain Pendu !' });
+                        .setFooter({ text: session.manche === 1 && session.totalManches === 2 ? 'La manche 2/2 démarre dans quelques instants !' : 'Rendez-vous demain soir à 21h00 pour le prochain Pendu !' });
 
                     const rowStats = new ActionRowBuilder().addComponents(
                         new ButtonBuilder()
@@ -1696,7 +1701,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                             `❌ **Lettres refusées :** \`${faussesLettresFinal}\`\n` +
                             `📝 **Mots tentés :** \`${motsTentesFinal}\`\n\n` +
                             `👥 **__Bilan des participant(e)s :__**\n${lignesDefaite || '*Aucune*'}\n\n` +
-                            `Rendez-vous demain soir à **21h00** pour prendre votre revanche !`
+                            (session.manche === 1 && session.totalManches === 2 ? `La manche 2/2 démarre dans quelques instants : une nouvelle chance !` : `Rendez-vous demain soir à **21h00** pour prendre votre revanche !`)
                         );
 
                     await message.channel.send({ embeds: [embedDefaite] });
@@ -1943,7 +1948,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                 `Le prochain Pendu aura lieu **${jourStr} à 21h00** (dans **${heures}h ${minutes}min**, <t:${timestamp}:R>) !\n\n` +
                 `• **Longueur :** Strictement 7 lettres\n` +
                 `• **Essais :** 3 essais personnels par membre\n` +
-                `• **Durée :** 1 heure de jeu\n` +
+                `• **Durée :** 2 manches, 1 heure maximum chacune\n` +
                 `• **Salon :** <#${PENDU_CHANNEL_ID}>`
             )
             .setFooter({ text: 'Rendez-vous tous les soirs à 21h00 • Tape !pendutop pour le classement' });
@@ -2039,7 +2044,7 @@ async function handlePenduSlash(interaction) {
                 `Le prochain Pendu aura lieu **${jourStr} à 21h00** (dans **${heures}h ${minutes}min**, <t:${timestamp}:R>) !\n\n` +
                 `• **Longueur :** Strictement 7 lettres\n` +
                 `• **Essais :** 3 essais individuels par joueur\n` +
-                `• **Durée :** 1 heure de jeu\n` +
+                `• **Durée :** 2 manches, 1 heure maximum chacune\n` +
                 `• **Salon :** <#${PENDU_CHANNEL_ID}>`
             )
             .setFooter({ text: 'Rendez-vous tous les soirs à 21h00' });
@@ -2752,6 +2757,30 @@ async function reprendreRecompensesPendu() {
     return true;
 }
 
+// Le contrôle périodique reprend aussi la transition après un redémarrage.
+async function verifierManchesPendu(guild) {
+    if (!guild) return false;
+    const session = penduBridge.getPenduData();
+    if (!session?.mot || session.dateKey !== getPenduDateKey()) return false;
+    const channel = guild.channels.cache.get(PENDU_CHANNEL_ID);
+    if (!channel) return false;
+    if (!session.termine && session.expireAt && Date.now() >= session.expireAt) {
+        session.termine = true;
+        await penduBridge.saveAll();
+        if (session.messageId) {
+            const msg = await channel.messages.fetch(session.messageId).catch(() => null);
+            if (msg) await msg.edit({embeds:[buildPenduEmbed(session)],components:[]}).catch(console.error);
+        }
+        await channel.send(`⏰ **Temps écoulé pour le Pendu !** Manche ${session.manche || 1}/${session.totalManches || 1} terminée.\n🔤 Le mot était : **${session.mot}** !`).catch(console.error);
+    }
+    if (session.termine && session.manche === 1 && session.totalManches === 2) {
+        const revele = session.mot.split('').every(l => (session.lettresTrouvees || []).includes(l));
+        if (revele && !session.recompensesRevelationTraitees) await attribuerRecompensesRevelationPendu(session, session.vainqueurId || null);
+        return lancerPenduQuotidien(guild, false, true);
+    }
+    return false;
+}
+
 // Sérialiser les opérations qui peuvent modifier une session Pendu.
 // Une erreur ne doit jamais bloquer les traitements suivants.
 let fileOperationsPendu = Promise.resolve();
@@ -2790,6 +2819,7 @@ module.exports = {
             () => handlePenduMessage(message, response, client, helpers)
         ),
 
+    verifierManchesPendu: guild => executerOperationPendu(() => verifierManchesPendu(guild)),
     handlePenduSlash,
 
     handlePenduButton: async interaction => {
