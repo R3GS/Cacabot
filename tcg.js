@@ -6338,6 +6338,7 @@ async function wrappedCanvas315(member,u,page=0,preview=false){
     const hasDraw=Boolean(m.drawDetailSince);
     const hasMarket=Boolean(m.marketDetailSince);
     const hasTrade=Boolean(m.tradeDetailSince);
+    const dateFR=value=>{const match=String(value||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return match?match[3]+'/'+match[2]+'/'+match[1]:String(value||'—');};
     const pct=(n,total)=>total?((Number(n)||0)*100/total).toLocaleString('fr-FR',{maximumFractionDigits:2})+' %':'—';
     const rank=preview?'#3':m.boosters?'#'+(1+Object.entries(getStoreData().users||{}).filter(([id,v])=>!isSandboxId(id)&&(v.progress315?.months?.[key]?.boosters||0)>m.boosters).length):'—';
     const best=getCardByIdAny(m.bestCard);
@@ -6489,7 +6490,7 @@ async function wrappedCanvas315(member,u,page=0,preview=false){
         stat(655,802,'BOOSTERS SET 2',detail(m.boosterSets?.[2],hasDraw),'#FF6887');
         stat(245,963,'BOOSTERS 5 CARTES',detail(m.fiveBoosters,hasDraw));
         stat(655,963,'CLASSEMENT OUVERTURES',rank);
-        note(hasDraw?'DÉTAILS DES SETS DEPUIS LE '+m.drawDetailSince:'DÉTAILS DES SETS NON ENREGISTRÉS POUR CE MOIS');
+        note(hasDraw?'DÉTAILS DES SETS DEPUIS LE '+dateFR(m.drawDetailSince):'DÉTAILS DES SETS NON ENREGISTRÉS POUR CE MOIS');
     }else if(page===2){
         chapter('LA CHANCE ÉTAIT-ELLE AVEC TOI ?');
         txt(number(drawN),450,298,85,gold,780);
@@ -6504,7 +6505,7 @@ async function wrappedCanvas315(member,u,page=0,preview=false){
         divider(974);
         stat(245,1033,'HOLOS TIRÉES',detail(m.holoDraws,hasDraw),violet);
         stat(655,1033,'GOD PACKS',detail(m.godpacks,hasDraw));
-        note(hasDraw?'DÉTAILS ENREGISTRÉS DEPUIS LE '+m.drawDetailSince:'AUCUN HISTORIQUE DÉTAILLÉ POUR CE MOIS',1154);
+        note(hasDraw?'DÉTAILS ENREGISTRÉS DEPUIS LE '+dateFR(m.drawDetailSince):'AUCUN HISTORIQUE DÉTAILLÉ POUR CE MOIS',1154);
     }else if(page===3){
         chapter('LES CARTES QUI ONT MARQUÉ TON MOIS');
         const hero=ranked[0]?.card||best;
@@ -6541,7 +6542,7 @@ async function wrappedCanvas315(member,u,page=0,preview=false){
         txt(number(m.marketBuys),450,410,124,gold,780);
         txt('CARTES ACHETÉES',450,506,30,white);
         divider(584);
-        stat(245,669,'GEMMES AU MARCHÉ',detail(m.marketSpent,hasMarket),blue);
+        stat(245,669,'GEMMES DÉPENSÉES',detail(m.marketSpent,hasMarket),blue);
         stat(655,669,'ACHATS EN PROMO',detail(m.marketPromos,hasMarket));
         txt('PRIX MOYEN : '+(m.marketTracked?number(Math.round(m.marketSpent/m.marketTracked))+' GEMMES':'—'),450,790,23,muted,780);
         const c=bought&&getCardByIdAny(bought[0]);
@@ -6555,12 +6556,14 @@ async function wrappedCanvas315(member,u,page=0,preview=false){
             })))+8);
             ctx.restore();
             const groupLeft=(W-cardW-gap-textW)/2,textX=groupLeft+cardW+gap+textW/2;
-            await showCard(c,groupLeft+cardW/2,836,cardW,cardH);
-            txt(labels[0][0],textX,891,20,muted,textW);
-            txt(labels[1][0],textX,951,29,gold,textW);
-            txt(labels[2][0],textX,1007,23,white,textW);
-        }else txt('CARTE LA PLUS ACHETÉE : —',450,947,22,muted,780);
-        note(hasMarket?'DÉTAILS DU MARCHÉ DEPUIS LE '+m.marketDetailSince:'DÉTAILS DES ACHATS NON ENREGISTRÉS POUR CE MOIS',1140);
+            // Milieu exact entre le prix moyen (790) et la note du marché (1140).
+            const groupY=(790+1140)/2,cardY=Math.round(groupY-cardH/2);
+            await showCard(c,groupLeft+cardW/2,cardY,cardW,cardH);
+            txt(labels[0][0],textX,groupY-58,20,muted,textW);
+            txt(labels[1][0],textX,groupY,29,gold,textW);
+            txt(labels[2][0],textX,groupY+58,23,white,textW);
+        }else txt('CARTE LA PLUS ACHETÉE : —',450,(790+1140)/2,22,muted,780);
+        note(hasMarket?'DÉTAILS DU MARCHÉ DEPUIS LE '+dateFR(m.marketDetailSince):'DÉTAILS DES ACHATS NON ENREGISTRÉS POUR CE MOIS',1140);
     }else if(page===6){
         chapter('TU AS FAIT VIVRE LE REGADEX');
         icon('hourglass',450,291,48);
@@ -6620,12 +6623,19 @@ async function buildWrappedPayload315(member,uid,u,page=0,preview=false,visitedL
     const buttons=[
         button(0,'⏪','first',page===0),
         button(Math.max(0,page-1),'⬅️','prev',page===0),
-        button(Math.min(last,page+1),'➡️','next',page===last,ButtonStyle.Primary),
-        button(last,'⏩','last',!unlocked||page===last)
+        button(Math.min(last,page+1),'➡️','next',page===last,ButtonStyle.Primary)
     ];
+    // Le raccourci reste invisible tant que la dernière story n'a pas été consultée.
+    if(unlocked)buttons.push(button(last,'⏩','last',page===last));
+    const rows=[row315(...buttons)];
+    if(page===last){
+        const share=new ButtonBuilder().setCustomId((preview?'tcg:wrappedsharepreview:'+EPSYS_ID:'tcg:wrappedshare:'+uid)+':'+P315.previousMonth())
+            .setLabel('Partager mon Wrapped').setEmoji('📤').setStyle(ButtonStyle.Success);
+        rows.push(row315(share));
+    }
     const embed=new EmbedBuilder().setColor(0xD4AF37).setImage('attachment://'+file.name)
         .setFooter({text:'RegaDex Wrapped • '+(page+1)+'/'+WRAPPED_PAGES315.length+' • Disponible du 1er au 7'});
-    return {embeds:[embed],files:[file],components:[row315(...buttons)]};
+    return {embeds:[embed],files:[file],components:rows};
 }
 async function build315Page(member,uid,page,arg='',context='',previewUser=null){
     const u=previewUser||getOrCreateTcgUser(uid),p=P315.ensure(u);
@@ -14229,7 +14239,7 @@ async function tcgCanvasGalleryPayload(member,key='',wrappedPage=0,wrappedVisite
         // Discord impose cinq lignes maximum ; réserver une ligne au menu de sélection.
         const rows=(payload.components||[]).slice(0,4).map(row=>{
             const data=typeof row.toJSON==='function'?row.toJSON():row;
-            return {...data,components:data.components.map(component=>({...component,disabled:component.custom_id?.startsWith('tcg:wrappedpreview:')||component.style===ButtonStyle.Link?Boolean(component.disabled):true}))};
+            return {...data,components:data.components.map(component=>({...component,disabled:component.custom_id?.startsWith('tcg:wrappedpreview:')||component.custom_id?.startsWith('tcg:wrappedsharepreview:')||component.style===ButtonStyle.Link?Boolean(component.disabled):true}))};
         });
         return {...payload,content:payload.content??null,components:[...rows,menu],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}};
     }catch(error){
@@ -14763,6 +14773,40 @@ async function handleTcgInteraction(interaction) {
     const action = parts[1];
     if (boosterShutdown && ['open','open5','setpick','focuspick','halfcdpick','bstep','secondchance','brecap'].includes(action)) {
         await replySilent(interaction,{content:'🔄 Cacabot redémarre. Réessaie après son retour.',flags:64});
+        return true;
+    }
+    if(action==='wrappedsharepreview'){
+        if(interaction.guildId!==GUILD_ID||interaction.user.id!==EPSYS_ID||parts[2]!==EPSYS_ID||!interaction.isButton()){await interaction.reply({content:'Accès réservé à Epsys.',flags:64});return true;}
+        await interaction.reply({content:'✅ Bouton de partage fonctionnel en mode test : le vrai Wrapped sera publié dans le salon TCG. Aucun bilan fictif n’a été publié.',flags:64});
+        return true;
+    }
+    if(action==='wrappedshare'){
+        const uid=parts[2],month=parts[3];
+        if(interaction.guildId!==GUILD_ID||interaction.user.id!==uid||isSandboxId(uid)||!interaction.isButton()||(!hasTcgRole(interaction.member)&&uid!==EPSYS_ID)){
+            await interaction.reply({content:'Seul le propriétaire de ce Wrapped peut le partager.',flags:64});return true;
+        }
+        if(month!==P315.previousMonth()||!wrappedAvailable315()){
+            await interaction.reply({content:'Ce Wrapped n’est plus disponible au partage.',flags:64});return true;
+        }
+        await interaction.deferReply({flags:64});
+        await withMarketPanelQueue('wrapped-share:'+uid,async()=>{
+            const u=getOrCreateTcgUser(uid),p=P315.ensure(u),receiptKey='wrapped-share:'+interaction.message.id;
+            if(p.receipts?.[receiptKey]){await interaction.editReply({content:'Ton Wrapped a déjà été partagé depuis ce message.'});return;}
+            try{
+                const channel=interaction.client.channels.cache.get(TCG_CHANNEL_ID)||await interaction.client.channels.fetch(TCG_CHANNEL_ID).catch(()=>null);
+                if(!channel?.isTextBased?.()||typeof channel.send!=='function')throw Error('Salon TCG inaccessible');
+                // Reconstruire uniquement la dernière story avec les véritables données du propriétaire.
+                const file=await wrappedCanvas315(interaction.member,u,WRAPPED_PAGES315.length-1,false);
+                const embed=new EmbedBuilder().setColor(0xD4AF37).setImage('attachment://'+file.name)
+                    .setFooter({text:'RegaDex Wrapped • '+interaction.member.displayName});
+                const published=await sendSilent(channel,{content:'⭐ <@'+uid+'> partage son RegaDex Wrapped !',embeds:[embed],files:[file],allowedMentions:{parse:[]}});
+                receipt315(u,receiptKey);tcgBridge.demanderSauvegarde();
+                await interaction.editReply({content:'✅ Ton Wrapped a été partagé dans <#'+TCG_CHANNEL_ID+'> ! '+published.url,allowedMentions:{parse:[]}});
+            }catch(error){
+                console.warn('[TCG] Partage Wrapped :',error?.message||error);
+                await interaction.editReply({content:'Impossible de partager ton Wrapped pour le moment. Réessaie.'});
+            }
+        });
         return true;
     }
     if(action==='wrappedpreview'){
