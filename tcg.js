@@ -3562,7 +3562,7 @@ function trackTcgRoulettePoint(userId, member) {
     if (!member?.roles?.cache?.has(TCG_ROLE_ID)) return null;
 
     const u = getOrCreateTcgUser(userId);
-    const pointsGagnes = P315.credit(u, 1);
+    const pointsGagnes = P315.credit(u, 2);
     progress315(userId, u, [{type:'roulette',amount:1}]);
     tcgBridge.demanderSauvegarde();
 
@@ -7196,7 +7196,7 @@ function buildProfilePayload(member, u, fromHub = false, showRarities = false) {
             `### 🎯 Progression Points RegaDex *(Solde : **${u.points} pts**)*\n` +
             `• 💬 **Messages :** \`${buildProgressBar(msgCur, MESSAGES_PER_POINT, 10)}\` **${msgCur}/${MESSAGES_PER_POINT}** *(+1 pt à 10)*\n` +
             `• 🎙️ **Vocal :** \`${buildProgressBar(vocCur, VOCAL_MINUTES_PER_POINT, 10)}\` **${vocCur}/${VOCAL_MINUTES_PER_POINT} min** *(+1 pt / 10 min, ≥ 3 membres, hors AFK)*\n` +
-            `-# 💡 Autres gains : Roulette **+1 pt** • Booster ouvert **+8 pts** • Échange **+5 pts** *(1×/fil, 3×/jour)* • Les doublons se recyclent contre des gemmes.\n` +
+            `-# 💡 Autres gains : Roulette **+2 pts** • Booster ouvert **+8 pts** • Échange **+5 pts** *(1×/fil, 3×/jour)* • Les doublons se recyclent contre des gemmes.\n` +
             `────────────────────────────────────────\n` +
             `### 📊 Statistiques de collection\n` +
             `• 🎁 **Boosters ouverts :** **${u.stats?.boostersOpened || 0}**\n` +
@@ -7507,7 +7507,7 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `### 💰 Gagner des points\n` +
                 `• **10 messages :** +1 point\n` +
                 `• **10 minutes en vocal** (3 membres minimum, hors AFK) : +1 point\n` +
-                `• **1 roulette :** +1 point, hors gains supplémentaires\n` +
+                `• **1 roulette :** +2 points, hors gains supplémentaires\n` +
                 `• **1 booster ouvert :** +8 points\n` +
                 `• **Doublons :** recyclables contre des gemmes via le classeur ou la commande **!recycle**.\n` +
                 `• **1 échange terminé :** +5 points par fil (3 récompenses par jour maximum)\n` +
