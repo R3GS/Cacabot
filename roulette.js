@@ -322,6 +322,9 @@ function getRouletteGifAsset(filename, attachName) {
 }
 
 const ROULETTE_DEDICATED_GIFS = new Map([
+    ['malus-boomer', { file: 'Clown.gif', name: 'rlt_clown.gif' }],
+    ['malus-autocorrect', { file: 'Clown.gif', name: 'rlt_clown.gif' }],
+    ['malus-oyez', { file: 'Clown.gif', name: 'rlt_clown.gif' }],
     ['malus-bebe', { file: 'Baby.gif', name: 'rlt_baby.gif' }],
     ['malus-begaiement', { file: 'Begaie.gif', name: 'rlt_begaie.gif' }],
     ['bonus-commande-perso', { file: 'Command.gif', name: 'rlt_command.gif' }],
@@ -425,7 +428,7 @@ function getRouletteGifForOutcome(outcomeId, texte = '', gifOptions = {}) {
             { file: 'Peur.gif', name: 'rlt_peur.gif' }
         ]);
     }
-    if (entry?.type === 'bonus') return { file: 'Luck.gif', name: 'rlt_luck.gif' };
+    if (entry?.type === 'bonus') return { file: 'Confetti.gif', name: 'rlt_confetti.gif' };
     if (entry?.type === 'malus') {
         return pickMalusGif([
             { file: 'Ghost.gif', name: 'rlt_ghost.gif' },
@@ -7822,7 +7825,7 @@ async function handleRouletteMessage(message, response, client, helpers) {
             const gifsAttendus = [
                 'Shield.gif', '777.gif', 'Explosion.gif', 'Tournée.gif',
                 'Chat noir.gif', 'Fast.gif', 'TCG.gif', 'Dove.gif',
-                'No.gif', 'Luck.gif', 'Mute.gif', 'Cooldown.gif',
+                'No.gif', 'Luck.gif', 'Confetti.gif', 'Mute.gif', 'Cooldown.gif',
                 'Laugh.gif', 'Ghost.gif', 'Ban.gif', 'Bandage.gif',
                 'Boost.gif', 'Cadeau.gif', 'Élu.gif', 'Frown.gif',
                 'Name.gif', 'Papayou.gif', 'Peur.gif', 'Photo.gif',
