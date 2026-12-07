@@ -2940,17 +2940,28 @@ function communityQuestCanvas315(quest,nextResetTs){
 
 async function wishlistDuplicateCanvas315(card,name,copies){
     const W=1100,H=590,{canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'UN DOUBLON DE TA WISHLIST !','REGADEX  •  CARTE DISPONIBLE POUR UN ÉCHANGE');
-    const proxy=await loadMarketCardProxy(card,280,392,true);
-    round(66,151,312,424,22,'#171326','#BCA16A',2);
-    if(proxy?.img)ctx.drawImage(proxy.img,82-proxy.pad,167-proxy.pad);
-    else drawMissingMarketCard(ctx,82,167,280,392,card);
-    round(404,160,642,126,22,'#1B172E','#BCA16A',2);
-    txt(card.name,725,205,31,'#FFF8E9',600);txt(card.id+' • '+card.rarity,725,252,19,'#D8CFE8',600);
-    drawTcgGalleryIcon(ctx,'heart',479,350,28,'#F5D98E');
-    txt(name,759,337,29,'#FFF8E9',500);txt('VIENT DE TIRER UN DOUBLON',759,379,17,'#D8CFE8',500);
-    round(404,427,642,118,22,'#1B172E','#BCA16A',2);
-    txt(copies+' EXEMPLAIRE'+(copies===1?'':'S')+' POSSÉDÉ'+(copies===1?'':'S'),725,462,29,'#F5D98E',600);
-    txt('PROPOSE UN ÉCHANGE SUR REGAÏA',725,507,19,'#FFF8E9',600);
+    // Même taille et position que la carte de la notification Wishlist au marché.
+    const cardW=250,cardH=350,cardX=139,cardY=170;
+    const rarity=RARITY_META[card.rarity]||RARITY_META.Commune;
+    const accent=rarity.hex,glow=rarity.glow;
+    ctx.save();ctx.fillStyle='#110C1C';ctx.shadowColor=glow;ctx.shadowBlur=21;
+    drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,25);ctx.fill();ctx.restore();
+    const proxy=await loadMarketCardProxy(card,cardW,cardH,false);
+    ctx.save();drawRoundRect(ctx,cardX,cardY,cardW,cardH,17);ctx.clip();
+    if(proxy?.img)ctx.drawImage(proxy.img,cardX-proxy.pad,cardY-proxy.pad);
+    else drawMissingMarketCard(ctx,cardX,cardY,cardW,cardH,card);
+    ctx.restore();
+    ctx.save();ctx.strokeStyle=accent;ctx.lineWidth=2.5;ctx.shadowColor=glow;ctx.shadowBlur=18;
+    drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,25);ctx.stroke();ctx.restore();
+    // Alignement de la colonne de droite sur celle de la notification du marché.
+    const cx=755;
+    round(475,160,560,126,22,'#1B172E','#BCA16A',2);
+    txt(card.name,cx,205,31,'#FFF8E9',518);txt(card.id+' • '+card.rarity,cx,252,19,'#D8CFE8',518);
+    drawTcgGalleryIcon(ctx,'heart',520,350,28,TCG_CANVAS_TEXT_GOLD);
+    txt(name,790,337,29,'#FFF8E9',450);txt('VIENT DE TIRER UN DOUBLON',790,379,17,'#D8CFE8',450);
+    round(475,427,560,118,22,'#1B172E','#BCA16A',2);
+    txt(copies+' EXEMPLAIRE'+(copies===1?'':'S')+' POSSÉDÉ'+(copies===1?'':'S'),cx,462,29,TCG_CANVAS_TEXT_GOLD,518);
+    txt('PROPOSE UN ÉCHANGE SUR REGAÏA',cx,507,19,'#FFF8E9',518);
     return finishCanvas315(canvas,'wishlist-doublon.png');
 }
 
