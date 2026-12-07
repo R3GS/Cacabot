@@ -46,7 +46,9 @@ const FMK_ROUNDS = 3;
 const FMK_SCORE_PAGE_SIZE = 7;
 const CONTINUE_MS = 60_000;
 const WEEKDAY_SESSION_LIMIT = 3;
-const SUNDAY_CUTOFF_HOUR = 18;
+const PUBLIC_START_HOUR = 20;
+const PUBLIC_END_HOUR = 21;
+const SUNDAY_CUTOFF_HOUR = PUBLIC_END_HOUR;
 const WRITE_MS = 75_000;
 const STOP_VOTE_MS = 120_000;
 const ROUND_COUNT = 5;
@@ -254,7 +256,7 @@ function isScheduledPublic(session) { return session.scheduled && !session.test;
 function publicCutoff(session, now = Date.now()) {
     if (session.publicCutoffAt != null) return session.publicCutoffAt;
     const date = new Date(now), parts = localParisParts(date);
-    const remaining = ((18 * 60 - Number(parts.hour) * 60 - Number(parts.minute)) * 60 - date.getUTCSeconds()) * 1000 - date.getUTCMilliseconds();
+    const remaining = ((PUBLIC_END_HOUR * 60 - Number(parts.hour) * 60 - Number(parts.minute)) * 60 - date.getUTCSeconds()) * 1000 - date.getUTCMilliseconds();
     return session.publicCutoffAt = now + remaining;
 }
 function publicWindowOpen(session, now = Date.now()) {
@@ -264,7 +266,7 @@ function publicDayLimitReached(session) {
     return isScheduledPublic(session) && !session.sunday &&
         (scheduleState.daily[session.scheduleDate]?.sessions || 0) >= WEEKDAY_SESSION_LIMIT;
 }
-const PUBLIC_CLOSED_REASON = 'Les inscriptions et votes publics ferment à 18 h. Rendez-vous demain à 17 h !';
+const PUBLIC_CLOSED_REASON = 'Les inscriptions et votes publics ferment à 21 h. Rendez-vous demain à 20 h !';
 function mondayOf(dateKey) {
     const [year, month, day] = dateKey.split('-').map(Number);
     const date = new Date(Date.UTC(year, month - 1, day));
@@ -310,7 +312,7 @@ function nextPlayInfo(now = new Date()) {
     const hour = Number(parts.hour);
     const dow = new Date(today + 'T00:00:00Z').getUTCDay();
     const active = sessions.get(PLAY_CHANNEL_ID);
-    const availableToday = hour < 18 && (!scheduleState.started[today] || (active && active.phase !== 'closed' && active.scheduleDate === today));
+    const availableToday = hour < PUBLIC_END_HOUR && (!scheduleState.started[today] || (active && active.phase !== 'closed' && active.scheduleDate === today));
     if (availableToday) return { date: today, sunday: dow === 0, game: dow === 0 ? null : weekdayGame(today) };
     const date = new Date(today + 'T00:00:00Z');
     date.setUTCDate(date.getUTCDate() + 1);
@@ -332,16 +334,16 @@ function playInfoEmbed(activeSession = null) {
     return embed('🎮 RegaDex Arcade · Les mini-jeux', 0x9b59b6)
         .setAuthor({ name: 'Les rendez-vous RegaDex' })
         .setDescription(
-            'Chaque jour à **17 h (heure de Paris)**, Cacabot ouvre une session publique dans <#' + PLAY_CHANNEL_ID + '>. Les inscriptions et les votes de sélection restent accessibles jusqu’à **18 h**. Une partie lancée peut se terminer après 18 h.\n' +
-            'Dès que le minimum est atteint, départ dans **5 minutes maximum** (plus tôt à l’approche de 18 h). Sans assez de joueur.euses, le lobby reste ouvert jusqu’à 18 h.\n\n' +
+            'Chaque jour à **20 h (heure de Paris)**, Cacabot ouvre une session publique dans <#' + PLAY_CHANNEL_ID + '>. Les inscriptions et les votes de sélection restent accessibles jusqu’à **21 h**. Une partie lancée peut se terminer après 21 h.\n' +
+            'Dès que le minimum est atteint, départ dans **5 minutes maximum** (plus tôt à l’approche de 21 h). Sans assez de joueur.euses, le lobby reste ouvert jusqu’à 21 h.\n\n' +
             '### 🎲 Au programme\n' +
             Object.entries(GUIDES).map(([id, [name, summary, icon]]) => icon + ' **' + name + '** — ' + summary).join('\n') +
             '\n\n' + SEP + '\n\n### ⏰ Prochaine session\n' + chosen +
-            '\n📅 **' + dateLabel + ' à 17 h**\n\nRejoins <#' + PLAY_CHANNEL_ID + '> et appuie sur **Rejoindre** quand les inscriptions ouvrent.' +
+            '\n📅 **' + dateLabel + ' à 20 h**\n\nRejoins <#' + PLAY_CHANNEL_ID + '> et appuie sur **Rejoindre** quand les inscriptions ouvrent.' +
             '\nSi tu ne vois pas ce salon, prends le rôle correspondant dans <#' + PLAY_ROLE_CHANNEL_ID + '>. ' +
             'Les tests Epsys se font avec !playx dans <#' + PLAY_TEST_CHANNEL_ID + '>. ' + active
         )
-        .setFooter({ text: 'Du lundi au samedi : jeu planifié • Dimanche : vote libre entre 17 h et 18 h' });
+        .setFooter({ text: 'Du lundi au samedi : jeu planifié • Dimanche : vote libre entre 20 h et 21 h' });
 }
 async function announceTomorrow(channel) {
     const date = new Date(localDateKey(localParisParts()) + 'T12:00:00Z');
@@ -352,8 +354,8 @@ async function announceTomorrow(channel) {
     const game = sunday ? '🗳️ **Vote de la communauté** pour choisir le mini-jeu' :
         '🎮 **' + GUIDES[weekdayGame(key)][0] + '**';
     await channel.send(silent({ embeds: [embed('📅 Prochain rendez-vous RegaDex', 0x5865f2)
-        .setDescription('La prochaine session aura lieu **' + dateLabel + ' à 17 h (heure de Paris)**.\n' + game)
-        .setFooter({ text: 'Rendez-vous dans le salon des mini-jeux à 17 h • !play pour le programme' })] }))
+        .setDescription('La prochaine session aura lieu **' + dateLabel + ' à 20 h (heure de Paris)**.\n' + game)
+        .setFooter({ text: 'Rendez-vous dans le salon des mini-jeux à 20 h • !play pour le programme' })] }))
         .catch(error => console.warn('[PLAY] Annonce du prochain rendez-vous :', error));
 }
 async function makeSession(channel, { host, game, test = false, invited = null, botCount = 0, startRound = 1, scheduled = false, sunday = false, forced = false } = {}) {
@@ -392,12 +394,12 @@ async function tickPlaySchedule(client) {
     if (!playReady) return;
     const parts = localParisParts(), dateKey = localDateKey(parts), hour = Number(parts.hour);
     ensureScheduleWeek(dateKey);
-    if (hour < 17) return;
+    if (hour < PUBLIC_START_HOUR) return;
     const dow = new Date(dateKey + 'T00:00:00Z').getUTCDay();
     const active = sessions.get(PLAY_CHANNEL_ID);
     if (active && active.phase !== 'closed') return;
-    // Après 18 h, marquer la date comme traitée empêche un déploiement tardif de relancer le rendez-vous de 17 h.
-    if (dow !== 0 && hour >= 18) {
+    // Après 21 h, marquer la date comme traitée empêche un déploiement tardif de relancer le rendez-vous de 20 h.
+    if (dow !== 0 && hour >= PUBLIC_END_HOUR) {
         if (!scheduleState.started[dateKey]) {
             scheduleState.started[dateKey] = true;
             saveScheduleState();
@@ -1096,7 +1098,7 @@ function lobbyPayload(session, joined = []) {
                 (session.test ? 'RegaDex Arcade • Test de ' : 'RegaDex Arcade • Salon de ') + (hostPlayer?.name || 'l’hôte'),
             iconURL: hostPlayer?.avatar || undefined
         })
-        .setDescription((isUndercover ? 'Décrivez votre carte sans en révéler le nom et repérez les personnes Undercover parmi vous.' : desc) + '\n' + '────────────────────' + '\n' + timing +
+        .setDescription(timing +
             (session.forced && !session.scheduled ? '\n⏩ Epsys peut démarrer immédiatement dès que le minimum est atteint.' : ''))
         .addFields(
             { name: '👥 Participant.e.s (' + session.players.size + ')', value: cut(list, 1024), inline: true },
@@ -1108,12 +1110,12 @@ function lobbyPayload(session, joined = []) {
                     (isUndercover ? '• **Undercover :** `' + (session.players.size >= minP ? undercoverRoleCount(session.players.size) : '—') + '`\n' : '') +
                     '• **Arrivées en cours :** ' + (session.allowLate ? '✅ Ouvertes' : '🔒 Fermées'),
                 inline: true
-            },
-            { name: '📘 Comment jouer', value: arcadeShortRules(session.game), inline: false }
+            }
         )
         .setFooter({ text: 'RegaDex Arcade • ' + name });
-    if (!session.test) page.addFields({ name: '⏳ Départ', value: isPublic ? '5 min maximum après avoir atteint le minimum. Les inscriptions ferment à 18 h.' : '5 min maximum après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
-    const art = isUndercover ? undercoverLobbyArt(page) : {};
+    if (!session.test) page.addFields({ name: '⏳ Départ', value: isPublic ? '5 min maximum après avoir atteint le minimum. Les inscriptions ferment à 21 h.' : '5 min maximum après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
+    const art = arcadeLobbyArt315(page,session.game);
+    if(!art.files)page.addFields({name:'📘 Comment jouer',value:arcadeShortRules(session.game),inline:false});
     const realJoined = joined.filter(id => !session.bots.has(id));
     if (realJoined.length && !session.test) {
         return {
@@ -1269,7 +1271,7 @@ async function updateLobby(session) {
             )
             .addFields({ name: '📘 Rappel des règles', value: arcadeShortRules(session.game), inline: false });
         const updated = await editPlayMessage(session, session.lobby, {
-            embeds: [page], ...(session.game === 'undercover' ? undercoverLobbyArt(page) : {}),
+            embeds: [page], ...arcadeLobbyArt315(page,session.game),
             components: sessionButtons(session, 'Rejoindre ensuite')
         });
         if (updated) session.lobby = updated;
@@ -2001,12 +2003,12 @@ async function finishContinue(session) {
     }
     if (session.test || session.sunday) {
         if (session.sunday && Number(localParisParts().hour) >= SUNDAY_CUTOFF_HOUR) {
-            return closeSession(session, 'Le rendez-vous du dimanche se termine à 18 h.');
+            return closeSession(session, 'Le rendez-vous du dimanche se termine à 21 h.');
         }
         return nextGamePoll(session, await sessionVoters(session, true));
     }
-    if (session.scheduled && Number(localParisParts().hour) >= 18) {
-        return closeSession(session, 'La session publique est terminée. Aucun nouveau lobby ne s’ouvre après 18 h ; rendez-vous demain à 17 h.');
+    if (session.scheduled && Number(localParisParts().hour) >= PUBLIC_END_HOUR) {
+        return closeSession(session, 'La session publique est terminée. Aucun nouveau lobby ne s’ouvre après 21 h ; rendez-vous demain à 20 h.');
     }
     const day = session.scheduleDate || localDateKey(localParisParts());
     const daily = scheduleState.daily[day] || { sessions: 1, game: session.game };
@@ -3869,7 +3871,7 @@ const nameKeys = card => new Set([answerKey(card.name), answerKey(card.baseName)
 async function triggerStopVote(session, message) {
     if (session.phase === 'closed') return true;
     if (isScheduledPublic(session) && (['lobby', 'continue', 'starting'].includes(session.phase) || session.ballot?.publicGameVote && session.phase === 'ballot')) {
-        await message.reply(silent({ content: 'Les inscriptions et votes publics restent accessibles jusqu’à 18 h. Tu peux te retirer du lobby sans le fermer.' })).catch(() => {});
+        await message.reply(silent({ content: 'Les inscriptions et votes publics restent accessibles jusqu’à 21 h. Tu peux te retirer du lobby sans le fermer.' })).catch(() => {});
         return true;
     }
     const uid = message.author.id;
@@ -4251,7 +4253,7 @@ async function openPublicGameVote(session, first = false) {
     if (first) { session.players.clear(); session.people.clear(); }
     await openBallot(session, {
         title: first ? '☀️ Dimanche RegaDex · Choisissez le jeu' : '🎮 Prochain mini-jeu',
-        description: 'Choisis parmi les six mini-jeux. Le vote attend le premier choix jusqu’à 18 h, puis laisse une minute maximum pour voter (moins à l’approche de 18 h). En cas d’égalité, Cacabot tire au sort. Une partie lancée peut se terminer après 18 h.',
+        description: 'Choisis parmi les six mini-jeux. Le vote attend le premier choix jusqu’à 21 h, puis laisse une minute maximum pour voter (moins à l’approche de 21 h). En cas d’égalité, Cacabot tire au sort. Une partie lancée peut se terminer après 21 h.',
         voters: new Set(), publicGameVote: true,
         options: Object.entries(GUIDES).map(([value, [label, , emoji]]) => ({ value, label, emoji })),
         choose: async (leaders, votes) => {
@@ -4273,7 +4275,7 @@ async function nextGamePoll(session, voters) {
     await openBallot(session, {
         title: '🎮 Prochain mini-jeu',
         description: session.sunday
-            ? 'Votez pour le prochain mini-jeu à jouer avant 18 h. Le scrutin se ferme quand tout le monde a voté ou après une minute. En cas d’égalité, Cacabot tire au sort.'
+            ? 'Votez pour le prochain mini-jeu à jouer avant 21 h. Le scrutin se ferme quand tout le monde a voté ou après une minute. En cas d’égalité, Cacabot tire au sort.'
             : 'Choisissez le prochain jeu à enchaîner. En cas d’égalité, Cacabot départage au hasard.',
         voters, options, choose: async (leaders, votes) => {
             if (!leaders.length) return closeSession(session, 'Aucun vote enregistré. La session est terminée.');
@@ -5217,36 +5219,116 @@ async function startUndercover(session) {
     return startUndercoverRound(session);
 }
 
-let undercoverLobbyBanner = null;
-function undercoverLobbyArt(page) {
-    if (!undercoverLobbyBanner) {
-        const w = 1200, h = 300, canvas = createCanvas(w, h), ctx = canvas.getContext('2d');
-        try {
-            ctx.save();
-            drawRoundRect(ctx, 0, 0, w, h, ARCADE_CORNER_RADIUS);
-            ctx.clip();
-            const accent = '#B99AEF';
-            cavaleArcadeBackground(ctx, w, h, accent, { minimal: true });
-            drawGlassCard(ctx, 42, 38, w - 84, h - 76, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(13,10,29,.65)', border: 'rgba(185,154,239,.5)', lineWidth: 2 });
-            cavaleText(ctx, 'REGADEX ARCADE', w / 2, 83, 21, '#E8DFFF', w - 180);
-            cavaleText(ctx, 'UNDERCOVER', w / 2, 155, 94, '#F6F2FF', w - 180, true);
-            ctx.save();
-            ctx.strokeStyle = '#B99AEF'; ctx.shadowColor = '#B99AEF'; ctx.shadowBlur = 12; ctx.lineWidth = 2;
-            for (const [from,to] of [[350,568],[632,850]]) {
-                ctx.beginPath(); ctx.moveTo(from, 223); ctx.lineTo(to, 223); ctx.stroke();
-            }
-            ctx.fillStyle = '#E8DFFF'; ctx.beginPath();
-            ctx.moveTo(600, 213); ctx.lineTo(610, 223); ctx.lineTo(600, 233); ctx.lineTo(590, 223); ctx.closePath(); ctx.fill();
-            ctx.restore();
-            ctx.restore();
-            undercoverLobbyBanner = canvas.toBuffer('image/png');
-        } finally {
-            canvas.width = canvas.height = 0;
+// Les six jeux partagent la composition du lobby Undercover, avec une identité propre.
+const ARCADE_LOBBY_ART315={
+    vitrine:{accent:'#E5A4FF',dark:'#281337',secondary:'#B044D0',duration:'~ 15 MIN',motif:'speech',rules:[
+        'Complète une phrase avec une ou deux cartes.',
+        'Note les réponses anonymes des autres.',
+        'Fais rire le groupe et marque des points en 5 manches.'
+    ]},
+    cavale:{accent:'#6AC7FF',dark:'#0A2349',secondary:'#347AE2',duration:'~ 12 MIN',motif:'zoom',rules:[
+        'Observe les détails zoomés d’une carte.',
+        'Écris son nom dans le salon avant les autres.',
+        'Un dézoom toutes les 30 secondes • 8 cartes à deviner.'
+    ]},
+    undercover:{accent:'#B99AEF',dark:'#231536',secondary:'#7251C8',duration:'~ 30 MIN',motif:'secret',rules:[
+        'Découvre ta carte secrète et donne un indice.',
+        'Repère les personnes qui n’ont pas la même carte.',
+        'Vote pour éliminer ou continuer • Ton rôle reste inconnu.'
+    ]},
+    devine:{accent:'#65D7DD',dark:'#0B2639',secondary:'#228B9C',duration:'~ 10 MIN',motif:'target',rules:[
+        'Une personne volontaire devient maître du jeu.',
+        'Pose des questions auxquelles le MJ répond oui ou non.',
+        'Identifie sa carte secrète avant les autres.'
+    ]},
+    classement:{accent:'#76E7B5',dark:'#102B2A',secondary:'#298D6F',duration:'~ 7 MIN',motif:'rank',rules:[
+        'Classe quatre cartes selon la consigne du jour.',
+        'Présente ton top 4 au reste du groupe.',
+        'Vote sur les classements des autres.'
+    ]},
+    fmk:{accent:'#FF8BB5',dark:'#341426',secondary:'#B53D67',duration:'~ 30 MIN',motif:'heart',rules:[
+        'Attribue Fuck, Marry et Kill à trois cartes.',
+        'Justifie tes choix et compare-les à ceux du groupe.',
+        'Accumule des points d’affinité et des bonus en 3 manches.'
+    ]}
+};
+const arcadeLobbyBanners315=new Map();
+function arcadeLobbyArt315(page,game){
+    const art=ARCADE_LOBBY_ART315[game];
+    if(!art||!GUIDES[game])return {};
+    try{
+        if(!arcadeLobbyBanners315.has(game)){
+            const w=1200,h=600,canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
+            const accent=art.accent,gold='#FFD700',white='#F6F2FF';
+            try{
+                ctx.save();drawRoundRect(ctx,0,0,w,h,25);ctx.clip();
+                const bg=ctx.createLinearGradient(0,0,w,h);
+                bg.addColorStop(0,'#100C24');bg.addColorStop(.52,art.dark);bg.addColorStop(1,'#080B1B');
+                ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+                for(const [x,y,color] of [[120,170,art.secondary+'48'],[1080,360,accent+'22'],[600,100,accent+'1A']]){
+                    const g=ctx.createRadialGradient(x,y,0,x,y,460);g.addColorStop(0,color);g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+                }
+                // Motifs latéraux propres à chaque jeu ; la zone centrale reste dégagée.
+                const motif=(x,y,mirror)=>{
+                    ctx.save();ctx.translate(x,y);if(mirror)ctx.scale(-1,1);
+                    ctx.strokeStyle=accent+'45';ctx.fillStyle=accent+'13';ctx.lineWidth=3;ctx.lineCap='round';ctx.lineJoin='round';
+                    const line=(points)=>{ctx.beginPath();points.forEach(([a,b],i)=>i?ctx.lineTo(a,b):ctx.moveTo(a,b));ctx.stroke();};
+                    const circle=(r)=>{ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.stroke();};
+                    if(art.motif==='speech'){
+                        for(let i=0;i<3;i++){drawRoundRect(ctx,-65+i*20,-55+i*20,125,83,20);ctx.stroke();line([[-42+i*20,28+i*20],[-52+i*20,45+i*20],[-13+i*20,28+i*20]]);}
+                    }else if(art.motif==='zoom'){
+                        circle(66);circle(45);circle(22);line([[47,47],[88,88]]);
+                        for(const a of [0,Math.PI/2,Math.PI,Math.PI*1.5])line([[Math.cos(a)*53,Math.sin(a)*53],[Math.cos(a)*79,Math.sin(a)*79]]);
+                    }else if(art.motif==='secret'){
+                        ctx.beginPath();ctx.ellipse(0,0,71,35,0,0,Math.PI*2);ctx.stroke();circle(23);
+                        line([[-76,-54],[0,-83],[76,-54]]);line([[-76,54],[0,83],[76,54]]);
+                    }else if(art.motif==='target'){
+                        for(const r of [25,49,74])circle(r);
+                        line([[-92,0],[-45,0]]);line([[45,0],[92,0]]);line([[0,-92],[0,-45]]);line([[0,45],[0,92]]);
+                    }else if(art.motif==='rank'){
+                        for(let i=0;i<4;i++){drawRoundRect(ctx,-71,-67+i*38,50+i*25,22,6);ctx.stroke();}
+                    }else{
+                        for(const scale of [1,.68]){
+                            ctx.save();ctx.scale(scale,scale);ctx.beginPath();ctx.moveTo(0,63);ctx.bezierCurveTo(-120,-15,-69,-94,0,-38);ctx.bezierCurveTo(69,-94,120,-15,0,63);ctx.closePath();ctx.stroke();ctx.restore();
+                        }
+                    }
+                    ctx.restore();
+                };
+                motif(117,322,false);motif(1083,322,true);
+                for(let i=0;i<32;i++){
+                    const x=35+(i*137+17)%(w-70),y=40+(i*83+11)%(h-80);
+                    if(x>210&&x<w-210)continue;
+                    ctx.fillStyle=i%4===0?accent+'95':accent+'32';ctx.beginPath();ctx.arc(x,y,i%4===0?2.4:1.2,0,Math.PI*2);ctx.fill();
+                }
+                ctx.save();ctx.strokeStyle=accent;ctx.shadowColor=accent;ctx.shadowBlur=15;ctx.lineWidth=3;
+                drawRoundRect(ctx,17,17,w-34,h-34,25);ctx.stroke();ctx.restore();
+                drawGlassCard(ctx,47,38,w-94,188,{radius:25,fill:'rgba(13,10,29,.68)',border:accent+'70',lineWidth:2});
+                cavaleText(ctx,'REGADEX ARCADE',w/2,79,22,white,w-150);
+                const title=GUIDES[game][0].toUpperCase();
+                cavaleText(ctx,title,w/2,155,title.length>19?72:94,white,w-152,true);
+                ctx.save();ctx.strokeStyle=accent;ctx.shadowColor=accent;ctx.shadowBlur=12;ctx.lineWidth=2;
+                for(const [from,to] of [[350,568],[632,850]]){ctx.beginPath();ctx.moveTo(from,207);ctx.lineTo(to,207);ctx.stroke();}
+                ctx.fillStyle=accent;ctx.beginPath();ctx.moveTo(600,197);ctx.lineTo(610,207);ctx.lineTo(600,217);ctx.lineTo(590,207);ctx.closePath();ctx.fill();ctx.restore();
+                cavaleText(ctx,'LE PRINCIPE',w/2,265,23,gold,900,true);
+                art.rules.forEach((rule,i)=>{
+                    const y=315+i*57;
+                    cavaleText(ctx,rule,w/2,y,25,white,950);
+                });
+                // Le seul cartouche bas contient les deux renseignements pratiques.
+                drawGlassCard(ctx,190,477,820,91,{radius:25,fill:'rgba(10,11,26,.88)',border:accent+'85',lineWidth:2});
+                ctx.save();ctx.strokeStyle=accent+'60';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(600,492);ctx.lineTo(600,553);ctx.stroke();ctx.restore();
+                cavaleText(ctx,'JOUEUR.EUSES',395,500,16,'#DCD6E8',360);
+                cavaleText(ctx,String(MIN_PLAYERS[game])+'+',395,537,30,gold,360,true);
+                cavaleText(ctx,'DURÉE ESTIMÉE',805,500,16,'#DCD6E8',360);
+                cavaleText(ctx,art.duration,805,537,29,gold,360,true);
+                ctx.restore();
+                arcadeLobbyBanners315.set(game,canvas.toBuffer('image/png'));
+            }finally{canvas.width=canvas.height=0;}
         }
-    }
-    const name = 'undercover-lobby.png';
-    page.setImage('attachment://' + name);
-    return { files: [new AttachmentBuilder(undercoverLobbyBanner, { name })], attachments: [] };
+        const name='arcade-lobby-'+game+'.png';
+        page.setImage('attachment://'+name);
+        return {files:[new AttachmentBuilder(arcadeLobbyBanners315.get(game),{name})],attachments:[]};
+    }catch(error){console.warn('[PLAY] Canvas inscriptions '+game+' :',error?.message||error);return {};}
 }
 
 function undercoverFrame(ctx,w,h,title){
