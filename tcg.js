@@ -6514,18 +6514,23 @@ async function wrappedCanvas315(member,u,page=0,preview=false){
     txt(WRAPPED_PAGES315[page].toUpperCase()+'  •  '+(page+1)+' / '+WRAPPED_PAGES315.length,450,1201,18,gold,780);
     return finishCanvas315(canvas,'wrapped315.png');
 }
-async function buildWrappedPayload315(member,uid,u,page=0,preview=false){
+async function buildWrappedPayload315(member,uid,u,page=0,preview=false,visitedLast=false){
     const last=WRAPPED_PAGES315.length-1;
     page=Math.max(0,Math.min(last,Math.floor(Number(page)||0)));
+    // L'état de lecture voyage dans les boutons du message, même après un redémarrage.
+    const unlocked=visitedLast===true||page===last;
+    const state=unlocked?'seen':'unseen';
     const file=await wrappedCanvas315(member,u,page,preview);
-    const button=(target,label,emoji,style=ButtonStyle.Secondary,disabled=false)=>new ButtonBuilder()
-        .setCustomId(preview?'tcg:wrappedpreview:'+EPSYS_ID+':'+target:'tcg:v315:'+uid+':wrapped-'+target)
-        .setLabel(label).setEmoji(emoji).setStyle(style).setDisabled(disabled);
-    const buttons=[];
-    if(page>0)buttons.push(button(page-1,'Précédent','⬅️'));
-    if(page<last)buttons.push(button(page+1,'Suivant','➡️',ButtonStyle.Primary));
-    if(page===0)buttons.push(button(last,'Dernière page','⏭️'));
-    if(page===last)buttons.push(button(0,'Première page','⏮️',ButtonStyle.Success));
+    const button=(target,emoji,kind,disabled,style=ButtonStyle.Secondary)=>new ButtonBuilder()
+        .setCustomId((preview?'tcg:wrappedpreview:'+EPSYS_ID+':'+target:'tcg:v315:'+uid+':wrapped-'+target)+':'+state+':'+kind)
+        .setEmoji(emoji).setStyle(disabled?ButtonStyle.Secondary:style).setDisabled(disabled);
+    // Identifiants distincts même lorsque deux flèches mènent à la même page.
+    const buttons=[
+        button(0,'⏪','first',page===0),
+        button(Math.max(0,page-1),'⬅️','prev',page===0),
+        button(Math.min(last,page+1),'➡️','next',page===last,ButtonStyle.Primary),
+        button(last,'⏩','last',!unlocked||page===last)
+    ];
     const embed=new EmbedBuilder().setColor(0xD4AF37).setImage('attachment://'+file.name)
         .setFooter({text:'RegaDex Wrapped • '+(page+1)+'/'+WRAPPED_PAGES315.length+' • Disponible du 1er au 7'});
     return {embeds:[embed],files:[file],components:[row315(...buttons)]};
@@ -6630,7 +6635,7 @@ async function build315Page(member,uid,page,arg='',context='',previewUser=null){
     }
     case 'wrapped':{
         if(!previewUser&&!wrappedAvailable315())return panel315(member,'⭐ RegaDex Wrapped','Disponible du 1er au 7 du mois.',[nav]);
-        return buildWrappedPayload315(member,uid,u,arg,Boolean(previewUser));
+        return buildWrappedPayload315(member,uid,u,arg,Boolean(previewUser),context==='seen');
     }
     default:return buildHubPayload(member,u);
     }
@@ -6668,7 +6673,7 @@ async function handle315Interaction(interaction,parts){
         }
         page='binder';
     }
-    if(!['collections','collection'].includes(page)||!parseBinderContext315(context))context='';
+    if(page!=='wrapped'&&(!['collections','collection'].includes(page)||!parseBinderContext315(context)))context='';
     const updated = await interaction.editReply({content:null,attachments:[],...await build315Page(member,uid,page,arg,context)});
     if (page === 'economy') rememberMarketPrivateWriter(updated, interaction);
     return true;
@@ -14036,7 +14041,7 @@ function buildOwnFlexEmbed315(authorMember,fav){
         .setFooter({ text: `Modifie avec !flex modify [carte] • ${SET1_NAME}` });
 }
 
-async function tcgCanvasGalleryPayload(member,key='',wrappedPage=0){
+async function tcgCanvasGalleryPayload(member,key='',wrappedPage=0,wrappedVisitedLast=false){
     const entry=TCG_CANVAS_GALLERY.find(e=>e[0]===key);
     const menu=tcgCanvasGalleryMenu(entry?key:'');
     if(!entry)return {content:null,embeds:[],components:[menu],files:[],allowedMentions:{parse:[]}};
@@ -14118,7 +14123,7 @@ async function tcgCanvasGalleryPayload(member,key='',wrappedPage=0){
             if(card)marketCards[card.id]=5;
             const another=ranked.find(c=>c.id!==card?.id);if(another)marketCards[another.id]=3;
             m[keyMonth]={boosters:87,cards:279,newCards:64,recycled:112,pointsGained:2385,pointsSpent:1320,gemsGained:496,gemsSpent:375,trades:14,fidelity:23,bestCard:best?.id,drawTracked:283,drawRarities:Object.fromEntries(counts),drawCards,holoDraws:21,godpacks:1,rerolls:4,fiveBoosters:9,boosterSets:{1:35,2:52},drawSets:{1:113,2:170},drawDetailSince:keyMonth+'-01',marketBuys:8,marketTracked:8,marketSpent:246,marketPromos:3,marketCards,marketDetailSince:keyMonth+'-01',tradeCardsIn:19,tradeCardsOut:17,tradeDetailSince:keyMonth+'-01'};
-            payload=await buildWrappedPayload315(member,member.id,u,wrappedPage,true);break;
+            payload=await buildWrappedPayload315(member,member.id,u,wrappedPage,true,wrappedVisitedLast);break;
         }
         case 'flex':{
             const favorite=u.favoriteCardId?getCardByIdAny(u.favoriteCardId):null;
@@ -14671,7 +14676,7 @@ async function handleTcgInteraction(interaction) {
     if(action==='wrappedpreview'){
         if(interaction.guildId!==GUILD_ID||interaction.user.id!==EPSYS_ID||parts[2]!==EPSYS_ID||!interaction.isButton()){await interaction.reply({content:'Accès réservé à Epsys.',flags:64});return true;}
         await interaction.deferUpdate();
-        await withMarketPanelQueue(interaction.message?.id,async()=>interaction.editReply({attachments:[],...await tcgCanvasGalleryPayload(interaction.member,'wrapped',parts[3])}));
+        await withMarketPanelQueue(interaction.message?.id,async()=>interaction.editReply({attachments:[],...await tcgCanvasGalleryPayload(interaction.member,'wrapped',parts[3],parts[4]==='seen')}));
         return true;
     }
     if(action==='canvasgallery'){
