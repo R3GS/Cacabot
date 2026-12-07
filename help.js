@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 // ==========================================
 //   AIDE : !help et !helpx pour Cacabot
 // ==========================================
@@ -803,7 +804,7 @@ async function runHelpMessage(message, response) {
         if (message.author.id !== EPSYS_ID) {
             return message.reply("Tu n'es pas autorisé(e) à faire cette commande.");
         }
-        const botAvatarUrl = message.client?.user?.displayAvatarURL({ dynamic: true });
+        const botAvatarUrl = serverAvatarURL(message.guild?.members.me||message.client?.user,{ dynamic: true });
         const embed = buildHelpxHomeEmbed(message.author, botAvatarUrl);
         const menuRow = new ActionRowBuilder().addComponents(buildHelpxMenu(message.author.id, 'home', message.id));
         const btnRow = buildHelpxButtons(message.author.id, 'home', message.id);
@@ -816,7 +817,7 @@ async function runHelpMessage(message, response) {
         if (!isAllowed) {
             return message.reply("Tu n'es pas autorisé(e) à faire cette commande.");
         }
-        const botAvatarUrl = message.client?.user?.displayAvatarURL({ dynamic: true });
+        const botAvatarUrl = serverAvatarURL(message.guild?.members.me||message.client?.user,{ dynamic: true });
         const embed = buildHelpmHomeEmbed(message.author, botAvatarUrl);
         const menuRow = new ActionRowBuilder().addComponents(buildHelpmMenu(message.author.id, 'home', message.id));
         const btnRow = buildHelpmButtons(message.author.id, 'home', message.id);
@@ -825,7 +826,7 @@ async function runHelpMessage(message, response) {
 
     // !help
     if (response?.data || response?.needsHelp) {
-        const botAvatarUrl = message.client?.user?.displayAvatarURL({ dynamic: true });
+        const botAvatarUrl = serverAvatarURL(message.guild?.members.me||message.client?.user,{ dynamic: true });
         const embed = buildHelpHomeEmbed(message.author, botAvatarUrl);
         const menuRow = new ActionRowBuilder().addComponents(buildHelpMenu(message.author.id, 'home', message.id));
         const btnRow = buildHelpButtons(message.author.id, 'home', message.id);
@@ -838,7 +839,7 @@ async function runHelpMessage(message, response) {
 // =========================
 
 async function runHelpInteraction(interaction) {
-    const botAvatarUrl = interaction.client?.user?.displayAvatarURL({ dynamic: true });
+    const botAvatarUrl = serverAvatarURL(interaction.guild?.members.me||interaction.client?.user,{ dynamic: true });
 
     // 1. Commande Slash /help
     if (interaction.isChatInputCommand && interaction.isChatInputCommand()) {

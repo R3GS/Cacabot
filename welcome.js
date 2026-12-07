@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 /**
  * Module Bienvenue pour Cacabot
  * Affiche de bienvenue Canvas, configuration et commandes !welcome / /welcome
@@ -415,7 +416,7 @@ async function handleWelcomeMessage(message, response) {
             }
             if (!cibleMembre) cibleMembre = message.member;
 
-            const avatarUrl = cibleMembre.user.displayAvatarURL({ extension: 'png', size: 512 });
+            const avatarUrl = serverAvatarURL(cibleMembre,{ extension: 'png', size: 512 });
             const cardBuffer = await generateWelcomeImage(avatarUrl, cibleMembre.displayName ?? cibleMembre.user.username);
             await message.reply({ 
                 content: `🖼️ **Affiche test pour ${cibleMembre.displayName} :**`,
@@ -452,7 +453,7 @@ async function handleWelcomeSlash(interaction) {
         try {
             const cibleUser = interaction.options.getUser('membre') ?? interaction.user;
             const cibleMembre = interaction.guild?.members.cache.get(cibleUser.id) ?? interaction.member;
-            const avatarUrl = cibleUser.displayAvatarURL({ extension: 'png', size: 512 });
+            const avatarUrl = await fetchServerAvatarURL(cibleUser,{ extension: 'png', size: 512 },interaction.guild);
             const cardBuffer = await generateWelcomeImage(avatarUrl, cibleMembre?.displayName ?? cibleUser.username);
             await interaction.editReply({ 
                 content: `🖼️ **Affiche test pour ${cibleMembre?.displayName ?? cibleUser.username} :**`,
@@ -521,7 +522,7 @@ async function handleWelcomeInteraction(interaction) {
     if (interaction.isButton() && customId === 'welcome_test_btn') {
         await interaction.deferReply({ flags: 64 });
         try {
-            const avatarUrl = interaction.user.displayAvatarURL({ extension: 'png', size: 512 });
+            const avatarUrl = await fetchServerAvatarURL(interaction.member||interaction.user,{ extension: 'png', size: 512 },interaction.guild);
             const cardBuffer = await generateWelcomeImage(avatarUrl, interaction.member?.displayName ?? interaction.user.username);
             await interaction.editReply({ files: [{ attachment: cardBuffer, name: 'bienvenue.png' }] });
         } catch (err) {
@@ -572,7 +573,7 @@ async function handleWelcomeInteraction(interaction) {
                 `3. 🚀 Envoyer le panneau d'accueil dans le salon sélectionné\n\n` +
                 `👉 **Choisis ci-dessous le salon dans lequel envoyer le panneau :**`
             )
-            .setThumbnail(targetMember.user.displayAvatarURL({ extension: 'png', size: 256 }))
+            .setThumbnail(serverAvatarURL(targetMember,{ extension: 'png', size: 256 }))
             .setFooter({ text: 'Étape 2/2 : Destination de l\'affiche' });
 
         const chanSelect = new ChannelSelectMenuBuilder()
@@ -681,7 +682,7 @@ async function handleWelcomeInteraction(interaction) {
 
         // 3. Génération et envoi de l'image
         try {
-            const avatarUrl = targetMember.user.displayAvatarURL({ extension: 'png', size: 512 });
+            const avatarUrl = serverAvatarURL(targetMember,{ extension: 'png', size: 512 });
             const cardBuffer = await generateWelcomeImage(avatarUrl, targetMember.displayName);
             await targetChan.send({
                 files: [{ attachment: cardBuffer, name: 'bienvenue.png' }],
@@ -738,7 +739,7 @@ async function handleWelcomeMemberAdd(member) {
         const targetChan = member.guild.channels.cache.get(data.channelId);
         if (targetChan) {
             try {
-                const avatarUrl = member.user.displayAvatarURL({ extension: 'png', size: 512 });
+                const avatarUrl = serverAvatarURL(member,{ extension: 'png', size: 512 });
                 const cardBuffer = await generateWelcomeImage(avatarUrl, member.displayName);
                 await targetChan.send({ 
                     files: [{ attachment: cardBuffer, name: 'bienvenue.png' }],

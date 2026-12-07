@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 /**
  * Module Activité & Profils pour Cacabot
  * Top, Actif (Jour/Semaine/Mois), Profils & Badges, Avatar, Setmessages
@@ -235,7 +236,7 @@ function buildProfilSubEmbed(cibleUser, guild, tab) {
         return new EmbedBuilder()
             .setColor(0xffd20a)
             .setTitle(`🎰 Statistiques Roulette — ${nom}`)
-            .setThumbnail(cibleUser.displayAvatarURL({ dynamic: true, size: 256 }))
+            .setThumbnail(serverAvatarURL(cibleUser,{ dynamic: true, size: 256 },guild))
             .setDescription(
                 `🎲 **Tirages totaux :** \`${stats.tirages}\`\n` +
                 `🎉 **Bonus obtenus :** \`${stats.bonus}\`\n` +
@@ -258,7 +259,7 @@ function buildProfilSubEmbed(cibleUser, guild, tab) {
         return new EmbedBuilder()
             .setColor(0x2ecc71)
             .setTitle(`🎫 Battle Pass — ${nom}`)
-            .setThumbnail(cibleUser.displayAvatarURL({ dynamic: true, size: 256 }))
+            .setThumbnail(serverAvatarURL(cibleUser,{ dynamic: true, size: 256 },guild))
             .setDescription(
                 `⭐ **Niveau :** **Niv. ${p.niveau}/25**\n` +
                 `📈 **Progression :** \`${barre}\` **${p.xp}/500 XP**\n` +
@@ -276,7 +277,7 @@ function buildProfilSubEmbed(cibleUser, guild, tab) {
         return new EmbedBuilder()
             .setColor(0x00b0f4)
             .setTitle(`🎮 Mini-jeux du Serveur — ${nom}`)
-            .setThumbnail(cibleUser.displayAvatarURL({ dynamic: true, size: 256 }))
+            .setThumbnail(serverAvatarURL(cibleUser,{ dynamic: true, size: 256 },guild))
             .addFields(
                 { name: '🟩 MOTUS (10h & 19h)', value: `• **Victoires :** \`${motus.victoires}\`\n• **Parties :** \`${motus.parties}\``, inline: true },
                 { name: '🧩 RÉBUS (15h00)', value: `• **Points :** \`${rebus.points}\`\n• **Victoires :** \`${rebus.victoires}\``, inline: true },
@@ -289,7 +290,7 @@ function buildProfilSubEmbed(cibleUser, guild, tab) {
         return new EmbedBuilder()
             .setColor(0x5865f2)
             .setTitle(`🖼️ Avatar HD de ${nom}`)
-            .setImage(cibleUser.displayAvatarURL({ dynamic: true, size: 1024 }))
+            .setImage(serverAvatarURL(cibleUser,{ dynamic: true, size: 1024 },guild))
             .setFooter({ text: `ID : ${cibleUser.id}` });
     }
 
@@ -364,7 +365,7 @@ function buildProfilEmbed(cibleUser, guild) {
     return new EmbedBuilder()
         .setColor(0x5865f2)
         .setTitle(member?.displayName ?? cibleUser.username)
-        .setThumbnail(cibleUser.displayAvatarURL({ dynamic: true, size: 256 }))
+        .setThumbnail(serverAvatarURL(cibleUser,{ dynamic: true, size: 256 },guild))
         .addFields(
             { name: '👤 Pseudo', value: `@${cibleUser.username}`, inline: true },
             { name: '💬 Messages envoyés', value: `${nbMessages.toLocaleString('fr-FR')}`, inline: true },
@@ -391,7 +392,8 @@ async function handleActivityMessage(message, response) {
             if (args.length > 0 && activityState.findMemberByName) {
                 const result = activityState.findMemberByName(message.guild, args);
                 if (result.multiple && activityState.askDisambiguation) {
-                    activityState.askDisambiguation(message, message.guild, result.candidates, (user) => {
+                    activityState.askDisambiguation(message, message.guild, result.candidates, async (user) => {
+                        await fetchServerAvatarURL(user,{},message.guild);
                         const embed = buildProfilEmbed(user, message.guild);
                         const row = buildProfilRow(user.id, message.author.id, 'profil');
                         message.reply({ embeds: [embed], components: [row] });
@@ -402,6 +404,7 @@ async function handleActivityMessage(message, response) {
             }
         }
         if (!cible) cible = message.author;
+        await fetchServerAvatarURL(cible,{},message.guild);
         const embed = buildProfilEmbed(cible, message.guild);
         const row = buildProfilRow(cible.id, message.author.id, 'profil');
         await message.reply({ embeds: [embed], components: [row] });
@@ -416,8 +419,8 @@ async function handleActivityMessage(message, response) {
             if (args.length > 0 && activityState.findMemberByName) {
                 const result = activityState.findMemberByName(message.guild, args);
                 if (result.multiple && activityState.askDisambiguation) {
-                    activityState.askDisambiguation(message, message.guild, result.candidates, (user) => {
-                        const embed = new EmbedBuilder().setColor(0x5865f2).setImage(user.displayAvatarURL({ dynamic: true, size: 1024 }));
+                    activityState.askDisambiguation(message, message.guild, result.candidates, async (user) => {
+                        const embed = new EmbedBuilder().setColor(0x5865f2).setImage(await fetchServerAvatarURL(user,{ dynamic: true, size: 1024 },message.guild));
                         message.reply({ embeds: [embed] });
                     });
                     return true;
@@ -426,7 +429,7 @@ async function handleActivityMessage(message, response) {
             }
         }
         if (!cible) cible = message.author;
-        const embed = new EmbedBuilder().setColor(0x5865f2).setImage(cible.displayAvatarURL({ dynamic: true, size: 1024 }));
+        const embed = new EmbedBuilder().setColor(0x5865f2).setImage(await fetchServerAvatarURL(cible,{ dynamic: true, size: 1024 },message.guild));
         await message.reply({ embeds: [embed] });
         return true;
     }
@@ -495,6 +498,7 @@ async function handleActivitySlash(interaction) {
 
     if (commandName === 'profil' || commandName === 'profile') {
         const cibleUser = interaction.options.getUser('membre') ?? interaction.user;
+        await fetchServerAvatarURL(cibleUser,{},interaction.guild);
         const embed = buildProfilEmbed(cibleUser, interaction.guild);
         const row = buildProfilRow(cibleUser.id, interaction.user.id, 'profil');
         return interaction.reply({ embeds: [embed], components: [row] });
@@ -523,7 +527,7 @@ async function handleActivitySlash(interaction) {
         const embed = new EmbedBuilder()
             .setColor(0x5865f2)
             .setTitle(`Avatar de ${cible.username}`)
-            .setImage(cible.displayAvatarURL({ dynamic: true, size: 1024 }));
+            .setImage(await fetchServerAvatarURL(cible,{ dynamic: true, size: 1024 },interaction.guild));
         return interaction.reply({ embeds: [embed] });
     }
 
@@ -551,6 +555,7 @@ async function handleActivityButton(interaction) {
 
         if (!cibleUser) return interaction.reply({ content: "Membre introuvable !", flags: 64 });
 
+        await fetchServerAvatarURL(cibleUser,{},interaction.guild);
         const embed = (tab === 'back') 
             ? buildProfilEmbed(cibleUser, interaction.guild) 
             : buildProfilSubEmbed(cibleUser, interaction.guild, tab);

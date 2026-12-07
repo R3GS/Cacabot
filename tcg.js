@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 // ==========================================
 //   MODULE REGADEX (TCG) — CACABOT (REGAÏA)
@@ -2587,7 +2588,7 @@ function buildTcgMemberProxy(realMember, userId) {
         displayName: `${baseName} [MODE TEST !tcgx]`,
         username: realMember?.user?.username || 'Epsys',
         user: realMember?.user || realMember,
-        displayAvatarURL: (opts) => (realMember?.user || realMember)?.displayAvatarURL?.(opts) || null,
+        displayAvatarURL: (opts) => serverAvatarURL(realMember,opts) || null,
         roles: realMember?.roles
     };
 }
@@ -7277,7 +7278,7 @@ function buildWishlistPayload(ownerMember, viewerId, fromHub = false, fromProfil
         .setColor(0xe91e63)
         .setAuthor({
             name: `Wishlist RegaDex • ${ownerMember.displayName || ownerMember.username || 'Membre'}`,
-            iconURL: (ownerMember.user || ownerMember).displayAvatarURL?.({ dynamic: true }) || undefined
+            iconURL: serverAvatarURL(ownerMember,{ dynamic: true }) || undefined
         })
         .setTitle(`❤️ Wishlist RegaDex (${wishlistIds.length}/${MAX_WISHLIST})`)
         .setDescription(
@@ -8927,8 +8928,7 @@ async function envoyerPantheonTcg(client, member, card, isNew, luckyUsed = false
 
     const meta = RARITY_META[card.rarity] || RARITY_META['Full Art'];
     const nom = member?.displayName ?? member?.user?.username ?? 'Un·e membre';
-    const avatar = member?.user?.displayAvatarURL?.({ dynamic: true, size: 256 })
-        ?? member?.displayAvatarURL?.({ dynamic: true, size: 256 });
+    const avatar = serverAvatarURL(member,{ dynamic: true, size: 256 });
 
     const rawPct = getCardPullProbability(card, luckyUsed, null, null);
     const pctStr = formatPullPercent(rawPct);
@@ -9031,8 +9031,7 @@ async function buildGodPackPantheonPayload(member, cards, isNewFlags, theme = 'B
         .setFooter({ text: 'Panthéon RegaDex • Regaïa' })
         .setTimestamp();
 
-    const avatar = member?.user?.displayAvatarURL?.({ dynamic: true, size: 256 })
-        ?? member?.displayAvatarURL?.({ dynamic: true, size: 256 });
+    const avatar = serverAvatarURL(member,{ dynamic: true, size: 256 });
     if (avatar) embed.setThumbnail(avatar);
 
     return {
@@ -10622,7 +10621,7 @@ async function buildBinderReplyPayload(ownerMember, viewerId, options = {}, prev
 
     const embed = new EmbedBuilder()
         .setColor(u.theme === 'W' ? 0xecf0f1 : 0x2c3e50)
-        .setAuthor({ name: `Classeur de ${ownerMember.displayName || ownerUser.username}`, iconURL: ownerUser.displayAvatarURL({ dynamic: true }) })
+        .setAuthor({ name: `Classeur de ${ownerMember.displayName || ownerUser.username}`, iconURL: serverAvatarURL(ownerMember,{ dynamic: true }) })
         .setDescription(
             `📖 **${catTitle}**` +
             `${rarityLabel ? ` • 💎 **${rarityLabel}**` : ''}` +
@@ -11307,7 +11306,7 @@ async function handleFlexCommand(targetResponder, authorMember, guild, rawArg) {
             const meta = RARITY_META[fav.rarity] || RARITY_META['Commune'];
             const embed = new EmbedBuilder()
                 .setColor(meta.color)
-                .setAuthor({ name: `Flex RegaDex de ${targetMember.displayName || targetMember.username}`, iconURL: (targetMember.user || targetMember).displayAvatarURL({ dynamic: true }) })
+                .setAuthor({ name: `Flex RegaDex de ${targetMember.displayName || targetMember.username}`, iconURL: serverAvatarURL(targetMember,{ dynamic: true }) })
                 .setTitle(`⭐ ${fav.id} — ${fav.name}`)
                 .setDescription(`${meta.emoji} **Rareté :** ${fav.rarity}\n📦 **Exemplaires possédés :** \`x${tu.cards[fav.id]}\``)
                 .setImage('attachment://flex_card.png');

@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 /**
  * Module Sécurité & Modération pour Cacabot
  * Anti-phishing, Anti-spam, Anti-raid, Slowmode d'urgence, Chut/Stop, Rôles Réactions
@@ -1345,7 +1346,7 @@ async function handleSecurityMessage(message) {
                 messageId: message.id,
                 targetId: info.targetId,
                 targetTag: info.targetUser?.tag || info.targetMember?.displayName || info.targetId,
-                targetAvatar: info.targetUser?.displayAvatarURL?.({ dynamic: true }) || null,
+                targetAvatar: serverAvatarURL(info.targetMember||info.targetUser,{ dynamic: true },message.guild) || null,
                 raison,
                 purgeSeconds: 0
             });
@@ -1534,7 +1535,7 @@ async function handleSecurityMessage(message) {
                     channelId: message.channel.id,
                     targetId: info.targetId,
                     targetTag: info.targetUser?.tag || info.targetMember.displayName,
-                    targetAvatar: info.targetUser?.displayAvatarURL?.({ dynamic: true }) || null,
+                    targetAvatar: serverAvatarURL(info.targetMember||info.targetUser,{ dynamic: true },message.guild) || null,
                     raison
                 });
                 setTimeout(() => muteSessions.delete(sessionId), 5 * 60 * 1000);
@@ -1740,7 +1741,7 @@ async function handleSecurityMessage(message) {
             const warnEmbed = new EmbedBuilder()
                 .setColor(color)
                 .setTitle(`⚠️ Avertissement #${newWarn.id} — ${info.targetUser?.username || info.targetId} (${count}/6)`)
-                .setThumbnail(info.targetUser?.displayAvatarURL?.({ dynamic: true }) || null)
+                .setThumbnail(serverAvatarURL(info.targetMember||info.targetUser,{ dynamic: true },message.guild) || null)
                 .setDescription(
                     `• **Membre :** <@${info.targetId}> (\`${info.targetId}\`)\n` +
                     `• **Modérateur :** <@${message.author.id}>\n` +
@@ -1760,7 +1761,7 @@ async function handleSecurityMessage(message) {
                 const alert5Embed = new EmbedBuilder()
                     .setColor(0xe74c3c)
                     .setTitle('🚨 PALIER 5/6 ATTEINT — Décision requise !')
-                    .setThumbnail(info.targetUser?.displayAvatarURL?.({ dynamic: true }) || null)
+                    .setThumbnail(serverAvatarURL(info.targetMember||info.targetUser,{ dynamic: true },message.guild) || null)
                     .setDescription(
                         `<@${info.targetId}> vient de recevoir son **5ème avertissement** pour :\n` +
                         `\`\`\`${raison}\`\`\`\n` +
@@ -2076,7 +2077,7 @@ async function handleSecurityMessage(message) {
             messageId: message.id,
             targetId: info.targetId,
             targetTag: info.targetUser?.tag || info.targetMember.displayName,
-            targetAvatar: info.targetUser?.displayAvatarURL?.({ dynamic: true }) || null,
+            targetAvatar: serverAvatarURL(info.targetMember||info.targetUser,{ dynamic: true },message.guild) || null,
             raison
         });
         setTimeout(() => destiSessions.delete(sessionId), 10 * 60 * 1000);
@@ -2404,7 +2405,7 @@ async function handleSecurityMessage(message) {
                         { name: '📍 Salon ciblé', value: `<#${message.channel.id}>`, inline: true },
                         { name: '💬 Premier message', value: `\`\`\`${message.content.slice(0, 500) || '*Vide / Média*'}\`\`\``, inline: false }
                     )
-                    .setThumbnail(message.author.displayAvatarURL({ dynamic: true }))
+                    .setThumbnail(serverAvatarURL(message.member||message.author,{ dynamic: true },message.guild))
                     .setTimestamp();
 
                 const raidButtons = new ActionRowBuilder().addComponents(
@@ -3290,7 +3291,7 @@ async function handleSecurityInteraction(interaction) {
 
         session.targetId = targetId;
         session.targetTag = targetMember?.user?.tag || targetMember?.displayName || targetId;
-        session.targetAvatar = targetMember?.user?.displayAvatarURL?.({ dynamic: true }) || null;
+        session.targetAvatar = serverAvatarURL(targetMember,{ dynamic: true }) || null;
 
         const { embed, components } = buildBanConfirmPanel(sessionId);
         await interaction.update({ embeds: [embed], components });
@@ -3510,7 +3511,7 @@ async function handleSecurityInteraction(interaction) {
 
         session.targetId = targetId;
         session.targetTag = targetMember.user?.tag || targetMember.displayName;
-        session.targetAvatar = targetMember.user?.displayAvatarURL?.({ dynamic: true }) || null;
+        session.targetAvatar = serverAvatarURL(targetMember,{ dynamic: true }) || null;
 
         const { embed, components } = buildMuteDurationPanel(sessionId);
         await interaction.update({ embeds: [embed], components });
@@ -3913,7 +3914,7 @@ async function handleSecurityInteraction(interaction) {
 
         session.targetId = targetId;
         session.targetTag = targetMember.user?.tag || targetMember.displayName;
-        session.targetAvatar = targetMember.user?.displayAvatarURL?.({ dynamic: true }) || null;
+        session.targetAvatar = serverAvatarURL(targetMember,{ dynamic: true }) || null;
 
         const { embed, components } = buildDestiConfirmPanel(sessionId);
         await interaction.update({ embeds: [embed], components });
@@ -4100,7 +4101,7 @@ async function handleSecurityMemberAdd(member) {
             .setColor(0xff9900)
             .setTitle('⚠️ Compte récent détecté')
             .setDescription(`<@${member.id}> vient de rejoindre le serveur, mais son compte n'a été créé qu'il y a **${jours} jour${jours > 1 ? 's' : ''}**.\n\nQue souhaitez-vous faire ?`)
-            .setThumbnail(member.user.displayAvatarURL({ dynamic: true }))
+            .setThumbnail(serverAvatarURL(member,{ dynamic: true }))
             .setFooter({ text: `ID : ${member.id}` })
             .setTimestamp();
 

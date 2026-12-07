@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 /**
  * Module Outils & Utilitaires pour Cacabot
  * Pomodoro, Rappels, Météo, Serveur, Botinfo, Ping, Prune, Say, Edit, Aternos
@@ -791,7 +792,7 @@ async function handleToolsMessage(message, response, client) {
         const embed = new EmbedBuilder()
             .setColor(0x5865f2)
             .setTitle('🤖 Infos de Cacabot')
-            .setThumbnail(client.user.displayAvatarURL({ dynamic: true, size: 256 }))
+            .setThumbnail(serverAvatarURL(message.guild?.members.me||client.user,{ dynamic: true, size: 256 }))
             .addFields(
                 { name: '💻 Commandes', value: `69`, inline: true },
                 { name: '💬 Messages de Cacabot', value: `${toolsState.getTopData().messages?.['1503495713097519355'] || 0}`, inline: true },
@@ -1576,7 +1577,7 @@ async function handleToolsSlash(interaction, client) {
         const embed = new EmbedBuilder()
             .setColor(0x5865f2)
             .setTitle('🤖 Infos de Cacabot')
-            .setThumbnail(client.user.displayAvatarURL({ dynamic: true, size: 256 }))
+            .setThumbnail(serverAvatarURL(interaction.guild?.members.me||client.user,{ dynamic: true, size: 256 }))
             .addFields(
                 { name: '💻 Commandes', value: `69`, inline: true },
                 { name: '💬 Messages envoyés', value: `${toolsState.getTopData().messages?.['1503495713097519355'] || 0}`, inline: true },

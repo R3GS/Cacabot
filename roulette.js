@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 const fs = require('fs');
 const path = require('path');
@@ -6475,7 +6476,7 @@ const ROULETTE_STATS_LABELS = {
 function buildRouletteStatsSetEmbed(guild, targetUserId, selectedStat = 'tirages', feedback = null) {
     const member = guild?.members.cache.get(targetUserId);
     const nom = member?.displayName || `<@${targetUserId}>`;
-    const avatar = member?.user?.displayAvatarURL({ dynamic: true, size: 256 }) || null;
+    const avatar = serverAvatarURL(member,{ dynamic: true, size: 256 }) || null;
 
     const s = rouletteStats.get(targetUserId) ?? { tirages: 0, bonus: 0, malus: 0, rien: 0, plusGrosGain: null, pireSerie: 0 };
     const p = roulettePity.get(targetUserId) ?? { malus: 0, nuls: 0 };
@@ -6835,7 +6836,7 @@ async function handleRouletteStatsInteraction(interaction) {
 function buildSuccessGiveEmbed(guild, targetUserId, page = 0, feedback = null) {
     const member = guild?.members.cache.get(targetUserId);
     const nom = member?.displayName || `<@${targetUserId}>`;
-    const avatar = member?.user?.displayAvatarURL({ dynamic: true, size: 256 }) || null;
+    const avatar = serverAvatarURL(member,{ dynamic: true, size: 256 }) || null;
 
     const userAchs = rouletteAchievements.get(targetUserId) ?? {};
     const totalAchs = ROULETTE_ACHIEVEMENTS.length;

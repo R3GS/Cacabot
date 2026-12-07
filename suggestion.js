@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 /**
  * Module Suggestions pour Cacabot (Regaïa)
  * Commandes : !suggestion, !suggest, !sugg, /suggestion et boutons de vote
@@ -39,8 +40,7 @@ function buildSuggestionEmbed(data, authorMember) {
         barre = '🟩'.repeat(nbVert) + '🟥'.repeat(nbRouge);
     }
 
-    const avatarUrl = authorMember?.user?.displayAvatarURL({ dynamic: true, size: 256 }) 
-                   ?? authorMember?.displayAvatarURL?.({ dynamic: true, size: 256 });
+    const avatarUrl = serverAvatarURL(authorMember, { dynamic: true, size: 256 });
 
     let couleur = 0xd96b00;
     let statutTexte = "⏳ **Statut :** En attente des votes de la communauté";
@@ -218,7 +218,7 @@ async function handleSuggestionButton(interaction) {
         suggestionsData.set(msgId, data);
         suggestionBridge.demanderSauvegarde();
 
-        const authorMember = interaction.guild.members.cache.get(data.authorId);
+        const authorMember = interaction.guild.members.cache.get(data.authorId) || await interaction.guild.members.fetch(data.authorId).catch(()=>null);
         const embed = buildSuggestionEmbed(data, authorMember);
         const rows = buildSuggestionRow(data);
 
@@ -260,7 +260,7 @@ async function handleSuggestionButton(interaction) {
     suggestionsData.set(msgId, data);
     suggestionBridge.demanderSauvegarde();
 
-    const authorMember = interaction.guild.members.cache.get(data.authorId);
+    const authorMember = interaction.guild.members.cache.get(data.authorId) || await interaction.guild.members.fetch(data.authorId).catch(()=>null);
     const embed = buildSuggestionEmbed(data, authorMember);
     const rows = buildSuggestionRow(data);
 

@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 /**
  * Module Citations pour Cacabot
  * Commandes : !quote, !citation, /quote et bouton aléatoire
@@ -22,11 +23,9 @@ function initQuotesState(bridge) {
     quotesState = { ...quotesState, ...bridge };
 }
 
-function buildQuoteEmbedAndRow(quote, totalQuotes, filterId, guild) {
-    const auteurMembre = guild?.members.cache.get(quote.authorId);
-    const avatarUrl = quote.avatarUrl 
-                   ?? auteurMembre?.user?.displayAvatarURL({ dynamic: true, size: 256 }) 
-                   ?? auteurMembre?.displayAvatarURL?.({ dynamic: true, size: 256 });
+async function buildQuoteEmbedAndRow(quote, totalQuotes, filterId, guild) {
+    const auteurMembre = !quote.isWebhook ? (guild?.members.cache.get(quote.authorId) || await guild?.members.fetch(quote.authorId).catch(()=>null)) : null;
+    const avatarUrl = serverAvatarURL(auteurMembre,{ dynamic: true, size: 256 }) ?? quote.avatarUrl;
 
     const lienMsg = quote.messageUrl ?? `https://discord.com/channels/${guild?.id}/${quote.channelId}`;
     const auteurMention = quote.isWebhook ? `**${quote.authorName}** *(Webhook)*` : `<@${quote.authorId}>`;
@@ -132,7 +131,7 @@ async function handleQuotesMessage(message, response) {
 
         const nextId = quotesData.length > 0 ? Math.max(...quotesData.map(q => q.id)) + 1 : 1;
         const auteurNom = repliedMsg.member?.displayName ?? repliedMsg.author.username;
-        const auteurAvatar = repliedMsg.author.displayAvatarURL({ dynamic: true, size: 256 });
+        const auteurAvatar = estWebhook ? repliedMsg.author.displayAvatarURL({ dynamic: true, size: 256 }) : await fetchServerAvatarURL(repliedMsg.member||repliedMsg.author,{ dynamic: true, size: 256 },message.guild);
 
         const nouvelleCitation = {
             id: nextId,
@@ -219,7 +218,7 @@ async function handleQuotesMessage(message, response) {
     }
 
     const quoteChoisie = pool[Math.floor(Math.random() * pool.length)];
-    const { embed, row } = buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, customFilterId, message.guild);
+    const { embed, row } = await buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, customFilterId, message.guild);
     await message.reply({ embeds: [embed], components: [row] });
     return true;
 }
@@ -257,7 +256,7 @@ async function handleQuotesSlash(interaction) {
     }
 
     const quoteChoisie = pool[Math.floor(Math.random() * pool.length)];
-    const { embed, row } = buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, customFilterId, interaction.guild);
+    const { embed, row } = await buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, customFilterId, interaction.guild);
     await interaction.reply({ embeds: [embed], components: [row] });
     return true;
 }
@@ -318,7 +317,7 @@ async function handleQuotesButton(interaction) {
     }
 
     const quoteChoisie = pool[Math.floor(Math.random() * pool.length)];
-    const { embed, row } = buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, filterId, interaction.guild);
+    const { embed, row } = await buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, filterId, interaction.guild);
     await interaction.update({ embeds: [embed], components: [row] });
     return true;
 }

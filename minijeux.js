@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 const { 
     EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
@@ -2708,7 +2709,7 @@ const JEUPTS_LABELS = {
 function buildJeuPtsEmbed(guild, targetUserId, selectedStat = 'motus_victoires', feedback = null) {
     const member = guild?.members.cache.get(targetUserId);
     const nom = member?.displayName || `<@${targetUserId}>`;
-    const avatar = member?.user?.displayAvatarURL({ dynamic: true, size: 256 }) || null;
+    const avatar = serverAvatarURL(member,{ dynamic: true, size: 256 }) || null;
 
     const motusStats = minijeuxBridge.getMotusStats();
     const rebusStats = minijeuxBridge.getRebusStats();

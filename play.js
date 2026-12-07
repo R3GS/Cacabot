@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 'use strict';
 
@@ -365,10 +366,10 @@ async function makeSession(channel, { host, game, test = false, invited = null, 
     if (existing && existing.phase !== 'closed') return existing;
     const totalRounds = (game === 'vitrine' || game === 'cavale') ? gameRoundCount(game) : 1;
     const safeStartRound = test ? Math.min(totalRounds, Math.max(1, Number(startRound) || 1)) : 1;
-    const member = host && host !== channel.client.user.id ? channel.guild.members.cache.get(host) : null;
+    const member = host && host !== channel.client.user.id ? (channel.guild.members.cache.get(host)||await channel.guild.members.fetch(host).catch(()=>null)) : null;
     const hostPlayer = member
-        ? { id: host, name: member.displayName || member.user.username, avatar: member.user.displayAvatarURL({ extension: 'png', size: 128 }) }
-        : { id: channel.client.user.id, name: 'Cacabot', avatar: channel.client.user.displayAvatarURL({ extension: 'png', size: 128 }) };
+        ? { id: host, name: member.displayName || member.user.username, avatar: serverAvatarURL(member,{ extension: 'png', size: 128 }) }
+        : { id: channel.client.user.id, name: 'Cacabot', avatar: serverAvatarURL(channel.guild?.members.me||channel.client.user,{ extension: 'png', size: 128 }) };
     const bots = new Map(test ? TEST_NAMES.slice(0, botCount).map((name, i) => ['bot-' + i, { id: 'bot-' + i, name: name + ' [bot]' }]) : []);
     const players = new Map(host && !scheduled ? [[host, hostPlayer], ...bots] : [...bots]);
     const session = {
@@ -744,7 +745,7 @@ function readPlayer(interaction) {
     return {
         id: interaction.user.id,
         name: interaction.member?.displayName || interaction.user.globalName || interaction.user.username,
-        avatar: interaction.user.displayAvatarURL({ extension: 'png', size: 128 })
+        avatar: serverAvatarURL(interaction.member || interaction.user,{ extension: 'png', size: 128 },interaction.guild)
     };
 }
 
@@ -1597,7 +1598,7 @@ async function pickPayload(session, joined = []) {
     }).join('  •  ');
     const phraseImage = await phraseCanvas(session.prompt);
 
-    const botAvatar = session.channel.client.user?.displayAvatarURL?.({ extension: 'png', size: 64 });
+    const botAvatar = serverAvatarURL(session.channel.guild?.members.me||session.channel.client.user,{ extension: 'png', size: 64 });
     const page = embed('🎭 Manche ' + session.round + '/' + ROUND_COUNT + ' · À vous de jouer', gameColor('vitrine'))
         .setAuthor({
             name: 'REGADEX ARCADE  •  BLANC MANGER CACA',

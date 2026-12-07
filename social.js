@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 const {
     EmbedBuilder,
     ActionRowBuilder,
@@ -662,8 +663,8 @@ async function handleSocialMessage(message, response, client, helpers) {
             const nom2 = message.guild?.members.cache.get(u2.id)?.displayName ?? u2.username;
 
             try {
-                const av1 = u1.displayAvatarURL({ extension: 'png', size: 256 });
-                const av2 = u2.displayAvatarURL({ extension: 'png', size: 256 });
+                const av1 = await fetchServerAvatarURL(u1,{ extension: 'png', size: 256 },message.guild);
+                const av2 = await fetchServerAvatarURL(u2,{ extension: 'png', size: 256 },message.guild);
                 const buffer = await generateLovecalcImage(av1, av2, percent);
                 const embed = new EmbedBuilder()
                     .setColor(0xe91e63)
@@ -804,8 +805,8 @@ async function handleSocialSlash(interaction) {
         const nom2 = interaction.guild?.members.cache.get(user2.id)?.displayName ?? user2.username;
 
         try {
-            const av1 = user1.displayAvatarURL({ extension: 'png', size: 256 });
-            const av2 = user2.displayAvatarURL({ extension: 'png', size: 256 });
+            const av1 = await fetchServerAvatarURL(user1,{ extension: 'png', size: 256 },interaction.guild);
+            const av2 = await fetchServerAvatarURL(user2,{ extension: 'png', size: 256 },interaction.guild);
             const buffer = await generateLovecalcImage(av1, av2, percent);
             const embed = new EmbedBuilder()
                 .setColor(0xe91e63)

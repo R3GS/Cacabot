@@ -1,3 +1,4 @@
+const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 /**
  * Module Battle Pass pour Cacabot (Regaïa)
@@ -1023,7 +1024,7 @@ function buildBPHomeEmbed(membre) {
             }
         )
         .setFooter({ text: 'Fair-play exigé : le spam et le grind artificiel sont sanctionnés par le staff • Reset à 00h00' })
-        .setThumbnail(membre.user.displayAvatarURL({ dynamic: true, size: 256 }));
+        .setThumbnail(serverAvatarURL(membre,{ dynamic: true, size: 256 }));
 
     return embed;
 }
@@ -1557,7 +1558,7 @@ function buildBPOnboardingEmbed(membre) {
             `*Veux-tu activer ton Battle Pass pour la saison en cours ?*`
         )
         .setFooter({ text: 'Clique sur un bouton ci-dessous pour confirmer ton choix' })
-        .setThumbnail(membre.user.displayAvatarURL({ dynamic: true, size: 256 }));
+        .setThumbnail(serverAvatarURL(membre,{ dynamic: true, size: 256 }));
 }
 
 async function afficherMenuQuestforce(message, cible) {
