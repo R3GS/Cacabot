@@ -504,6 +504,7 @@ const MARKET_RECYCLE_GEMS = { 'Commune': 1, 'Rare': 3, 'Épique': 5, 'Légendair
 function getHoloAdjustedValue(card, values) {
     const base = values[card.rarity] || 0;
     if (!card.isHolo || !base) return base;
+    if(values===MARKET_BASE_PRICES&&card.rarity==='Légendaire')return base+10;
     const rarities = Object.keys(values);
     const next = values[rarities[rarities.indexOf(card.rarity) + 1]];
     // Sans rareté supérieure tarifée, conserver la valeur normale.
@@ -548,6 +549,13 @@ function getMarketPriceDetails(card, entry) {
     // pour que -25 % tombe exactement sur leur valeur de recyclage.
     const floor = ['Épique', 'Légendaire', 'Full Art'].includes(card.rarity)
         ? Math.ceil((recycle - 0.5) / 0.75) : recycle;
+    if(card.isHolo&&card.rarity==='Légendaire'){
+        const original=getCardByIdAny(card.baseCounterpartId)||{...card,isHolo:false};
+        let originalEntry=getStoreData().market.cards[original.id];
+        if(originalEntry?.stock<=0&&originalEntry.soldOutUntil&&Date.now()>=originalEntry.soldOutUntil)originalEntry=null;
+        const originalPrice=getMarketPriceDetails({...original,isHolo:false},originalEntry).price;
+        return {price:originalPrice+10,floor:Math.min(floor,originalPrice+10),recycle,base};
+    }
     const marketPrice = Math.max(floor, Math.round(base * Math.pow(0.99, Math.max(0, entry?.pulls || 0))));
     return { price: marketPrice, floor, recycle, base };
 }
@@ -1568,7 +1576,7 @@ function buildRecycleHub(userId, previewUser = null) {
             { name: '\u200b', value: '───────────────────────────────────────', inline: false },
             {
                 name: '♻️ VALEUR DES DOUBLONS',
-                value: ['Commune','Rare','Épique','Légendaire','Full Art','Négative','Secrète'].map((rarity,i) => `${['⚪','🔵','🟣','🟡','🌈','🕳️','✨'][i]} ${rarity} : **${getCardRecycleValue({rarity,isHolo:false})} 💎**${i < 5 ? ` • Holo : **${getCardRecycleValue({rarity,isHolo:true})} 💎**` : ''}`).join('\n') + '\n-# Holo : moyenne avec la rareté suivante, arrondie à l’entier supérieur si nécessaire.',
+                value: ['Commune','Rare','Épique','Légendaire','Full Art','Négative','Secrète'].map((rarity,i) => `${['⚪','🔵','🟣','🟡','🌈','🕳️','✨'][i]} ${rarity} : **${getCardRecycleValue({rarity,isHolo:false})} 💎**${i < 5 ? ` • Holo : **${getCardRecycleValue({rarity,isHolo:true})} 💎**` : ''}`).join('\n') + '\n-# Recyclage Holo : moyenne avec la rareté suivante, arrondie à l’entier supérieur si nécessaire.',
                 inline: false
             }
         )
@@ -6040,7 +6048,7 @@ function canvas315(w,h,title,subtitle=''){
     const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,'#171326');g.addColorStop(1,'#291943');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
     ctx.strokeStyle='#d4af37';ctx.lineWidth=3;drawRoundRect(ctx,14,14,w-28,h-28,22);ctx.stroke();
     ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 34px "LemonMilk", Sans';tcgCanvasFillText(ctx,title,w/2,55,w-50,TCG_CANVAS_TEXT_GOLD);
-    ctx.fillStyle='#e3dcef';ctx.font='20px Sans';if(subtitle)ctx.fillText(subtitle,w/2,94,w-50);
+    ctx.fillStyle='#e3dcef';ctx.font='20px "LemonMilk", "Sans"';if(subtitle)ctx.fillText(subtitle,w/2,94,w-50);
     return {canvas,ctx};
 }
 function cardPanel315(ctx,x,y,w,h,accent='#555169'){
@@ -6274,15 +6282,115 @@ function fidelityCanvas315(u,page){
     ctx.fillText('Ouvrir un booster = Récompense quotidienne',600,footerY+100,1040);
     return {file:finishCanvas315(canvas,'fidelite315.png'),page:p,max};
 }
-function wrappedCanvas315(member,u){
-    const key=P315.previousMonth(),m=P315.ensure(u).months[key]||{};
-    const {canvas,ctx}=canvas315(1100,900,'REGADEX WRAPPED',key+' · '+member.displayName);
-    const stats=[['BOOSTERS OUVERTS',m.boosters],['CARTES TIRÉES',m.cards],['NOUVELLES CARTES',m.newCards],['DOUBLONS RECYCLÉS',m.recycled],['POINTS GAGNÉS',m.pointsGained],['POINTS DÉPENSÉS',m.pointsSpent],['GEMMES GAGNÉES',m.gemsGained],['GEMMES DÉPENSÉES',m.gemsSpent],['ÉCHANGES',m.trades],['FIDÉLITÉ (RECORD)',m.fidelity]];
-    stats.forEach(([label,n],i)=>{const x=35+(i%2)*520,y=124+Math.floor(i/2)*126;cardPanel315(ctx,x,y,510,112);ctx.fillStyle='#c9bfd7';ctx.font='bold 18px Sans';ctx.fillText(label,x+255,y+28);ctx.font='bold 36px Sans';tcgCanvasFillText(ctx,(n||0).toLocaleString('fr-FR'),x+255,y+72,undefined,TCG_CANVAS_TEXT_GOLD);});
-    ctx.fillStyle='#e3dcef';ctx.font='bold 19px Sans';ctx.fillText('Meilleure carte : '+(getCardByIdAny(m.bestCard)?.name||'—'),550,793,1020);
-    const rank=m.boosters?1+Object.values(getStoreData().users||{}).filter(v=>(v.progress315?.months?.[key]?.boosters||0)>m.boosters).length:null;
-    ctx.fillText('Classement des ouvertures : '+(rank?'#'+rank:'—'),550,837,1020);
+const WRAPPED_RARITIES315=['Commune','Rare','Épique','Légendaire','Full Art','Négative','Secrète'];
+const WRAPPED_PAGES315=[['Bilan','⭐'],['Tirages','🎴'],['Meilleures cartes','🏆'],['Économie','💎'],['Activité','🔥']];
+function wrappedRecordDraws315(u,cards,{reroll=false,godpack=false,setNumber=null}={}){
+    const today=parisDateKey(),m=P315.month(u,today);
+    m.drawDetailSince||=today;m.drawRarities||={};m.drawCards||={};m.drawSets||={};m.boosterSets||={};
+    if(reroll)m.rerolls=(m.rerolls||0)+1;
+    else if(setNumber){m.boosterSets[setNumber]=(m.boosterSets[setNumber]||0)+1;if(cards.length===5)m.fiveBoosters=(m.fiveBoosters||0)+1;if(godpack)m.godpacks=(m.godpacks||0)+1;}
+    for(const c of cards){
+        if(!c||!WRAPPED_RARITIES315.includes(c.rarity))continue;
+        m.drawTracked=(m.drawTracked||0)+1;
+        m.drawRarities[c.rarity]=(m.drawRarities[c.rarity]||0)+1;
+        m.drawCards[c.id]=(m.drawCards[c.id]||0)+1;
+        m.drawSets[c.setNumber]=(m.drawSets[c.setNumber]||0)+1;
+        if(c.isHolo)m.holoDraws=(m.holoDraws||0)+1;
+    }
+}
+function wrappedRecordPurchase315(u,card,price,discounted){
+    const today=parisDateKey(),m=P315.month(u,today);
+    m.marketDetailSince||=today;m.marketSpent=(m.marketSpent||0)+price;m.marketTracked=(m.marketTracked||0)+1;
+    m.marketCards||={};m.marketCards[card.id]=(m.marketCards[card.id]||0)+1;
+    if(discounted)m.marketPromos=(m.marketPromos||0)+1;
+}
+function wrappedRecordTrade315(u,incoming,outgoing){
+    const today=parisDateKey(),m=P315.month(u,today);
+    m.tradeDetailSince||=today;m.tradeCardsIn=(m.tradeCardsIn||0)+Object.values(incoming).reduce((a,b)=>a+Number(b||0),0);
+    m.tradeCardsOut=(m.tradeCardsOut||0)+Object.values(outgoing).reduce((a,b)=>a+Number(b||0),0);
+}
+async function wrappedCanvas315(member,u,page=0,preview=false){
+    page=Math.max(0,Math.min(WRAPPED_PAGES315.length-1,Number(page)||0));
+    const key=P315.previousMonth(),m=P315.ensure(u).months[key]||{},W=1200,H=900;
+    const {canvas,ctx,round,txt}=tcgAnnouncementStyle(W,H,'REGADEX WRAPPED',key+'  •  '+member.displayName);
+    const gold=TCG_CANVAS_TEXT_GOLD,white='#F4F2FF',muted='#C9C1DD',violet='#BBA5FF';
+    const number=n=>(Number(n)||0).toLocaleString('fr-FR');
+    const detail=(n,since)=>since?number(n):'—';
+    const drawN=Number(m.drawTracked)||0;
+    const icon=(kind,x,y,r=23,color=gold)=>{
+        if(kind==='gem'){ctx.save();ctx.shadowColor='#53B8FF';ctx.shadowBlur=12;drawMarketDiamond(ctx,x,y,r,'#53B8FF');ctx.restore();}
+        else if(kind==='star')drawFivePointStar(ctx,x,y,r,r*.44,color,TCG_CANVAS_GOLD_GLOW);
+        else drawTcgGalleryIcon(ctx,kind,x,y,r,color);
+    };
+    const heading=WRAPPED_PAGES315[page][0].toUpperCase();
+    txt(heading,W/2,153,29,gold,1080);
+    const tile=(x,y,w,h,label,value,kind,color=gold)=>{
+        round(x,y,w,h,22,'rgba(27,24,49,.92)','#60537E',1.7);
+        icon(kind,x+43,y+h/2,21,color);
+        const cx=x+(w+72)/2,limit=w-100;
+        txt(label,cx,y+h*.27,19,muted,limit);
+        txt(value,cx,y+h*.65,38,gold,limit);
+    };
+    const grid=items=>items.forEach(([label,value,kind],i)=>tile(48+(i%2)*560,186+Math.floor(i/2)*126,544,110,label,value,kind));
+    const foot=t=>txt(t,W/2,812,17,muted,1090);
+    if(page===0){
+        grid([['BOOSTERS OUVERTS',number(m.boosters),'booster'],['CARTES TIRÉES',number(m.cards),'booster'],['NOUVELLES CARTES',number(m.newCards),'star'],['DOUBLONS RECYCLÉS',number(m.recycled),'globe'],['POINTS GAGNÉS',number(m.pointsGained),'coin'],['GEMMES GAGNÉES',number(m.gemsGained),'gem'],['ÉCHANGES',number(m.trades),'heart'],['ACHATS AU MARCHÉ',number(m.marketBuys),'gem'],['RECORD DE FIDÉLITÉ',number(m.fidelity)+' J','hourglass'],['CLASSEMENT OUVERTURES',preview?'#3':m.boosters?'#'+(1+Object.entries(getStoreData().users||{}).filter(([id,v])=>!isSandboxId(id)&&(v.progress315?.months?.[key]?.boosters||0)>m.boosters).length):'—','star']]);
+        foot('MEILLEURE CARTE OBTENUE : '+(getCardByIdAny(m.bestCard)?.name||'—'));
+    }else if(page===1){
+        txt(number(drawN)+' TIRAGES DÉTAILLÉS  •  RELANCES INCLUSES',W/2,196,20,white,1080);
+        WRAPPED_RARITIES315.forEach((rarity,i)=>{
+            const y=242+i*62,n=Number(m.drawRarities?.[rarity])||0,p=drawN?n/drawN:0,col=RARITY_META[rarity]?.hex||gold;
+            round(48,y-25,1104,54,13,'rgba(23,21,42,.88)','#514563',1);
+            ctx.save();ctx.fillStyle=col;ctx.shadowColor=col;ctx.shadowBlur=10;ctx.beginPath();ctx.arc(77,y,9,0,Math.PI*2);ctx.fill();ctx.restore();
+            ctx.save();ctx.textAlign='left';txt(rarity,102,y,19,white,230);ctx.restore();
+            round(350,y-8,520,16,8,'#39334D');
+            if(p>0)round(350,y-8,520*p,16,Math.min(8,260*p),col);
+            txt(drawN?number(n)+' • '+(p*100).toLocaleString('fr-FR',{maximumFractionDigits:2})+' %':'—',1000,y,20,white,255);
+        });
+        tile(48,690,544,94,'HOLOS TIRÉES',detail(m.holoDraws,m.drawDetailSince),'star');
+        tile(608,690,544,94,'GOD PACKS',detail(m.godpacks,m.drawDetailSince),'booster');
+        foot(m.drawDetailSince?'DÉTAILS ENREGISTRÉS DEPUIS LE '+m.drawDetailSince:'AUCUN HISTORIQUE DÉTAILLÉ POUR CE MOIS');
+    }else if(page===2){
+        const best=getCardByIdAny(m.bestCard);
+        const ranked=Object.entries(m.drawCards||{}).map(([id,count])=>({card:getCardByIdAny(id),count})).filter(e=>e.card)
+            .sort((a,b)=>WRAPPED_RARITIES315.indexOf(b.card.rarity)-WRAPPED_RARITIES315.indexOf(a.card.rarity)||Number(Boolean(b.card.isHolo))-Number(Boolean(a.card.isHolo))||b.count-a.count).slice(0,3);
+        txt('MEILLEURE CARTE OBTENUE : '+(best?.name||'—'),W/2,195,22,white,1080);
+        if(!ranked.length)txt('AUCUN TIRAGE DÉTAILLÉ ENREGISTRÉ',W/2,440,28,muted,1050);
+        for(let i=0;i<ranked.length;i++){
+            const {card,count}=ranked[i],x=(W-ranked.length*340)/2+i*340,cx=x+170,meta=RARITY_META[card.rarity]||RARITY_META.Commune,w=230,h=322,y=280;
+            round(x+12,235,316,470,22,'rgba(19,15,37,.9)',meta.hex,2);
+            txt('#'+(i+1),cx,257,22,gold,280);
+            const job=marketCardJob(card,w,h,false);
+            const proxy=job&&(await readMarketProxy(job)||await getOrCreateProxyImage(job.source,job.file,w,h,job.fx));
+            ctx.save();ctx.shadowColor=meta.glow;ctx.shadowBlur=18;round(cx-w/2-3,y-3,w+6,h+6,19,'#141124',meta.hex,2);ctx.restore();
+            if(proxy?.img)ctx.drawImage(proxy.img,cx-w/2,y,w,h);else drawMissingMarketCard(ctx,cx-w/2,y,w,h,card);
+            txt(card.name,cx,628,22,white,290);txt(card.rarity+(card.isHolo?' HOLO':''),cx,656,16,meta.hex,290);
+            txt(number(count)+' TIRAGE'+(count===1?'':'S'),cx,682,17,muted,290);
+        }
+        const frequent=Object.entries(m.drawCards||{}).sort((a,b)=>b[1]-a[1])[0];
+        txt('CARTE LA PLUS TIRÉE : '+(frequent?(getCardByIdAny(frequent[0])?.name||frequent[0])+' • '+number(frequent[1])+' X':'—'),W/2,755,20,gold,1080);
+        foot('TOP DES TIRAGES DÉTAILLÉS DU MOIS');
+    }else if(page===3){
+        grid([['POINTS GAGNÉS',number(m.pointsGained),'coin'],['POINTS DÉPENSÉS',number(m.pointsSpent),'coin'],['GEMMES GAGNÉES',number(m.gemsGained),'gem'],['GEMMES DÉPENSÉES',number(m.gemsSpent),'gem'],['ACHATS AU MARCHÉ',number(m.marketBuys),'gem'],['GEMMES AU MARCHÉ',detail(m.marketSpent,m.marketDetailSince),'gem'],['ACHATS EN PROMO',detail(m.marketPromos,m.marketDetailSince),'star'],['PRIX MOYEN PAR ACHAT',m.marketTracked?number(Math.round(m.marketSpent/m.marketTracked)):'—','gem']]);
+        const bought=Object.entries(m.marketCards||{}).sort((a,b)=>b[1]-a[1])[0];
+        txt('CARTE LA PLUS ACHETÉE : '+(bought?(getCardByIdAny(bought[0])?.name||bought[0])+' • '+number(bought[1])+' X':'—'),W/2,733,21,gold,1080);
+        foot(m.marketDetailSince?'DÉTAILS DU MARCHÉ DEPUIS LE '+m.marketDetailSince:'DÉTAILS DES ACHATS NON ENREGISTRÉS POUR CE MOIS');
+    }else{
+        grid([['ÉCHANGES VALIDÉS',number(m.trades),'heart'],['DOUBLONS RECYCLÉS',number(m.recycled),'globe'],['CARTES REÇUES EN ÉCHANGE',detail(m.tradeCardsIn,m.tradeDetailSince),'booster'],['CARTES DONNÉES EN ÉCHANGE',detail(m.tradeCardsOut,m.tradeDetailSince),'booster'],['BOOSTERS SET 1',detail(m.boosterSets?.[1],m.drawDetailSince),'booster'],['BOOSTERS SET 2',detail(m.boosterSets?.[2],m.drawDetailSince),'booster'],['BOOSTERS 5 CARTES',detail(m.fiveBoosters,m.drawDetailSince),'booster'],['RELANCES SECONDE CHANCE',detail(m.rerolls,m.drawDetailSince),'star'],['RECORD DE FIDÉLITÉ',number(m.fidelity)+' J','hourglass'],['NOUVELLES CARTES',number(m.newCards),'star']]);
+        foot('LES STATISTIQUES DÉTAILLÉES NON ENREGISTRÉES SONT NOTÉES —');
+    }
+    txt('PAGE '+(page+1)+' / '+WRAPPED_PAGES315.length,W/2,853,17,gold,1080);
     return finishCanvas315(canvas,'wrapped315.png');
+}
+async function buildWrappedPayload315(member,uid,u,page=0,preview=false){
+    page=Math.max(0,Math.min(WRAPPED_PAGES315.length-1,Math.floor(Number(page)||0)));
+    const file=await wrappedCanvas315(member,u,page,preview);
+    const buttons=WRAPPED_PAGES315.map(([label,emoji],i)=>new ButtonBuilder()
+        .setCustomId(preview?'tcg:wrappedpreview:'+EPSYS_ID+':'+i:'tcg:v315:'+uid+':wrapped-'+i)
+        .setLabel(label).setEmoji(emoji).setStyle(i===page?ButtonStyle.Primary:ButtonStyle.Secondary).setDisabled(i===page));
+    const embed=new EmbedBuilder().setColor(0xD4AF37).setImage('attachment://'+file.name)
+        .setFooter({text:'Bilan mensuel • Disponible du 1er au 7 • Page '+(page+1)+'/'+WRAPPED_PAGES315.length});
+    return {embeds:[embed],files:[file],components:[row315(...buttons),nav315(uid)]};
 }
 async function build315Page(member,uid,page,arg='',context='',previewUser=null){
     const u=previewUser||getOrCreateTcgUser(uid),p=P315.ensure(u);
@@ -6384,8 +6492,7 @@ async function build315Page(member,uid,page,arg='',context='',previewUser=null){
     }
     case 'wrapped':{
         if(!previewUser&&!wrappedAvailable315())return panel315(member,'⭐ RegaDex Wrapped','Disponible du 1er au 7 du mois.',[nav]);
-        const file=wrappedCanvas315(member,u);
-        return {embeds:[new EmbedBuilder().setColor(0xD4AF37).setImage('attachment://'+file.name).setFooter({text:'Statistiques enregistrées depuis le lancement de la 3.15 · Disponibles jusqu’au 7 inclus'})],files:[file],components:[nav]};
+        return buildWrappedPayload315(member,uid,u,arg,Boolean(previewUser));
     }
     default:return buildHubPayload(member,u);
     }
@@ -6402,6 +6509,7 @@ async function handle315Interaction(interaction,parts){
     if(isSandboxId(uid)&&['notifboosters','wishnotifs','togglemarket','toggledups'].includes(page)){await interaction.reply({content:'Les notifications sont désactivées en mode test.',flags:64});return true;}
     await interaction.deferUpdate();
     if(page.startsWith('fidelity-')){arg=page.slice(9);page='fidelity';}
+    if(page.startsWith('wrapped-')){arg=page.slice(8);page='wrapped';}
     if(page==='togglemarket'||page==='toggledups'){const key=page==='togglemarket'?'marketNotifications':'duplicateNotifications';p[key]=p[key]===false;tcgBridge.demanderSauvegarde();page='wishnotifs';}
     if(page==='restore'||page==='restart'){
         const error=P315.resolvePause(u,parisDateKey(),Date.now(),page==='restore');
@@ -6432,7 +6540,8 @@ async function buildWishlistDuplicateNotification315(c,name,copies,opener){
     const embed=new EmbedBuilder().setColor(0xe91e63).setTitle("Un doublon d'une carte de ta Wishlist a été tirée !")
         .setDescription('**'+name+'** vient de tirer un doublon de **'+c.name+'** ('+c.id+').\nPropose-lui un échange dans le salon TCG : `!trade '+commandName+'`');
     const file=await tcgOptionalCanvas(()=>wishlistDuplicateCanvas315(c,name,copies,opener));if(file)embed.setImage('attachment://'+file.name);
-    return {embeds:[embed],files:file?[file]:[],allowedMentions:{parse:[]}};
+    const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('Aller au salon TCG').setEmoji('📍').setStyle(ButtonStyle.Link).setURL('https://discord.com/channels/'+GUILD_ID+'/'+TCG_CHANNEL_ID));
+    return {embeds:[embed],files:file?[file]:[],components:[row],allowedMentions:{parse:[]}};
 }
 
 async function notifyWishlistDuplicates315(client,openerId,cards,name){
@@ -9696,6 +9805,7 @@ async function runBoosterOpening(
         if (!isSandboxId(userId)) {
           try {
             P315.stat(u,'pointsGained',ptsEarned); P315.stat(u,'boosters'); P315.stat(u,'cards',draw.cards.length);
+            wrappedRecordDraws315(u,draw.cards,{godpack:Boolean(draw.isGodPack),setNumber});
             const acq=P315.acquire(u,draw.cards,getCardByIdAny,'booster');
             const fidelity=P315.fidelity(u,parisDateKey(),Date.now(),cardCatalog.filter(c=>c.isSecret && isSetAccessible(c.setNumber,false)));
             const quests=progress315(userId,u,[...boosterQuestEvents,{type:'new_cards',amount:acq.newCount}]);
@@ -11744,6 +11854,7 @@ async function executeTradeIfBothLocked(thread, trade, client) {
         const acquiredB = P315.acquire(uB, Object.keys(needA).map(getCardByIdAny), getCardByIdAny, 'trade');
         trade.progress315Notes = [...acquiredA.notes.map(n=>'<@'+idA+'> '+n), ...acquiredB.notes.map(n=>'<@'+idB+'> '+n)];
         P315.stat(uA,'trades'); P315.stat(uB,'trades');
+        wrappedRecordTrade315(uA,needB,needA);wrappedRecordTrade315(uB,needA,needB);
         trade.progress315Notes.push(...progress315(idA,uA,[{type:'new_cards',amount:acquiredA.newCount}]).notes.map(n=>'<@'+idA+'> '+n),...progress315(idB,uB,[{type:'new_cards',amount:acquiredB.newCount}]).notes.map(n=>'<@'+idB+'> '+n));
     }
     trade.unfairConfirm = null;
@@ -13787,7 +13898,7 @@ function buildOwnFlexEmbed315(authorMember,fav){
         .setFooter({ text: `Modifie avec !flex modify [carte] • ${SET1_NAME}` });
 }
 
-async function tcgCanvasGalleryPayload(member,key=''){
+async function tcgCanvasGalleryPayload(member,key='',wrappedPage=0){
     const entry=TCG_CANVAS_GALLERY.find(e=>e[0]===key);
     const menu=tcgCanvasGalleryMenu(entry?key:'');
     if(!entry)return {content:null,embeds:[],components:[menu],files:[],allowedMentions:{parse:[]}};
@@ -13859,9 +13970,17 @@ async function tcgCanvasGalleryPayload(member,key=''){
         case 'collection':payload=await build315Page(member,member.id,'collection',P315.COLLECTIONS[0].id,'',u);break;
         case 'fidelity':payload=await build315Page(member,member.id,'fidelity','1','',u);break;
         case 'wrapped':{
-            const m=P315.ensure(u).months,keyMonth=P315.previousMonth(),best=picks(DEFAULT_SET_NUMBER,1,true)[0]||card;
-            m[keyMonth]={boosters:87,cards:279,newCards:64,recycled:112,pointsGained:2385,pointsSpent:1320,gemsGained:496,gemsSpent:375,trades:14,fidelity:23,bestCard:best?.id};
-            payload=await build315Page(member,member.id,'wrapped','','',u);break;
+            const m=P315.ensure(u).months,keyMonth=P315.previousMonth(),ranked=publicCards.filter(c=>['Full Art','Légendaire','Épique','Rare','Commune','Négative'].includes(c.rarity));
+            const counts=[['Commune',174],['Rare',62],['Épique',28],['Légendaire',14],['Full Art',4],['Négative',1]],drawCards={},marketCards={};
+            for(const [rarity,n] of counts){
+                const candidates=ranked.filter(c=>c.rarity===rarity).slice(0,4);
+                candidates.forEach((c,i)=>drawCards[c.id]=Math.floor(n/candidates.length)+(i<n%candidates.length?1:0));
+            }
+            const best=ranked.find(c=>c.rarity==='Négative')||ranked.find(c=>c.rarity==='Full Art')||card;
+            if(card)marketCards[card.id]=5;
+            const another=ranked.find(c=>c.id!==card?.id);if(another)marketCards[another.id]=3;
+            m[keyMonth]={boosters:87,cards:279,newCards:64,recycled:112,pointsGained:2385,pointsSpent:1320,gemsGained:496,gemsSpent:375,trades:14,fidelity:23,bestCard:best?.id,drawTracked:283,drawRarities:Object.fromEntries(counts),drawCards,holoDraws:21,godpacks:1,rerolls:4,fiveBoosters:9,boosterSets:{1:35,2:52},drawSets:{1:113,2:170},drawDetailSince:keyMonth+'-01',marketBuys:8,marketTracked:8,marketSpent:246,marketPromos:3,marketCards,marketDetailSince:keyMonth+'-01',tradeCardsIn:19,tradeCardsOut:17,tradeDetailSince:keyMonth+'-01'};
+            payload=await buildWrappedPayload315(member,member.id,u,wrappedPage,true);break;
         }
         case 'flex':{
             const favorite=u.favoriteCardId?getCardByIdAny(u.favoriteCardId):null;
@@ -13875,7 +13994,7 @@ async function tcgCanvasGalleryPayload(member,key=''){
         // Discord impose cinq lignes maximum ; réserver une ligne au menu de sélection.
         const rows=(payload.components||[]).slice(0,4).map(row=>{
             const data=typeof row.toJSON==='function'?row.toJSON():row;
-            return {...data,components:data.components.map(component=>({...component,disabled:true}))};
+            return {...data,components:data.components.map(component=>({...component,disabled:component.custom_id?.startsWith('tcg:wrappedpreview:')||component.style===ButtonStyle.Link?Boolean(component.disabled):true}))};
         });
         return {...payload,content:payload.content??null,components:[...rows,menu],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}};
     }catch(error){
@@ -14411,6 +14530,12 @@ async function handleTcgInteraction(interaction) {
         await replySilent(interaction,{content:'🔄 Cacabot redémarre. Réessaie après son retour.',flags:64});
         return true;
     }
+    if(action==='wrappedpreview'){
+        if(interaction.guildId!==GUILD_ID||interaction.user.id!==EPSYS_ID||parts[2]!==EPSYS_ID||!interaction.isButton()){await interaction.reply({content:'Accès réservé à Epsys.',flags:64});return true;}
+        await interaction.deferUpdate();
+        await withMarketPanelQueue(interaction.message?.id,async()=>interaction.editReply({attachments:[],...await tcgCanvasGalleryPayload(interaction.member,'wrapped',parts[3])}));
+        return true;
+    }
     if(action==='canvasgallery'){
         if(interaction.guildId!==GUILD_ID||interaction.user.id!==EPSYS_ID||parts[2]!==EPSYS_ID||!interaction.isStringSelectMenu()){
             await interaction.reply({content:'Accès réservé à Epsys.',flags:64});return true;
@@ -14535,6 +14660,7 @@ async function handleTcgInteraction(interaction) {
             u.gems -= quote.price; u.cards[card.id] = (u.cards[card.id] || 0) + 1; quote.entry.stock -= 1;
             if (!isSandboxId(marketUserId)) {
                 P315.stat(u,'gemsSpent',quote.price); P315.stat(u,'marketBuys');
+                wrappedRecordPurchase315(u,card,quote.price,quote.discounted);
                 const acq=P315.acquire(u,[card],getCardByIdAny,'market');
                 marketNotes=[...acq.notes,...progress315(marketUserId,u,[{type:'market_buy',amount:1},{type:'new_cards',amount:acq.newCount}]).notes];
                 checkAndGrantCompletionMilestones(marketUserId,card.setNumber);
@@ -15363,6 +15489,7 @@ async function handleTcgInteraction(interaction) {
         session.cards[cardIndex] = newCard;
         session.isNewFlags[cardIndex] = !newWasDuplicate;
         if (!isSandboxId(ownerId)) {
+            wrappedRecordDraws315(u,[newCard],{reroll:true});
             const acq=P315.acquire(u,[newCard],getCardByIdAny,'booster');
             const quests=progress315(ownerId,u,[{type:'new_cards',amount:acq.newCount},{type:'pull_holo',amount:Number(newCard.isHolo)||0},...cardQuestEvents315(newCard)]);
             session.ptsEarned+=acq.points+quests.points;
