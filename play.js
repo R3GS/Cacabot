@@ -1043,7 +1043,8 @@ function arcadeRulesEmbed(game) {
             {name:'👥 Groupe',value:'**'+MIN_PLAYERS[game]+' joueur.euses minimum**',inline:true},
             {name:'🎮 Format',value:guide.format,inline:true},
             {name:'⏱️ Chronos',value:guide.rhythm,inline:true},
-            ...guide.chapters.map(([name,value],i)=>({name:(i===0?SEP+'\n':'')+name,value:value+'\n\u200b',inline:false}))
+            ...guide.chapters.map(([name,value],i)=>({name:(i===0?SEP+'\n':'')+name,value:value+'\n\u200b',inline:false})),
+            {name:'🎁 Récompenses RegaDex',value:(ARCADE_PODIUM_GAMES.has(game)?'🥇 **20 pts + 5 gemmes**\n🥈 **15 pts + 3 gemmes**\n🥉 **10 pts + 1 gemme**\n🎮 Autres participant.e.s : **5 pts**':'🏆 Victoire : **10 pts + 3 gemmes**\n🎮 Autres participant.e.s : **3 pts**')+'\n*Rôle Collectionneur.euse requis.*',inline:false}
         )
         .setFooter({text:guide.footer});
 }
@@ -1965,7 +1966,7 @@ async function showPodium(session) {
     const top = standings.filter(entry => entry.rank <= 3);
     session.results.set(session.lobbyId, { entries: [...top.slice(3), ...standings.filter(entry => entry.rank > 3)], best: session.best });
     const best = bestResponseDescription(session.best);
-    await rewardMinigameWinners(session, standings.filter(entry => entry.rank === 1).map(entry => entry.user),standings.filter(entry=>entry.rank<=3).map(entry=>entry.user));
+    await rewardMinigameWinners(session, standings.filter(entry => entry.rank === 1).map(entry => entry.user), standings);
     await sendResult(session, 'Blanc Manger Caca • Podium final', standings, {
         podium: true, description: best, best: session.best
     });
@@ -4108,28 +4109,56 @@ async function startSelectedGame(session) {
     return startSocialChoices(session, 'fmk');
 }
 
-async function rewardMinigameWinners(session, userIds, podiumIds=userIds) {
-    const winners = [...new Set((userIds || []).filter(id => id && !session.bots.has(id)))];
-    if (session.test) return [];
-    const participants=[...(session.participants315||new Set(session.players.keys()))].filter(id=>!session.bots.has(id)&&!winners.includes(id));
-    const key = 'play-' + session.runId + '-' + session.lobbyId + '-' + session.game;
-    try {
-        const rewarded = await grantMinigameTcgPoints(session.channel.client, winners, 10, key, 3);
-        if (rewarded.length) {
-            const names = rewarded.map(id => playerRef(session, id)).join(', ');
-            await session.channel.send(silent({
-                content: '🏆 ' + names + ' gagne' + (rewarded.length > 1 ? 'nt' : '') + ' **+10 points RegaDex et 3 gemmes** pour cette victoire !',
-                allowedMentions: { parse: [], users: rewarded }
-            }));
+const ARCADE_PODIUM_GAMES = new Set(['vitrine','cavale','classement','fmk']);
+const ARCADE_PODIUM_REWARDS = [
+    {rank:1,points:20,gems:5,label:'🥇 1ère place'},
+    {rank:2,points:15,gems:3,label:'🥈 2ème place'},
+    {rank:3,points:10,gems:1,label:'🥉 3ème place'}
+];
+
+function arcadeRewardGroups(session, userIds, standings = null) {
+    const human = id => Boolean(id && !session.bots.has(id));
+    const winners = [...new Set((userIds || []).filter(human))];
+    const participants = [...new Set([...(session.participants315 || new Set(session.players.keys()))].filter(human))];
+    const podium = ARCADE_PODIUM_GAMES.has(session.game);
+    const assigned = new Set();
+    const groups = [];
+    if (podium) {
+        const entries = standings || winners.map(user => ({user,rank:1}));
+        for (const tier of ARCADE_PODIUM_REWARDS) {
+            const ids = [...new Set(entries.filter(entry => entry.rank === tier.rank).map(entry => entry.user ?? entry.id).filter(human))].filter(id => !assigned.has(id));
+            ids.forEach(id => assigned.add(id));
+            groups.push({...tier,ids});
         }
-        const participation=await grantMinigameTcgPoints(session.channel.client,participants,3,key,0);
-        if(participation.length)await session.channel.send(silent({content:'🎮 **+3 points RegaDex** pour la participation : '+participation.map(id=>playerRef(session,id)).join(', '),allowedMentions:{parse:[],users:participation}}));
-        return rewarded;
-    } catch (error) {
-        console.error('[PLAY] Récompense de victoire RegaDex :', error);
-        await session.channel.send(silent({ content: '⚠️ La récompense de victoire n’a pas pu être créditée. L’équipe a été avertie.' })).catch(() => {});
-        return [];
+    } else {
+        winners.forEach(id => assigned.add(id));
+        groups.push({rank:1,points:10,gems:3,label:'🏆 Victoire',ids:winners});
     }
+    groups.push({rank:null,points:podium?5:3,gems:0,label:'🎮 Participation',ids:participants.filter(id=>!assigned.has(id))});
+    return groups;
+}
+
+async function rewardMinigameWinners(session, userIds, standings = null) {
+    if (session.test) return [];
+    const key = 'play-' + session.runId + '-' + session.lobbyId + '-' + session.game;
+    const winnersRewarded = [];
+    const lines = [], recipients = [];
+    try {
+        for (const group of arcadeRewardGroups(session, userIds, standings)) {
+            if (!group.ids.length) continue;
+            const credited = await grantMinigameTcgPoints(session.channel.client, group.ids, group.points, key, group.gems);
+            if (!credited.length) continue;
+            if (group.rank === 1) winnersRewarded.push(...credited);
+            recipients.push(...credited);
+            const reward = '+' + group.points + ' points RegaDex' + (group.gems ? ' et ' + group.gems + ' gemme' + (group.gems>1?'s':'') : '');
+            lines.push(group.label + ' — **' + reward + '** : ' + credited.map(id=>playerRef(session,id)).join(', '));
+        }
+    } catch (error) {
+        console.error('[PLAY] Récompenses RegaDex :', error);
+        lines.push('⚠️ Certaines récompenses n’ont pas pu être confirmées. L’équipe a été avertie.');
+    }
+    if (lines.length) await session.channel.send(silent({content:lines.join('\n'),allowedMentions:{parse:[],users:[...new Set(recipients)]}})).catch(error=>console.error('[PLAY] Annonce des récompenses :',error));
+    return winnersRewarded;
 }
 
 async function finishGame(session, text, attachment = null, components = [], reuseBoard = false, extraAttachment = null, leadingEmbed = null) {
@@ -4475,7 +4504,7 @@ async function cavaleRound(session) {
     if (state.index >= state.cards.length) {
         const entries = ranked([...session.scores].map(([user, score]) => ({ user, score })));
         const top = entries.filter(entry => entry.rank <= 3);
-        await rewardMinigameWinners(session, entries.filter(entry => entry.rank === 1).map(entry => entry.user), entries.filter(entry => entry.rank <= 3).map(entry => entry.user));
+        await rewardMinigameWinners(session, entries.filter(entry => entry.rank === 1).map(entry => entry.user), entries);
         const result = embed('🔍 Cartes Zoom • Podium', gameColor(session.game))
             .setAuthor({ name: 'RegaDex Arcade • Résultats' })
             .setDescription(cut(entries.length ? entries.map(entry => (['🥇','🥈','🥉'][entry.rank-1] || '**#'+entry.rank+'**') + ' · **' + escapeText(session.people.get(entry.user)?.name || 'Membre') + '** — ' + entry.score + ' carte' + (entry.score === 1 ? '' : 's')).join('\n') : 'Aucune carte trouvée pendant la partie.', 4096));
@@ -6703,8 +6732,8 @@ async function finishFmkCombined(session){
     const final={round:0,entries:fmkCumulative(state.fmkHistory),people,history:state.fmkHistory.slice()};
     archive.set(0,final);
     const finalPayload=await fmkScorePayload(session,session.lobbyId,final,null);
-    const winners=final.entries.filter(e=>e.rank===1).map(e=>e.id),podium=final.entries.filter(e=>e.rank&&e.rank<=3).map(e=>e.id);
-    await rewardMinigameWinners(session,winners,podium);
+    const winners=final.entries.filter(e=>e.rank===1).map(e=>e.id);
+    await rewardMinigameWinners(session,winners,final.entries);
     session.board=null;
     const podiumArt=await bmcFinalPodiumCanvas({people:final.people},final.entries.filter(e=>e.rank!==null&&e.rank<=3).map(e=>({user:e.id,rank:e.rank,score:e.total})),{fmk:true,unit:'PTS'}).catch(error=>{console.warn('[PLAY] Podium FMK :',error);return null;});
     const podiumAttachment=podiumArt?new AttachmentBuilder(podiumArt,{name:'fmk-podium.png'}):null;
@@ -7318,7 +7347,7 @@ async function finishRankingPresentation(session) {
         return { user: uid, score };
     }));
     const leaders = standings.filter(entry => entry.rank === 1).map(entry => entry.user);
-    await rewardMinigameWinners(session, leaders,standings.filter(entry=>entry.rank<=3).map(entry=>entry.user));
+    await rewardMinigameWinners(session, leaders, standings);
 
     if (!session.rankingRecaps) session.rankingRecaps = new Map();
     const commonCards = state.members.length ? [...state.slots.values()][0].cards : [];
@@ -7354,7 +7383,10 @@ async function socialFinalVote(session) {
         options:ids.map(value=>({value,label:session.people.get(value)?.name||'Membre',emoji:'📋'})),
         choose:async(leaders,votes)=>{
             const poster=leaders.length?await rankingVictoryCanvas(session,leaders,votes).catch(error=>{console.warn('[PLAY] Canvas victoire social :',error);return null;}):null;
-            await rewardMinigameWinners(session,leaders);
+            const counts = new Map();
+            for (const choice of votes.values()) counts.set(choice,(counts.get(choice)||0)+1);
+            const standings = ranked([...counts].map(([user,score])=>({user,score})));
+            await rewardMinigameWinners(session,leaders,standings);
             return finishGame(session,leaders.length?(leaders.length>1?'🤝 **Ex æquo** : ':'🏆 **Victoire de** ')+leaders.map(id=>playerRef(session,id)).join(', ')+' !':'Aucun vote enregistré. Merci d’avoir joué !',poster?new AttachmentBuilder(poster,{name:'victoire.jpg'}):null);
         }
     });

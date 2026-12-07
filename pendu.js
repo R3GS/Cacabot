@@ -643,7 +643,7 @@ function buildPenduGuideEmbed() {
             `### 🏆 Récompenses\n` +
             `• Le/la/les joueurs ayant trouvé le plus de bonnes lettres remportent la manche (**+3 pts** au classement hebdo \`!pendutop\`).\n` +
             `• **Prime Coup de Poker :** **+2 pts bonus** si tu trouves le mot entier alors qu'il reste au moins 3 lettres cachées !\n` +
-            `• **+6 points RegaDex et 3 gemmes** pour le/la/les vainqueur·es, **+3 points RegaDex** pour les autres participant.e.s *(rôle Collectionneur.euse requis)*.`
+            `• **+10 points RegaDex et 3 gemmes** pour le/la/les vainqueur·es, **+3 points RegaDex** pour les autres participant.e.s *(rôle Collectionneur.euse requis)*.`
         )
         .setFooter({ text: 'Tape !pendu pour voir l\'état de la partie ou remettre l\'embed en bas' });
 }
@@ -1555,14 +1555,14 @@ async function handlePenduMessage(message, response, client, helpers) {
                         : `🏆 **Vainqueur de la manche :** <@${vainqueurs[0]}> (avec **${maxBonnes}** bonne(s) lettre(s)) !\n⭐ **Récompense :** +3 points au classement hebdomadaire !`;
 
                     if (tcgRewardPendu.length > 0) {
-                        texteAnnonceVictoire += `\n\n🃏 **Bonus RegaDex :** **+6 points RegaDex et 3 gemmes** par gagnant.e !`;
+                        texteAnnonceVictoire += `\n\n🃏 **Bonus RegaDex :** **+10 points RegaDex et 3 gemmes** par gagnant.e !`;
 
                         for (const uid of tcgRewardPendu) {
                             const soldePendu = tcgRewardPendu.balances?.[uid];
 
                             texteAnnonceVictoire += Number.isFinite(soldePendu)
                                 ? `\n• <@${uid}> — 💰 **Nouveau solde : ${soldePendu} points RegaDex**`
-                                : `\n• <@${uid}> — 🃏 **+6 points RegaDex et 3 gemmes attribués**`;
+                                : `\n• <@${uid}> — 🃏 **+10 points RegaDex et 3 gemmes attribués**`;
                         }
                     }
 
@@ -2252,7 +2252,7 @@ async function attribuerRecompensesRevelationPendu(
         // l'attribution comme terminée.
         const attribution = await penduBridge.grantTcgPoints(
             gagnantsPersistes,
-            6,
+            10,
             clePersistante,
             3
         );
@@ -2476,7 +2476,7 @@ async function handlePenduButton(interaction) {
                 `🎉 **LE PACTE A RÉVÉLÉ LA DERNIÈRE LETTRE !** ` +
                 `Le mot était **« ${motComplet} »** ! ` +
                 `Bravo à toute l'équipe !` +
-                annonceVainqueurs + (vainqueursPacte.tcgRewardPendu?.length ? '\n🃏 **+6 points RegaDex et 3 gemmes** : ' + vainqueursPacte.tcgRewardPendu.map(id=>'<@'+id+'>').join(', ') : '') + texteParticipationPendu(vainqueursPacte.participationPendu)
+                annonceVainqueurs + (vainqueursPacte.tcgRewardPendu?.length ? '\n🃏 **+10 points RegaDex et 3 gemmes** : ' + vainqueursPacte.tcgRewardPendu.map(id=>'<@'+id+'>').join(', ') : '') + texteParticipationPendu(vainqueursPacte.participationPendu)
             );
         }
 
