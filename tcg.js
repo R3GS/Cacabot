@@ -2837,9 +2837,11 @@ function getOrEnsureCommunityQuest() {
 }
 
 
-function drawTcgGalleryIcon(ctx,kind,x,y,r,color='#F5D98E'){
+function drawTcgGalleryIcon(ctx,kind,x,y,r,color=TCG_CANVAS_TEXT_GOLD){
+    const golden=typeof color==='string'&&TCG_CANVAS_GOLD_TEXT_COLORS.has(color.toLowerCase());
+    if(golden)color=TCG_CANVAS_TEXT_GOLD;
     ctx.save();ctx.translate(x,y);ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=3.5;ctx.lineCap='round';ctx.lineJoin='round';
-    ctx.shadowColor=color==='#FFD700'?'rgba(255,196,45,.85)':color;ctx.shadowBlur=color==='#FFD700'?18:10;
+    ctx.shadowColor=golden?TCG_CANVAS_GOLD_GLOW:color;ctx.shadowBlur=golden?TCG_CANVAS_GOLD_BLUR:10;
     const line=(...points)=>{ctx.beginPath();points.forEach(([a,b],i)=>i?ctx.lineTo(a,b):ctx.moveTo(a,b));ctx.stroke();};
     const ellipse=(rx,ry)=>{ctx.beginPath();ctx.ellipse(0,0,rx,ry,0,0,Math.PI*2);ctx.stroke();};
     if(kind==='globe'){
@@ -2858,8 +2860,10 @@ function drawTcgGalleryIcon(ctx,kind,x,y,r,color='#F5D98E'){
     ctx.restore();
 }
 
-const TCG_CANVAS_TEXT_GOLD='#FFD34F';
-const TCG_CANVAS_GOLD_TEXT_COLORS=new Set(['#ffd34f','#ffd700','#ffe066','#f5d98e','#f3d889','#f8df99','#fff0c1']);
+const TCG_CANVAS_TEXT_GOLD='#FFD700';
+const TCG_CANVAS_GOLD_GLOW='rgba(255,196,45,.85)';
+const TCG_CANVAS_GOLD_BLUR=18;
+const TCG_CANVAS_GOLD_TEXT_COLORS=new Set(['#ffd34f','#ffd700','#ffe066','#f5d98e','#f3d889','#f8df99','#fff0c1','#9a6700','#7a5200']);
 
 function tcgCanvasFillText(ctx,value,x,y,limit,color=ctx.fillStyle){
     const golden=typeof color==='string'&&TCG_CANVAS_GOLD_TEXT_COLORS.has(color.toLowerCase());
@@ -2867,8 +2871,14 @@ function tcgCanvasFillText(ctx,value,x,y,limit,color=ctx.fillStyle){
     try{
         ctx.fillStyle=golden?TCG_CANVAS_TEXT_GOLD:color;
         if(golden){
-            ctx.shadowColor='rgba(255,209,59,.55)';
-            ctx.shadowBlur=8;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
+            ctx.shadowColor=TCG_CANVAS_GOLD_GLOW;
+            ctx.shadowBlur=TCG_CANVAS_GOLD_BLUR;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
+            // Les anciens ors sombres des thèmes clairs gardent un contour lisible.
+            if(['#9a6700','#7a5200'].includes(color.toLowerCase())){
+                ctx.save();ctx.shadowBlur=0;ctx.strokeStyle='#594000';ctx.lineWidth=2;ctx.lineJoin='round';
+                if(limit===undefined)ctx.strokeText(String(value),x,y);else ctx.strokeText(String(value),x,y,limit);
+                ctx.restore();
+            }
         }
         if(limit===undefined)ctx.fillText(String(value),x,y);
         else ctx.fillText(String(value),x,y,limit);
@@ -5219,10 +5229,11 @@ function drawFivePointStar(ctx, cx, cy, outerR, innerR, fillStyle, shadowCol = n
         else ctx.lineTo(x, y);
     }
     ctx.closePath();
-    ctx.fillStyle = fillStyle;
-    if (shadowCol) {
-        ctx.shadowColor = shadowCol;
-        ctx.shadowBlur = 18;
+    const golden=typeof fillStyle==='string'&&TCG_CANVAS_GOLD_TEXT_COLORS.has(fillStyle.toLowerCase());
+    ctx.fillStyle = golden?TCG_CANVAS_TEXT_GOLD:fillStyle;
+    if (golden||shadowCol) {
+        ctx.shadowColor = golden?TCG_CANVAS_GOLD_GLOW:shadowCol;
+        ctx.shadowBlur = golden?TCG_CANVAS_GOLD_BLUR:18;
     }
     ctx.fill();
     ctx.restore();
@@ -5988,14 +5999,7 @@ function collectionStyle315(W,H,title,subtitle,options={}){
         if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
     };
     const txt=(value,x,y,size,color,limit=W-70)=>{
-        ctx.font='bold '+size+'px "LemonMilk", "Sans"';
-        if(colorful&&typeof color==='string'&&TCG_CANVAS_GOLD_TEXT_COLORS.has(color.toLowerCase())){
-            ctx.save();
-            try{
-                ctx.fillStyle='#FFD700';ctx.shadowColor='rgba(255,196,45,.85)';ctx.shadowBlur=18;
-                ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;ctx.fillText(String(value),x,y,limit);
-            }finally{ctx.restore();}
-        }else tcgCanvasFillText(ctx,value,x,y,limit,color);
+        ctx.font='bold '+size+'px "LemonMilk", "Sans"';tcgCanvasFillText(ctx,value,x,y,limit,color);
     };
     ctx.textAlign='center';ctx.textBaseline='middle';
     round(22,18,W-44,H-36,colorful?22:24,colorful?'rgba(13,15,37,.22)':'rgba(10,12,22,.58)',gold(22,18,W-44,H-36),3);
@@ -6364,8 +6368,8 @@ async function wishlistMarketCanvas315(card,quote){
         ctx.fillStyle=i%4===0?'rgba(255,213,122,.42)':'rgba(190,141,255,.21)';
         ctx.beginPath();ctx.arc(x,y,i%6===0?1.7:.75,0,Math.PI*2);ctx.fill();
     }
-    const star=(x,y,r,color=softGold)=>{
-        ctx.save();ctx.fillStyle=color;ctx.shadowColor='rgba(255,199,62,.76)';ctx.shadowBlur=10;
+    const star=(x,y,r,color=TCG_CANVAS_TEXT_GOLD)=>{
+        ctx.save();ctx.fillStyle=color;ctx.shadowColor=TCG_CANVAS_GOLD_GLOW;ctx.shadowBlur=TCG_CANVAS_GOLD_BLUR;
         ctx.beginPath();ctx.moveTo(x,y-r);ctx.quadraticCurveTo(x+2,y-2,x+r,y);
         ctx.quadraticCurveTo(x+2,y+2,x,y+r);ctx.quadraticCurveTo(x-2,y+2,x-r,y);
         ctx.quadraticCurveTo(x-2,y-2,x,y-r);ctx.closePath();ctx.fill();ctx.restore();
