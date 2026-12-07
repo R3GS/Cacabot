@@ -3059,13 +3059,16 @@ async function verifierQueteCommunautaireTcg(client){
         const resetMarker='<t:'+nextResetTs+':R>';
         const isCurrent=m=>isAnnouncement(m)&&m.embeds.some(e=>e.description?.includes(resetMarker)||e.fields?.some(f=>f.value?.includes(resetMarker)));
         let message=receipt?.weekKey===weekKey&&receipt.messageId?await channel.messages.fetch(receipt.messageId).catch(()=>null):null;
-        let pins=[];
-        if(typeof channel.messages.fetchPinned==='function'){
-            const result=await channel.messages.fetchPinned().catch(()=>null);
-            if(result)pins=[...result.values()];
-        }else if(typeof channel.messages.fetchPins==='function'){
-            const result=await channel.messages.fetchPins().catch(()=>null);
-            if(result)pins=(result.items||[]).map(item=>item.message||item);
+        // API actuelle discord.js : récupérer toutes les pages d'épingles.
+        const pins=[];
+        let before;
+        for(;;){
+            const result=await channel.messages.fetchPins({limit:50,...(before?{before}:{})});
+            for(const item of result.items)if(item.message)pins.push(item.message);
+            if(!result.hasMore)break;
+            const cursor=result.items[result.items.length-1]?.pinnedTimestamp;
+            if(!Number.isFinite(cursor)||(before&&cursor>=before))throw Error('Pagination des épingles invalide');
+            before=cursor;
         }
         if(!message)message=pins.find(isCurrent)||null;
         if(!message){
