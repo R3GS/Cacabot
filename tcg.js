@@ -19795,7 +19795,8 @@ function reduceTcgBoosterCooldown(userId, reductionMs = 3 * 60 * 60 * 1000, memb
 
 const recompensesMinijeuxEnCours = new Set();
 
-async function attribuerPointsMinijeuInterne(client, userIds, points = 2, rewardKey = null) {
+async function attribuerPointsMinijeuInterne(client, userIds, points = 2, rewardKey = null, gems = 0) {
+    if (!Number.isSafeInteger(gems) || gems < 0) throw new Error('Récompense gemmes mini-jeu invalide');
     if (!Array.isArray(userIds) || userIds.length === 0) return [];
 
     const c = client || tcgBridge.client;
@@ -19827,6 +19828,7 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
 
     const rewarded = [];
     rewarded.balances = {};
+    rewarded.gemBalances = {};
 
     // Si un gagnant provoque une erreur après le crédit
     // des précédents, conserver leurs crédits et leurs
@@ -19867,15 +19869,20 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
                 }
             }
 
-            if (!member || !hasTcgRole(member)) continue;
+            if (!member || member.user?.bot || !hasTcgRole(member)) continue;
 
             const u = getOrCreateTcgUser(uid);
             P315.credit(u, points);
+            if (gems > 0) {
+                u.gems = (Number(u.gems) || 0) + gems;
+                P315.stat(u, 'gemsGained', gems);
+            }
 
             if (operationId) {
                 data.minigameRewardLedger[operationId] = {
                     userId: uid,
                     points,
+                    gems,
                     timestamp: Date.now()
                 };
             }
@@ -19883,6 +19890,7 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
             rewarded.push(uid);
             progress315(uid, u, [{type:'minigame',amount:1}]);
             rewarded.balances[uid] = u.points;
+            rewarded.gemBalances[uid] = u.gems;
             } finally {
                 if (operationId) {
                     recompensesMinijeuxEnCours.delete(operationId);
@@ -19939,10 +19947,10 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
 // confirmation de la première sauvegarde.
 let fileAttributionsMinijeux = Promise.resolve();
 
-function grantMinigameTcgPoints(client, userIds, points = 2, rewardKey = null) {
+function grantMinigameTcgPoints(client, userIds, points = 2, rewardKey = null, gems = 0) {
     const operation = fileAttributionsMinijeux
         .catch(() => {})
-        .then(() => attribuerPointsMinijeuInterne(client, userIds, points, rewardKey));
+        .then(() => attribuerPointsMinijeuInterne(client, userIds, points, rewardKey, gems));
     fileAttributionsMinijeux = operation.catch(() => {});
     return operation;
 }

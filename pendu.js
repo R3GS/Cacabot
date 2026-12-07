@@ -643,7 +643,7 @@ function buildPenduGuideEmbed() {
             `### 🏆 Récompenses\n` +
             `• Le/la/les joueurs ayant trouvé le plus de bonnes lettres remportent la manche (**+3 pts** au classement hebdo \`!pendutop\`).\n` +
             `• **Prime Coup de Poker :** **+2 pts bonus** si tu trouves le mot entier alors qu'il reste au moins 3 lettres cachées !\n` +
-            `• **+6 points RegaDex** instantanés pour le/la/les vainqueur·es *(rôle Collectionneur.euse requis)*.`
+            `• **+6 points RegaDex et 3 gemmes** pour le/la/les vainqueur·es, **+3 points RegaDex** pour les autres participant.e.s *(rôle Collectionneur.euse requis)*.`
         )
         .setFooter({ text: 'Tape !pendu pour voir l\'état de la partie ou remettre l\'embed en bas' });
 }
@@ -1209,7 +1209,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
             await message.channel.send(
                 `⏰ **TEMPS ÉCOULÉ !** La manche ${session.manche || 1}/${session.totalManches || 1} est terminée.\n` +
-                `🔤 Le mot mystère était : **${session.mot}**.`
+                `🔤 Le mot mystère était : **${session.mot}**.` + texteParticipationPendu(await attribuerParticipationPendu(session))
             ).catch(console.error);
 
             return false;
@@ -1555,17 +1555,18 @@ async function handlePenduMessage(message, response, client, helpers) {
                         : `🏆 **Vainqueur de la manche :** <@${vainqueurs[0]}> (avec **${maxBonnes}** bonne(s) lettre(s)) !\n⭐ **Récompense :** +3 points au classement hebdomadaire !`;
 
                     if (tcgRewardPendu.length > 0) {
-                        texteAnnonceVictoire += `\n\n🃏 **Bonus RegaDex :** **+6 points RegaDex** par gagnant.e !`;
+                        texteAnnonceVictoire += `\n\n🃏 **Bonus RegaDex :** **+6 points RegaDex et 3 gemmes** par gagnant.e !`;
 
                         for (const uid of tcgRewardPendu) {
                             const soldePendu = tcgRewardPendu.balances?.[uid];
 
                             texteAnnonceVictoire += Number.isFinite(soldePendu)
                                 ? `\n• <@${uid}> — 💰 **Nouveau solde : ${soldePendu} points RegaDex**`
-                                : `\n• <@${uid}> — 🃏 **+6 points RegaDex attribués**`;
+                                : `\n• <@${uid}> — 🃏 **+6 points RegaDex et 3 gemmes attribués**`;
                         }
                     }
 
+                    texteAnnonceVictoire += texteParticipationPendu(vainqueurs.participationPendu);
                     if (session.coupDePoker) {
                         texteAnnonceVictoire += `\n\n🎰 **PRIME COUP DE POKER :** <@${session.coupDePoker}> a osé tenter et trouver le mot entier alors qu'il restait au moins 3 lettres cachées ! **(+2 points bonus au classement hebdo)** 🔥`;
                     }
@@ -1704,6 +1705,8 @@ async function handlePenduMessage(message, response, client, helpers) {
                             (session.manche === 1 && session.totalManches === 2 ? `La manche 2/2 démarre dans quelques instants : une nouvelle chance !` : `Rendez-vous demain soir à **21h00** pour prendre votre revanche !`)
                         );
 
+                    const participationDefaite = await attribuerParticipationPendu(session);
+                    if (participationDefaite.length) embedDefaite.setDescription(embedDefaite.data.description + texteParticipationPendu(participationDefaite));
                     await message.channel.send({ embeds: [embedDefaite] });
                     return true;
                 }
@@ -2092,6 +2095,20 @@ async function handlePenduSlash(interaction) {
 // Finalisation commune : victoire classique, indice ou Pacte.
 // Le classement et le Battle Pass sont enregistrés ensemble,
 // puis les récompenses TCG peuvent être reprises après redémarrage.
+function cleRecompensePendu(session) {
+    return session.recompensesRewardKey || `pendu:${session.dateKey}:${session.sessionId || session.messageId || 'legacy'}`;
+}
+async function attribuerParticipationPendu(session, gagnants = []) {
+    const ids = Object.keys(session.tentativesJoueurs || {}).filter(id => Number(session.tentativesJoueurs[id]) > 0 && !gagnants.includes(id));
+    const participation = await penduBridge.grantTcgPoints(ids, 3, cleRecompensePendu(session), 0);
+    if (!Array.isArray(participation)) throw new Error('[PENDU] Participation RegaDex non confirmée');
+    session.recompensesParticipationTraitees = true;
+    await penduBridge.saveAll();
+    return participation;
+}
+function texteParticipationPendu(ids) {
+    return ids?.length ? '\n\n🎮 **Participation RegaDex : +3 points chacun.e** — ' + ids.map(id=>'<@'+id+'>').join(', ') : '';
+}
 async function attribuerRecompensesRevelationPendu(
     session,
     fallbackWinnerId = null
@@ -2120,6 +2137,7 @@ async function attribuerRecompensesRevelationPendu(
 
     const resultat = [...gagnants];
     resultat.tcgRewardPendu = [];
+    resultat.participationPendu = [];
 
     if (session.recompensesRevelationTraitees) {
         return resultat;
@@ -2235,7 +2253,8 @@ async function attribuerRecompensesRevelationPendu(
         const attribution = await penduBridge.grantTcgPoints(
             gagnantsPersistes,
             6,
-            clePersistante
+            clePersistante,
+            3
         );
 
         if (!Array.isArray(attribution)) {
@@ -2253,6 +2272,7 @@ async function attribuerRecompensesRevelationPendu(
     // Confirmer la finalisation uniquement après le traitement
     // RegaDex. Les registres persistants protègent les crédits
     // déjà effectués si cette étape doit être rejouée.
+    resultat.participationPendu = await attribuerParticipationPendu(session, gagnantsPersistes);
     session.recompensesRevelationTraitees = true;
 
     try {
@@ -2456,7 +2476,7 @@ async function handlePenduButton(interaction) {
                 `🎉 **LE PACTE A RÉVÉLÉ LA DERNIÈRE LETTRE !** ` +
                 `Le mot était **« ${motComplet} »** ! ` +
                 `Bravo à toute l'équipe !` +
-                annonceVainqueurs
+                annonceVainqueurs + (vainqueursPacte.tcgRewardPendu?.length ? '\n🃏 **+6 points RegaDex et 3 gemmes** : ' + vainqueursPacte.tcgRewardPendu.map(id=>'<@'+id+'>').join(', ') : '') + texteParticipationPendu(vainqueursPacte.participationPendu)
             );
         }
 
@@ -2771,12 +2791,14 @@ async function verifierManchesPendu(guild) {
             const msg = await channel.messages.fetch(session.messageId).catch(() => null);
             if (msg) await msg.edit({embeds:[buildPenduEmbed(session)],components:[]}).catch(console.error);
         }
-        await channel.send(`⏰ **Temps écoulé pour le Pendu !** Manche ${session.manche || 1}/${session.totalManches || 1} terminée.\n🔤 Le mot était : **${session.mot}** !`).catch(console.error);
+        const participation = await attribuerParticipationPendu(session);
+        await channel.send(`⏰ **Temps écoulé pour le Pendu !** Manche ${session.manche || 1}/${session.totalManches || 1} terminée.\n🔤 Le mot était : **${session.mot}** !` + texteParticipationPendu(participation)).catch(console.error);
     }
-    if (session.termine && session.manche === 1 && session.totalManches === 2) {
+    if (session.termine && session.totalManches === 2) {
         const revele = session.mot.split('').every(l => (session.lettresTrouvees || []).includes(l));
         if (revele && !session.recompensesRevelationTraitees) await attribuerRecompensesRevelationPendu(session, session.vainqueurId || null);
-        return lancerPenduQuotidien(guild, false, true);
+        if (!session.recompensesParticipationTraitees) await attribuerParticipationPendu(session, revele ? (session.recompensesVainqueurs || []) : []);
+        if (session.manche === 1) return lancerPenduQuotidien(guild, false, true);
     }
     return false;
 }

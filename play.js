@@ -4111,19 +4111,18 @@ async function startSelectedGame(session) {
 async function rewardMinigameWinners(session, userIds, podiumIds=userIds) {
     const winners = [...new Set((userIds || []).filter(id => id && !session.bots.has(id)))];
     if (session.test) return [];
-    const podium=new Set(podiumIds||[]);
-    const participants=[...(session.participants315||new Set(session.players.keys()))].filter(id=>!session.bots.has(id)&&!podium.has(id)&&!winners.includes(id));
+    const participants=[...(session.participants315||new Set(session.players.keys()))].filter(id=>!session.bots.has(id)&&!winners.includes(id));
     const key = 'play-' + session.runId + '-' + session.lobbyId + '-' + session.game;
     try {
-        const rewarded = await grantMinigameTcgPoints(session.channel.client, winners, 10, key);
+        const rewarded = await grantMinigameTcgPoints(session.channel.client, winners, 10, key, 3);
         if (rewarded.length) {
             const names = rewarded.map(id => playerRef(session, id)).join(', ');
             await session.channel.send(silent({
-                content: '🏆 ' + names + ' gagne' + (rewarded.length > 1 ? 'nt' : '') + ' **+10 points RegaDex** pour cette victoire !',
+                content: '🏆 ' + names + ' gagne' + (rewarded.length > 1 ? 'nt' : '') + ' **+10 points RegaDex et 3 gemmes** pour cette victoire !',
                 allowedMentions: { parse: [], users: rewarded }
             }));
         }
-        const participation=await grantMinigameTcgPoints(session.channel.client,participants,3,key);
+        const participation=await grantMinigameTcgPoints(session.channel.client,participants,3,key,0);
         if(participation.length)await session.channel.send(silent({content:'🎮 **+3 points RegaDex** pour la participation : '+participation.map(id=>playerRef(session,id)).join(', '),allowedMentions:{parse:[],users:participation}}));
         return rewarded;
     } catch (error) {

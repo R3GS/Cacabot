@@ -621,8 +621,8 @@ initPenduState({
     saveAll: () => saveAll(),
     trackBattlePassProgress: (uid, type, amt, meta) =>
         trackBattlePassProgress(uid, type, amt, meta),
-    grantTcgPoints: (uids, pts, rewardKey) =>
-        grantMinigameTcgPoints(client, uids, pts, rewardKey)
+    grantTcgPoints: (uids, pts, rewardKey, gems = 0) =>
+        grantMinigameTcgPoints(client, uids, pts, rewardKey, gems)
 });
 
 ///welcome.js
@@ -787,8 +787,8 @@ initMinijeuxState({
     setPenduStats: (s) => { penduStats = s; },
     demanderSauvegarde: () => demanderSauvegarde(),
     trackBattlePassProgress: (uid, type, amt, meta) => trackBattlePassProgress(uid, type, amt, meta),
-    grantTcgPoints: (uids, pts, rewardKey) =>
-        grantMinigameTcgPoints(client, uids, pts, rewardKey)
+    grantTcgPoints: (uids, pts, rewardKey, gems = 0) =>
+        grantMinigameTcgPoints(client, uids, pts, rewardKey, gems)
 });
 
 ///tcg.js

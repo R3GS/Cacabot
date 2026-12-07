@@ -58,6 +58,7 @@ function sauvegarderEtatRebus() {
         scores: {
             ...(etatPersistant.scores || {})
         },
+        participants: [...(etatPersistant.participants || Object.keys(etatPersistant.scores || {}))],
 
         sauvegardeAt: Date.now()
     };
@@ -427,7 +428,7 @@ function buildMotusGuideEmbed() {
             `• 🟩 **Vert :** Lettre bien placée • 🟨 **Jaune :** Présente mais mal placée • ⬛ **Noir :** Absente.\n\n` +
             `### 🏆 Récompenses\n` +
             `• **+3 points** par manche au classement hebdomadaire (\`!pendutop\`).\n` +
-            `• **+10 points RegaDex** instantanés par manche gagnée *(rôle Collectionneur.euse requis)*.`
+            `• **+10 points RegaDex et 3 gemmes** par manche gagnée, **+3 points RegaDex** pour les autres participant.e.s *(rôle Collectionneur.euse requis)*.`
         )
         .setFooter({ text: 'Tape !motus pour voir le statut ou remettre l\'énoncé en bas du salon' });
 }
@@ -858,13 +859,14 @@ async function handleMotusMessage(message, response, client, helpers) {
                     const tcgRewardM1 = await minijeuxBridge.grantTcgPoints?.(
                         [message.author.id],
                         10,
-                        rewardKeyM1
+                        rewardKeyM1,
+                        3
                     ) || [];
                     const participationM1 = await rewardMotusParticipation(motusData,message.author.id,rewardKeyM1);
                     const soldeTcgM1 = tcgRewardM1.balances?.[message.author.id];
 
                     const ligneTcgM1 = tcgRewardM1.includes(message.author.id)
-                        ? `\n🃏 **Bonus RegaDex :** **+10pts RegaDex** pour <@${message.author.id}> !` +
+                        ? `\n🃏 **Bonus RegaDex :** **+10 points RegaDex et 3 gemmes** pour <@${message.author.id}> !` +
                           (Number.isFinite(soldeTcgM1) ? ` *(Solde : ${soldeTcgM1})*` : '')
                         : '';
 
@@ -957,13 +959,14 @@ async function handleMotusMessage(message, response, client, helpers) {
                 const tcgRewardM2 = await minijeuxBridge.grantTcgPoints?.(
                     [message.author.id],
                     10,
-                    rewardKeyM2
+                    rewardKeyM2,
+                    3
                 ) || [];
                 const participationM2 = await rewardMotusParticipation(motusData,message.author.id,rewardKeyM2);
                 const soldeTcgM2 = tcgRewardM2.balances?.[message.author.id];
 
                 const ligneTcgM2 = tcgRewardM2.includes(message.author.id)
-                    ? `\n🃏 **Bonus RegaDex :** **+10pts RegaDex** pour <@${message.author.id}> !` +
+                    ? `\n🃏 **Bonus RegaDex :** **+10 points RegaDex et 3 gemmes** pour <@${message.author.id}> !` +
                       (Number.isFinite(soldeTcgM2) ? ` *(Solde : ${soldeTcgM2})*` : '')
                     : '';
 
@@ -1575,7 +1578,7 @@ function buildRebusGuideEmbed() {
             `• Si personne ne joue sur une manche, la partie se met en **pause** pour ne pas tourner dans le vide.\n\n` +
             `### 🏆 Récompenses\n` +
             `• **+1 point** par manche remportée au classement (\`!rebustop\` & \`!pendutop\`).\n` +
-            `• **+10 points RegaDex** instantanés pour le/la/les vainqueur·es du podium final *(rôle Collectionneur.euse requis)*.`
+            `• **+10 points RegaDex et 3 gemmes** pour le/la/les vainqueur·es du podium final, **+3 points RegaDex** pour les autres participant.e.s *(rôle Collectionneur.euse requis)*.`
         )
         .setFooter({ text: 'Tape !rebus pour connaître l\'heure de la prochaine session' });
 }
@@ -1733,6 +1736,7 @@ async function executerLancementRebus(guild, channel, dateKey) {
         limite16hTimestamp: Date.now() + msAvant16h,
         limite16hTimer: setTimeout(() => verifierFin16hRebus(guild), msAvant16h),
         scores: {},
+        participants: [],
         compteurMessages: 0,
         transition: 'lancement_en_attente',
         prochaineTransitionAt: Date.now() + 4000
@@ -1818,7 +1822,7 @@ function verifierFin16hRebus(guild) {
     if (rebusSession.clotureEnCours) return;
 
     const scoresList = Object.entries(rebusSession.scores);
-    if (scoresList.length > 0) {
+    if (scoresList.length > 0 || rebusSession.participants?.length) {
         channel.send(
             "⏰ **Il est 16h00 !** Clôture officielle de la session du Rébus Regaïen :"
         ).catch(console.error);
@@ -1994,6 +1998,11 @@ async function verifierReponseRebus(message) {
     if (!guessNorm || guessNorm.length < 1) return false;
 
     rebusSession.aEuActiviteManche = true;
+    if (!Array.isArray(rebusSession.participants)) rebusSession.participants = Object.keys(rebusSession.scores || {});
+    if (!message.author.bot && !rebusSession.participants.includes(message.author.id)) {
+        rebusSession.participants.push(message.author.id);
+        sauvegarderEtatRebus();
+    }
     minijeuxBridge.trackBattlePassProgress?.(message.author.id, 'rebus_part', 1);
 
     const item = rebusSession.currentItem;
@@ -2103,10 +2112,12 @@ async function terminerSessionRebus(channel) {
     const rebusStats = minijeuxBridge.getRebusStats();
 
     if (scoresList.length === 0) {
+        const participation = await minijeuxBridge.grantTcgPoints?.(rebusSession.participants || [], 3, `rebus:${rebusSession.dateKey}`, 0) || [];
+        await minijeuxBridge.saveNow();
         const embedNul = new EmbedBuilder()
             .setColor(0xe74c3c)
             .setTitle('🏁 Fin du Rébus Regaïen')
-            .setDescription(`Aucun point n'a été marqué aujourd'hui !\nRendez-vous demain à **15h00** pour une nouvelle session !`);
+            .setDescription(`Aucun point n'a été marqué aujourd'hui !\nRendez-vous demain à **15h00** pour une nouvelle session !` + formatMotusParticipation(participation));
         rebusSession.transition = 'terminee';
         rebusSession.clotureEnCours = false;
         sauvegarderEtatRebus();
@@ -2171,12 +2182,12 @@ async function terminerSessionRebus(channel) {
     const tcgRewardRebus = await minijeuxBridge.grantTcgPoints?.(
         vainqueursIds,
         10,
-        rewardKey
+        rewardKey,
+        3
     ) || [];
 
-    const thirdScore=scoresList[Math.min(2,scoresList.length-1)]?.[1];
-    const belowPodium=scoresList.filter(([,score])=>score<thirdScore).map(([id])=>id);
-    if(belowPodium.length)await minijeuxBridge.grantTcgPoints?.(belowPodium,3,rewardKey);
+    const nonGagnants=[...new Set([...(rebusSession.participants || []), ...scoresList.map(([id])=>id)])].filter(id=>!vainqueursIds.includes(id));
+    const participationRebus=await minijeuxBridge.grantTcgPoints?.(nonGagnants,3,rewardKey,0)||[];
     // Enregistrer ensemble les statistiques et les crédits RegaDex
     // avant de publier le podium.
     await minijeuxBridge.saveNow();
@@ -2186,14 +2197,14 @@ async function terminerSessionRebus(channel) {
         ? `🤝 **ÉGALITÉ AU SOMMET !** Victoire partagée entre ${vainqueurs.join(' et ')} (**${maxScore} pts**) !`
         : `Félicitations à ${vainqueurs[0]} pour cette victoire (**${maxScore} pts**) !`;
     if (tcgRewardRebus.length > 0) {
-        texteVictoire += `\n\n🃏 **Bonus RegaDex :** **+10 points RegaDex** par gagnant !`;
+        texteVictoire += `\n\n🃏 **Bonus RegaDex :** **+10 points RegaDex et 3 gemmes** par gagnant !`;
 
         for (const uid of tcgRewardRebus) {
             const soldeRebus = tcgRewardRebus.balances?.[uid];
 
             texteVictoire += Number.isFinite(soldeRebus)
                 ? `\n• <@${uid}> — 💰 **Nouveau solde : ${soldeRebus} points RegaDex**`
-                : `\n• <@${uid}> — 🃏 **+10 points RegaDex attribués**`;
+                : `\n• <@${uid}> — 🃏 **+10 points RegaDex et 3 gemmes attribués**`;
         }
     }
 
@@ -2201,7 +2212,7 @@ async function terminerSessionRebus(channel) {
         .setColor(0xf1c40f)
         .setTitle('🏆 PODIUM DU RÉBUS REGAÏEN !')
         .setDescription(
-            `${texteVictoire}\n\n` +
+            `${texteVictoire}${formatMotusParticipation(participationRebus)}\n\n` +
             `**__Classement de la session :__**\n${lignesPodium}`
         )
         .setFooter({ text: 'Rendez-vous demain à 15h00 ! • !rebus pour voir le statut' });
