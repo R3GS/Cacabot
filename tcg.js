@@ -2868,39 +2868,48 @@ function tcgAnnouncementStyle(W,H,title,subtitle,options={}){
 function communityQuestCanvas315(quest,nextResetTs){
     const W=1320,H=850;
     const {canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'NOUVELLE QUÊTE COMMUNAUTAIRE','REGADEX  •  DÉFI HEBDOMADAIRE',{colorful:true});
-    const ink='#F5D98E',white='#FFF8E9',muted='#D8CFE8',blue='#ADD9FF';
+    const ink='#FFD34F',white='#F5F8FF',muted='#CAD8F0',blue='#ADD9FF';
+    const goldText=(value,x,y,size,limit)=>{
+        ctx.save();ctx.shadowColor='rgba(255,209,59,.55)';ctx.shadowBlur=8;
+        txt(value,x,y,size,ink,limit);ctx.restore();
+    };
     const labels={open_boosters:'BOOSTERS À OUVRIR',pull_rare:'CARTES RARES À OBTENIR',pull_epic:'CARTES ÉPIQUES À OBTENIR',pull_legendary:'CARTES LÉGENDAIRES À OBTENIR',pull_fullart:'CARTES FULL ART À OBTENIR',trades:'ÉCHANGES À EFFECTUER',recycle:'DOUBLONS À RECYCLER',pull_holo:'CARTES HOLOGRAPHIQUES À OBTENIR',market_buy:'CARTES À ACHETER AU MARCHÉ'};
     const date=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'long'}).format(new Date(nextResetTs*1000));
-    // Objectif : un bloc bleu-violet autonome, le chiffre reste l'élément dominant.
+    // Objectif : bleu nuit soutenu, le chiffre reste l'élément dominant.
     const objective=ctx.createLinearGradient(48,154,1272,382);
-    objective.addColorStop(0,'rgba(52,42,110,.94)');objective.addColorStop(1,'rgba(24,44,83,.90)');
+    objective.addColorStop(0,'#102C6B');objective.addColorStop(1,'#0A1B41');
     round(48,154,1224,228,22,objective,'#93B9FF',2.5);
     txt('OBJECTIF DE LA SEMAINE',660,186,25,blue,1120);
     round(90,209,1140,1.5,.75,'rgba(173,217,255,.35)');
     drawTcgGalleryIcon(ctx,'globe',194,288,57,blue);
     ctx.save();ctx.shadowColor='#9EBEFF';ctx.shadowBlur=18;txt(quest.target,750,269,87,'#EAF4FF',940);ctx.restore();
     txt(labels[quest.type]||String(quest.label||'').replace(/\*\*/g,''),750,341,32,white,960);
-    // Récompenses : un seul cadre doré regroupant les deux gains.
+    // Récompenses : cadre bleu indépendant, doré réservé aux textes et aux icônes.
     const rewards=ctx.createLinearGradient(48,404,1272,626);
-    rewards.addColorStop(0,'rgba(84,58,43,.93)');rewards.addColorStop(.55,'rgba(56,40,52,.94)');rewards.addColorStop(1,'rgba(75,49,47,.93)');
-    round(48,404,1224,220,22,rewards,gold(48,404,1224,220),2.5);
-    txt('RÉCOMPENSES',660,434,29,ink,1120);
-    round(90,456,1140,1.5,.75,'rgba(245,217,142,.40)');
-    round(68,472,582,132,22,'rgba(25,20,36,.64)','rgba(245,217,142,.47)',1.5);
-    round(670,472,582,132,22,'rgba(25,20,36,.64)','rgba(245,217,142,.47)',1.5);
+    rewards.addColorStop(0,'#0C214C');rewards.addColorStop(.55,'#112D63');rewards.addColorStop(1,'#0B2049');
+    round(48,404,1224,220,22,rewards,'#689DFA',2.5);
+    goldText('RÉCOMPENSES',660,434,29,1120);
+    round(90,456,1140,1.5,.75,'rgba(149,190,255,.36)');
+    round(68,472,582,132,22,'rgba(5,16,42,.66)','rgba(120,169,255,.52)',1.5);
+    round(670,472,582,132,22,'rgba(5,16,42,.66)','rgba(120,169,255,.52)',1.5);
     drawTcgGalleryIcon(ctx,'booster',130,538,32,ink);
     drawTcgGalleryIcon(ctx,'coin',732,538,32,ink);
     txt('JUSQU’À +2 BOOSTERS',381,513,29,white,454);
     txt('COMMUNAUTAIRES • STOCK MAX '+MAX_COMMUNITY_BOOSTERS,381,558,17,muted,454);
-    txt('+50 POINTS',983,513,38,ink,454);
+    goldText('+50 POINTS',983,513,38,454);
     txt('PAR PARTICIPANT.E',983,558,20,muted,454);
     // Condition de participation distincte de la date de fin.
-    round(48,646,1224,114,22,'rgba(40,38,85,.86)','#AD9DDC',2);
-    txt('CONDITION DE PARTICIPATION',660,674,23,'#D6C7FF',1140);
+    round(48,646,1224,114,22,'rgba(12,31,68,.93)','#769BD4',2);
+    txt('CONDITION DE PARTICIPATION',660,674,23,'#B6D7FF',1140);
     txt('OUVRE UN BOOSTER OU CONTRIBUE À L’OBJECTIF',660,711,23,white,1140);
     txt('PENDANT LA QUÊTE POUR ÊTRE ÉLIGIBLE AUX RÉCOMPENSES',660,739,16,muted,1140);
-    drawTcgGalleryIcon(ctx,'hourglass',238,794,17,ink);
-    txt('FIN DE LA QUÊTE : LUNDI '+date.toUpperCase()+' À 8 H',710,794,20,ink,920);
+    // Centrer le groupe icône + texte ensemble, quelle que soit la longueur de la date.
+    const deadlineText='FIN DE LA QUÊTE : LUNDI '+date.toUpperCase()+' À 8 H';
+    ctx.save();ctx.font='bold 20px "LemonMilk", "Sans"';
+    const textW=Math.min(1140,ctx.measureText(deadlineText).width);ctx.restore();
+    const iconR=17,gap=16,left=(W-(iconR*2+gap+textW))/2;
+    drawTcgGalleryIcon(ctx,'hourglass',left+iconR,794,iconR,ink);
+    goldText(deadlineText,left+iconR*2+gap+textW/2,794,20,1140);
     return finishCanvas315(canvas,'quete-communautaire.png');
 }
 
@@ -5942,13 +5951,13 @@ function collectionStyle315(W,H,title,subtitle,options={}){
     const colorful=options.colorful===true;
     const bg=ctx.createLinearGradient(0,0,colorful?W:0,H);
     if(colorful){
-        bg.addColorStop(0,'#28205B');bg.addColorStop(.38,'#38245D');bg.addColorStop(.73,'#203C63');bg.addColorStop(1,'#382053');
+        bg.addColorStop(0,'#0B1C46');bg.addColorStop(.38,'#102C69');bg.addColorStop(.73,'#081C48');bg.addColorStop(1,'#07132F');
     }else{
         bg.addColorStop(0,'#130e24');bg.addColorStop(.62,'#26143d');bg.addColorStop(1,'#0c0a18');
     }
     ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
     if(colorful){
-        for(const [x,y,r,color] of [[W*.12,H*.22,W*.46,'rgba(125,85,245,.36)'],[W*.86,H*.45,W*.48,'rgba(67,154,245,.28)'],[W*.42,H*.82,W*.44,'rgba(193,76,151,.23)']]){
+        for(const [x,y,r,color] of [[W*.12,H*.22,W*.46,'rgba(39,93,255,.30)'],[W*.86,H*.45,W*.48,'rgba(27,113,242,.23)'],[W*.42,H*.82,W*.44,'rgba(27,73,203,.18)']]){
             const halo=ctx.createRadialGradient(x,y,0,x,y,r);halo.addColorStop(0,color);halo.addColorStop(1,'rgba(0,0,0,0)');
             ctx.fillStyle=halo;ctx.fillRect(0,0,W,H);
         }
@@ -5968,7 +5977,10 @@ function collectionStyle315(W,H,title,subtitle,options={}){
     };
     ctx.textAlign='center';ctx.textBaseline='middle';
     round(22,18,W-44,H-36,colorful?22:24,colorful?'rgba(13,15,37,.22)':'rgba(10,12,22,.58)',gold(22,18,W-44,H-36),3);
-    txt(title,W/2,58,39,gold(150,35,W-300,45));
+    if(colorful){
+        ctx.save();ctx.shadowColor='rgba(255,209,59,.55)';ctx.shadowBlur=9;
+        txt(title,W/2,58,39,'#FFD34F');ctx.restore();
+    }else txt(title,W/2,58,39,gold(150,35,W-300,45));
     txt(subtitle,W/2,105,19,'#d9d4e7');
     return {canvas,ctx,gold,round,txt};
 }
