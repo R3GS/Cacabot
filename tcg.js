@@ -1521,82 +1521,143 @@ async function buildMarketHistoryPayload(card, userId, view, period, preview = f
     );
     return { embeds: [embed], files: [file], components: [periods, nav] };
 }
-function recycleCanvas315(u,duplicates){
-    const canvas = createCanvas(1200, 440), ctx = canvas.getContext('2d');
-    const gameBg = ctx.createLinearGradient(0, 0, 0, 440);
-    gameBg.addColorStop(0, '#130e24'); gameBg.addColorStop(0.62, '#26143d'); gameBg.addColorStop(1, '#0c0a18');
-    ctx.fillStyle = gameBg; ctx.fillRect(0, 0, 1200, 440);
-    ctx.fillStyle = 'rgba(10,12,22,.58)'; drawRoundRect(ctx, 22, 18, 1156, 404, 24); ctx.fill();
-    ctx.strokeStyle = 'rgba(133,190,255,.68)'; ctx.lineWidth = 3; drawRoundRect(ctx, 22, 18, 1156, 404, 24); ctx.stroke();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
-    ctx.font = 'bold 38px "LemonMilk", "Sans"'; ctx.fillText('CONVERSION REGADEX', 600, 70);
-    const drawBalancePanel = (x, accent, title, balance, unit, rate, diamond = false) => {
-        ctx.save();
-        ctx.fillStyle = 'rgba(27,30,51,.88)'; drawRoundRect(ctx, x, 116, 500, 220, 22); ctx.fill();
-        ctx.strokeStyle = accent; ctx.lineWidth = 2.5; drawRoundRect(ctx, x, 116, 500, 220, 22); ctx.stroke();
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = accent;
-        ctx.font = 'bold 23px "LemonMilk", "Sans"'; ctx.fillText(title, x + 250, 154);
-        ctx.fillStyle = '#f5f7ff'; ctx.font = 'bold 42px "LemonMilk", "Sans"';
-        const balanceText = unit ? `${balance.toLocaleString('fr-FR')} ${unit}` : balance.toLocaleString('fr-FR');
-        if (diamond) {
-            const width = ctx.measureText(balanceText).width;
-            const start = x + (500 - width - 34) / 2;
-            ctx.textAlign = 'left'; ctx.fillText(balanceText, start, 220);
-            ctx.save(); ctx.shadowColor = accent; ctx.shadowBlur = 15;
-            drawMarketDiamond(ctx, start + width + 22, 220, 14, accent); ctx.restore();
-        } else ctx.fillText(balanceText, x + 250, 220);
-        ctx.textAlign = 'center'; ctx.fillStyle = '#d7e4f6'; ctx.font = 'bold 22px "LemonMilk", "Sans"'; ctx.fillText(rate, x + 250, 282);
-        ctx.restore();
-    };
-    drawBalancePanel(72, '#9bd7ff', 'POINTS REGADEX', Number(u.points) || 0, 'pts', '5 pts  →  1 gemme');
-    drawBalancePanel(628, '#69c5ff', 'GEMMES REGADEX', Number(u.gems) || 0, '', 'Dans l’inventaire', true);
-    ctx.fillStyle = '#c9d8ec'; ctx.font = 'bold 17px "LemonMilk", "Sans"';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(duplicates === 0 ? 'Aucun doublon recyclable dans l’inventaire' : duplicates === 1 ? '1 doublon recyclable  •  dernière copie toujours protégée' : `${duplicates} doublons recyclables  •  dernières copies toujours protégées`, 600, 374, 1080);
-    ctx.fillStyle = '#9caecc'; ctx.font = '16px "LemonMilk", "Sans"';
-    ctx.fillText('Montants entiers uniquement · chaque conversion demande confirmation', 600, 400, 1080);
-    return finishCanvas315(canvas,'regadex_recycle.png');
-
+const RECYCLE_RARITIES315=['Commune','Rare','Épique','Légendaire','Full Art','Négative','Secrète'];
+const RECYCLE_EMOJI315=['⚪','🔵','🟣','🟡','🌈','🕳️','✨'];
+function recycleSettings315(u){
+    const p=u?.progress315?.recycleSettings||{};
+    return {set:['all','1','2'].includes(p.set)?p.set:'all',
+        protectedRarities:RECYCLE_RARITIES315.filter(r=>Array.isArray(p.protectedRarities)&&p.protectedRarities.includes(r)),
+        keep:[1,2,3,4].includes(p.keep)?p.keep:1,
+        variant:['all','normal','holo'].includes(p.variant)?p.variant:'all',
+        wishlist:p.wishlist===true,flex:p.flex===true};
 }
-function buildRecycleHub(userId, previewUser = null) {
-    const u = previewUser || getOrCreateTcgUser(userId);
-    const duplicates = cardCatalog.reduce((n,card)=>n+Math.max(0,(u.cards?.[card.id]||0)-1),0);
-    const banner=recycleCanvas315(u,duplicates);
-
-    const embed = new EmbedBuilder()
-        .setColor(0x55aaff)
-        .setTitle('💎 RegaDex · Centre de recyclage')
-        .setDescription('Tes soldes sont affichés dans le canvas. Choisis ensuite l’action voulue avec les boutons.')
-        .addFields(
-            {
-                name: '💱 CONVERTIR',
-                value: '**5 pts RegaDex → 1 💎**\nLes points doivent être un multiple de 5. La conversion est irréversible : les gemmes servent aux achats au marché.',
-                inline: false
-            },
-            { name: '\u200b', value: '───────────────────────────────────────', inline: false },
-            {
-                name: '♻️ VALEUR DES DOUBLONS',
-                value: ['Commune','Rare','Épique','Légendaire','Full Art','Négative','Secrète'].map((rarity,i) => `${['⚪','🔵','🟣','🟡','🌈','🕳️','✨'][i]} ${rarity} : **${getCardRecycleValue({rarity,isHolo:false})} 💎**${i < 5 ? ` • Holo : **${getCardRecycleValue({rarity,isHolo:true})} 💎**` : ''}`).join('\n') + '\n-# Recyclage Holo : moyenne avec la rareté suivante, arrondie à l’entier supérieur si nécessaire.',
-                inline: false
-            }
-        )
-        .setFooter({ text: 'Les cartes secrètes peuvent être recyclées, mais ne sont pas vendues au marché.' });
-    embed.setImage('attachment://regadex_recycle.png');
-    const rarity = new StringSelectMenuBuilder().setCustomId(`tcg:recyclerarity:${userId}`).setPlaceholder('Recycler les doublons d’une rareté').setDisabled(duplicates === 0)
-        .addOptions(['Commune', 'Rare', 'Épique', 'Légendaire', 'Full Art', 'Négative', 'Secrète'].map(value => ({ label: value, value })));
-    const conversionButtons = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`tcg:convertstart:${userId}`).setLabel('Points → gemmes').setEmoji('🪙').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`tcg:recycleallask:${userId}`).setLabel('Recycler tous les doublons').setEmoji('♻️').setStyle(ButtonStyle.Danger).setDisabled(duplicates === 0)
-    );
-    return {
-        embeds: [embed],
-        components: [
-            new ActionRowBuilder().addComponents(rarity),
-            conversionButtons,
-            new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:marketview:${userId}:0:Toutes`).setLabel('Retour au marché').setEmoji('🛍️').setStyle(ButtonStyle.Secondary), buildAccueilButton(userId), buildCloseButton(userId))
-        ],
-        files: [banner]
+function recyclePlan315(userId,u){
+    const prefs=recycleSettings315(u),sandbox=isSandboxId(userId),data=tcgBridge.getTcgData()||{};
+    const wished=new Set(),offered=new Map();
+    if(prefs.wishlist&&!sandbox)for(const [id,other] of Object.entries(data.users||{})){
+        if(id===userId||isSandboxId(id))continue;
+        for(const cid of Array.isArray(other?.wishlist)?other.wishlist:[])wished.add(cid);
+    }
+    // Ne jamais détruire une carte déjà proposée dans un échange actif.
+    for(const trade of Object.values(data.activeTrades||{})){
+        if(!trade||trade.closed||trade.finalizing)continue;
+        for(const cid of Array.isArray(trade.offers?.[userId])?trade.offers[userId]:[])offered.set(cid,(offered.get(cid)||0)+1);
+    }
+    const rows=[],byRarity={},seen=new Set();let duplicates=0,copies=0,payout=0;
+    for(const card of cardCatalog){
+        if(!card||seen.has(card.id)||card.isPerso||!isSetAccessible(card.setNumber||DEFAULT_SET_NUMBER,sandbox))continue;
+        seen.add(card.id);
+        const owned=Number(u.cards?.[card.id]);
+        if(!Number.isSafeInteger(owned)||owned<=1)continue;
+        duplicates+=owned-1;
+        const value=getCardRecycleValue(card);
+        if(!Number.isSafeInteger(value)||value<=0)continue;
+        if(prefs.set!=='all'&&Number(prefs.set)!==Number(card.setNumber||DEFAULT_SET_NUMBER))continue;
+        if(prefs.protectedRarities.includes(card.rarity)||prefs.flex&&u.favoriteCardId===card.id)continue;
+        if(prefs.variant==='normal'&&card.isHolo||prefs.variant==='holo'&&!card.isHolo)continue;
+        const keep=Math.max(prefs.keep,prefs.wishlist&&wished.has(card.id)?2:1,1+(offered.get(card.id)||0));
+        const count=Math.max(0,owned-keep);
+        if(!count)continue;
+        const row={id:card.id,name:card.name,rarity:card.rarity,holo:Boolean(card.isHolo),count,value,payout:count*value,owned};
+        rows.push(row);copies+=count;payout+=row.payout;
+        const group=byRarity[card.rarity]||={copies:0,payout:0};group.copies+=count;group.payout+=row.payout;
+    }
+    rows.sort((a,b)=>String(a.id).localeCompare(String(b.id),'fr',{numeric:true}));
+    const protectedCopies=duplicates-copies;
+    const hash=require('node:crypto').createHash('sha256').update(JSON.stringify([prefs,duplicates,rows.map(r=>[r.id,r.owned,r.count,r.value])])).digest('hex').slice(0,24);
+    return {prefs,rows,byRarity,duplicates,copies,payout,protectedCopies,hash};
+}
+function recycleCanvas315(u,plan){
+    const W=1200,H=710,{canvas,ctx,round,txt}=tcgAnnouncementStyle(W,H,'CENTRE DE RECYCLAGE','REGADEX  •  RECYCLAGE & CONVERSION',{colorful:true});
+    const gold=TCG_CANVAS_TEXT_GOLD,blue='#69C5FF',white='#F5F7FF',muted='#C9D8EC';
+    const num=n=>(Number(n)||0).toLocaleString('fr-FR');
+    const balance=(x,title,value,accent,kind)=>{
+        round(x,155,520,206,25,'rgba(9,19,45,.92)',accent,2);
+        if(kind==='gem'){ctx.save();ctx.shadowColor=accent;ctx.shadowBlur=15;drawMarketDiamond(ctx,x+260,188,20,accent);ctx.restore();}
+        else drawTcgGalleryIcon(ctx,'coin',x+260,188,21,gold);
+        txt(title,x+260,235,24,muted,470);
+        txt(value,x+260,294,53,accent,470);
+        txt(kind==='gem'?'DANS L’INVENTAIRE':'5 PTS  →  1 GEMME',x+260,334,18,muted,470);
     };
+    balance(62,'POINTS REGADEX',num(u.points)+' PTS',gold,'coin');
+    balance(618,'GEMMES REGADEX',num(u.gems),blue,'gem');
+    round(62,382,1076,230,25,'rgba(9,19,45,.94)','#6596D9',2);
+    txt('DOUBLONS RECYCLABLES',600,415,25,white,1000);
+    ctx.save();ctx.strokeStyle='#46618D';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(600,453);ctx.lineTo(600,571);ctx.stroke();ctx.restore();
+    txt(num(plan.copies),330,493,67,gold,460);txt('CARTES À RECYCLER',330,555,22,muted,460);
+    txt('+'+num(plan.payout),870,493,67,blue,460);txt('GEMMES POTENTIELLES',870,555,22,muted,460);
+    txt(num(plan.protectedCopies)+' DOUBLON'+(plan.protectedCopies===1?'':'S')+' PROTÉGÉ'+(plan.protectedCopies===1?'':'S')+' PAR TES PARAMÈTRES',600,640,21,muted,1080);
+    txt('DERNIÈRE COPIE DE CHAQUE CARTE TOUJOURS PROTÉGÉE',600,670,16,white,1080);
+    return finishCanvas315(canvas,'regadex_recycle.png');
+}
+function recycleButton315(uid,action,label,emoji,style=ButtonStyle.Secondary,disabled=false,suffix=''){
+    const b=new ButtonBuilder().setCustomId('tcg:'+action+':'+uid+suffix).setLabel(label).setStyle(style).setDisabled(disabled);
+    if(emoji)b.setEmoji(emoji);return b;
+}
+function buildRecycleHub(userId,previewUser=null){
+    const u=previewUser||getOrCreateTcgUser(userId),plan=recyclePlan315(userId,u),banner=recycleCanvas315(u,plan);
+    const embed=new EmbedBuilder().setColor(0x55aaff).setImage('attachment://'+banner.name)
+        .setFooter({text:'Tes paramètres de recyclage sont sauvegardés automatiquement.'});
+    return {content:null,embeds:[embed],files:[banner],components:[
+        row315(recycleButton315(userId,'convertstart','Convertir','🪙',ButtonStyle.Primary,(Number(u.points)||0)<5),
+            recycleButton315(userId,'recycleallask','Recycler','♻️',ButtonStyle.Success,!plan.copies),
+            recycleButton315(userId,'recyclesettings','Paramètres','⚙️')),
+        row315(recycleButton315(userId,'marketview','Marché','🛍️',ButtonStyle.Secondary,false,':0:Toutes'),buildAccueilButton(userId),buildCloseButton(userId))
+    ]};
+}
+function buildRecycleSettings315(uid,u){
+    const plan=recyclePlan315(uid,u),p=plan.prefs;
+    const select=(key,placeholder,options,min=1,max=1)=>row315(new StringSelectMenuBuilder().setCustomId('tcg:recyclesetting:'+uid+':'+key)
+        .setPlaceholder(placeholder).setMinValues(min).setMaxValues(max).addOptions(options));
+    const setOptions=[{label:'Tous les Sets',value:'all',default:p.set==='all'},...['1','2'].filter(n=>isSetAccessible(n,isSandboxId(uid))||p.set===n).map(n=>({label:n==='1'?'Set 1 — Vestiges Regaïens':'Set 2 — Terreurs Obscures',value:n,default:p.set===n}))];
+    const embed=new EmbedBuilder().setColor(0x55aaff).setTitle('⚙️ Paramètres de recyclage')
+        .setDescription('Tes choix sont enregistrés immédiatement et s’appliquent à chaque recyclage automatique. La dernière copie reste toujours protégée.')
+        .addFields(
+            {name:'📚 Sets concernés',value:p.set==='all'?'Tous les Sets':'Set '+p.set,inline:true},
+            {name:'📦 Exemplaires à conserver',value:p.keep+' par carte',inline:true},
+            {name:'🛡️ Raretés protégées',value:p.protectedRarities.join(' • ')||'Aucune',inline:false},
+            {name:'✨ Variantes à recycler',value:{all:'Toutes',normal:'Classiques uniquement',holo:'Holos uniquement'}[p.variant],inline:true},
+            {name:'🤝 Protection Wishlist',value:p.wishlist?'Activée':'Désactivée',inline:true},
+            {name:'⭐ Protection Flex',value:p.flex?'Activée':'Désactivée',inline:true},
+            {name:'♻️ Résultat avec ces paramètres',value:'**'+plan.copies+' doublon(s)** • **+'+plan.payout+' 💎**\n'+plan.protectedCopies+' doublon(s) protégés',inline:false})
+        .setFooter({text:'Les cartes proposées dans un échange actif sont aussi réservées.'});
+    return {content:null,embeds:[embed],files:[],components:[
+        select('set','Sets concernés',setOptions),
+        select('rarities','Raretés protégées (0 à 7)',RECYCLE_RARITIES315.map((r,i)=>({label:r,value:r,emoji:RECYCLE_EMOJI315[i],default:p.protectedRarities.includes(r)})),0,7),
+        select('keep','Exemplaires à conserver',[1,2,3,4].map(n=>({label:n+' exemplaire(s) — '+(n-1)+' doublon(s) conservés',value:String(n),default:p.keep===n}))),
+        select('variant','Variantes à recycler',[['all','Toutes les cartes'],['normal','Cartes classiques uniquement'],['holo','Cartes Holo uniquement']].map(([value,label])=>({label,value,default:p.variant===value}))),
+        row315(recycleButton315(uid,'recyclewish','Wishlist','🤝',p.wishlist?ButtonStyle.Success:ButtonStyle.Secondary),
+            recycleButton315(uid,'recycleflex','Flex','⭐',p.flex?ButtonStyle.Success:ButtonStyle.Secondary),
+            recycleButton315(uid,'recyclereset','Réinitialiser','🔄',ButtonStyle.Danger),
+            recycleButton315(uid,'recycletariffs','Tarifs','📊'),
+            recycleButton315(uid,'recyclehub','Retour','↩️'))
+    ]};
+}
+function buildRecycleTariffs315(uid){
+    const embed=new EmbedBuilder().setColor(0x55aaff).setTitle('📊 Tarifs du recyclage')
+        .setDescription(RECYCLE_RARITIES315.map((r,i)=>RECYCLE_EMOJI315[i]+' '+r+' : **'+getCardRecycleValue({rarity:r,isHolo:false})+' 💎**'+(i<5?' • Holo : **'+getCardRecycleValue({rarity:r,isHolo:true})+' 💎**':'')).join('\n')+
+            '\n\n**Conversion : 5 pts → 1 💎**\nLes cartes secrètes peuvent être recyclées mais ne sont pas vendues au marché. Conversion et recyclage irréversibles.');
+    return {content:null,embeds:[embed],files:[],components:[row315(recycleButton315(uid,'recyclesettings','Retour','↩️'))]};
+}
+function buildRecycleConfirmation315(uid,u,plan,nonce,detailPage=null){
+    const suffix=':'+nonce+':'+plan.hash;
+    const embed=new EmbedBuilder().setColor(0x55aaff).setTitle(detailPage===null?'♻️ Confirmation du recyclage':'📋 Cartes à recycler')
+        .addFields({name:'Cartes à recycler',value:'**'+plan.copies+'**',inline:true},{name:'Doublons protégés',value:'**'+plan.protectedCopies+'**',inline:true},
+            {name:'Solde actuel',value:(Number(u.gems)||0)+' 💎',inline:true},{name:'Gains du recyclage',value:'**+'+plan.payout+' 💎**',inline:true},{name:'Nouveau solde',value:'**'+((Number(u.gems)||0)+plan.payout)+' 💎**',inline:true})
+        .setFooter({text:'Action irréversible • Les cartes protégées restent dans ton inventaire.'});
+    const rows=[];
+    if(detailPage!==null){
+        const pageCount=Math.max(1,Math.ceil(plan.rows.length/8)),page=Math.max(0,Math.min(pageCount-1,Math.floor(Number(detailPage)||0)));
+        embed.setDescription(plan.rows.slice(page*8,page*8+8).map(r=>'**'+r.id+' — '+String(r.name).slice(0,65)+'**'+(r.holo?' (Holo)':'')+' • '+r.count+' × '+r.value+' 💎 = **'+r.payout+' 💎**').join('\n')+'\n\nPage '+(page+1)+'/'+pageCount);
+        rows.push(row315(recycleButton315(uid,'recycledetails','Précédent','⬅️',ButtonStyle.Secondary,page===0,suffix+':'+Math.max(0,page-1)+':prev'),
+            recycleButton315(uid,'recycledetails','Suivant','➡️',ButtonStyle.Secondary,page>=pageCount-1,suffix+':'+Math.min(pageCount-1,page+1)+':next'),
+            recycleButton315(uid,'recyclesummary','Récapitulatif','↩️',ButtonStyle.Secondary,false,suffix)));
+    }else{
+        embed.setDescription('Vérifie les gains et les cartes concernées avant de confirmer. Les protections sont revérifiées au moment du recyclage.');
+    }
+    rows.push(row315(...(detailPage===null?[recycleButton315(uid,'recycledetails','Voir les cartes','📋',ButtonStyle.Secondary,false,suffix+':0')]:[]),
+        recycleButton315(uid,'recycleapply','Confirmer','✅',ButtonStyle.Success,!plan.copies,suffix),recycleButton315(uid,'recyclehub','Annuler','❌',ButtonStyle.Danger)));
+    return {content:null,embeds:[embed],components:rows,files:[]};
 }
 
 // ==========================================
@@ -15009,41 +15070,63 @@ async function handleTcgInteraction(interaction) {
             if (marketRefresh) await marketRefresh;
             return true;
         }
-        if (action === 'recyclerarity' && interaction.isStringSelectMenu()) {
-            const rarity = interaction.values[0]; const u = getOrCreateTcgUser(marketUserId);
-            const cards = cardCatalog.filter(c => c.rarity === rarity && (u.cards?.[c.id] || 0) > 1);
-            const copies = cards.reduce((n,c) => n + (u.cards[c.id] - 1), 0);
-            const payout = cards.reduce((n,c) => n + (u.cards[c.id] - 1) * getCardRecycleValue(c), 0);
-            if (!copies) { await interaction.reply({ content: `Aucun doublon ${rarity} à recycler.`, flags: 64 }); return true; }
-            const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleconfirm:${marketUserId}:${encodeURIComponent(rarity)}:${copies}:${payout}`).setLabel(`Recycler ${copies} carte${copies === 1 ? '' : 's'} · ${payout} 💎`).setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
-            await interaction.reply({ content: `Recycler **${copies} doublon(s) ${rarity}** contre **${payout} 💎** ? Une copie de chaque carte sera conservée.`, components: [row], flags: 64 }); return true;
+        if (['recyclesettings','recyclesetting','recyclewish','recycleflex','recyclereset','recycletariffs'].includes(action)) {
+            if(action==='recyclesetting'?!interaction.isStringSelectMenu():!interaction.isButton())return false;
+            await interaction.deferUpdate();
+            await withMarketPanelQueue('recycle:'+marketUserId,async()=>{
+                const u=getOrCreateTcgUser(marketUserId),prefs=recycleSettings315(u);
+                let changed=false;
+                if(action==='recyclesetting'){
+                    const key=parts[3],values=interaction.values||[],v=values[0];
+                    if(key==='set'&&['all','1','2'].includes(v)&&(v==='all'||isSetAccessible(v,isSandboxId(marketUserId)))){prefs.set=v;changed=true;}
+                    if(key==='rarities'&&values.every(x=>RECYCLE_RARITIES315.includes(x))){prefs.protectedRarities=RECYCLE_RARITIES315.filter(x=>values.includes(x));changed=true;}
+                    if(key==='keep'&&['1','2','3','4'].includes(v)){prefs.keep=Number(v);changed=true;}
+                    if(key==='variant'&&['all','normal','holo'].includes(v)){prefs.variant=v;changed=true;}
+                }else if(action==='recyclewish'){prefs.wishlist=!prefs.wishlist;changed=true;}
+                else if(action==='recycleflex'){prefs.flex=!prefs.flex;changed=true;}
+                else if(action==='recyclereset'){Object.assign(prefs,recycleSettings315({}));changed=true;}
+                if(changed){P315.ensure(u).recycleSettings=prefs;if(!isSandboxId(marketUserId))tcgBridge.demanderSauvegarde?.();}
+                await interaction.editReply({attachments:[],...(action==='recycletariffs'?buildRecycleTariffs315(marketUserId):buildRecycleSettings315(marketUserId,u))});
+            });return true;
         }
-        if ((action === 'recycleconfirm' || action === 'recycleallask') && interaction.isButton()) {
-            const all = action === 'recycleallask'; const rarity = all ? null : decodeURIComponent(parts[3]); const u = getOrCreateTcgUser(marketUserId);
-            const cards = cardCatalog.filter(c => (!rarity || c.rarity === rarity) && (u.cards?.[c.id] || 0) > 1);
-            const copies = cards.reduce((n,c) => n + (u.cards[c.id] - 1), 0);
-            const payout = cards.reduce((n,c) => n + (u.cards[c.id] - 1) * getCardRecycleValue(c), 0);
-            if (!copies) { await interaction.reply({ content: 'Aucun doublon à recycler.', flags: 64 }); return true; }
-            if (all) {
-                const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`tcg:recycleallconfirm:${marketUserId}:${copies}:${payout}`).setLabel(`Confirmer · ${copies} cartes / ${payout} 💎`).setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId(`tcg:recyclehub:${marketUserId}`).setLabel('Annuler').setStyle(ButtonStyle.Secondary));
-                await interaction.reply({ content: `⚠️ Tu vas recycler **tous tes doublons** : ${copies} carte(s), contre **${payout} 💎**. La dernière copie de chaque carte sera conservée. Cette action est irréversible.`, components: [row], flags: 64 }); return true;
-            }
-            if(!fresh315(interaction.message.id)||Number(parts[4])!==copies||Number(parts[5])!==payout||!receipt315(u,'recycle:'+interaction.message.id)){await interaction.reply({content:'Tes doublons ont changé ou cette confirmation a expiré. Rouvre le menu.',flags:64});return true;}
-            for (const c of cards) u.cards[c.id] -= (u.cards[c.id] - 1);
-            u.gems = (u.gems || 0) + payout; P315.stat(u,'gemsGained',payout); P315.stat(u,'recycled',copies);
-            if (!isSandboxId(marketUserId)&&copies>0) { progress315(marketUserId,u,[{type:'recycle',amount:copies}]); void progressCommunityQuest(client,[{type:'recycle',amount:copies}],getOrEnsureCommunityQuest().type==='recycle'?marketUserId:null).catch(console.error); }
-            tcgBridge.demanderSauvegarde?.();
-            await interaction.update({ content: `✅ ${copies} doublon(s) ${rarity} recyclé(s) contre **${payout} 💎**.`, components: [] }); return true;
+        // Les anciens menus ne peuvent plus contourner les protections : ils rouvrent le centre.
+        if (['recyclerarity','recycleconfirm','recycleallconfirm'].includes(action)) {
+            await interaction.deferUpdate();
+            await interaction.editReply({attachments:[],...buildRecycleHub(marketUserId)});
+            return true;
         }
-        if (action === 'recycleallconfirm' && interaction.isButton()) {
-            const u = getOrCreateTcgUser(marketUserId); let copies = 0, payout = 0;
-            for (const c of cardCatalog) { const extra = Math.max(0, (u.cards?.[c.id] || 0) - 1); if (!extra) continue; copies += extra; payout += extra * getCardRecycleValue(c); }
-            if(!copies||!fresh315(interaction.message.id)||Number(parts[3])!==copies||Number(parts[4])!==payout||!receipt315(u,'recycle:'+interaction.message.id)){await interaction.reply({content:'Tes doublons ont changé ou cette confirmation a expiré. Rouvre le menu.',flags:64});return true;}
-            for(const c of cardCatalog)if((u.cards?.[c.id]||0)>1)u.cards[c.id]=1;
-            u.gems = (u.gems || 0) + payout; P315.stat(u,'gemsGained',payout); P315.stat(u,'recycled',copies);
-            if (!isSandboxId(marketUserId)&&copies>0) { progress315(marketUserId,u,[{type:'recycle',amount:copies}]); void progressCommunityQuest(client,[{type:'recycle',amount:copies}],getOrEnsureCommunityQuest().type==='recycle'?marketUserId:null).catch(console.error); }
-            tcgBridge.demanderSauvegarde?.();
-            await interaction.update({ content: `✅ ${copies} doublon(s) recyclé(s) contre **${payout} 💎**.`, components: [] }); return true;
+        if(action==='recycleallask'&&interaction.isButton()){
+            await interaction.deferUpdate();
+            const u=getOrCreateTcgUser(marketUserId),plan=recyclePlan315(marketUserId,u);
+            if(!plan.copies){await interaction.editReply({attachments:[],...buildRecycleHub(marketUserId)});await interaction.followUp({content:'Aucun doublon recyclable avec tes paramètres.',flags:64});return true;}
+            await interaction.editReply({attachments:[],...buildRecycleConfirmation315(marketUserId,u,plan,interaction.id)});
+            return true;
+        }
+        if(['recycledetails','recyclesummary','recycleapply'].includes(action)&&interaction.isButton()){
+            await interaction.deferUpdate();
+            await withMarketPanelQueue('recycle:'+marketUserId,async()=>{
+                const u=getOrCreateTcgUser(marketUserId),plan=recyclePlan315(marketUserId,u),nonce=parts[3],hash=parts[4];
+                if(!fresh315(nonce)||hash!==plan.hash||!plan.copies||P315.ensure(u).receipts?.['recycle-plan:'+nonce]){
+                    await interaction.editReply({attachments:[],...buildRecycleHub(marketUserId)});
+                    await interaction.followUp({content:'Tes cartes ou tes paramètres ont changé, ou la confirmation a expiré. Vérifie le nouvel aperçu.',flags:64});return;
+                }
+                if(action!=='recycleapply'){
+                    await interaction.editReply({attachments:[],...buildRecycleConfirmation315(marketUserId,u,plan,nonce,action==='recycledetails'?parts[5]:null)});return;
+                }
+                if(!receipt315(u,'recycle-plan:'+nonce))return;
+                // Mutation synchrone après vérification du plan exact : aucun await entre calcul et débit.
+                for(const row of plan.rows)u.cards[row.id]-=row.count;
+                u.gems=(Number(u.gems)||0)+plan.payout;
+                if(!isSandboxId(marketUserId)){
+                    P315.stat(u,'gemsGained',plan.payout);P315.stat(u,'recycled',plan.copies);
+                    progress315(marketUserId,u,[{type:'recycle',amount:plan.copies}]);
+                    void progressCommunityQuest(client,[{type:'recycle',amount:plan.copies}],getOrEnsureCommunityQuest().type==='recycle'?marketUserId:null).catch(console.error);
+                    tcgBridge.demanderSauvegarde?.();
+                }
+                const payload=buildRecycleHub(marketUserId);
+                payload.embeds[0].setDescription('✅ **'+plan.copies+' doublon(s) recyclé(s) • +'+plan.payout+' 💎**');
+                await interaction.editReply({attachments:[],...payload});
+            });return true;
         }
         return false;
     }
