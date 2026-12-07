@@ -1032,7 +1032,7 @@ async function renderMarketCanvas(view, rarity, theme = 'B', user = null, layout
             ctx.shadowColor = 'rgba(255,215,0,.85)';
             ctx.shadowBlur = 15;
         }
-        ctx.fillText(title, W / 2, 18 + height / 2, isShowcase ? headerWidth - 60 : W - 120);
+        tcgCanvasFillText(ctx,title,W/2,18+height/2,isShowcase?headerWidth-60:W-120);
         ctx.restore();
     };
     const drawSetLogo = async (number, centerX, centerY, maxWidth, maxHeight) => {
@@ -2858,10 +2858,28 @@ function drawTcgGalleryIcon(ctx,kind,x,y,r,color='#F5D98E'){
     ctx.restore();
 }
 
+const TCG_CANVAS_TEXT_GOLD='#FFD34F';
+const TCG_CANVAS_GOLD_TEXT_COLORS=new Set(['#ffd34f','#ffd700','#ffe066','#f5d98e','#f3d889','#f8df99','#fff0c1']);
+
+function tcgCanvasFillText(ctx,value,x,y,limit,color=ctx.fillStyle){
+    const golden=typeof color==='string'&&TCG_CANVAS_GOLD_TEXT_COLORS.has(color.toLowerCase());
+    ctx.save();
+    try{
+        ctx.fillStyle=golden?TCG_CANVAS_TEXT_GOLD:color;
+        if(golden){
+            ctx.shadowColor='rgba(255,209,59,.55)';
+            ctx.shadowBlur=8;ctx.shadowOffsetX=0;ctx.shadowOffsetY=0;
+        }
+        if(limit===undefined)ctx.fillText(String(value),x,y);
+        else ctx.fillText(String(value),x,y,limit);
+    }finally{ctx.restore();}
+}
+
 function tcgAnnouncementStyle(W,H,title,subtitle,options={}){
     const art=collectionStyle315(W,H,title,subtitle,options),{ctx,gold,round,txt}=art;
     for(const [x,y] of [[85,58],[W-85,58]])drawFivePointStar(ctx,x,y,13,6,'#FFD700','rgba(255,215,0,.7)');
-    round(40,130,W-80,2,1,gold(40,130,W-80,2));
+    const dividerY=subtitle?130:96;
+    round(40,dividerY,W-80,2,1,gold(40,dividerY,W-80,2));
     return art;
 }
 
@@ -2869,10 +2887,7 @@ function communityQuestCanvas315(quest,nextResetTs){
     const W=1320,H=850;
     const {canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'NOUVELLE QUÊTE COMMUNAUTAIRE','REGADEX  •  DÉFI HEBDOMADAIRE',{colorful:true});
     const ink='#FFD34F',white='#F5F8FF',muted='#CAD8F0',blue='#ADD9FF';
-    const goldText=(value,x,y,size,limit)=>{
-        ctx.save();ctx.shadowColor='rgba(255,209,59,.55)';ctx.shadowBlur=8;
-        txt(value,x,y,size,ink,limit);ctx.restore();
-    };
+    const goldText=(value,x,y,size,limit)=>txt(value,x,y,size,TCG_CANVAS_TEXT_GOLD,limit);
     const labels={open_boosters:'BOOSTERS À OUVRIR',pull_rare:'CARTES RARES À OBTENIR',pull_epic:'CARTES ÉPIQUES À OBTENIR',pull_legendary:'CARTES LÉGENDAIRES À OBTENIR',pull_fullart:'CARTES FULL ART À OBTENIR',trades:'ÉCHANGES À EFFECTUER',recycle:'DOUBLONS À RECYCLER',pull_holo:'CARTES HOLOGRAPHIQUES À OBTENIR',market_buy:'CARTES À ACHETER AU MARCHÉ'};
     const date=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'long'}).format(new Date(nextResetTs*1000));
     // Objectif : bleu nuit soutenu, le chiffre reste l'élément dominant.
@@ -2930,15 +2945,15 @@ async function wishlistDuplicateCanvas315(card,name,copies){
 }
 
 async function boosterAvailableCanvas315(free,max){
-    const W=1100,H=490,{canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'BOOSTER GRATUIT DISPONIBLE !','REGADEX  •  TA RÉSERVE GRATUITE');
-    drawTcgGalleryIcon(ctx,'booster',200,285,88,'#F5D98E');
-    round(360,158,680,246,22,'#1B172E','#BCA16A',2);
-    txt('BOOSTERS DISPONIBLES',700,201,23,'#D8CFE8',610);
-    txt(free+' / '+max,700,269,68,'#F5D98E',610);
-    round(410,325,580,14,7,'#39344B');
-    if(free>0)round(410,325,580*Math.min(1,free/Math.max(1,max)),14,7,gold(410,325,580,14));
-    txt('OUVRE UN BOOSTER OU GARDE-LE EN RÉSERVE',700,371,17,'#FFF8E9',610);
-    txt('!TCG  •  !OPEN',550,449,23,'#F5D98E',1000);
+    const W=1100,H=456,{canvas,ctx,round,txt}=tcgAnnouncementStyle(W,H,'BOOSTER GRATUIT DISPONIBLE !','');
+    drawTcgGalleryIcon(ctx,'booster',200,251,88,TCG_CANVAS_TEXT_GOLD);
+    round(360,124,680,246,22,'#1B172E','#BCA16A',2);
+    txt('BOOSTERS DISPONIBLES',700,167,23,'#D8CFE8',610);
+    txt(free+' / '+max,700,235,68,TCG_CANVAS_TEXT_GOLD,610);
+    round(410,291,580,14,7,'#39344B');
+    if(free>0)round(410,291,580*Math.min(1,free/Math.max(1,max)),14,7,TCG_CANVAS_TEXT_GOLD);
+    txt('OUVRE UN BOOSTER OU GARDE-LE EN RÉSERVE',700,337,17,'#FFF8E9',610);
+    txt('!TCG  •  !OPEN',550,415,23,TCG_CANVAS_TEXT_GOLD,1000);
     return finishCanvas315(canvas,'booster-disponible.png');
 }
 
@@ -5127,7 +5142,7 @@ async function renderBoosterRecapCanvas(cards, isNewFlags, theme = 'B', isGodPac
     const titleText = isGodPack
         ? (isFivePack ? `★ GOD PACK ${cards.length} CARTES ! — ${setName} ★` : `★ GOD PACK ! — ${setName} ★`)
         : (isFivePack ? `Récapitulatif du Booster ${cards.length} Cartes — ${setName}` : `Récapitulatif du Booster ${setName}`);
-    ctx.fillText(titleText, W / 2, 55, W - 120);
+    tcgCanvasFillText(ctx,titleText,W/2,55,W-120);
 
     let cardW = 285;
     let cardH = 399;
@@ -5173,7 +5188,7 @@ async function renderBoosterRecapCanvas(cards, isNewFlags, theme = 'B', isGodPac
         ctx.font = 'bold 18px "LemonMilk", "Sans"';
         ctx.fillStyle = isGodPack ? (isLight ? '#7A5200' : '#FFE066') : (isLight ? '#111111' : '#FFFFFF');
         const statusTxt = isNewFlags[i] ? 'NOUVELLE !' : 'DOUBLON';
-        ctx.fillText(`${card.id} • ${card.rarity} • ${statusTxt}`, pos.x + cardW / 2, pos.y + cardH + 10, isFivePack ? cardW + 70 : cardW + 90);
+        tcgCanvasFillText(ctx,`${card.id} • ${card.rarity} • ${statusTxt}`,pos.x+cardW/2,pos.y+cardH+10,isFivePack?cardW+70:cardW+90);
     }
 
     return toJpeg(canvas, 0.90);
@@ -5323,7 +5338,7 @@ async function renderMasterSetCanvas(member, u, setNumber = DEFAULT_SET_NUMBER) 
     ctx.shadowColor = shadowCol;
     ctx.shadowBlur = 14;
     ctx.shadowOffsetY = 3;
-    ctx.fillText(titleStr, W / 2, titleY, W - 260);
+    tcgCanvasFillText(ctx,titleStr,W/2,titleY,W-260);
     ctx.restore();
 
     const starOffset = (titleW / 2) + 38;
@@ -5396,7 +5411,7 @@ async function renderMasterSetCanvas(member, u, setNumber = DEFAULT_SET_NUMBER) 
     ctx.shadowOffsetY = 0;
     ctx.font = 'bold 36px "LemonMilk", "Sans"';
     ctx.fillStyle = isLight ? '#9A6700' : '#FFD700';
-    ctx.fillText(`${setTotalCards}`, leftCenterX, textStartY + 74, 440);
+    tcgCanvasFillText(ctx,`${setTotalCards}`,leftCenterX,textStartY+74,440);
     ctx.restore();
 
     // 4. Colonne centrale : PP centrée sur la méridienne + pseudo dessous
@@ -5576,7 +5591,7 @@ async function renderTradeRecapCanvas(nameA, cardsA, nameB, cardsB, ptsA = 0, pt
         ctx.fillStyle = '#FFD700';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(txt, cx, cy + 1, pw - 16);
+        tcgCanvasFillText(ctx,txt,cx,cy+1,pw-16);
         ctx.restore();
     };
 
@@ -5611,7 +5626,7 @@ async function renderTradeRecapCanvas(nameA, cardsA, nameB, cardsB, ptsA = 0, pt
         ctx.fillStyle = '#FFFFFF';
         ctx.fillText(prefixTxt, sX, boxY + 38);
         ctx.fillStyle = '#FFD700';
-        ctx.fillText(nameTxt, sX + pW, boxY + 38);
+        tcgCanvasFillText(ctx,nameTxt,sX+pW,boxY+38);
         ctx.restore();
 
         const cardsZoneTop = boxY + 68;
@@ -5922,7 +5937,7 @@ function canvas315(w,h,title,subtitle=''){
     const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
     const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,'#171326');g.addColorStop(1,'#291943');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
     ctx.strokeStyle='#d4af37';ctx.lineWidth=3;drawRoundRect(ctx,14,14,w-28,h-28,22);ctx.stroke();
-    ctx.fillStyle='#f3d889';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 34px "LemonMilk", Sans';ctx.fillText(title,w/2,55,w-50);
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 34px "LemonMilk", Sans';tcgCanvasFillText(ctx,title,w/2,55,w-50,TCG_CANVAS_TEXT_GOLD);
     ctx.fillStyle='#e3dcef';ctx.font='20px Sans';if(subtitle)ctx.fillText(subtitle,w/2,94,w-50);
     return {canvas,ctx};
 }
@@ -5973,15 +5988,12 @@ function collectionStyle315(W,H,title,subtitle,options={}){
         if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
     };
     const txt=(value,x,y,size,color,limit=W-70)=>{
-        ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.fillStyle=color;ctx.fillText(String(value),x,y,limit);
+        ctx.font='bold '+size+'px "LemonMilk", "Sans"';tcgCanvasFillText(ctx,value,x,y,limit,color);
     };
     ctx.textAlign='center';ctx.textBaseline='middle';
     round(22,18,W-44,H-36,colorful?22:24,colorful?'rgba(13,15,37,.22)':'rgba(10,12,22,.58)',gold(22,18,W-44,H-36),3);
-    if(colorful){
-        ctx.save();ctx.shadowColor='rgba(255,209,59,.55)';ctx.shadowBlur=9;
-        txt(title,W/2,58,39,'#FFD34F');ctx.restore();
-    }else txt(title,W/2,58,39,gold(150,35,W-300,45));
-    txt(subtitle,W/2,105,19,'#d9d4e7');
+    txt(title,W/2,58,39,TCG_CANVAS_TEXT_GOLD);
+    if(subtitle)txt(subtitle,W/2,105,19,'#d9d4e7');
     return {canvas,ctx,gold,round,txt};
 }
 function collectionProxyRoot(){return path.join(TCG_PROXIES_DIR,'_Collections');}
@@ -6046,11 +6058,11 @@ async function collectionCanvas315(u,def=null){
             txt(count+'/'+d.cards.length+' CARTES  •  '+pct+'%',x+w/2,y+76,21,ink,w-30);
             round(x+25,y+104,w-50,10,5,done?'#7b591d':'#39344b');
             if(count)round(x+25,y+104,(w-50)*count/d.cards.length,10,5,done?'#fff0a1':gold(x+25,y+104,w-50,10));
-            txt('+'+d.reward+'pts',x+w/2,y+139,27,done?'#352009':gold(x+70,y+125,w-140,30));
+            txt('+'+d.reward+'pts',x+w/2,y+139,27,done?'#352009':TCG_CANVAS_TEXT_GOLD);
             txt(done?'TERMINÉE':count?'EN COURS':'À DÉCOUVRIR',x+w/2,y+169,14,done?'#352009':'#b0a9bf');
         });
         const reward=defs.filter(d=>states[d.id]?.claimed).reduce((n,d)=>n+d.reward,0);
-        txt('RÉCOMPENSES OBTENUES : '+reward+' / '+defs.reduce((n,d)=>n+d.reward,0)+' PTS',600,828,22,gold(200,805,800,42));
+        txt('RÉCOMPENSES OBTENUES : '+reward+' / '+defs.reduce((n,d)=>n+d.reward,0)+' PTS',600,828,22,TCG_CANVAS_TEXT_GOLD);
         return finishCanvas315(canvas,'collections315.png');
     }
     const state=states[def.id]||{cards:{}};
@@ -6074,7 +6086,7 @@ async function collectionCanvas315(u,def=null){
         txt(visible?c.id:id,x+cardW/2,y+cardH+23,16,obtained?'#f3d889':'#9992aa',cellW-12);
         txt(visible?c.name:'Carte indisponible',x+cardW/2,y+cardH+48,18,obtained?'#f5f7ff':'#b0a9bf',cellW-12);
     }
-    txt(done?'COLLECTION COMPLÉTÉE':'OBTIENS LES CARTES POUR COMPLÉTER LA COLLECTION',600,H-35,17,done?gold(250,H-50,700,25):'#d9d4e7');
+    txt(done?'COLLECTION COMPLÉTÉE':'OBTIENS LES CARTES POUR COMPLÉTER LA COLLECTION',600,H-35,17,done?TCG_CANVAS_TEXT_GOLD:'#d9d4e7');
     const attachment=finishCanvas315(canvas,'collection-'+def.id+'.png');
     collectionProxyMetrics.lastRenderMs=Date.now()-started;
     return attachment;
@@ -6109,11 +6121,11 @@ function fidelityCanvas315(u,page){
         if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
     };
     const txt=(value,x,y,size,color,limit=W-60)=>{
-        ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.fillStyle=color;ctx.fillText(String(value),x,y,limit);
+        ctx.font='bold '+size+'px "LemonMilk", "Sans"';tcgCanvasFillText(ctx,value,x,y,limit,color);
     };
     ctx.textAlign='center';ctx.textBaseline='middle';
     round(22,18,W-44,H-36,24,'rgba(10,12,22,.58)',gold(22,18,W-44,H-36),3);
-    txt('FIDÉLITÉ QUOTIDIENNE',600,59,39,gold(200,40,800,38));
+    txt('FIDÉLITÉ QUOTIDIENNE',600,59,39,TCG_CANVAS_TEXT_GOLD);
     txt(f.day+' JOUR'+(f.day===1?'':'S')+' DE FIDÉLITÉ  •  PAGE '+p+'/'+max,600,108,19,'#d9d4e7');
     const pageProgress=Math.max(0,Math.min(15,f.day-start+1));
     round(48,134,1104,9,5,'#302b42');
@@ -6145,7 +6157,7 @@ function fidelityCanvas315(u,page){
     round(48,footerY,1104,126,18,gold(48,footerY,1104,126),'#ffe9a0',2);
     round(55,footerY+7,1090,112,13,'rgba(31,20,12,.91)','rgba(255,226,137,.45)',1);
     txt(secret?'PALIER SECRET • JOUR '+secretDay:'PALIER MENSUEL • JOUR '+monthly,600,footerY+32,20,'#f8df99');
-    txt(secret?'1 CARTE SECRÈTE ALÉATOIRE':'+150pts  •  +3 BOOSTERS',600,footerY+66,29,gold(290,footerY+43,620,42));
+    txt(secret?'1 CARTE SECRÈTE ALÉATOIRE':'+150pts  •  +3 BOOSTERS',600,footerY+66,29,TCG_CANVAS_TEXT_GOLD);
     ctx.font='19px Sans';ctx.fillStyle='#efe5d7';
     ctx.fillText('Ouvrir un booster = Récompense quotidienne',600,footerY+100,1040);
     return {file:finishCanvas315(canvas,'fidelite315.png'),page:p,max};
@@ -6154,7 +6166,7 @@ function wrappedCanvas315(member,u){
     const key=P315.previousMonth(),m=P315.ensure(u).months[key]||{};
     const {canvas,ctx}=canvas315(1100,900,'REGADEX WRAPPED',key+' · '+member.displayName);
     const stats=[['BOOSTERS OUVERTS',m.boosters],['CARTES TIRÉES',m.cards],['NOUVELLES CARTES',m.newCards],['DOUBLONS RECYCLÉS',m.recycled],['POINTS GAGNÉS',m.pointsGained],['POINTS DÉPENSÉS',m.pointsSpent],['GEMMES GAGNÉES',m.gemsGained],['GEMMES DÉPENSÉES',m.gemsSpent],['ÉCHANGES',m.trades],['FIDÉLITÉ (RECORD)',m.fidelity]];
-    stats.forEach(([label,n],i)=>{const x=35+(i%2)*520,y=124+Math.floor(i/2)*126;cardPanel315(ctx,x,y,510,112);ctx.fillStyle='#c9bfd7';ctx.font='bold 18px Sans';ctx.fillText(label,x+255,y+28);ctx.fillStyle='#f3d889';ctx.font='bold 36px Sans';ctx.fillText((n||0).toLocaleString('fr-FR'),x+255,y+72);});
+    stats.forEach(([label,n],i)=>{const x=35+(i%2)*520,y=124+Math.floor(i/2)*126;cardPanel315(ctx,x,y,510,112);ctx.fillStyle='#c9bfd7';ctx.font='bold 18px Sans';ctx.fillText(label,x+255,y+28);ctx.font='bold 36px Sans';tcgCanvasFillText(ctx,(n||0).toLocaleString('fr-FR'),x+255,y+72,undefined,TCG_CANVAS_TEXT_GOLD);});
     ctx.fillStyle='#e3dcef';ctx.font='bold 19px Sans';ctx.fillText('Meilleure carte : '+(getCardByIdAny(m.bestCard)?.name||'—'),550,793,1020);
     const rank=m.boosters?1+Object.values(getStoreData().users||{}).filter(v=>(v.progress315?.months?.[key]?.boosters||0)>m.boosters).length:null;
     ctx.fillText('Classement des ouvertures : '+(rank?'#'+rank:'—'),550,837,1020);
@@ -6367,7 +6379,7 @@ async function wishlistMarketCanvas315(card,quote){
     ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.save();ctx.font='bold 34px "LemonMilk", "Sans"';ctx.fillStyle=gold;
     ctx.shadowColor='rgba(255,196,45,.85)';ctx.shadowBlur=18;
-    ctx.fillText('Carte de ta wishlist au marché !',W/2,61,W-100);ctx.restore();
+    tcgCanvasFillText(ctx,'Carte de ta wishlist au marché !',W/2,61,W-100);ctx.restore();
     ctx.font='21px "LemonMilk", "Sans"';ctx.fillStyle='#E8DDF5';ctx.fillText('Set '+card.setNumber,W/2,105);
     const sideLine=(x1,x2)=>{
         ctx.strokeStyle='rgba(245,217,142,.48)';ctx.lineWidth=1;
