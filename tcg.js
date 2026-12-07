@@ -2938,7 +2938,7 @@ function communityQuestCanvas315(quest,nextResetTs){
     return finishCanvas315(canvas,'quete-communautaire.png');
 }
 
-async function wishlistDuplicateCanvas315(card,name,copies){
+async function wishlistDuplicateCanvas315(card,name,copies,opener=null){
     const W=1100,H=590,{canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'UN DOUBLON DE TA WISHLIST !','REGADEX  •  CARTE DISPONIBLE POUR UN ÉCHANGE');
     // Même taille et position que la carte de la notification Wishlist au marché.
     const cardW=250,cardH=350,cardX=139,cardY=170;
@@ -2957,8 +2957,23 @@ async function wishlistDuplicateCanvas315(card,name,copies){
     const cx=755;
     round(475,160,560,126,22,'#1B172E','#BCA16A',2);
     txt(card.name,cx,205,31,'#FFF8E9',518);txt(card.id+' • '+card.rarity,cx,252,19,'#D8CFE8',518);
-    drawTcgGalleryIcon(ctx,'heart',520,350,28,TCG_CANVAS_TEXT_GOLD);
-    txt(name,790,337,29,'#FFF8E9',450);txt('VIENT DE TIRER UN DOUBLON',790,379,17,'#D8CFE8',450);
+    // Avatar de la personne ayant tiré le doublon, et texte centré dans l'espace restant.
+    const avatarSize=88,avatarX=499,avatarY=312,avatarRadius=25;
+    const avatarUrl=opener?.displayAvatarURL?.({extension:'png',size:128})||opener?.user?.displayAvatarURL?.({extension:'png',size:128});
+    let avatarImg=null;
+    if(avatarUrl)try{avatarImg=await loadImage(avatarUrl);}catch(error){console.warn('[TCG] Avatar wishlist :',error?.message||error);}
+    round(avatarX,avatarY,avatarSize,avatarSize,avatarRadius,'#242039');
+    if(avatarImg){
+        ctx.save();drawRoundRect(ctx,avatarX,avatarY,avatarSize,avatarSize,avatarRadius);ctx.clip();
+        ctx.drawImage(avatarImg,avatarX,avatarY,avatarSize,avatarSize);ctx.restore();
+    }else{
+        txt(Array.from(String(name||'?').trim())[0]?.toUpperCase()||'?',avatarX+avatarSize/2,avatarY+avatarSize/2,38,TCG_CANVAS_TEXT_GOLD,avatarSize-20);
+    }
+    ctx.save();ctx.strokeStyle=TCG_CANVAS_TEXT_GOLD;ctx.lineWidth=2;ctx.shadowColor=TCG_CANVAS_GOLD_GLOW;ctx.shadowBlur=10;
+    drawRoundRect(ctx,avatarX,avatarY,avatarSize,avatarSize,avatarRadius);ctx.stroke();ctx.restore();
+    const textLeft=avatarX+avatarSize+20,textRight=1011,textCenter=(textLeft+textRight)/2,textWidth=textRight-textLeft;
+    txt(name,textCenter,336,34,'#FFF8E9',textWidth);
+    txt('VIENT DE TIRER UN DOUBLON',textCenter,377,21,'#D8CFE8',textWidth);
     round(475,427,560,118,22,'#1B172E','#BCA16A',2);
     txt(copies+' EXEMPLAIRE'+(copies===1?'':'S')+' POSSÉDÉ'+(copies===1?'':'S'),cx,462,29,TCG_CANVAS_TEXT_GOLD,518);
     txt('PROPOSE UN ÉCHANGE SUR REGAÏA',cx,507,19,'#FFF8E9',518);
@@ -6339,6 +6354,9 @@ async function handle315Interaction(interaction,parts){
 }
 async function notifyWishlistDuplicates315(client,openerId,cards,name){
     if(!client||!cards.length)return;
+    const openerGuild=client.guilds.cache.get(GUILD_ID);
+    let opener=openerGuild?.members.cache.get(openerId)||client.users.cache.get(openerId)||null;
+    let openerResolved=false;
     for(const [uid,u] of Object.entries(getStoreData().users||{})){
         if(uid===openerId||isSandboxId(uid)||!(u.wishlist||[]).length)continue;
         const p=P315.ensure(u),wish=P315.syncWishlist(u);
@@ -6349,7 +6367,11 @@ async function notifyWishlistDuplicates315(client,openerId,cards,name){
         for(const c of cards){
             const state=P315.syncWishlist(u)[c.id];if(!state||state.duplicateNotified||p.duplicateNotifications===false)continue;
             state.duplicateNotified=true;tcgBridge.demanderSauvegarde();
-            try{const user=recipient.user,copies=getOrCreateTcgUser(openerId).cards[c.id]||0;const embed=new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Un doublon de ta Wishlist !').setDescription('**'+name+'** vient de tirer un doublon de **'+c.name+'** ('+c.id+'). Nombre d’exemplaires possédés : **'+copies+'**. Tu peux lui proposer un échange sur Regaïa.');const file=await tcgOptionalCanvas(()=>wishlistDuplicateCanvas315(c,name,copies));if(file)embed.setImage('attachment://'+file.name);await user.send({embeds:[embed],files:file?[file]:[],allowedMentions:{parse:[]}});}catch(err){console.warn('[RegaDex] Notification Wishlist doublon non délivrée :',err?.code||err.message);}
+            if(!openerResolved){
+                openerResolved=true;
+                opener=openerGuild?.members.cache.get(openerId)||(openerGuild?await openerGuild.members.fetch(openerId).catch(()=>null):null)||opener||await client.users.fetch(openerId).catch(()=>null);
+            }
+            try{const user=recipient.user,copies=getOrCreateTcgUser(openerId).cards[c.id]||0;const embed=new EmbedBuilder().setColor(0xe91e63).setTitle('❤️ Un doublon de ta Wishlist !').setDescription('**'+name+'** vient de tirer un doublon de **'+c.name+'** ('+c.id+'). Nombre d’exemplaires possédés : **'+copies+'**. Tu peux lui proposer un échange sur Regaïa.');const file=await tcgOptionalCanvas(()=>wishlistDuplicateCanvas315(c,name,copies,opener));if(file)embed.setImage('attachment://'+file.name);await user.send({embeds:[embed],files:file?[file]:[],allowedMentions:{parse:[]}});}catch(err){console.warn('[RegaDex] Notification Wishlist doublon non délivrée :',err?.code||err.message);}
         }
     }
 }
@@ -13701,7 +13723,7 @@ async function tcgCanvasGalleryPayload(member,key=''){
             file=communityQuestCanvas315(quest,info.nextResetTs);break;
         }
         case 'booster-notif':file=await boosterAvailableCanvas315(Math.max(1,Number(u.freeBoosters)||1),getMaxFreeBoosters(u));break;
-        case 'wishlist-duplicate':if(card)file=await wishlistDuplicateCanvas315(card,member.displayName,2);break;
+        case 'wishlist-duplicate':if(card)file=await wishlistDuplicateCanvas315(card,member.displayName,2,member);break;
         case 'wishlist-market':case 'wishlist-sale':{
             if(!card)break;
             const base=getMarketEntry(card),promo=key==='wishlist-sale';
