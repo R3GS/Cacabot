@@ -3074,15 +3074,26 @@ function buildBoosterAvailableDmEmbed315(userObj){
         .setColor(0xf1c40f)
         .setTitle('🃏 Booster gratuit RegaDex disponible !')
         .setDescription(
-            `Ton **Booster gratuit ${SET1_NAME}** est prêt dans <#${TCG_CHANNEL_ID}> !\n` +
+            `Un **booster gratuit RegaDex** est disponible ! Choisis ton Set à l’ouverture dans <#${TCG_CHANNEL_ID}>.\n` +
             `Stock gratuit actuel : **${userObj.freeBoosters}/${getMaxFreeBoosters(userObj)}**\n\n` +
             `👉 Rejoins le salon <#${TCG_CHANNEL_ID}> et fais \`!tcg\` ou \`!open\` pour l'ouvrir, ou garde-le au chaud dans ton stock !`
         );
 }
 
-async function boosterAvailableCanvas315(free,max){
+async function boosterAvailableCanvas315(free,max,recipient=null){
     const W=1100,H=456,{canvas,ctx,round,txt}=tcgAnnouncementStyle(W,H,'BOOSTER GRATUIT DISPONIBLE !','');
-    drawTcgGalleryIcon(ctx,'booster',200,251,88,TCG_CANVAS_TEXT_GOLD);
+    const x=115,y=137,size=170,radius=25;
+    const name=String(recipient?.displayName||recipient?.globalName||recipient?.username||'Collectionneur.euse');
+    const url=recipient?.displayAvatarURL?.({extension:'png',size:256})||recipient?.user?.displayAvatarURL?.({extension:'png',size:256});
+    let avatar=null;
+    if(url)try{avatar=await loadImage(url);}catch(error){console.warn('[TCG] Avatar notification booster :',error?.message||error);}
+    round(x,y,size,size,radius,'#231B38');
+    ctx.save();drawRoundRect(ctx,x,y,size,size,radius);ctx.clip();
+    if(avatar){const side=Math.min(avatar.width,avatar.height);ctx.drawImage(avatar,(avatar.width-side)/2,(avatar.height-side)/2,side,side,x,y,size,size);}
+    else drawTcgGalleryIcon(ctx,'booster',200,222,70,TCG_CANVAS_TEXT_GOLD);
+    ctx.restore();
+    ctx.save();ctx.shadowColor=TCG_CANVAS_GOLD_GLOW;ctx.shadowBlur=10;drawRoundRect(ctx,x,y,size,size,radius);ctx.strokeStyle=TCG_CANVAS_TEXT_GOLD;ctx.lineWidth=2;ctx.stroke();ctx.restore();
+    txt(name,200,338,22,'#FFF8E9',290);
     round(360,124,680,246,22,'#1B172E','#BCA16A',2);
     txt('BOOSTERS DISPONIBLES',700,167,23,'#D8CFE8',610);
     txt(free+' / '+max,700,235,68,TCG_CANVAS_TEXT_GOLD,610);
@@ -3434,13 +3445,14 @@ function armerNotifBooster(userId, client) {
                 .setColor(0xf1c40f)
                 .setTitle('🃏 Booster gratuit RegaDex disponible !')
                 .setDescription(
-                    `Ton **Booster gratuit ${SET1_NAME}** est prêt !\n` +
+                    `Un **booster gratuit RegaDex** est disponible ! Choisis ton Set à l’ouverture.\n` +
                     `Stock gratuit actuel : **${userObj.freeBoosters}/${getMaxFreeBoosters(userObj)}**\n\n` +
-                    `👉 Tu peux taper \`!tcg\` ou \`!open\`, ou cliquer directement sur **🎁 Ouvrir le booster** ci-dessous.\n` +
-                    `*(Sinon, tu peux aussi le garder au chaud dans ton inventaire jusqu'à **${getMaxFreeBoosters(userObj)} boosters gratuits** max !)*`
+                    `👉 Ouvre-le avec le bouton ci-dessous ou garde-le en réserve.`
                 );
 
-            const notificationCanvas=await tcgOptionalCanvas(()=>boosterAvailableCanvas315(userObj.freeBoosters,getMaxFreeBoosters(userObj)));
+            const guild=c.guilds.cache.get(GUILD_ID);
+            const recipient=guild?.members.cache.get(userId)||(guild?await guild.members.fetch(userId).catch(()=>null):null)||await c.users.fetch(userId).catch(()=>null);
+            const notificationCanvas=await tcgOptionalCanvas(()=>boosterAvailableCanvas315(userObj.freeBoosters,getMaxFreeBoosters(userObj),recipient));
             if(notificationCanvas)notifEmbed.setImage('attachment://'+notificationCanvas.name);
             const notificationFiles=notificationCanvas?[notificationCanvas]:[];
             const channelRow = new ActionRowBuilder().addComponents(
@@ -14229,7 +14241,7 @@ async function tcgCanvasGalleryPayload(member,key='',wrappedPage=0,wrappedVisite
         }
         case 'booster-notif':{
             u.freeBoosters=Math.max(1,Number(u.freeBoosters)||1);
-            const file=await boosterAvailableCanvas315(u.freeBoosters,getMaxFreeBoosters(u));
+            const file=await boosterAvailableCanvas315(u.freeBoosters,getMaxFreeBoosters(u),member);
             const embed=buildBoosterAvailableDmEmbed315(u).setImage('attachment://'+file.name);
             payload={embeds:[embed],files:[file],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('Aller ouvrir dans #tcg').setEmoji('📍').setStyle(ButtonStyle.Link).setURL('https://discord.com/channels/'+GUILD_ID+'/'+TCG_CHANNEL_ID))]};break;
         }

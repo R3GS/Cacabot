@@ -2945,18 +2945,30 @@ function findRouletteMemberByName(guild, query) {
     return { found: null, multiple: false, candidates: [] };
 }
 
+const RLT_TARGET_ITEMS=new Set(['redirectChoix','redirectBonusChoix','partageBonus','pseudoChoix','pseudoLockSemaine']);
+function rouletteItemStatus(uid,key){
+    if(RLT_TARGET_ITEMS.has(key)||key==='echangeurPoison')return key==='echangeurPoison'&&!listerMalusActifs(uid).length?2:1;
+    if(key==='ticketSkip'&&(rouletteCooldowns.get(uid)||0)<=Date.now())return 2;
+    if(['coupTriple','freeRoll1Min'].includes(key)&&ROULETTE_COOLDOWN_EXEMPT.includes(uid))return 2;
+    if(key==='eponge'){
+        const now=Date.now();
+        if(![rouletteUwuUntil,rouletteEmojiUntil,rouletteLeetUntil,rouletteEchoUntil].some(map=>(map.get(uid)||0)>now)&&!(rouletteLettreInterdite.get(uid)?.until>now)&&!Object.values(rouletteTransfos.get(uid)||{}).some(end=>end>now))return 2;
+    }
+    return 0;
+}
 function buildInventaireEmbed(membre) {
     const inv = rouletteInventaire.get(membre.id) ?? {};
     const items = [];
     const options = [];
 
-    for (const [key, qte] of Object.entries(inv)) {
+    for (const [key, qte] of Object.entries(inv).sort(([a],[b])=>rouletteItemStatus(membre.id,a)-rouletteItemStatus(membre.id,b))) {
         if (qte > 0 && ROULETTE_ITEMS_METADATA[key]) {
             const meta = ROULETTE_ITEMS_METADATA[key];
-            items.push(`${meta.emoji} **${meta.label} ×${qte}** — ${meta.desc}`);
+            const status=rouletteItemStatus(membre.id,key);
+            items.push({status,text:`**${meta.label} ×${qte}** — ${meta.desc}`});
             options.push({
                 label: `${meta.label} (x${qte})`.slice(0, 100),
-                description: meta.desc.slice(0, 100),
+                description: ((status===2?'Indisponible • ':status===1?'Cible requise • ':'')+meta.desc).slice(0,100),
                 value: key
             });
         }
@@ -2993,7 +3005,7 @@ function buildInventaireEmbed(membre) {
         .setTitle(`🎒 Inventaire de récompenses`)
         .setDescription(
             items.length > 0
-                ? items.join('\n') + "\n\n*Choisis la récompense à activer dans le menu déroulant ci-dessous :*"
+                ? ['✅ Utilisables','🎯 Cible à choisir','⏳ Pas encore utilisables'].map((title,status)=>{const lines=items.filter(item=>item.status===status).map(item=>item.text);return lines.length?'**'+title+'**\n'+lines.join('\n'):'';}).filter(Boolean).join('\n\n')
                 : "*Ton inventaire est vide pour le moment.*"
         )
         .addFields({
@@ -8933,6 +8945,11 @@ async function handleRouletteButton(interaction, client) {
             });
         }
 
+        if(RLT_TARGET_ITEMS.has(itemChoisi)){
+            if(!(rouletteInventaire.get(targetUserId)?.[itemChoisi]>0))return interaction.reply({content:'Tu ne possèdes plus cet objet.',flags:64});
+            const row=new ActionRowBuilder().addComponents(buildMenuChoixMembreRoulette(interaction.guild,targetUserId,'rlt_target:'+itemChoisi+':'+targetUserId,'Choisir un.e membre…'));
+            return interaction.reply({content:'🎯 '+ROULETTE_ITEMS_METADATA[itemChoisi].desc+' — aucun objet ne sera consommé avant confirmation.',components:[row,new ActionRowBuilder().addComponents(buildRouletteCloseButton(targetUserId))],flags:64});
+        }
         const consomme = consommerInventaireRoulette(targetUserId, itemChoisi);
         if (!consomme) {
             return interaction.reply({ content: "Tu n'as plus cette récompense en réserve ou elle a déjà été activée !", flags: 64 });
@@ -9949,6 +9966,31 @@ async function handleRouletteButton(interaction, client) {
         return await handleSuccessGiveInteraction(interaction);
     }
 
+    if(customId.startsWith('rlt_target:')||customId.startsWith('rlt_targetok:')){
+        const [kind,item,uid,target]=customId.split(':');
+        if(interaction.user.id!==uid||!RLT_TARGET_ITEMS.has(item))return interaction.reply({content:'Ce bonus ne t’appartient pas.',flags:64});
+        if(!(rouletteInventaire.get(uid)?.[item]>0))return interaction.reply({content:'Cet objet n’est plus disponible.',flags:64});
+        const selected=kind==='rlt_target'?interaction.values?.[0]:target;
+        if(!selected||selected==='aucun')return interaction.reply({content:'Aucune cible éligible. Objet conservé.',flags:64});
+        const cible=interaction.guild?.members.cache.get(selected)||await interaction.guild?.members.fetch(selected).catch(()=>null);
+        if(!cible||cible.user?.bot||cible.id===uid||(ROULETTE_ROLE_JOUEUR_ID&&!cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)))return interaction.reply({content:'Choisis un.e autre membre éligible.',flags:64});
+        if(item==='redirectChoix'&&estProtegeAntiAcharnement(cible.id))return interaction.reply({content:ROULETTE_ANTI_ACHARNEMENT_MSG,flags:64});
+        if(kind==='rlt_target'){
+            const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('rlt_targetok:'+item+':'+uid+':'+cible.id).setLabel('Confirmer').setStyle(ButtonStyle.Success),buildRouletteCloseButton(uid));
+            return interaction.update({content:'**'+ROULETTE_ITEMS_METADATA[item].label+'**\nCible : <@'+cible.id+'>\n'+ROULETTE_ITEMS_METADATA[item].desc+'\nConfirmer cette utilisation ?',components:[row],allowedMentions:{parse:[]}});
+        }
+        if(item==='pseudoChoix'||item==='pseudoLockSemaine'){
+            const duree=item==='pseudoLockSemaine'?'7j':'48h';
+            const modal=new ModalBuilder().setCustomId('rlt_modal_pseudolock:'+uid+':'+cible.id+':'+duree+':qol').setTitle(('Pseudo de '+cible.displayName).slice(0,45));
+            modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('nouveau_pseudo_val').setLabel('Nouveau pseudo ('+duree+')').setStyle(TextInputStyle.Short).setMaxLength(32).setRequired(true)));
+            return interaction.showModal(modal);
+        }
+        if(!consommerInventaireRoulette(uid,item))return interaction.reply({content:'Objet déjà utilisé.',flags:64});
+        const map=item==='redirectChoix'?rouletteRedirectChoixCible:item==='redirectBonusChoix'?rouletteRedirectBonusChoixCible:roulettePartageBonusChoixCible;
+        ajouterCibleListe(map,uid,cible.id);bridge.demanderSauvegarde();
+        return interaction.update({content:'✅ '+ROULETTE_ITEMS_METADATA[item].label+' — cible enregistrée : <@'+cible.id+'>',components:[],allowedMentions:{parse:[]}});
+    }
+
     // Gestion du menu de sélection contextuel pour les bonus d'inventaire
     if (customId.startsWith('rlt_claim_sel_')) {
         const [, , , actionType, targetUserId] = customId.split('_');
@@ -10142,14 +10184,22 @@ async function handleRouletteButton(interaction, client) {
 
     // Validation de la modal de saisie de pseudo
     if (interaction.isModalSubmit() && interaction.customId.startsWith('rlt_modal_pseudolock:')) {
-        const [, targetUserId, cibleId, dureeStr] = interaction.customId.split(':');
+        const [, targetUserId, cibleId, dureeStr, mode] = interaction.customId.split(':');
+        if(interaction.user.id!==targetUserId)return interaction.reply({content:'Ce bonus ne t’appartient pas.',flags:64});
         const nouveauPseudo = interaction.fields.getTextInputValue('nouveau_pseudo_val').trim();
         const cible = interaction.guild?.members.cache.get(cibleId)
             || await interaction.guild?.members?.fetch?.(cibleId).catch(() => null);
         if (!cible) return interaction.reply({ content: "Membre introuvable.", flags: 64 });
 
+        const originalBefore=cible.nickname??null;
+        if(mode==='qol'){
+            if(cible.user?.bot||cible.id===targetUserId||(ROULETTE_ROLE_JOUEUR_ID&&!cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)))return interaction.reply({content:'Cible non éligible.',flags:64});
+            const item=dureeStr==='7j'?'pseudoLockSemaine':'pseudoChoix';
+            if(!nouveauPseudo||!consommerInventaireRoulette(targetUserId,item))return interaction.reply({content:'Pseudo invalide ou objet indisponible.',flags:64});
+            try{await cible.setNickname(nouveauPseudo);}catch(error){crediterInventaireRoulette(targetUserId,item,1);bridge.demanderSauvegarde();return interaction.reply({content:'Impossible de modifier ce pseudo. Objet conservé.',flags:64});}
+        }
         const lockExistant = roulettePseudoLock.get(cible.id);
-        const originalNickname = lockExistant?.originalNickname !== undefined ? lockExistant.originalNickname : (cible.nickname ?? null);
+        const originalNickname = lockExistant?.originalNickname !== undefined ? lockExistant.originalNickname : originalBefore;
         const dureeMs = dureeStr === '7j' ? 7 * 24 * 60 * 60 * 1000 : 48 * 60 * 60 * 1000;
         const labelDuree = dureeStr === '7j' ? '7 jours' : '48h';
 

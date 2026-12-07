@@ -559,7 +559,7 @@ const {
     REBUS_CHANNEL_ID,
     isRebusSessionActive,
     initMinijeuxState,
-    prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation,
+    prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, verifierSuiteMotus315,
     envoyerMotusQuotidien,
     lancerSessionRebus,
     restaurerSessionRebus,
@@ -2872,32 +2872,10 @@ client.once('clientReady', async () => {
         // 5. Clôture de la manche du Pendu et lancement de la suivante.
         if (guildRegaia) await verifierManchesPendu(guildRegaia).catch(error => console.error('[PENDU] Vérification des manches :', error));
 
-        // Arrêt automatique après 1h de jeu si le mot n'a pas été trouvé
-        if (motusData.mot && !motusData.termine && motusData.expireAt && Date.now() >= motusData.expireAt) {
-            const rewarded = await rewardExpiredMotus315(motusData);
-            motusData.termine = true;
-            const salon = client.channels.cache.get(MOTUS_CHANNEL_ID);
-            if (salon) {
-                const prochainTxt = motusData.heureSession === 10 
-                    ? 'ce soir à **19h00 (7 lettres - Difficile)**' 
-                    : 'demain matin à **10h00 (6 lettres)**';
+        if(guildRegaia) await verifierSuiteMotus315(guildRegaia).catch(error=>console.error('[MOTUS] Reprise des manches :',error));
 
-                const embedFin = new EmbedBuilder()
-                    .setColor(0xe74c3c)
-                    .setTitle('⏰ TEMPS ÉCOULÉ ! (Fin du Motus)')
-                    .setDescription(
-                        `L'heure de jeu est terminée et personne n'a trouvé le mot !\n\n` +
-                        `🔤 **Le mot était :** \`${motusData.mot}\`` + formatMotusParticipation(rewarded) + '\n\n' +
-                        `Rendez-vous ${prochainTxt} pour une nouvelle session !`
-                    )
-                    .setFooter({ text: 'Motus Quotidien • 1 heure de jeu par session' });
-
-                await salon.send({ embeds: [embedFin] }).catch(() => {});
-            }
-            demanderSauvegarde();
-        }
     };
-    scheduleNonOverlappingCheck('mini-jeux', verifierMotusAutomatique, 30 * 1000);
+    scheduleNonOverlappingCheck('mini-jeux', verifierMotusAutomatique, 5 * 1000);
 
     // Tâches de fond sans bloquer l'état du bot
     for (const guild of client.guilds.cache.values()) {

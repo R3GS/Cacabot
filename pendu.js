@@ -449,6 +449,7 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
             dateKey,
             manche,
             totalManches: 2,
+            bilanManches: mancheSuivante ? [...(sessionActuelle.bilanManches||[])] : [],
             mot,
             lettresTrouvees: [],
             lettresFausses: [],
@@ -1593,7 +1594,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                             `📝 **Mots tentés :** \`${motsTentesFinal}\`\n\n` +
                             `👥 **__Bilan des participant(e)s :__**\n${lignesParticipants || '*Aucun participant*'}`
                         )
-                        .setFooter({ text: session.manche === 1 && session.totalManches === 2 ? 'La manche 2/2 démarre dans quelques instants !' : 'Rendez-vous demain soir à 21h00 pour le prochain Pendu !' });
+                        .setFooter({ text: session.manche === 1 && session.totalManches === 2 ? 'La manche 2/2 démarre dans 15 secondes !' : 'Rendez-vous demain soir à 21h00 pour le prochain Pendu !' });
 
                     const rowStats = new ActionRowBuilder().addComponents(
                         new ButtonBuilder()
@@ -1707,7 +1708,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                             `❌ **Lettres refusées :** \`${faussesLettresFinal}\`\n` +
                             `📝 **Mots tentés :** \`${motsTentesFinal}\`\n\n` +
                             `👥 **__Bilan des participant(e)s :__**\n${lignesDefaite || '*Aucune*'}\n\n` +
-                            (session.manche === 1 && session.totalManches === 2 ? `La manche 2/2 démarre dans quelques instants : une nouvelle chance !` : `Rendez-vous demain soir à **21h00** pour prendre votre revanche !`)
+                            (session.manche === 1 && session.totalManches === 2 ? `La manche 2/2 démarre dans 15 secondes : une nouvelle chance !` : `Rendez-vous demain soir à **21h00** pour prendre votre revanche !`)
                         );
 
                     const participationDefaite = await attribuerParticipationPendu(session);
@@ -2112,6 +2113,8 @@ async function attribuerParticipationPendu(session, gagnants = []) {
     const participation = await penduBridge.grantTcgPoints(ids, 3, cleRecompensePendu(session), 0);
     if (!Array.isArray(participation)) throw new Error('[PENDU] Participation RegaDex non confirmée');
     session.recompensesParticipationTraitees = true;
+    session.gainsParticipation315=participation.length*3;
+    if(session.manche===1&&session.totalManches===2)session.nextRoundAt ||= Date.now()+15000;
     await penduBridge.saveAll();
     return participation;
 }
@@ -2276,6 +2279,7 @@ async function attribuerRecompensesRevelationPendu(
         // Les indisponibilités techniques sont désormais signalées
         // par des exceptions dans tcg.js.
         resultat.tcgRewardPendu = attribution;
+        session.gainsVictoire315={points:attribution.length*10,gems:attribution.length*3};
     }
 
     // Confirmer la finalisation uniquement après le traitement
@@ -2800,7 +2804,18 @@ async function verifierManchesPendu(guild) {
         const revele = session.mot.split('').every(l => (session.lettresTrouvees || []).includes(l));
         if (revele && !session.recompensesRevelationTraitees) await attribuerRecompensesRevelationPendu(session, session.vainqueurId || null);
         if (!session.recompensesParticipationTraitees) await attribuerParticipationPendu(session, revele ? (session.recompensesVainqueurs || []) : []);
-        if (session.manche === 1) return lancerPenduQuotidien(guild, false, true);
+        session.bilanManches||=[];
+        if(!session.bilanManches.some(x=>x.manche===session.manche)){
+            session.bilanManches.push({manche:session.manche,mot:session.mot,winners:revele?(session.recompensesVainqueurs||[]):[],points:(session.gainsVictoire315?.points||0)+(session.gainsParticipation315||0),gems:session.gainsVictoire315?.gems||0});
+            await penduBridge.saveAll();
+        }
+        if(session.manche===1){
+            if(!session.nextRoundAt){session.nextRoundAt=Date.now()+15000;await penduBridge.saveAll();}
+            if(Date.now()>=session.nextRoundAt)return lancerPenduQuotidien(guild,false,true);
+        }else if(!session.bilanAnnonce315){
+            await channel.send({embeds:[new EmbedBuilder().setColor(0xf1c40f).setTitle('🏁 Bilan du Pendu quotidien').setDescription(session.bilanManches.map(x=>'**Manche '+x.manche+'** — '+x.mot+' • '+(x.winners.length?x.winners.map(id=>'<@'+id+'>').join(', '):'aucun.e gagnant.e')+'\n'+x.points+' pts / '+x.gems+' 💎 distribués').join('\n\n'))]});
+            session.bilanAnnonce315=true;await penduBridge.saveAll();
+        }
     }
     return false;
 }

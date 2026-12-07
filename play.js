@@ -457,11 +457,37 @@ function enqueue(session, action) {
     return job;
 }
 
+function arcadeWaiting315(session){
+    const s=session.state||{};
+    let ids=[];
+    if(session.phase==='pick')ids=[...(session.roundPlayers||[])].filter(id=>!session.answers?.has(id));
+    else if(session.phase==='ballot')ids=[...(session.ballot?.voters||[])].filter(id=>!session.ballot?.votes?.has(id));
+    else if(session.phase==='continue')ids=[...session.players.keys()].filter(id=>!session.continuing?.has(id)&&!session.leaving?.has(id));
+    else if(s.step==='turn')ids=[s.current];
+    else if(s.step==='undercoverWords')ids=[s.order?.[s.wordIndex]];
+    else if(s.step==='undercoverFinalWord')ids=[s.finalTurnOrder?.[s.finalWordIndex]];
+    else if(s.step==='undercoverVote')ids=[...(s.voters||[])].filter(id=>!s.votes?.has(id));
+    else if(s.step==='socialChoices')ids=[...(s.slots||[])].filter(([,slot])=>!slot.locked).map(([id])=>id);
+    return [...new Set(ids.filter(id=>id&&session.players.has(id)&&!session.bots.has(id)&&!session.afk315?.has(id)))];
+}
+function arcadeTurnOwner315(session){
+    const s=session.state||{};
+    return s.step==='turn'?s.current:s.step==='undercoverWords'?s.order?.[s.wordIndex]:s.step==='undercoverFinalWord'?s.finalTurnOrder?.[s.finalWordIndex]:null;
+}
+function toggleArcadeAfk315(session,id){
+    session.afk315||=new Set();
+    if(session.afk315.delete(id))return false;
+    session.afk315.add(id);
+    if(arcadeTurnOwner315(session)===id&&session.advancePhase&&session.deadline>Date.now()+10000)phaseTimer(session,10000,session.advancePhase);
+    return true;
+}
 function phaseTimer(session, ms, action) {
     // Une galerie de visuels ne planifie jamais de transition ni de bot.
     if(session.canvasPreview){session.deadline=Date.now()+ms;return;}
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
+    clearTimeout(session.qolReminder315);
+    if(session.afk315?.has(arcadeTurnOwner315(session)))ms=Math.min(ms,10000);
     const revision = session.timerRevision = (session.timerRevision || 0) + 1;
     session.deadline = Date.now() + ms;
     session.timer = setTimeout(() => {
@@ -473,6 +499,13 @@ function phaseTimer(session, ms, action) {
     }, ms);
     session.timer.unref();
     session.advancePhase = action;
+    if(!session.test&&ms>15000){
+        session.qolReminder315=setTimeout(()=>{
+            if(sessions.get(session.channel.id)!==session||session.timerRevision!==revision||session.phase==='closed')return;
+            const ids=arcadeWaiting315(session);
+            if(ids.length)session.channel.send({content:'⏳ Plus que 15 secondes pour jouer : '+ids.map(id=>'<@'+id+'>').join(' '),allowedMentions:{parse:[],users:ids}}).then(msg=>{const timer=setTimeout(()=>msg.delete().catch(()=>{}),15000);timer.unref?.();}).catch(()=>{});
+        },ms-15000);session.qolReminder315.unref?.();
+    }
     if (session.test) scheduleTestBots(session, revision, ms);
 }
 
@@ -618,6 +651,10 @@ async function handlePlayMessage(message) {
         return true;
     }
     const active = sessions.get(message.channelId);
+    if(active&&active.phase!=='closed'&&/^!afk$/i.test(trimmed)){
+        if(!active.players.has(message.author.id))return false;
+        await enqueue(active,async()=>{const afk=toggleArcadeAfk315(active,message.author.id);await message.reply(silent({content:afk?'💤 Mode AFK activé. Tes tours individuels durent 10 secondes. Tape !afk pour revenir.':'✅ De retour dans la partie !'}));});return true;
+    }
     if (active?.game === 'undercover' && active.phase !== 'closed' && active.state?.eliminated?.includes(message.author.id)) {
         await message.delete().catch(() => {});
         if (!active.state.lastEliminatedWarning || Date.now() - active.state.lastEliminatedWarning >= 30_000) {
@@ -3661,6 +3698,11 @@ async function pickInteraction(interaction, session, action, parts) {
 async function sessionInteraction(interaction, session, action, parts) {
     const player = readPlayer(interaction);
     const user = player.id;
+    if(action==='qolafk'){
+        if(Number(parts[0])!==session.lobbyId||!session.players.has(user)||session.phase==='closed')return privateResponse(interaction,'Cette partie ne t’est pas ouverte.');
+        const afk=toggleArcadeAfk315(session,user);
+        return privateResponse(interaction,afk?'💤 Mode AFK activé — 10 secondes pour tes tours individuels.':'✅ Mode AFK désactivé.');
+    }
     if(action==='qolpanel'||action==='qolrecap'){
         const lobby=Number(parts[0]);
         if(action==='qolrecap'){
@@ -3676,10 +3718,11 @@ async function sessionInteraction(interaction, session, action, parts) {
         if(state.step==='socialChoices')fields.push('**Choix :** '+(slot?.locked?'validés':'à valider')+' • '+[...(state.slots?.values()||[])].filter(s=>!s.locked).length+' en attente');
         if(investigator)fields.push('**Questions restantes :** '+investigator.left);
         if(state.alive)fields.push('**État :** '+(state.alive.has(user)?'En jeu':'Éliminé.e'));
+        fields.push('**Mode AFK :** '+(session.afk315?.has(user)?'Activé':'Désactivé'));
         if(session.deadline>Date.now())fields.push('**Fin de l’étape :** '+expiry(session.deadline));
         if(session.ballot?.voters&&session.phase==='ballot')fields.push('**Votes restants :** '+Math.max(0,session.ballot.voters.size-session.ballot.votes.size));
         const page=embed('📊 Mon état • '+GUIDES[session.game][0],gameColor(session.game)).setDescription(fields.join('\n')||'Partie en cours.');
-        return interaction.reply({embeds:[page],components:[qolCloseRow(idFor('qolclose',user))],flags:MessageFlags.Ephemeral});
+        return interaction.reply({embeds:[page],components:[row(button(controlId(session,'qolafk',session.lobbyId),session.afk315?.has(user)?'Revenir':'Être AFK',ButtonStyle.Secondary,'💤'),qolCloseButton(idFor('qolclose',user)))],flags:MessageFlags.Ephemeral});
     }
     if (action === 'arcadeRules' || action === 'undercoverRules') {
         const game = action === 'undercoverRules' ? 'undercover' : parts[1];
@@ -4106,6 +4149,7 @@ async function startSelectedGame(session) {
     await Promise.all([getPlayBgCanvas(true),getVitrineBg(false,true),getVitrineBg(true,true)]);
     await Promise.all([...session.players.values()].map(loadAvatar));
     session.participants315=new Set([...session.players.keys()]);
+    session.afk315=new Set();
     if (isScheduledPublic(session)) {
         const day = session.scheduleDate || localDateKey(localParisParts());
         const daily = scheduleState.daily[day] || { sessions: 0, game: session.game };

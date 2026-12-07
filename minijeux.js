@@ -839,8 +839,7 @@ async function handleMotusMessage(message, response, client, helpers) {
         if (!motusData.mot) return false;
         if (motusData.termine) return false;
         if (motusData.expireAt && now >= motusData.expireAt) {
-            motusData.termine = true;
-            minijeuxBridge.demanderSauvegarde();
+            await verifierSuiteMotus315(message.guild);
             return false;
         }
 
@@ -903,6 +902,9 @@ async function handleMotusMessage(message, response, client, helpers) {
                     // Préparation de la manche suivante dans 15 secondes
                     const prochaineManche = mancheActuelle + 1;
                     motusData.termine = true;
+                    motusData.vainqueurId = message.author.id;
+                    motusData.nextRoundAt = Date.now()+15000;
+                    motusData.enAttenteManche2 = true;
                     minijeuxBridge.demanderSauvegarde();
 
                     const rewardKeyM1 = `motus:${motusData.dateKey}:${motusData.heureSession}:${mancheActuelle}`;
@@ -913,6 +915,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                         3
                     ) || [];
                     const participationM1 = await rewardMotusParticipation(motusData,message.author.id,rewardKeyM1);
+                    enregistrerBilanMotus315(motusData,message.author.id,tcgRewardM1,participationM1);
                     const soldeTcgM1 = tcgRewardM1.balances?.[message.author.id];
 
                     const ligneTcgM1 = tcgRewardM1.includes(message.author.id)
@@ -933,70 +936,7 @@ async function handleMotusMessage(message, response, client, helpers) {
 
                     await message.channel.send({ embeds: [embedManche1], components: [rowStats] });
 
-                    const sessionMotusEnAttente = motusData;
-                    const dateSessionMotus = motusData.dateKey;
-                    const heureSessionMotus = motusData.heureSession;
-
-                    setTimeout(async () => {
-                        try {
-                            const sessionActuelle = minijeuxBridge.getMotusData();
-
-                            // Une autre session a remplacé celle qui attendait.
-                            if (
-                                sessionActuelle !== sessionMotusEnAttente ||
-                                !sessionActuelle.termine ||
-                                sessionActuelle.manche !== mancheActuelle ||
-                                sessionActuelle.dateKey !== dateSessionMotus ||
-                                sessionActuelle.heureSession !== heureSessionMotus
-                            ) {
-                                return;
-                            }
-
-                            const longueurM2 = heureSessionMotus === 19 ? 7 : 6;
-                            const dateMotus = Number(String(dateSessionMotus).split('_', 1)[0]);
-                            const motsJoues = sessionActuelle.motsDeSession || [sessionActuelle.mot];
-                            const dico = longueurM2 === 7 ? MOTUS_7_LETTRES : MOTUS_6_LETTRES;
-                            let nouveauMot = getMotDuJour(dateMotus + 5555 * (prochaineManche - 1), longueurM2);
-                            if (motsJoues.includes(nouveauMot)) nouveauMot = dico.find(mot => !motsJoues.includes(mot));
-                            if (!nouveauMot) throw new Error('Aucun nouveau mot disponible');
-
-                            const embedM2 = buildMotusEmbed(
-                                nouveauMot,
-                                dateSessionMotus,
-                                longueurM2,
-                                prochaineManche,
-                                totalManches
-                            );
-
-                            const sentM2 = await message.channel.send({
-                                content: `📢 **C'EST PARTI POUR LA MANCHE ${prochaineManche}/${totalManches} !** Nouveau mot en jeu :`,
-                                embeds: [embedM2],
-                                components: [buildMotusActionRow()]
-                            });
-
-                            // La session peut aussi avoir changé pendant l'envoi Discord.
-                            if (minijeuxBridge.getMotusData() !== sessionMotusEnAttente) {
-                                await sentM2.delete().catch(() => {});
-                                return;
-                            }
-
-                            sessionActuelle.mot = nouveauMot;
-                            sessionActuelle.longueur = longueurM2;
-                            sessionActuelle.manche = prochaineManche;
-                            sessionActuelle.motsDeSession = [...motsJoues, nouveauMot];
-                            sessionActuelle.termine = false;
-                            sessionActuelle.tentatives = {};
-                            sessionActuelle.expireAt = Date.now() + 60 * 60 * 1000;
-                            sessionActuelle.messageId = sentM2.id;
-
-                            minijeuxBridge.demanderSauvegarde();
-                        } catch (error) {
-                            console.error(
-                                `[MOTUS] Impossible de lancer la manche ${prochaineManche} :`,
-                                error
-                            );
-                        }
-                    }, 15000);
+                    programmerSuiteMotus315(message.guild,motusData);
                     return true;
                 }
 
@@ -1013,6 +953,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                     3
                 ) || [];
                 const participationM2 = await rewardMotusParticipation(motusData,message.author.id,rewardKeyM2);
+                enregistrerBilanMotus315(motusData,message.author.id,tcgRewardM2,participationM2);
                 const soldeTcgM2 = tcgRewardM2.balances?.[message.author.id];
 
                 const ligneTcgM2 = tcgRewardM2.includes(message.author.id)
@@ -1031,7 +972,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                         `Félicitations à <@${message.author.id}> qui a trouvé le mot de la manche ${mancheActuelle} en **${essaiNum} essai${essaiNum > 1 ? 's' : ''}** !\n\n` +
                         `🔤 **Le mot était :** \`${motDuJour}\` (${longueurAttendue} lettres)\n` +
                         `🏆 **Total de victoires de ${message.member?.displayName ?? message.author.username} :** **${motusStats[message.author.id].victoires}**` +
-                        ligneTcgM2 + formatMotusParticipation(participationM2)
+                        ligneTcgM2 + formatMotusParticipation(participationM2) + texteBilanMotus315(motusData)
                     )
                     .setFooter({ text: prochainRdv });
 
@@ -3183,12 +3124,65 @@ async function restaurerSessionRebus(guild) {
     return true;
 }
 
+const motusTransitions315=new WeakSet();
+function enregistrerBilanMotus315(s,winner,winners=[],participants=[]){
+    s.bilanManches||=[];
+    const row={manche:s.manche||1,winner:winner||null,mot:s.mot,points:winners.length*10+participants.length*3,gems:winners.length*3};
+    if(!s.bilanManches.some(x=>x.manche===row.manche))s.bilanManches.push(row);
+    minijeuxBridge.demanderSauvegarde();
+}
+function texteBilanMotus315(s){
+    const rows=s.bilanManches||[];
+    return rows.length?'\n\n**🏁 Bilan de la session**\n'+rows.map(x=>'Manche '+x.manche+' — '+(x.winner?'<@'+x.winner+'>':'aucun.e gagnant.e')+' • '+x.mot+' • '+x.points+' pts / '+x.gems+' 💎 distribués').join('\n'):'';
+}
+function programmerSuiteMotus315(guild,s){
+    if(!guild||!s.nextRoundAt)return;
+    const timer=setTimeout(()=>verifierSuiteMotus315(guild).catch(console.error),Math.max(0,s.nextRoundAt-Date.now()));
+    timer.unref?.();
+}
+async function verifierSuiteMotus315(guild){
+    const s=minijeuxBridge.getMotusData();
+    if(!guild||!s?.mot||motusTransitions315.has(s))return false;
+    const channel=guild.channels.cache.get(MOTUS_CHANNEL_ID);
+    if(!channel)return false;
+    motusTransitions315.add(s);
+    try{
+        const manche=s.manche||1,total=s.totalManches||2;
+        if(!s.termine&&s.expireAt&&Date.now()>=s.expireAt){
+            s.termine=true;s.vainqueurId=null;
+            if(manche<total){s.nextRoundAt=Date.now()+15000;s.enAttenteManche2=true;}
+            const key='motus:'+s.dateKey+':'+s.heureSession+':'+manche;
+            const participants=await rewardMotusParticipation(s,null,key);
+            enregistrerBilanMotus315(s,null,[],participants);
+            await minijeuxBridge.saveNow();
+            await channel.send({embeds:[new EmbedBuilder().setColor(0xe74c3c).setTitle('⏰ Temps écoulé — Manche '+manche+'/'+total).setDescription('Le mot était **'+s.mot+'** !'+formatMotusParticipation(participants)+(manche<total?'\n\nLa manche suivante commence dans 15 secondes !':texteBilanMotus315(s)))]}).catch(console.error);
+            programmerSuiteMotus315(guild,s);
+            return true;
+        }
+        if(!s.termine||!s.nextRoundAt||Date.now()<s.nextRoundAt||manche>=total)return false;
+        const key='motus:'+s.dateKey+':'+s.heureSession+':'+manche;
+        const winner=s.vainqueurId;
+        if(!s.bilanManches?.some(x=>x.manche===manche)){
+            const winners=winner?await minijeuxBridge.grantTcgPoints([winner],10,key,3):[];
+            const participants=await rewardMotusParticipation(s,winner,key);
+            enregistrerBilanMotus315(s,winner,winners,participants);
+        }
+        const longueur=s.longueur||(s.heureSession===19?7:6),next=manche+1;
+        const words=s.motsDeSession||[s.mot],dico=longueur===7?MOTUS_7_LETTRES:MOTUS_6_LETTRES;
+        let mot=getMotDuJour(Number(String(s.dateKey).split('_')[0])+5555*manche,longueur);
+        if(words.includes(mot)||!mot)mot=dico.find(w=>!words.includes(w));
+        const sent=await channel.send({content:'📢 **C’EST PARTI POUR LA MANCHE '+next+'/'+total+' !**',embeds:[buildMotusEmbed(mot,s.dateKey,longueur,next,total)],components:[buildMotusActionRow()]});
+        if(minijeuxBridge.getMotusData()!==s){await sent.delete().catch(()=>{});return false;}
+        Object.assign(s,{mot,longueur,manche:next,motsDeSession:[...words,mot],termine:false,vainqueurId:null,tentatives:{},expireAt:Date.now()+3600000,messageId:sent.id,nextRoundAt:0,enAttenteManche2:false});
+        await minijeuxBridge.saveNow();return true;
+    }finally{motusTransitions315.delete(s);}
+}
 function isRebusSessionActive() {
     return Boolean(rebusSession.active);
 }
 
 module.exports = {
-    prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, notifyDailyGame,
+    prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, notifyDailyGame, verifierSuiteMotus315,
     buildJeuPtsEmbed, buildJeuPtsComponents,
     MOTUS_CHANNEL_ID,
     REBUS_CHANNEL_ID,
