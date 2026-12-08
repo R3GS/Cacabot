@@ -7900,10 +7900,17 @@ async function buildSetSelectionPayload(member, boosterType = 'normal', previewU
     };
 }
 
-async function showSetSelectionPublic(interaction, member, boosterType) {
-    const payload = await buildSetSelectionPayload(member, boosterType);
+async function showSetSelectionPublic(interaction, member, boosterType, preserveOriginal = false) {
     const wasEphemeral = interaction.message?.flags?.has?.(MessageFlags.Ephemeral) === true;
+    const isOwnNotification = !preserveOriginal && !wasEphemeral &&
+        interaction.message?.mentions?.users?.has(member.id) &&
+        interaction.message?.components?.some(row=>row.components?.some(c=>c.customId?.startsWith('tcg:open:'+member.id)));
     await interaction.deferUpdate();
+    const payload = await buildSetSelectionPayload(member, boosterType);
+    if (isOwnNotification) {
+        await interaction.editReply({content:null,attachments:[],...payload});
+        return;
+    }
     const sent = await sendSilent(interaction.channel, payload).catch(() => null);
     if (!sent?.id) {
         const error = '❌ Impossible de publier le choix du Set dans le salon. Aucun booster n’a été consommé.';
@@ -7914,12 +7921,7 @@ async function showSetSelectionPublic(interaction, member, boosterType) {
         }
         return;
     }
-    if (wasEphemeral) {
-        await interaction.editReply({
-            content: '✅ Le choix du Set a été publié dans le salon.',
-            embeds: [], components: [], attachments: []
-        });
-    }
+    if (wasEphemeral && !preserveOriginal) await interaction.deleteReply().catch(()=>{});
 }
 
 function buildOpenPromptPayload(member, u, fromHub = false) {
@@ -9802,12 +9804,7 @@ async function runBoosterOpening(
                     // Le message privé ne peut pas devenir public : le retirer, sans confirmation superflue.
                     await targetResponder.deleteReply().catch(err => console.warn('[RegaDex] Fermeture du menu privé :', err));
                 } else {
-                    await targetResponder.editReply({
-                        content: '✅ Ton booster a été publié dans le salon.',
-                        embeds: [],
-                        components: [],
-                        attachments: []
-                    }).catch(err => console.warn('[RegaDex] Fermeture du menu :', err));
+                    await targetResponder.deleteReply().catch(err => console.warn('[RegaDex] Fermeture du menu :', err));
                 }
             }
         } else if (targetResponder.isRepliable?.()) {
@@ -15293,12 +15290,10 @@ async function handleTcgInteractionInner(interaction) {
             const viewerProxy = buildTcgMemberProxy(viewerMember, viewerId);
 
             if (action === 'open' || action === 'open5') {
-                await showFocusChoice(
-                    interaction,
-                    viewerProxy,
-                    false,
-                    action === 'open5' ? 'five' : 'normal'
-                );
+                if (!hasTcgRole(viewerMember) && viewerId !== EPSYS_ID) {
+                    await interaction.reply({content:'Ce menu est réservé aux collectionneur.euses.',flags:64});return true;
+                }
+                await showSetSelectionPublic(interaction, viewerProxy, action === 'open5' ? 'five' : 'normal', true);
                 return true;
             }
 
