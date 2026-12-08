@@ -6055,6 +6055,23 @@ function migrateRegaDex315(){
     data.migration315=parisDateKey();
     return true;
 }
+function auditEconomy315(action, uid, details = {}) {
+    if (isSandboxId(uid)) return;
+    const data = getStoreData();
+    if (!Array.isArray(data.economyAudit315)) data.economyAudit315 = [];
+    data.economyAudit315.push({at:Date.now(),action,uid,...details});
+    if (data.economyAudit315.length > 5000) data.economyAudit315.splice(0,data.economyAudit315.length-5000);
+}
+function auditBalance315(uid,u) {
+    if(isSandboxId(uid))return;
+    const invalid = [];
+    for(const key of ['points','gems','freeBoosters']) if(!Number.isSafeInteger(u[key]??0)||(u[key]??0)<0)invalid.push(key);
+    for(const [key,value] of Object.entries(u.cards||{})) if(!Number.isSafeInteger(value)||value<0)invalid.push('cards:'+key);
+    for(const [key,value] of Object.entries(u.inventory||{})) if(!Number.isSafeInteger(value)||value<0)invalid.push('inventory:'+key);
+    if(invalid.length){auditEconomy315('anomaly',uid,{fields:invalid.slice(0,30)});console.error('[RegaDex] Solde/inventaire anormal',uid,invalid);}
+}
+const economyBusy315 = new Set();
+const economyActions315 = new Set(['marketbuy','convertyes','recycleapply','buy','buyholoconf','buynegconf','reserveconf','use','negpick','holopick','cardholoconf','cardnegconf','secondchance']);
 function receipt315(u,key){
     const p=P315.ensure(u);p.receipts||={};
     const now=Date.now();
@@ -9664,7 +9681,7 @@ async function runBoosterOpening(
             : replySilent(targetResponder, msg);
     }
 
-    if (boostersEnCours.has(userId)) {
+    if (boostersEnCours.has(userId) || economyBusy315.has(isSandboxId(userId)?EPSYS_ID:userId)) {
         const msg = "⏳ Tu as déjà une ouverture de booster en cours ! Attends la fin de l'animation.";
         return targetResponder.isRepliable?.()
             ? replySilent(targetResponder, { content: msg, flags: 64 })
@@ -10226,6 +10243,11 @@ async function runBoosterOpening(
         cancelPanelAutoDelete(sentMsg.id);
         boosterSessions.set(sentMsg.id, session);
         persistBoosterSession(session);
+        if (!isSandboxId(userId)) {
+            auditEconomy315('booster',userId,{messageId:sentMsg.id,setNumber,cards:draw.cards.map(c=>c.id),godPack:Boolean(draw.isGodPack),points:u.points,gems:u.gems});
+            auditBalance315(userId,u);
+            try { await tcgBridge.saveAll(); } catch(error) { console.error('[RegaDex] Sauvegarde booster après publication',error);tcgBridge.demanderSauvegarde(); }
+        }
         boostersEnCours.delete(userId);
         scheduleBoosterInspectTimeout(member, session);
         // La session existe désormais et le booster est publié.
@@ -12056,7 +12078,14 @@ function buildTradeUnfairConfirmPayload(trade) {
 async function executeTradeIfBothLocked(thread, trade, client) {
     const idA = trade.initiatorId;
     const idB = trade.targetId;
-    if (!trade.lockedOffers[idA] || !trade.lockedOffers[idB]) return false;
+    if (trade.finalizing || !trade.lockedOffers[idA] || !trade.lockedOffers[idB]) return false;
+    if (boosterShutdown || [idA,idB].some(id=>boostersEnCours.has(id)||economyBusy315.has(id))) {
+        trade.lockedOffers[idA]=false;trade.lockedOffers[idB]=false;trade.unfairConfirm=null;
+        tcgBridge.demanderSauvegarde();
+        await refreshTradePanel(thread,trade);
+        await sendSilent(thread,'Une opération RegaDex est en cours chez un participant. Validez de nouveau après sa fin.').catch(()=>{});
+        return false;
+    }
 
     const freeMode = isTradeFreeModeActive();
     const offerA = trade.offers[idA] || [];
@@ -12223,8 +12252,9 @@ async function executeTradeIfBothLocked(thread, trade, client) {
 
     trade.unfairConfirm = null;
 
-    // Enregistrer le transfert et le verrou
-    // avant les opérations réseau suivantes.
+    // Enregistrer le transfert et le verrou avant les opérations réseau suivantes.
+    auditEconomy315('trade',idA,{partner:idB,threadId:thread.id,given:needA,received:needB,pointsOut:ptsA,pointsIn:ptsB});
+    auditBalance315(idA,uA);auditBalance315(idB,uB);
     tcgBridge.demanderSauvegarde();
 
     // Protéger toute la finalisation après le transfert.
@@ -14397,6 +14427,14 @@ async function handleTcgMessage(message) {
         if (message.author.id === EPSYS_ID) await runTcgSimulation(message);
         return true;
     }
+    if(/^!tcgaudit\s*$/i.test(raw)){
+        if(message.author.id!==EPSYS_ID)return true;
+        const data=getStoreData(), entries=Array.isArray(data.economyAudit315)?data.economyAudit315:[];
+        const anomalies=entries.filter(e=>e.action==='anomaly');
+        const lines=entries.slice(-12).reverse().map(e=>'<t:'+Math.floor(e.at/1000)+':R> • '+e.action+' • <@'+e.uid+'>');
+        const embed=new EmbedBuilder().setColor(0xD4AF37).setTitle('JOURNAL ÉCONOMIQUE REGADEX').setDescription(lines.join('\n')||'Aucune transaction enregistrée.').addFields({name:'Transactions conservées',value:String(entries.length),inline:true},{name:'Anomalies détectées',value:String(anomalies.length),inline:true});
+        await replyPanelSilent(message,{embeds:[embed],components:[new ActionRowBuilder().addComponents(buildCloseButton(EPSYS_ID))],allowedMentions:{parse:[]}},EPSYS_ID);return true;
+    }
     if(/^!tcgcanvas\s*$/i.test(raw)){
         if(message.author.id===EPSYS_ID)await replyPanelSilent(message,await tcgCanvasGalleryPayload(message.member),EPSYS_ID);
         return true;
@@ -14892,6 +14930,22 @@ async function handleTcgSlash(interaction) {
 // ==========================================
 
 async function handleTcgInteraction(interaction) {
+    const parts = interaction.customId?.split(':') || [];
+    const action = parts[0]==='tcg' ? parts[1] : null;
+    const economic = economyActions315.has(action) || (action==='postbuy' && parts[2]==='use' && !['booster','fiveCardBooster'].includes(parts[3]));
+    if (!economic) return handleTcgInteractionInner(interaction);
+    const uid = interaction.user.id;
+    if (boosterShutdown || economyBusy315.has(uid) || boostersEnCours.has(uid) ||
+        (uid===EPSYS_ID && boostersEnCours.has(TCGX_SANDBOX_ID))) {
+        await replySilent(interaction,{content:'Une opération RegaDex est déjà en cours. Réessaie après sa fin.',flags:64});
+        return true;
+    }
+    economyBusy315.add(uid);
+    try { return await handleTcgInteractionInner(interaction); }
+    finally { economyBusy315.delete(uid); }
+}
+
+async function handleTcgInteractionInner(interaction) {
     // 1. Menu Contextuel Utilisateur (Clic droit -> Applications -> 🔄 Échanger (RegaDex))
     if (interaction.isUserContextMenuCommand?.() && interaction.commandName === '🔄 Échanger (RegaDex)') {
         if (interaction.guildId !== GUILD_ID) {
@@ -15075,6 +15129,7 @@ async function handleTcgInteraction(interaction) {
         if (action === 'marketbuy' && interaction.isButton()) {
             const card = cardById.get(parts[3]);
             if (!isMarketListed(card)) { await interaction.reply({ content: 'Achat invalide.', flags: 64 }); return true; }
+            if(isSandboxId(marketUserId)){await interaction.reply({content:'Le marché de test ne peut pas débiter le stock public.',flags:64});return true;}
             const quote = quoteMarketCard(card); const u = getOrCreateTcgUser(marketUserId);
             if(!fresh315(interaction.message.id)||Number(parts[5])!==quote.price){await interaction.reply({content:'Cette offre a changé ou a expiré. Rouvre le marché.',flags:64});return true;}
             if (quote.entry.stock <= 0) { await interaction.reply({ content: '⛔ Cette carte vient d’être épuisée.', flags: 64 }); return true; }
@@ -15082,6 +15137,7 @@ async function handleTcgInteraction(interaction) {
             if(!receipt315(u,'market:'+interaction.message.id)){await interaction.reply({content:'Cet achat a déjà été validé.',flags:64});return true;}
             let marketNotes=[];
             u.gems -= quote.price; u.cards[card.id] = (u.cards[card.id] || 0) + 1; quote.entry.stock -= 1;
+            auditEconomy315('market',marketUserId,{card:card.id,cost:quote.price,messageId:interaction.message.id});auditBalance315(marketUserId,u);
             if (!isSandboxId(marketUserId)) {
                 P315.stat(u,'gemsSpent',quote.price); P315.stat(u,'marketBuys');
                 wrappedRecordPurchase315(u,card,quote.price,quote.discounted);
@@ -15138,7 +15194,7 @@ async function handleTcgInteraction(interaction) {
             const points = Number(parts[3]); const u = getOrCreateTcgUser(marketUserId);
             if (!Number.isInteger(points) || points <= 0 || points % 5 || points > u.points) { await interaction.reply({ content: 'Solde modifié ou conversion invalide. Rouvre le menu.', flags: 64 }); return true; }
             if(!fresh315(parts[4])||!receipt315(u,'convert:'+parts[4])){await interaction.reply({content:'Cette conversion a expiré ou a déjà été validée.',flags:64});return true;}
-            u.points -= points; u.gems = (u.gems || 0) + points / 5; P315.spend(u,points); P315.stat(u,'gemsGained',points/5); tcgBridge.demanderSauvegarde?.();
+            u.points -= points; u.gems = (u.gems || 0) + points / 5; P315.spend(u,points); P315.stat(u,'gemsGained',points/5); auditEconomy315('convert',marketUserId,{points,gems:points/5});auditBalance315(marketUserId,u);tcgBridge.demanderSauvegarde?.();
             const result = new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Conversion effectuée').setDescription(`**${points} pts → ${points / 5} 💎**\n\n🪙 **Points restants :** \`${u.points}\`\n💎 **Gemmes disponibles :** \`${u.gems}\``);
             const originCard = parts[5] && cardById.get(parts[5]);
             const originView = originCard ? marketCardView(parts[6], originCard) : 0;
@@ -15201,6 +15257,7 @@ async function handleTcgInteraction(interaction) {
                 // Mutation synchrone après vérification du plan exact : aucun await entre calcul et débit.
                 for(const row of plan.rows)u.cards[row.id]-=row.count;
                 u.gems=(Number(u.gems)||0)+plan.payout;
+                auditEconomy315('recycle',marketUserId,{cards:plan.rows.map(r=>[r.id,r.count]),gems:plan.payout});auditBalance315(marketUserId,u);
                 if(!isSandboxId(marketUserId)){
                     P315.stat(u,'gemsGained',plan.payout);P315.stat(u,'recycled',plan.copies);
                     progress315(marketUserId,u,[{type:'recycle',amount:plan.copies}]);
@@ -15818,7 +15875,7 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
         const session = boosterSessions.get(interaction.message.id);
-        if (!session || !session.hasReachedRecap || !session.secondChanceAvailable || session.secondChanceUsed ||
+        if (!session || session.userId !== ownerId || !session.hasReachedRecap || !session.secondChanceAvailable || session.secondChanceUsed ||
             !Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= session.cards.length ||
             session.cards[cardIndex]?.rarity !== 'Commune') {
             await interaction.reply({ content: '⏳ Cette relance n’est plus disponible.', flags: 64 });
@@ -15868,7 +15925,7 @@ async function handleTcgInteraction(interaction) {
         // Exclure l'ancienne carte et les autres cartes
         // déjà présentes dans ce booster.
         const pool = getSetCatalog(
-            oldCard.setNumber || DEFAULT_SET_NUMBER
+            oldCard.setNumber || DEFAULT_SET_NUMBER, isSandboxId(ownerId)
         ).filter(c =>
             c.id !== oldCard.id &&
             !session.cards.some(
@@ -15878,7 +15935,7 @@ async function handleTcgInteraction(interaction) {
             )
         );
 
-        const raritySums = getRarityBaseWeightSums();
+        const raritySums = getRarityBaseWeightSums(oldCard.setNumber || DEFAULT_SET_NUMBER, isSandboxId(ownerId));
 
         const newCard = pickWeightedCard(
             pool,
@@ -15912,6 +15969,7 @@ async function handleTcgInteraction(interaction) {
 
         // Retirer l'ancienne carte, puis recalculer le statut du nouvel exemplaire.
         const oldWasDuplicate = !session.isNewFlags[cardIndex];
+        auditEconomy315('secondchance',ownerId,{from:oldCard.id,to:newCard.id,messageId:interaction.message.id});
         u.cards[oldCard.id] = Math.max(0, (u.cards[oldCard.id] || 0) - 1);
         if (u.cards[oldCard.id] === 0) delete u.cards[oldCard.id];
         const newWasDuplicate = (u.cards[newCard.id] || 0) > 0;
@@ -16278,7 +16336,11 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
 
+        if (!fresh315(interaction.message.id) || !receipt315(u,'confirm:'+action+':'+interaction.message.id)) {
+            await interaction.reply({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
+        }
         u.points -= price; P315.spend(u,price);
+        auditEconomy315('store',ownerId,{item:'holoTransform',cost:price});
         u.inventory.holoTransform = (u.inventory.holoTransform || 0) + 1;
         if (!isSandboxId(ownerId)) {
             tcgBridge.trackBattlePassProgress(ownerId, 'tcg_store_buy', 1);
@@ -16331,7 +16393,11 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
 
+        if (!fresh315(interaction.message.id) || !receipt315(u,'confirm:'+action+':'+interaction.message.id)) {
+            await interaction.reply({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
+        }
         u.points -= price; P315.spend(u,price);
+        auditEconomy315('store',ownerId,{item:'negativeTransform',cost:price});
         u.inventory.negativeTransform = (u.inventory.negativeTransform || 0) + 1;
         if (!isSandboxId(ownerId)) {
             tcgBridge.trackBattlePassProgress(ownerId, 'tcg_store_buy', 1);
@@ -16444,7 +16510,11 @@ async function handleTcgInteraction(interaction) {
 
         // Mutation synchrone avant tout await :
         // une même extension ne peut pas être achetée deux fois.
+        if (!fresh315(interaction.message.id) || !receipt315(u,'confirm:'+action+':'+interaction.message.id)) {
+            await interaction.reply({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
+        }
         u.points -= price; P315.spend(u,price);
+        auditEconomy315('store',ownerId,{item:'reserve',level:requestedLevel,cost:price});
         u.freeReserveLevel = requestedLevel;
 
         if (wasFull) {
@@ -16690,6 +16760,7 @@ async function handleTcgInteraction(interaction) {
 
         u.points -= price; P315.spend(u,price);
         u.inventory[itemKey] = (u.inventory[itemKey] || 0) + 1;
+        auditEconomy315('store',ownerId,{item:itemKey,cost:price});auditBalance315(ownerId,u);
         if (isStoreBooster(itemKey)) recordDailyBoosterPurchase(ownerId);
 
         if (!isSandboxId(ownerId)) {
@@ -16963,7 +17034,11 @@ async function handleTcgInteraction(interaction) {
         }
 
         const wasNew = (u.cards[negCard.id] || 0) === 0;
+        if (!fresh315(interaction.message.id) || !receipt315(u,'confirm:'+action+':'+interaction.message.id)) {
+            await interaction.reply({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
+        }
         u.inventory.negativeTransform -= 1;
+        auditEconomy315('transform',ownerId,{from:baseId,to:negCard.id});
         u.cards[baseId] -= 1;
         if (u.cards[baseId] <= 0) {
             delete u.cards[baseId];
@@ -17033,7 +17108,11 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
 
+        if (!fresh315(interaction.message.id) || !receipt315(u,'confirm:'+action+':'+interaction.message.id)) {
+            await interaction.reply({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
+        }
         u.inventory.holoTransform -= 1;
+        auditEconomy315('transform',ownerId,{from:baseId,to:holoCard.id});
         u.cards[baseId] -= 1;
         if (u.cards[baseId] === 0) delete u.cards[baseId];
         u.cards[holoCard.id] = (u.cards[holoCard.id] || 0) + 1; P315.ensure(u).known[holoCard.id]=true;
@@ -17860,7 +17939,11 @@ async function handleTcgInteraction(interaction) {
             return true;
         }
 
+        if (!fresh315(interaction.message.id) || !receipt315(u,'confirm:'+action+':'+interaction.message.id)) {
+            await interaction.reply({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
+        }
         u.inventory.holoTransform -= 1;
+        auditEconomy315('transform',ownerId,{from:card.id,to:holoCard.id});
         u.cards[card.id] -= 1;
         if (u.cards[card.id] <= 0) {
             delete u.cards[card.id];
@@ -17976,7 +18059,11 @@ async function handleTcgInteraction(interaction) {
         }
 
         const wasNew = (u.cards[negCard.id] || 0) === 0;
+        if (!fresh315(interaction.message.id) || !receipt315(u,'confirm:'+action+':'+interaction.message.id)) {
+            await interaction.reply({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
+        }
         u.inventory.negativeTransform -= 1;
+        auditEconomy315('transform',ownerId,{from:card.id,to:negCard.id});
         u.cards[card.id] -= 1;
         if (u.cards[card.id] <= 0) {
             delete u.cards[card.id];
