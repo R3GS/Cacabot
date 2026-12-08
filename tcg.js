@@ -14328,10 +14328,75 @@ async function tcgCanvasGalleryPayload(member,key='',wrappedPage=0,wrappedVisite
     }
 }
 
+let tcgSimRunning = false;
+async function runTcgSimulation(message) {
+    if (tcgSimRunning) { await replySilent(message, 'Une simulation est déjà en cours.'); return; }
+    tcgSimRunning = true;
+    try {
+        const sets = getPublicSets();
+        const N = 100000;
+        const embeds = [];
+        for (const set of sets) {
+            const pool = getSetCatalog(set.number, true);
+            if (!pool.length) continue;
+            const counts = Object.fromEntries(RARITY_LIST.map(r => [r, 0]));
+            const first = {...counts};
+            let god = 0, pity = 0, fullPacks = 0, valid = 0, invalid = 0, firstTotal = 0;
+            const state = {pityRare:false, activeBonuses:{}};
+            const start = Date.now();
+            for (let i = 0; i < N; i++) {
+                const before = state.pityRare;
+                const draw = drawBoosterCards(state, TCGX_SANDBOX_ID, null, set.number, 3, null);
+                if (draw.cards.length !== 3) { invalid++; state.pityRare = before; }
+                else {
+                    valid++;
+                    if (draw.isGodPack) god++;
+                    if (draw.pityUsed) pity++;
+                    if (draw.cards.some(c => c.rarity === 'Full Art')) fullPacks++;
+                    for (const c of draw.cards) counts[c.rarity]++;
+                }
+                // Yield regularly so the Discord heartbeat and other commands stay responsive.
+                if (i % 25 === 24) await new Promise(resolve => setImmediate(resolve));
+            }
+            // Independent first-slot control: same picker, full pool, no pity or God Pack.
+            const sums = getRarityBaseWeightSums(set.number, true);
+            for (let i = 0; i < N; i++) {
+                const c = pickWeightedCard(pool, sums, TCGX_SANDBOX_ID, null);
+                if (c) { first[c.rarity]++; firstTotal++; }
+                if (i % 100 === 99) await new Promise(resolve => setImmediate(resolve));
+            }
+            const totalWeight = RARITY_LIST.reduce((sum,r) => sum + (sums[r] ? RARITY_WEIGHTS[r] || 0 : 0), 0);
+            const pct = (n,d) => (d ? 100*n/d : 0).toFixed(3).replace('.',',')+' %';
+            const rows = RARITY_LIST.map(r => {
+                const expected = sums[r] ? RARITY_WEIGHTS[r] || 0 : 0;
+                return '**'+r+'** : '+pct(expected,totalWeight)+' → '+pct(first[r],firstTotal)+' | '+pct(counts[r],valid*3)+' ('+counts[r].toLocaleString('fr-FR')+')';
+            });
+            embeds.push(new EmbedBuilder().setColor(0xD4AF37)
+                .setTitle('SIMULATION REGADEX — SET '+set.number)
+                .setDescription('**'+N.toLocaleString('fr-FR')+' boosters classiques simulés (3 cartes)**\nSans bonus ni multiplicateurs administratifs. Pity naturelle conservée, God Packs inclus.\n\n**Base théorique → contrôle 1er tirage | boosters complets**\n'+rows.join('\n'))
+                .addFields(
+                    {name:'Full Art par booster',value:fullPacks.toLocaleString('fr-FR')+' / '+valid.toLocaleString('fr-FR')+' • '+pct(fullPacks,valid),inline:true},
+                    {name:'God Packs (base 0,1 %)',value:god.toLocaleString('fr-FR')+' • '+pct(god,valid),inline:true},
+                    {name:'Pity consommées',value:pity.toLocaleString('fr-FR')+' • '+pct(pity,valid),inline:true},
+                    {name:'Contrôle',value:firstTotal.toLocaleString('fr-FR')+' tirages indépendants • '+invalid+' boosters incomplets • '+((Date.now()-start)/1000).toFixed(1)+' s'}
+                ).setFooter({text:'Simulation locale • aucune carte, récompense ou statistique réelle modifiée'}));
+        }
+        if (!embeds.length) { await replySilent(message, 'Aucun Set public chargé.'); return; }
+        await replyPanelSilent(message, {embeds, components:[new ActionRowBuilder().addComponents(buildCloseButton(EPSYS_ID))]}, EPSYS_ID);
+    } catch (error) {
+        console.error('[TCG] Simulation :',error);
+        await replySilent(message,'Simulation interrompue : '+String(error?.message||error).slice(0,250));
+    } finally { tcgSimRunning = false; }
+}
+
 async function handleTcgMessage(message) {
     if (!message.guild || message.guild.id !== GUILD_ID) return false;
     const raw = message.content.trim();
     if (!raw.startsWith('!')) return false;
+    if (/^!tcgsim\s*$/i.test(raw)) {
+        if (message.author.id === EPSYS_ID) await runTcgSimulation(message);
+        return true;
+    }
     if(/^!tcgcanvas\s*$/i.test(raw)){
         if(message.author.id===EPSYS_ID)await replyPanelSilent(message,await tcgCanvasGalleryPayload(message.member),EPSYS_ID);
         return true;
