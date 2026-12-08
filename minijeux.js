@@ -695,6 +695,16 @@ function dailyGameRanking315(m,r,p,weekly,weekKey){
     }).filter(row=>row.total>0).sort((a,b)=>b.total-a.total);
 }
 
+// Filtrage des pseudos affichés avec LEMONMILK, comme sur les canvas Arcade.
+function cleanDailyGameName315(value){
+    return String(value??'').normalize('NFC')
+        .replace(/<a?:\w+:\d+>/g,'')
+        .replace(/[\p{Extended_Pictographic}\uFE00-\uFE0F\u200D\u20E3]/gu,'')
+        .replace(/\s+/g,' ')
+        .replace(/[^\x20-\x7E\u00A0-\u017F\u2013-\u2026\u20AC]/g,'')
+        .replace(/\s+/g,' ').trim();
+}
+
 function dailyGameCanvasStyle315(W,H,title,subtitle){
     const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
     const gold='#FFD700',white='#FFF8E9',muted='#C3BAD7';
@@ -729,7 +739,8 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
     if(!DAILY_GAME_MODES315.has(mode))mode='home';
     const motus=minijeuxBridge.getMotusData(),pendu=minijeuxBridge.getPenduData(),rebus=rebusSession;
     const m=minijeuxBridge.getMotusStats()||{},r=minijeuxBridge.getRebusStats()||{},p=minijeuxBridge.getPenduStats()||{};
-    const name=String(ownerName||guild?.members?.cache.get(uid)?.displayName||'Membre');
+    const owner=guild?.members?.cache.get(uid);
+    const name=cleanDailyGameName315(ownerName||owner?.displayName)||cleanDailyGameName315(owner?.user?.username)||'Membre';
     const rawPrefs=minijeuxBridge.getDailyGamePrefs()[uid],prefs=Array.isArray(rawPrefs)?rawPrefs:[];
     const button=(action,label,emoji,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId('dailygames:'+action+':'+uid).setLabel(label).setEmoji(emoji).setStyle(style);
     const ranking=mode==='ranking'||mode==='global',weekly=mode==='ranking';
@@ -812,7 +823,7 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
         }else{
             const labels=await Promise.all(shown.map(async row=>{
                 const member=guild?.members?.cache.get(row.uid)||(guild?await guild.members.fetch(row.uid).catch(()=>null):null);
-                return member?.displayName||(row.uid===uid?name:'Membre …'+row.uid.slice(-6));
+                return cleanDailyGameName315(member?.displayName)||cleanDailyGameName315(member?.user?.username)||(row.uid===uid?name:'Membre '+row.uid.slice(-6));
             }));
             txt('RANG',94,164,15,muted,85);txt('MEMBRE',188,164,15,muted,300,'left');
             txt('MOTUS',610,164,15,DAILY_GAME_COLORS315[0],110);txt('RÉBUS',737,164,15,DAILY_GAME_COLORS315[1],110);
