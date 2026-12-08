@@ -1266,6 +1266,12 @@ async function handleMotusMessage(message, response, client, helpers) {
 
             const { MessageFlags } = require('discord.js');
             if (rawGuess === motDuJour) {
+                // Réserver la victoire avant toute attente Discord : deux réponses
+                // simultanées ne peuvent plus clôturer la même manche.
+                if (motusData.termine) return true;
+                motusData.termine = true;
+                motusData.vainqueurId = message.author.id;
+                minijeuxBridge.demanderSauvegarde();
                 const weekKey = getMinijeuxWeekKey();
                 motusStats[message.author.id].victoires++;
                 if (!motusStats[message.author.id].hebdo) motusStats[message.author.id].hebdo = {};
@@ -1278,7 +1284,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                     components: [rowOriginal],
                     flags: [MessageFlags.SuppressNotifications],
                     allowedMentions: { repliedUser: false }
-                });
+                }).catch(error=>console.warn('[MOTUS] Réponse de victoire :',error?.message||error));
 
                 const mancheActuelle = motusData.manche || 1;
                 const totalManches = motusData.totalManches || 2;
@@ -1290,7 +1296,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                     const prochaineManche = mancheActuelle + 1;
                     motusData.termine = true;
                     motusData.vainqueurId = message.author.id;
-                    motusData.nextRoundAt = Date.now()+15000;
+                    motusData.nextRoundAt = 0;
                     motusData.enAttenteManche2 = true;
                     minijeuxBridge.demanderSauvegarde();
 
@@ -1321,9 +1327,13 @@ async function handleMotusMessage(message, response, client, helpers) {
                         )
                         .setFooter({ text: `Manche ${prochaineManche} dans 15 secondes chrono ! • !jeux pour les horaires, stats et notifications` });
 
-                    await message.channel.send({...await dailyResultPayload315(message.guild,motusResultOptions315(motusData,true)),components:[rowStats]});
-
-                    programmerSuiteMotus315(message.guild,motusData);
+                    try {
+                        await message.channel.send({...await dailyResultPayload315(message.guild,motusResultOptions315(motusData,true)),components:[rowStats]});
+                    } finally {
+                        motusData.nextRoundAt = Date.now()+15000;
+                        minijeuxBridge.demanderSauvegarde();
+                        programmerSuiteMotus315(message.guild,motusData);
+                    }
                     return true;
                 }
 
@@ -1363,6 +1373,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                     )
                     .setFooter({ text: prochainRdv+' • !jeux pour les horaires, stats et notifications' });
 
+                await minijeuxBridge.saveNow();
                 await message.channel.send({...await dailyResultPayload315(message.guild,motusResultOptions315(motusData)),components:[rowStats]});
                 return true;
             } else {
