@@ -778,7 +778,7 @@ async function dailyResultPayload315(guild,opts){
         }));
         const W=1100,podiumRows=Math.max(1,Math.ceil(podium.length/3));
         const otherRows=Math.ceil(others.length/9);
-        const H=150+podiumRows*302+(others.length?50+otherRows*76:0)+65;
+        const H=150+podiumRows*312+(others.length?76+otherRows*65:0)+82;
         const {canvas,round,txt,gold,white,muted}=dailyGameCanvasStyle315(W,H,title,opts.subtitle||(opts.round&&opts.total?'MANCHE '+opts.round+'/'+opts.total:'PODIUM FINAL'),true);
         const ctx=canvas.getContext('2d');
         const colors={1:'#FFD34E',2:'#C4D8F4',3:'#EAA16B'};
@@ -790,12 +790,12 @@ async function dailyResultPayload315(guild,opts){
         if(podium.length){
             let seed=315;
             const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
-            for(let i=0;i<110;i++){
-                const x=35+rand()*(W-70),y=144+rand()*(podiumRows*302-9);
-                ctx.save();ctx.translate(x,y);ctx.rotate(rand()*Math.PI*2);ctx.globalAlpha=.25+rand()*.45;
-                ctx.fillStyle=[gold,accent,'#9AC8FF','#EAA16B','#C5ACF4'][i%5];
+            for(let i=0;i<340;i++){
+                const x=35+rand()*(W-70),y=144+rand()*(podiumRows*312-9);
+                ctx.save();ctx.translate(x,y);ctx.rotate(rand()*Math.PI*2);ctx.globalAlpha=.45+rand()*.45;
+                ctx.fillStyle=['#FFD34E','#FF729A','#63E6BE','#70B8FF','#FF9D59','#B99AFF','#F5F7FF','#F5E477'][i%8];
                 if(i%4===0){ctx.beginPath();ctx.arc(0,0,1.5+rand()*2,0,Math.PI*2);ctx.fill();}
-                else ctx.fillRect(-2,-3,3+rand()*3,5+rand()*5);
+                else ctx.fillRect(-2,-3,3+rand()*4,5+rand()*6);
                 ctx.restore();
             }
         }
@@ -821,12 +821,12 @@ async function dailyResultPayload315(guild,opts){
             let batch=podium.slice(i,i+3);if(batch.length===3&&batch[0].rank===1&&batch[1].rank>1)batch=[batch[1],batch[0],batch[2]];
             const widths=batch.map(p=>p.rank===1?334:290),gap=22;let x=(W-widths.reduce((a,b)=>a+b,0)-(batch.length-1)*gap)/2;
             batch.forEach((p,j)=>{
-                const w=widths[j],first=p.rank===1,color=colors[p.rank],center=x+w/2,base=150+Math.floor(i/3)*302;
-                const y=base+(first?0:p.rank===2?24:38),bottom=base+286,h=bottom-y;
+                const w=widths[j],first=p.rank===1,color=colors[p.rank],center=x+w/2,base=150+Math.floor(i/3)*312;
+                const y=base+(first?0:p.rank===2?24:38),bottom=base+294,h=bottom-y;
                 round(x,y,w,h,22,fills[p.rank]);
                 ctx.save();ctx.shadowColor=color;ctx.shadowBlur=first?10:5;round(x,y,w,h,22,null,color,first?2.5:1.6);ctx.restore();
                 if(first)crown(center,y+29);else medal(center,y+29,p.rank,color);
-                const radius=first?46:35,cy=y+(first?106:92);
+                const radius=first?49:38,cy=y+(first?107:94);
                 avatar(p.id,center,cy,radius,color);
                 // Fixed text baselines on every rank, independent of avatar size.
                 plain(profiles.get(p.id)?.name||'Membre',center,bottom-98,first?24:20,white,w-26);
@@ -836,21 +836,29 @@ async function dailyResultPayload315(guild,opts){
                 x+=w+gap;
             });
         }
-        let y=150+podiumRows*302;
+        let y=150+podiumRows*312;
         if(others.length){
-            plain('AUTRES PARTICIPANT.ES',550,y+7,18,gold);y+=25;
+            const panelY=y+2,panelH=66+otherRows*65;
+            round(46,panelY,W-92,panelH,22,'#14223A','#56627B',1.4);
+            plain('AUTRES PARTICIPANT.ES',550,panelY+17,18,gold);
+            y=panelY+30;
             for(let i=0;i<others.length;i+=9){
                 const batch=others.slice(i,i+9),step=112,start=(W-(batch.length-1)*step)/2;
-                batch.forEach((p,j)=>{const xx=start+j*step,cy=y+24;avatar(p.id,xx,cy,22,gain(p.id).points?accent:'#74758D');plain(profiles.get(p.id)?.name||'Membre',xx,cy+34,12,white,105);});y+=76;
+                batch.forEach((p,j)=>{
+                    const xx=start+j*step,cy=y+20;
+                    avatar(p.id,xx,cy,19,gain(p.id).points?accent:'#74758D');
+                    plain(profiles.get(p.id)?.name||'Membre',xx,cy+29,11,white,105);
+                });y+=65;
             }
             const paid=others.filter(p=>gain(p.id).points||gain(p.id).gems);
             if(paid.length){
                 const same=paid.every(p=>gain(p.id).points===gain(paid[0].id).points&&gain(p.id).gems===gain(paid[0].id).gems);
-                if(same)plain((paid.length===others.length?'PARTICIPATION : ':paid.length+' MEMBRE(S) ÉLIGIBLE(S) : ')+gainText(paid[0].id)+' PAR MEMBRE',550,y+5,16,accent,W-90);
-                else plain('PARTICIPATION : +'+paid.reduce((n,p)=>n+gain(p.id).points,0)+' PTS REGADEX • +'+paid.reduce((n,p)=>n+gain(p.id).gems,0)+' GEMMES DISTRIBUÉS',550,y+5,16,accent,W-90);
-            }
+                if(same)plain(gainText(paid[0].id)+' PAR MEMBRE ÉLIGIBLE',550,panelY+panelH-16,16,accent,W-130);
+                else {const pts=paid.reduce((n,p)=>n+gain(p.id).points,0),gems=paid.reduce((n,p)=>n+gain(p.id).gems,0);plain('PARTICIPATION : +'+pts+' PTS REGADEX'+(gems?' • +'+gems+' GEMME'+(gems>1?'S':''):'')+' DISTRIBUÉS',550,panelY+panelH-16,16,accent,W-130);}
+            }else plain('AUCUNE RÉCOMPENSE REGADEX ATTRIBUÉE',550,panelY+panelH-16,15,muted,W-130);
         }
-        const fy=H-42;
+        plain('RÉCOMPENSES REGADEX RÉSERVÉES AUX MEMBRES ÉLIGIBLES • RÔLE COLLECTIONNEUR.EUSE REQUIS',550,H-64,14,muted,W-90);
+        const fy=H-35;
         ctx.save();ctx.font='bold 18px "LemonMilk", "Sans"';const tw=Math.min(W-150,ctx.measureText(next).width);ctx.restore();
         const clockX=(W-tw-32)/2+10;
         ctx.save();ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.beginPath();ctx.arc(clockX,fy,10,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(clockX,fy-6);ctx.lineTo(clockX,fy);ctx.lineTo(clockX+4,fy+3);ctx.stroke();ctx.restore();
