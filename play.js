@@ -5189,7 +5189,7 @@ async function devineAction(interaction, session, op, argument) {
         await ack(correct ? '🎉 Bonne réponse !' : '❌ Ce n’est pas la bonne carte.');
         if (correct) return finishDevine(session, '', user);
         if (inFinal) {
-            if(session.test && [...state.investigators.keys()].every(id=>state.finalGuesses.has(id)))return finishDevine(session,'Personne n’a trouvé pendant la dernière chance.');
+            if([...state.investigators.keys()].every(id=>state.finalGuesses.has(id)))return finishDevine(session,'Personne n’a trouvé pendant la dernière chance.');
             return;
         }
         investigator.misses = 0;
