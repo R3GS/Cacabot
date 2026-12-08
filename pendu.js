@@ -15,7 +15,14 @@ const {
     MessageFlags
 } = require('discord.js');
 
-const {dailyGameLaunchPing,sendDailyGameNotificationOverflow,buildDailyGameNotificationButton,buildDailyGameNotificationRow}=require('./minijeux.js');
+const {dailyGameLaunchPing,sendDailyGameNotificationOverflow,buildDailyGameNotificationButton,buildDailyGameNotificationRow,dailyResultPayload315}=require('./minijeux.js');
+function penduResultOptions315(session,winners=[],rewarded=[],participation=[]){
+    const participants=Object.keys(session.tentativesJoueurs||{});
+    const scores=Object.fromEntries(participants.map(id=>[id,Number(session.bonnesLettresParJoueur?.[id])||0]));
+    for(const id of winners)if(!scores[id])scores[id]=1;
+    return {game:'pendu',round:session.manche,total:session.totalManches,scores,winners,rewarded,participation,participants,unit:'LETTRES',solution:session.mot};
+}
+
 const PENDU_CHANNEL_ID = '1559041872868024370';
 const EPSYS_ID = '436218312574107658';
 
@@ -1634,7 +1641,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                     }
 
                     await message.channel.send({
-                        embeds: [embedVictoire],
+                        ...await dailyResultPayload315(message.guild,penduResultOptions315(session,vainqueurs,tcgRewardPendu,vainqueurs.participationPendu||[])),
                         components: [rowStats]
                     });
 
@@ -1718,7 +1725,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                     const participationDefaite = await attribuerParticipationPendu(session);
                     if (participationDefaite.length) embedDefaite.setDescription(embedDefaite.data.description + texteParticipationPendu(participationDefaite));
-                    await message.channel.send({ embeds: [embedDefaite], components: [buildDailyGameNotificationRow()] });
+                    await message.channel.send({...await dailyResultPayload315(message.guild,penduResultOptions315(session,[],[],participationDefaite)),components:[buildDailyGameNotificationRow()]});
                     return true;
                 }
 
@@ -2494,13 +2501,7 @@ async function handlePenduButton(interaction) {
                   `— **+3 points** au classement et récompense RegaDex selon éligibilité.`
                 : `\n🏆 Aucun vainqueur individuel : aucune bonne lettre n'avait été trouvée par un joueur.`;
 
-            await interaction.channel.send({
-                content: `🎉 **LE PACTE A RÉVÉLÉ LA DERNIÈRE LETTRE !** ` +
-                `Le mot était **« ${motComplet} »** ! ` +
-                `Bravo à toute l'équipe !` +
-                annonceVainqueurs + (vainqueursPacte.tcgRewardPendu?.length ? '\n🃏 **+10 points RegaDex et 3 gemmes** : ' + vainqueursPacte.tcgRewardPendu.map(id=>'<@'+id+'>').join(', ') : '') + texteParticipationPendu(vainqueursPacte.participationPendu),
-                components:[buildDailyGameNotificationRow()]
-            });
+            await interaction.channel.send({...await dailyResultPayload315(interaction.guild,penduResultOptions315(session,vainqueursPacte,vainqueursPacte.tcgRewardPendu||[],vainqueursPacte.participationPendu||[])),components:[buildDailyGameNotificationRow()]});
         }
 
         return true;

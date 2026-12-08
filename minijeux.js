@@ -735,6 +735,108 @@ function dailyGameCanvasStyle315(W,H,title,subtitle){
     return {canvas,round,txt,gold,white,muted};
 }
 
+
+// Un seul rendu pour les résultats réels et les aperçus Epsys-only.
+function dailyResultNext315(game,hour,round,total){
+    if(round&&total&&round<total)return 'PROCHAINE MANCHE DANS 15 SECONDES';
+    if(game==='motus')return Number(hour)===10?'PROCHAIN MOTUS : CE SOIR À 19H00':'PROCHAIN MOTUS : DEMAIN À 10H00';
+    return game==='rebus'?'PROCHAIN RÉBUS : DEMAIN À 15H00':'PROCHAIN PENDU : DEMAIN À 21H00';
+}
+async function dailyResultPayload315(guild,opts){
+    const game=opts.game, title={motus:'MOTUS REGAÏEN',rebus:'RÉBUS REGAÏEN',pendu:'PENDU REGAÏEN'}[game];
+    const accent=game==='motus'?'#56D99B':game==='rebus'?'#F5B65D':'#B29BFF';
+    const winners=new Set(opts.winners||[]), rewarded=new Set(opts.rewarded||[]), participation=new Set(opts.participation||[]);
+    const credits=opts.credits||{},scores=opts.scores||{};
+    const ids=[...new Set([...Object.keys(scores),...(opts.participants||[]),...winners,...rewarded,...participation,...Object.keys(credits)])];
+    const sorted=ids.map(id=>({id,score:Number(scores[id])||0})).sort((a,b)=>b.score-a.score);
+    let rank=0,last=null;for(let i=0;i<sorted.length;i++){if(sorted[i].score!==last)rank=i+1;sorted[i].rank=rank;last=sorted[i].score;}
+    const podium=sorted.filter(p=>p.score>0&&p.rank<=3);
+    const others=sorted.filter(p=>!podium.includes(p));
+    const next=dailyResultNext315(game,opts.hour,opts.round,opts.total);
+    const embed=new EmbedBuilder().setColor(parseInt(accent.slice(1),16))
+        .setTitle(opts.preview?'APERÇU — '+title: title+' — '+(winners.size?'Résultats':'Manche terminée'))
+        .setDescription(opts.solution?'Mot : **'+opts.solution+'**':winners.size?'Félicitations aux membres ayant remporté la session !':'Aucun.e gagnant.e pour cette session.')
+        .setFooter({text:'!jeux • Horaires, statistiques et notifications'});
+    const fallback=()=>embed.setDescription([embed.data.description,...sorted.map(p=>'<@'+p.id+'> — '+p.score+' '+(opts.unit||'pts')), ...ids.filter(id=>rewarded.has(id)||participation.has(id)||credits[id]).map(id=>{const c=credits[id]||{points:rewarded.has(id)?10:3,gems:rewarded.has(id)?3:0};return '<@'+id+'> : +'+c.points+' pts RegaDex / +'+c.gems+' gemmes';}),next].join('\n').slice(0,3900));
+    try{
+        const {loadImage}=require('canvas');
+        const profiles=new Map();
+        // Résolution par petits lots, sans charger tous les avatars en parallèle.
+        for(let i=0;i<ids.length;i+=8)await Promise.all(ids.slice(i,i+8).map(async id=>{
+            const member=guild?.members?.cache?.get(id)||await guild?.members?.fetch(id).catch(()=>null);
+            const name=cleanDailyGameName315(canvasDisplayName(member||{id},'Membre',guild))||'Membre';
+            let image=null;try{const url=serverAvatarURL(member,{extension:'png',size:128},guild);if(url)image=await loadImage(url);}catch{}
+            profiles.set(id,{name,image});
+        }));
+        const W=1100, podiumRows=Math.max(1,Math.ceil(podium.length/3)), otherRows=Math.ceil(others.length/8);
+        const H=150+podiumRows*238+175+(otherRows?65+otherRows*112:0)+70;
+        const {canvas,round,txt,gold,white,muted}=dailyGameCanvasStyle315(W,H,title,opts.subtitle||(opts.round&&opts.total?'MANCHE '+opts.round+'/'+opts.total:'PODIUM FINAL'));
+        const ctx=canvas.getContext('2d');
+        function avatar(id,x,y,r,color){
+            const profile=profiles.get(id)||{name:'Membre'};
+            ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.clip();ctx.fillStyle='#31354C';ctx.fillRect(x-r,y-r,r*2,r*2);
+            if(profile.image)ctx.drawImage(profile.image,x-r,y-r,r*2,r*2);else txt(profile.name.slice(0,1),x,y,r,white,r*2);
+            ctx.restore();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.stroke();
+        }
+        const rankColor=r=>r===1?gold:r===2?'#C9D3E5':'#D49A77';
+        function gain(id){return credits[id]||{points:rewarded.has(id)?10:participation.has(id)?3:0,gems:rewarded.has(id)?3:0};}
+        function gainText(id){const c=gain(id);return c.points||c.gems?'+'+c.points+' PTS • +'+c.gems+' GEMMES':'AUCUN BONUS REGADEX';}
+        if(!podium.length){txt('AUCUN PODIUM',550,250,33,muted);txt('Aucun score positif enregistré',550,300,19,muted);}
+        for(let i=0;i<podium.length;i+=3){
+            let batch=podium.slice(i,i+3);if(batch.length===3&&i===0&&batch[0].rank===1&&batch[1].rank>1)batch=[batch[1],batch[0],batch[2]];
+            const w=302,gap=24,start=(W-(batch.length*w+(batch.length-1)*gap))/2;
+            batch.forEach((p,j)=>{
+                const x=start+j*(w+gap), y=158+Math.floor(i/3)*238, color=rankColor(p.rank),center=x+w/2;
+                round(x,y,w,222,22,'#171E35',color,p.rank===1?2.5:1.5);
+                txt('#'+p.rank,center,y+20,19,color,w-20);
+                avatar(p.id,center,y+72,p.rank===1?39:34,color);
+                txt(profiles.get(p.id)?.name||'Membre',center,y+125,22,white,w-22);
+                txt(p.score+' '+(opts.unit||'PTS'),center,y+160,29,color,w-20);
+                txt(gainText(p.id),center,y+195,14,muted,w-18);
+            });
+        }
+        let y=158+podiumRows*238;
+        txt('RÉCOMPENSES REGADEX',550,y+17,23,gold);y+=43;
+        const totalGains=ids.map(gain).reduce((a,c)=>({points:a.points+(Number(c.points)||0),gems:a.gems+(Number(c.gems)||0)}),{points:0,gems:0});
+        const hasIndividual=Object.keys(credits).length>0;
+        const blocks=hasIndividual?[['POINTS DISTRIBUÉS','+'+totalGains.points+' PTS'],['GEMMES DISTRIBUÉES','+'+totalGains.gems+' GEMMES']]:[['VICTOIRE',rewarded.size?'+10 PTS • +3 GEMMES':'NON ATTRIBUÉE'],['PARTICIPATION',participation.size?'+3 PTS PAR MEMBRE':'NON ATTRIBUÉE']];
+        blocks.forEach(([label,value],i)=>{const x=46+i*514;round(x,y,494,79,22,'#171E35',i?accent:gold,1.5);txt(label,x+247,y+20,16,muted,470);txt(value,x+247,y+51,23,i?accent:gold,470);});
+        y+=104;
+        if(others.length){
+            txt('AUTRES PARTICIPANT.ES',550,y+15,22,gold);y+=46;
+            for(let i=0;i<others.length;i+=8){
+                const batch=others.slice(i,i+8), step=124,start=(W-(batch.length-1)*step)/2;
+                batch.forEach((p,j)=>{const x=start+j*step,cy=y+34;avatar(p.id,x,cy,30,participation.has(p.id)||gain(p.id).points?accent:'#74758D');txt(profiles.get(p.id)?.name||'Membre',x,cy+47,12,white,116);const c=gain(p.id);txt(c.points||c.gems?'+'+c.points+' PTS':p.score+' '+(opts.unit||'PTS'),x,cy+65,12,muted,116);});y+=112;
+            }
+        }
+        txt(next,550,H-39,19,gold,W-90);
+        const file=new AttachmentBuilder(canvas.toBuffer('image/png'),{name:'resultat-jeu.png'});
+        embed.setImage('attachment://resultat-jeu.png');
+        return {embeds:[embed],files:[file],allowedMentions:{parse:[]}};
+    }catch(error){console.warn('[JEUX] Canvas résultat :',error?.message||error);return {embeds:[fallback()],allowedMentions:{parse:[]}};}
+}
+function motusResultOptions315(s,roundOnly=false){
+    const rows=roundOnly?(s.bilanManches||[]).filter(r=>r.manche===s.manche):(s.bilanManches||[]);
+    const scores={},credits={},participants=new Set(),winners=new Set();
+    for(const row of rows){
+        for(const id of row.participants||[])participants.add(id);
+        if(row.winner){scores[row.winner]=(scores[row.winner]||0)+1;winners.add(row.winner);participants.add(row.winner);}
+        for(const [id,p,g] of [...(row.rewarded||[]).map(id=>[id,10,3]),...(row.participation||[]).map(id=>[id,3,0])]){const c=credits[id]||={points:0,gems:0};c.points+=p;c.gems+=g;}
+    }
+    const max=Math.max(0,...Object.values(scores));
+    return {game:'motus',hour:s.heureSession,round:s.manche,total:s.totalManches,subtitle:roundOnly?'MANCHE '+s.manche+'/'+s.totalManches:'PODIUM FINAL',scores,winners:[...winners].filter(id=>scores[id]===max),participants:[...participants],credits,unit:'VICT.',solution:roundOnly?s.mot:null};
+}
+async function dailyCanvasPreview315(guild,uid,key='rebus',variant='podium'){
+    const members=[uid,...(guild?.members?.cache?.filter(m=>!m.user.bot&&m.id!==uid).keys()||[])].slice(0,7);
+    const n=variant==='solo'?1:Math.min(members.length,7),ids=members.slice(0,n),scores={};
+    ids.forEach((id,i)=>scores[id]=variant==='empty'?0:i===0?4:i===1&&variant==='tie'?4:i===1?2:i===2?1:0);
+    const game=key.startsWith('motus')?'motus':key,winners=variant==='empty'?[]:ids.filter(id=>scores[id]===4);
+    const payload=await dailyResultPayload315(guild,{game,hour:key==='motus-am'?10:19,scores,winners,participants:ids,rewarded:winners,participation:ids.filter(id=>!winners.includes(id)),preview:true,unit:game==='pendu'?'LETTRES':game==='motus'?'VICT.':'PTS'});
+    const menu=new StringSelectMenuBuilder().setCustomId('dailygames:canvasgame:'+uid+':'+variant).setPlaceholder('Mini-jeu').addOptions(DAILY_GAMES_QOL.map(([k,label])=>({label:label.replace(/^\S+ /,''),value:k,default:k===key})));
+    const variants=new StringSelectMenuBuilder().setCustomId('dailygames:canvasvariant:'+uid+':'+key).setPlaceholder('Variante').addOptions([{label:'Podium complet',value:'podium'},{label:'Victoire solo',value:'solo'},{label:'Égalité',value:'tie'},{label:'Aucun gagnant',value:'empty'}].map(o=>({...o,default:o.value===variant})));
+    return {...payload,components:[new ActionRowBuilder().addComponents(menu),new ActionRowBuilder().addComponents(variants),new ActionRowBuilder().addComponents(qolCloseButton('dailygames:close:'+uid))]};
+}
+
 async function dailyGameHub(uid,guild,mode='home',ownerName=''){
     if(!DAILY_GAME_MODES315.has(mode))mode='home';
     const motus=minijeuxBridge.getMotusData(),pendu=minijeuxBridge.getPenduData(),rebus=rebusSession;
@@ -891,7 +993,12 @@ async function sendDailyGameNotificationOverflow(channel,plan){
     }
 }
 async function handleDailyGameHub(interaction){
-    const [,action,uid]=interaction.customId.split(':');
+    const [,action,uid,extra]=interaction.customId.split(':');
+    if(action==='canvasgame'||action==='canvasvariant'){
+        if(interaction.user.id!==EPSYS_ID||uid!==EPSYS_ID||!interaction.isStringSelectMenu())return interaction.reply({content:'Accès réservé à Epsys.',flags:64}),true;
+        await interaction.deferUpdate();const key=action==='canvasgame'?interaction.values[0]:extra,variant=action==='canvasvariant'?interaction.values[0]:extra;
+        await interaction.editReply({attachments:[],...await dailyCanvasPreview315(interaction.guild,uid,key,variant)});return true;
+    }
     if(action==='open-notifications'){
         await interaction.deferReply({flags:64});
         const payload=await dailyGameHub(interaction.user.id,interaction.guild,'notifications',interaction.member?.displayName||interaction.user.username);
@@ -918,6 +1025,7 @@ async function handleMotusMessage(message, response, client, helpers) {
     const args = rawContent.split(/\s+/);
     const cmd = args[0]?.toLowerCase();
 
+    if(cmd==='!jeucanvas'){if(message.author.id===EPSYS_ID)await sendPersonalMenu(message,'dailygames',await dailyCanvasPreview315(message.guild,message.author.id));return true;}
     if(cmd==='!jeux'){await sendPersonalMenu(message,'dailygames',await dailyGameHub(message.author.id,message.guild,'home',message.member?.displayName||message.author.username));return true;}
     if (cmd === '!motussolve') {
         if (message.author.id !== EPSYS_ID) return true;
@@ -1157,7 +1265,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                         )
                         .setFooter({ text: `Manche ${prochaineManche} dans 15 secondes chrono ! • !jeux pour les horaires, stats et notifications` });
 
-                    await message.channel.send({ embeds: [embedManche1], components: [rowStats] });
+                    await message.channel.send({...await dailyResultPayload315(message.guild,motusResultOptions315(motusData,true)),components:[rowStats]});
 
                     programmerSuiteMotus315(message.guild,motusData);
                     return true;
@@ -1199,7 +1307,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                     )
                     .setFooter({ text: prochainRdv+' • !jeux pour les horaires, stats et notifications' });
 
-                await message.channel.send({ embeds: [embedVictoire], components: [rowStats] });
+                await message.channel.send({...await dailyResultPayload315(message.guild,motusResultOptions315(motusData)),components:[rowStats]});
                 return true;
             } else {
                 minijeuxBridge.demanderSauvegarde();
@@ -2344,7 +2452,7 @@ async function terminerSessionRebus(channel) {
         rebusSession.clotureEnCours = false;
         sauvegarderEtatRebus();
 
-        await channel.send({ embeds: [embedNul], components: [buildDailyGameNotificationRow()] }).catch(console.error);
+        await channel.send({...await dailyResultPayload315(channel.guild,{game:'rebus',scores:{},participants:rebusSession.participants||[],participation}),components:[buildRebusActionRow()]}).catch(console.error);
         return;
     }
 
@@ -2443,7 +2551,7 @@ async function terminerSessionRebus(channel) {
 
     const { MessageFlags } = require('discord.js');
     await channel.send({
-        embeds: [embedVictoire],
+        ...await dailyResultPayload315(channel.guild,{game:'rebus',scores:Object.fromEntries(scoresList),winners:vainqueursIds,participants:rebusSession.participants||[],rewarded:tcgRewardRebus,participation:participationRebus}),
         components: [rowStats],
         flags: [MessageFlags.SuppressNotifications]
     });
@@ -3356,7 +3464,7 @@ async function restaurerSessionRebus(guild) {
 const motusTransitions315=new WeakSet();
 function enregistrerBilanMotus315(s,winner,winners=[],participants=[]){
     s.bilanManches||=[];
-    const row={manche:s.manche||1,winner:winner||null,mot:s.mot,points:winners.length*10+participants.length*3,gems:winners.length*3};
+    const row={manche:s.manche||1,winner:winner||null,mot:s.mot,points:winners.length*10+participants.length*3,gems:winners.length*3,rewarded:[...winners],participation:[...participants],participants:Object.keys(s.tentatives||{})};
     if(!s.bilanManches.some(x=>x.manche===row.manche))s.bilanManches.push(row);
     minijeuxBridge.demanderSauvegarde();
 }
@@ -3412,7 +3520,7 @@ function isRebusSessionActive() {
 
 module.exports = {
     prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, dailyGameLaunchPing, sendDailyGameNotificationOverflow, verifierSuiteMotus315,
-    buildDailyGameNotificationButton, buildDailyGameNotificationRow,
+    buildDailyGameNotificationButton, buildDailyGameNotificationRow, dailyResultPayload315,
     buildJeuPtsEmbed, buildJeuPtsComponents,
     MOTUS_CHANNEL_ID,
     REBUS_CHANNEL_ID,
