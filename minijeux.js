@@ -1030,7 +1030,9 @@ async function handleDailyGameHub(interaction){
     const [,action,uid,extra]=interaction.customId.split(':');
     if(action==='canvasgame'||action==='canvasvariant'){
         if(interaction.user.id!==EPSYS_ID||uid!==EPSYS_ID||!interaction.isStringSelectMenu())return interaction.reply({content:'Accès réservé à Epsys.',flags:64}),true;
-        await interaction.deferUpdate();const key=action==='canvasgame'?interaction.values[0]:extra,variant=action==='canvasvariant'?interaction.values[0]:extra;
+        const key=action==='canvasgame'?interaction.values[0]:extra,variant=action==='canvasvariant'?interaction.values[0]:extra;
+        if(!DAILY_GAMES_QOL.some(([k])=>k===key)||!['podium','solo','tie','empty'].includes(variant)){await interaction.reply({content:'Ce choix a expiré. Relance !jeucanvas.',flags:64});return true;}
+        await interaction.deferUpdate();
         await interaction.editReply({attachments:[],...await dailyCanvasPreview315(interaction.guild,uid,key,variant)});return true;
     }
     if(action==='open-notifications'){
@@ -1458,9 +1460,9 @@ async function handleMotusMessage(message, response, client, helpers) {
         return await handleJeuPtsInteraction(interaction);
     }
 
-    if (!interaction.isButton()) return false;
+    if(interaction.customId?.startsWith('dailygames:')&&(interaction.isButton()||interaction.isStringSelectMenu()))return handleDailyGameHub(interaction);
 
-    if(interaction.customId.startsWith('dailygames:'))return handleDailyGameHub(interaction);
+    if (!interaction.isButton()) return false;
     const motusHomeMatch = interaction.customId.match(/^minijeux:(home|close):motus:(\d{17,20})$/);
     if (motusHomeMatch) {
         const [, action, ownerId] = motusHomeMatch;
