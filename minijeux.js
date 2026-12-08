@@ -709,7 +709,9 @@ function dailyGameCanvasStyle315(W,H,title,subtitle,resultStyle=false){
     const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
     const gold='#FFD700',white='#FFF8E9',muted='#C3BAD7';
     const bg=ctx.createLinearGradient(0,0,W,H);
-    bg.addColorStop(0,resultStyle?'#101A32':'#100E25');bg.addColorStop(.52,resultStyle?'#172542':'#25173E');bg.addColorStop(1,resultStyle?'#091329':'#0A1025');
+    if(resultStyle){
+        bg.addColorStop(0,'#101932');bg.addColorStop(.32,'#24365E');bg.addColorStop(.68,'#232348');bg.addColorStop(1,'#0B1530');
+    }else{bg.addColorStop(0,'#100E25');bg.addColorStop(.52,'#25173E');bg.addColorStop(1,'#0A1025');}
     ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
     const halo=ctx.createRadialGradient(W*.8,H*.2,0,W*.8,H*.2,W*.7);
     halo.addColorStop(0,'rgba(70,84,170,.20)');halo.addColorStop(1,'rgba(70,84,170,0)');
@@ -727,11 +729,14 @@ function dailyGameCanvasStyle315(W,H,title,subtitle,resultStyle=false){
         if(color===gold){ctx.shadowColor='rgba(255,196,45,.85)';ctx.shadowBlur=18;}
         ctx.fillText(String(value),x,y,maxW);ctx.restore();
     }
-    round(18,18,W-36,H-36,25,'rgba(8,10,26,.36)',gold,2.5);
+    round(18,18,W-36,H-36,resultStyle?22:25,'rgba(8,10,26,.36)',resultStyle?null:gold,2.5);
+    if(resultStyle){
+        ctx.save();ctx.shadowColor='#FFD34E';ctx.shadowBlur=19;round(18,18,W-36,H-36,22,null,'#FFD34E',2.4);ctx.restore();
+    }
     txt('✦',64,58,27,gold,45);txt('✦',W-64,58,27,gold,45);
     txt(title,W/2,58,35,gold,W-160);
     txt(subtitle,W/2,103,17,muted,W-110);
-    round(45,133,W-90,2,1,'rgba(255,215,0,.65)');
+    ctx.save();if(resultStyle){ctx.shadowColor='#FFD34E';ctx.shadowBlur=5;}round(45,133,W-90,2,1,'rgba(255,215,0,.65)');ctx.restore();
     return {canvas,round,txt,gold,white,muted};
 }
 
@@ -803,7 +808,7 @@ async function dailyResultPayload315(guild,opts){
             const profile=profiles.get(id)||{name:'Membre'};
             ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.clip();ctx.fillStyle='#31354C';ctx.fillRect(x-r,y-r,r*2,r*2);
             if(profile.image)ctx.drawImage(profile.image,x-r,y-r,r*2,r*2);else plain(profile.name.slice(0,1),x,y,r,white,r*2);
-            ctx.restore();ctx.save();ctx.beginPath();ctx.arc(x,y,r+1,0,Math.PI*2);ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();ctx.restore();
+            ctx.restore();ctx.save();ctx.beginPath();ctx.arc(x,y,r+1,0,Math.PI*2);ctx.strokeStyle=color;ctx.lineWidth=2;ctx.shadowColor=color;ctx.shadowBlur=r>=35?15:7;ctx.stroke();ctx.restore();
         }
         function medal(x,y,rank,color){
             ctx.save();ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x-12,y-19);ctx.lineTo(x-2,y-19);ctx.lineTo(x+6,y-3);ctx.lineTo(x-5,y+1);ctx.closePath();ctx.fill();
@@ -824,14 +829,14 @@ async function dailyResultPayload315(guild,opts){
                 const w=widths[j],first=p.rank===1,color=colors[p.rank],center=x+w/2,base=150+Math.floor(i/3)*312;
                 const y=base+(first?0:p.rank===2?24:38),bottom=base+294,h=bottom-y;
                 round(x,y,w,h,22,fills[p.rank]);
-                ctx.save();ctx.shadowColor=color;ctx.shadowBlur=first?10:5;round(x,y,w,h,22,null,color,first?2.5:1.6);ctx.restore();
+                ctx.save();ctx.shadowColor=color;ctx.shadowBlur=first?21:15;round(x,y,w,h,22,null,color,first?2.5:1.6);ctx.restore();
                 if(first)crown(center,y+29);else medal(center,y+29,p.rank,color);
                 const radius=first?49:38,cy=y+(first?107:94);
                 avatar(p.id,center,cy,radius,color);
                 // Fixed text baselines on every rank, independent of avatar size.
                 plain(profiles.get(p.id)?.name||'Membre',center,bottom-98,first?24:20,white,w-26);
                 plain(scoreText(p),center,bottom-65,first?32:26,color,w-24);
-                round(x+26,bottom-43,w-52,1,0.5,color+'55');
+                ctx.save();ctx.shadowColor=color;ctx.shadowBlur=4;round(x+26,bottom-43,w-52,1,0.5,color+'88');ctx.restore();
                 const g=gainText(p.id);if(g)plain(g,center,bottom-23,16,white,w-24);
                 x+=w+gap;
             });
