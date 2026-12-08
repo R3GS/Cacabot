@@ -1,4 +1,4 @@
-const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
+const {serverAvatarURL,fetchServerAvatarURL,canvasDisplayName}=require('./avatars.js');
 const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 'use strict';
 
@@ -368,7 +368,7 @@ async function makeSession(channel, { host, game, test = false, invited = null, 
     const safeStartRound = test ? Math.min(totalRounds, Math.max(1, Number(startRound) || 1)) : 1;
     const member = host && host !== channel.client.user.id ? (channel.guild.members.cache.get(host)||await channel.guild.members.fetch(host).catch(()=>null)) : null;
     const hostPlayer = member
-        ? { id: host, name: member.displayName || member.user.username, avatar: serverAvatarURL(member,{ extension: 'png', size: 128 }) }
+        ? { id: host, get name(){return canvasDisplayName(member,member.user.username,channel.guild);}, avatar: serverAvatarURL(member,{ extension: 'png', size: 128 }) }
         : { id: channel.client.user.id, name: 'Cacabot', avatar: serverAvatarURL(channel.guild?.members.me||channel.client.user,{ extension: 'png', size: 128 }) };
     const bots = new Map(test ? TEST_NAMES.slice(0, botCount).map((name, i) => ['bot-' + i, { id: 'bot-' + i, name: name + ' [bot]' }]) : []);
     const players = new Map(host && !scheduled ? [[host, hostPlayer], ...bots] : [...bots]);
@@ -744,7 +744,7 @@ async function handlePlayMessage(message) {
 function readPlayer(interaction) {
     return {
         id: interaction.user.id,
-        name: interaction.member?.displayName || interaction.user.globalName || interaction.user.username,
+        get name(){return canvasDisplayName(interaction.member||interaction.user,interaction.user.globalName||interaction.user.username,interaction.guild);},
         avatar: serverAvatarURL(interaction.member || interaction.user,{ extension: 'png', size: 128 },interaction.guild)
     };
 }
@@ -3489,7 +3489,7 @@ async function showBinder(interaction, session, action, parts, pickContext = nul
     if (action === 'binder') await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     else await interaction.deferUpdate();
 
-    const result = await renderPlayBinder(interaction.user, set, page, theme, size);
+    const result = await renderPlayBinder(interaction.member||interaction.user, set, page, theme, size);
     const curSize = BINDER_SIZES.includes(result.perPageMode) ? result.perPageMode : size;
     const curIdx = BINDER_SIZES.indexOf(curSize);
     const biggerSize = BINDER_SIZES[Math.max(0, curIdx - 1)];

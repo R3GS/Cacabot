@@ -1,4 +1,4 @@
-const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
+const {serverAvatarURL,fetchServerAvatarURL,canvasDisplayName,registerCanvasNicknameLocks}=require('./avatars.js');
 const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu,rememberMenuOrigin}=require('./qol.js');
 const fs = require('fs');
 const path = require('path');
@@ -889,6 +889,7 @@ const rouletteMalusConsecutifs = new Map();
 const rouletteMalusDifferents = new Map();
 const rouletteRedirectCharges = new Map();
 const roulettePseudoLock = new Map();
+registerCanvasNicknameLocks(roulettePseudoLock);
 const rouletteImmuniteUntil = new Map();
 const rouletteResultats = new Map();
 const rouletteChoixEnAttente = new Set();
@@ -3631,7 +3632,7 @@ function cleanCanvasText(str) {
 function formatRouletteDisplayName(memberOrName) {
     const raw = typeof memberOrName === 'string'
         ? memberOrName.trim()
-        : (memberOrName?.displayName || memberOrName?.user?.username || memberOrName?.username || 'Membre').trim();
+        : canvasDisplayName(memberOrName).trim();
     if (/\(\s*OG\b/i.test(raw)) {
         const cleaned = raw.replace(/\s*\([^)]*\bOG\b[^)]*\)/gi, '').trim();
         if (cleaned) {
@@ -8731,7 +8732,8 @@ function transfererMalus(sourceId, destId, malusKey, guild) {
         if (memberSource) memberSource.setNickname(lock.originalNickname ?? null).catch(() => {});
 
         const memberDest = guild?.members.cache.get(destId);
-        const destOriginal = memberDest?.nickname ?? null;
+        const destLock = roulettePseudoLock.get(destId);
+        const destOriginal = destLock?.originalNickname !== undefined ? destLock.originalNickname : (memberDest?.nickname ?? null);
         roulettePseudoLock.set(destId, { until: now + dureeRestante, pseudo: lock.pseudo, originalNickname: destOriginal });
         if (memberDest) memberDest.setNickname(lock.pseudo).catch(() => {});
         nomMalus = `Pseudo verrouillé (${lock.pseudo})`;

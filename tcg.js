@@ -1,4 +1,4 @@
-const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
+const {serverAvatarURL,fetchServerAvatarURL,canvasDisplayName}=require('./avatars.js');
 const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 // ==========================================
 //   MODULE REGADEX (TCG) — CACABOT (REGAÏA)
@@ -2582,7 +2582,7 @@ function buildTcgOwnerMismatchMessage(interaction) {
 
 function buildTcgMemberProxy(realMember, userId) {
     if (!isSandboxId(userId)) return realMember;
-    const baseName = realMember?.displayName || realMember?.user?.username || 'Epsys';
+    const baseName = canvasDisplayName(realMember,'Epsys');
     return {
         id: TCGX_SANDBOX_ID,
         displayName: `${baseName} [MODE TEST !tcgx]`,
@@ -3041,7 +3041,7 @@ async function wishlistDuplicateCanvas315(card,name,copies,opener=null){
     txt(card.name,cx,205,31,'#FFF8E9',518);txt(card.id+' • '+card.rarity,cx,252,19,'#D8CFE8',518);
     // Les deux lignes de texte suivent exactement l'axe des cartouches (cx).
     const avatarSize=46,avatarGap=12,rowY=336,subtitleY=378;
-    const displayName=String(name||'?').trim()||'?';
+    const displayName=String(canvasDisplayName(opener,name||'?')).trim()||'?';
     const nameMaxW=2*(cx-475-20-avatarSize-avatarGap);
     let nameSize=34;
     ctx.save();
@@ -3085,7 +3085,7 @@ function buildBoosterAvailableDmEmbed315(userObj,notificationCanvas=null){
 async function boosterAvailableCanvas315(free,max,recipient=null){
     const W=1100,H=456,{canvas,ctx,round,txt}=tcgAnnouncementStyle(W,H,'BOOSTER GRATUIT DISPONIBLE !','');
     const x=115,size=170,radius=25,nameSize=22,nameOffset=size+31;
-    const name=String(recipient?.displayName||recipient?.globalName||recipient?.username||'Collectionneur.euse');
+    const name=canvasDisplayName(recipient,'Collectionneur.euse');
     // Centrer le bloc avatar + pseudo entre le bas du séparateur et l'intérieur du cadre général.
     const dividerBottom=98,frameBottom=H-18-1.5;
     ctx.save();ctx.font=`bold ${nameSize}px "LemonMilk", "Sans"`;ctx.textBaseline='middle';
@@ -5170,7 +5170,7 @@ async function renderBinderCanvas(targetUser, u, options) {
     ctx.font = 'bold 25px "LemonMilk", "Sans"';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const rawName = (targetUser.displayName || targetUser.username || 'Collectionneur').trim();
+    const rawName = canvasDisplayName(targetUser,'Collectionneur').trim();
     const displayName = rawName.split(/\s+/)[0] || 'Collectionneur';
     ctx.fillText(`${headerLabel} — ${displayName}`, 56, 49, maxSideW);
 
@@ -5381,7 +5381,7 @@ async function renderBoosterRecapCanvas(cards, isNewFlags, theme = 'B', isGodPac
 }
 
 function formatMasterDisplayName(member) {
-    const raw = (member?.displayName || member?.user?.username || member?.username || 'Collectionneur').trim();
+    const raw = canvasDisplayName(member,'Collectionneur').trim();
     if (/\(\s*OG\b/i.test(raw)) {
         const cleaned = raw.replace(/\s*\([^)]*\bOG\b[^)]*\)/gi, '').trim();
         if (cleaned) {
@@ -6532,7 +6532,7 @@ async function wrappedCanvas315(member,u,page=0,preview=false){
     const segGap=7,segW=(W-100-segGap*(WRAPPED_PAGES315.length-1))/WRAPPED_PAGES315.length;
     WRAPPED_PAGES315.forEach((_,i)=>round(50+i*(segW+segGap),43,segW,6,3,i<=page?gold:'#FFFFFF30'));
     txt('REGADEX WRAPPED',W/2,91,29,gold,770);
-    txt(monthName+'  •  '+member.displayName,W/2,133,19,muted,770);
+    txt(monthName+'  •  '+canvasDisplayName(member,'Collectionneur'),W/2,133,19,muted,770);
     const icon=(kind,x,y,r=26,color=gold)=>{
         if(kind==='gem'){ctx.save();ctx.shadowColor=blue;ctx.shadowBlur=16;drawMarketDiamond(ctx,x,y,r,blue);ctx.restore();}
         else if(kind==='star')drawFivePointStar(ctx,x,y,r,r*.44,color,color===gold?TCG_CANVAS_GOLD_GLOW:color);
@@ -12320,8 +12320,8 @@ async function executeTradeIfBothLocked(thread, trade, client) {
         guild.members.fetch(idA).catch(() => null),
         guild.members.fetch(idB).catch(() => null)
     ]);
-    const nameA = mA?.displayName || mA?.user?.username || idA;
-    const nameB = mB?.displayName || mB?.user?.username || idB;
+    const nameA = canvasDisplayName(mA||{id:idA},idA,guild);
+    const nameB = canvasDisplayName(mB||{id:idB},idB,guild);
 
     for (const entry of masteredAfterTrade) {
         const masterMember = entry.uid === idA ? mA : mB;
@@ -14285,7 +14285,7 @@ async function tcgCanvasGalleryPayload(member,key='',wrappedPage=0,wrappedVisite
             const cards=picks(DEFAULT_SET_NUMBER,4);if(cards.length<4)throw Error('Catalogue insuffisant.');
             const offerA=cards.slice(0,2).map(c=>c.id),offerB=cards.slice(2).map(c=>c.id);
             const other=member.guild?.members.cache.find(m=>m.id!==member.id&&!m.user.bot);
-            const nameA=member.displayName,nameB=other?.displayName||'Membre exemple',idA=member.id,idB=other?.id||member.id;
+            const nameA=canvasDisplayName(member),nameB=canvasDisplayName(other,'Membre exemple'),idA=member.id,idB=other?.id||member.id;
             const buffer=await renderTradeRecapCanvas(nameA,offerA,nameB,offerB);
             const dateStr=new Date().toLocaleDateString('fr-FR',{timeZone:'Europe/Paris'})+' à '+new Date().toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris'});
             const embed=buildTradeRecapEmbed315({trade:{tradeCount:1},nameA,nameB,idA,idB,offerA,offerB,dateStr,bonusTradeLine:'\n\n🪙 **Bonus de trade :** chacun a reçu **+'+POINTS_PER_TRADE+' points RegaDex**.'});
@@ -14447,7 +14447,7 @@ async function handleTcgMessage(message) {
 
         const cardsA = pickRandomIds(countA);
         const cardsB = pickRandomIds(countB);
-        const nameA = message.member?.displayName || message.author.username;
+        const nameA = canvasDisplayName(message.member||message.author,message.author.username,message.guild);
         const nameB = 'Hyaeros';
         const recapBuffer = await renderTradeRecapCanvas(nameA, cardsA, nameB, cardsB);
 

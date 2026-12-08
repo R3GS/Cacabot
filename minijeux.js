@@ -1,4 +1,4 @@
-const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
+const {serverAvatarURL,fetchServerAvatarURL,canvasDisplayName}=require('./avatars.js');
 const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 const { 
     EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
@@ -740,7 +740,7 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
     const motus=minijeuxBridge.getMotusData(),pendu=minijeuxBridge.getPenduData(),rebus=rebusSession;
     const m=minijeuxBridge.getMotusStats()||{},r=minijeuxBridge.getRebusStats()||{},p=minijeuxBridge.getPenduStats()||{};
     const owner=guild?.members?.cache.get(uid);
-    const name=cleanDailyGameName315(ownerName||owner?.displayName)||cleanDailyGameName315(owner?.user?.username)||'Membre';
+    const name=cleanDailyGameName315(canvasDisplayName(owner||{id:uid,displayName:ownerName},ownerName||'Membre',guild))||cleanDailyGameName315(owner?.user?.username)||'Membre';
     const rawPrefs=minijeuxBridge.getDailyGamePrefs()[uid],prefs=Array.isArray(rawPrefs)?rawPrefs:[];
     const button=(action,label,emoji,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId('dailygames:'+action+':'+uid).setLabel(label).setEmoji(emoji).setStyle(style);
     const ranking=mode==='ranking'||mode==='global',weekly=mode==='ranking';
@@ -823,7 +823,7 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
         }else{
             const labels=await Promise.all(shown.map(async row=>{
                 const member=guild?.members?.cache.get(row.uid)||(guild?await guild.members.fetch(row.uid).catch(()=>null):null);
-                return cleanDailyGameName315(member?.displayName)||cleanDailyGameName315(member?.user?.username)||(row.uid===uid?name:'Membre '+row.uid.slice(-6));
+                return cleanDailyGameName315(canvasDisplayName(member||{id:row.uid},row.uid===uid?name:'Membre '+row.uid.slice(-6),guild))||cleanDailyGameName315(member?.user?.username)||(row.uid===uid?name:'Membre '+row.uid.slice(-6));
             }));
             txt('RANG',94,164,15,muted,85);txt('MEMBRE',188,164,15,muted,300,'left');
             txt('MOTUS',610,164,15,DAILY_GAME_COLORS315[0],110);txt('RÉBUS',737,164,15,DAILY_GAME_COLORS315[1],110);
