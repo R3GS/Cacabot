@@ -3070,7 +3070,8 @@ async function wishlistDuplicateCanvas315(card,name,copies,opener=null){
     return finishCanvas315(canvas,'wishlist-doublon.png');
 }
 
-function buildBoosterAvailableDmEmbed315(userObj){
+function buildBoosterAvailableDmEmbed315(userObj,notificationCanvas=null){
+    if(notificationCanvas)return new EmbedBuilder().setColor(0xf1c40f).setImage('attachment://'+notificationCanvas.name);
     return new EmbedBuilder()
         .setColor(0xf1c40f)
         .setTitle('🃏 Booster gratuit RegaDex disponible !')
@@ -3461,7 +3462,7 @@ function armerNotifBooster(userId, client) {
             const guild=c.guilds.cache.get(GUILD_ID);
             const recipient=guild?.members.cache.get(userId)||(guild?await guild.members.fetch(userId).catch(()=>null):null)||await c.users.fetch(userId).catch(()=>null);
             const notificationCanvas=await tcgOptionalCanvas(()=>boosterAvailableCanvas315(userObj.freeBoosters,getMaxFreeBoosters(userObj),recipient));
-            if(notificationCanvas)notifEmbed.setImage('attachment://'+notificationCanvas.name);
+            if(notificationCanvas)notifEmbed.setTitle(null).setDescription(null).setImage('attachment://'+notificationCanvas.name);
             const notificationFiles=notificationCanvas?[notificationCanvas]:[];
             const channelRow = new ActionRowBuilder().addComponents(
                 new ButtonBuilder()
@@ -3474,8 +3475,7 @@ function armerNotifBooster(userId, client) {
             );
 
             if (latestNotif.mode === 'dm') {
-                const dmEmbed = buildBoosterAvailableDmEmbed315(userObj);
-                if(notificationCanvas)dmEmbed.setImage('attachment://'+notificationCanvas.name);
+                const dmEmbed = buildBoosterAvailableDmEmbed315(userObj,notificationCanvas);
                 const dmRow = new ActionRowBuilder().addComponents(
                     new ButtonBuilder()
                         .setLabel('Aller ouvrir dans #tcg')
@@ -14248,7 +14248,7 @@ async function tcgCanvasGalleryPayload(member,key='',wrappedPage=0,wrappedVisite
         case 'booster-notif':{
             u.freeBoosters=Math.max(1,Number(u.freeBoosters)||1);
             const file=await boosterAvailableCanvas315(u.freeBoosters,getMaxFreeBoosters(u),member);
-            const embed=buildBoosterAvailableDmEmbed315(u).setImage('attachment://'+file.name);
+            const embed=buildBoosterAvailableDmEmbed315(u,file);
             payload={embeds:[embed],files:[file],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('Aller ouvrir dans #tcg').setEmoji('📍').setStyle(ButtonStyle.Link).setURL('https://discord.com/channels/'+GUILD_ID+'/'+TCG_CHANNEL_ID))]};break;
         }
         case 'wishlist-duplicate':if(card)payload=await buildWishlistDuplicateNotification315(card,member.displayName,2,member);break;
