@@ -903,11 +903,18 @@ async function dailyCanvasPreview315(guild,uid,key='rebus',variant='podium'){
     const members=[uid,...(guild?.members?.cache?.filter(m=>!m.user.bot&&m.id!==uid).keys()||[])].slice(0,7);
     const n=variant==='solo'?1:Math.min(members.length,7),ids=members.slice(0,n),scores={};
     ids.forEach((id,i)=>scores[id]=variant==='empty'?0:i===0?4:i===1&&variant==='tie'?4:i===1?2:i===2?1:0);
+    if(key!=='pendu'&&['active','danger','expired'].includes(variant))variant='podium';
     const game=key.startsWith('motus')?'motus':key,winners=variant==='empty'?[]:ids.filter(id=>scores[id]===4);
     const credits=game==='rebus'?Object.fromEntries(rebusRewardGroups315(scores,ids).flatMap(g=>g.ids.map(id=>[id,{points:g.points,gems:g.gems}]))):{};
-    const payload=await dailyResultPayload315(guild,{game,hour:key==='motus-am'?10:19,scores,winners,participants:ids,rewarded:winners,participation:ids.filter(id=>!winners.includes(id)),credits,preview:true,unit:game==='pendu'?'LETTRES':game==='motus'?'VICT.':'PTS'});
+    const payload=game==='pendu'?await require('./pendu.js').penduCanvasPayload315(guild,(()=>{
+        const active=variant==='active'||variant==='danger',lost=variant==='empty'||variant==='expired';
+        const players=ids.slice(0,variant==='solo'?1:Math.min(5,ids.length));
+        const points=Object.fromEntries(players.map((id,i)=>[id,variant==='tie'&&i<2?2:i===0?3:i===1?2:i===2?1:0]));
+        const victors=players.filter(id=>points[id]===Math.max(...Object.values(points)));
+        return {dateKey:'preview',mot:'COULEUR',manche:2,totalManches:2,termine:!active,expireAt:Date.now()+2400000,erreursCollectives:variant==='empty'?6:variant==='danger'?5:4,lettresTrouvees:active||lost?['O','U','E']:['C','O','U','L','E','R'],lettresFausses:variant==='empty'?['B','A','I']:variant==='danger'?['B','A']:['B'],motsTentes:['CARTELS','GRATUIT','STUPEUR'],tentativesJoueurs:Object.fromEntries(players.map(id=>[id,3])),bonnesLettresParJoueur:points,dernierCoup:{userId:players[0],proposition:active||lost?'B':'COULEUR',statut:active||lost?'Lettre refusée':'Mot exact trouvé !'},recompensesVainqueurs:lost?[]:victors,recompensesCredites315:lost?[]:victors,participationCreditee315:players.filter(id=>lost||!victors.includes(id)),recompensesRevelationTraitees:!active&&!lost,recompensesParticipationTraitees:!active};
+    })(),true):await dailyResultPayload315(guild,{game,hour:key==='motus-am'?10:19,scores,winners,participants:ids,rewarded:winners,participation:ids.filter(id=>!winners.includes(id)),credits,preview:true,unit:game==='motus'?'VICT.':'PTS'});
     const menu=new StringSelectMenuBuilder().setCustomId('dailygames:canvasgame:'+uid+':'+variant).setPlaceholder('Mini-jeu').addOptions(DAILY_GAMES_QOL.map(([k,label])=>({label:label.replace(/^\S+ /,''),value:k,default:k===key})));
-    const variants=new StringSelectMenuBuilder().setCustomId('dailygames:canvasvariant:'+uid+':'+key).setPlaceholder('Variante').addOptions([{label:'Podium complet',value:'podium'},{label:'Victoire solo',value:'solo'},{label:'Égalité',value:'tie'},{label:'Aucun gagnant',value:'empty'}].map(o=>({...o,default:o.value===variant})));
+    const variants=new StringSelectMenuBuilder().setCustomId('dailygames:canvasvariant:'+uid+':'+key).setPlaceholder('Variante').addOptions([{label:'Podium complet',value:'podium'},{label:'Victoire solo',value:'solo'},{label:'Égalité',value:'tie'},{label:game==='pendu'?'Défaite collective':'Aucun gagnant',value:'empty'},...(game==='pendu'?[{label:'Manche en cours',value:'active'},{label:'Dernière vie',value:'danger'},{label:'Temps écoulé',value:'expired'}]:[])].map(o=>({...o,default:o.value===variant})));
     return {...payload,components:[new ActionRowBuilder().addComponents(menu),new ActionRowBuilder().addComponents(variants),new ActionRowBuilder().addComponents(qolCloseButton('dailygames:close:'+uid))]};
 }
 
@@ -3578,7 +3585,7 @@ function isRebusSessionActive() {
 
 module.exports = {
     prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, dailyGameLaunchPing, sendDailyGameNotificationOverflow, verifierSuiteMotus315,
-    buildDailyGameNotificationButton, buildDailyGameNotificationRow, dailyResultPayload315,
+    buildDailyGameNotificationButton, buildDailyGameNotificationRow, dailyResultPayload315, dailyGameCanvasStyle315, cleanDailyGameName315,
     buildJeuPtsEmbed, buildJeuPtsComponents,
     MOTUS_CHANNEL_ID,
     REBUS_CHANNEL_ID,

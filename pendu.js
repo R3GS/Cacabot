@@ -15,7 +15,7 @@ const {
     MessageFlags
 } = require('discord.js');
 
-const {dailyGameLaunchPing,sendDailyGameNotificationOverflow,buildDailyGameNotificationButton,buildDailyGameNotificationRow,dailyResultPayload315}=require('./minijeux.js');
+const {dailyGameLaunchPing,sendDailyGameNotificationOverflow,buildDailyGameNotificationButton,buildDailyGameNotificationRow,dailyResultPayload315,dailyGameCanvasStyle315,cleanDailyGameName315}=require('./minijeux.js');
 function penduResultOptions315(session,winners=[],rewarded=[],participation=[]){
     const participants=Object.keys(session.tentativesJoueurs||{});
     const scores=Object.fromEntries(participants.map(id=>[id,Number(session.bonnesLettresParJoueur?.[id])||0]));
@@ -304,6 +304,71 @@ function buildPenduEmbed(session) {
         });
 }
 
+
+async function penduCanvasPayload315(guild,s,preview=false){
+    const fallback=()=>({embeds:[buildPenduEmbed(s)],attachments:[]});
+    try{
+        const {loadImage}=require('canvas');
+        const {serverAvatarURL,canvasDisplayName}=require('./avatars.js');
+        const {AttachmentBuilder}=require('discord.js');
+        const found=new Set(s.lettresTrouvees||[]),bad=new Set(s.lettresFausses||[]);
+        const won=Boolean(s.termine&&s.mot.split('').every(l=>found.has(l)));
+        const errors=Math.min(6,Math.max(0,Number(s.erreursCollectives)||0));
+        const ids=Object.keys(s.tentativesJoueurs||{}).filter(id=>s.tentativesJoueurs[id]>0);
+        const scores=s.bonnesLettresParJoueur||{};
+        const sorted=ids.map(id=>({id,score:Number(scores[id])||0})).sort((a,b)=>b.score-a.score);
+        let rank=0,last=-1;sorted.forEach((p,i)=>{if(p.score!==last)rank=i+1;p.rank=rank;last=p.score;});
+        const winners=new Set(won?(s.recompensesVainqueurs||sorted.filter(p=>p.rank===1&&p.score>0).map(p=>p.id)):[]);
+        const top=sorted.filter(p=>p.rank<=3&&p.score>0),others=sorted.filter(p=>!top.includes(p));
+        const visibleOthers=others.slice(0,48),words=(s.motsTentes||[]).slice(0,6);
+        const profiles=new Map(), profileIds=[...new Set([...top.map(p=>p.id),...visibleOthers.map(p=>p.id),s.dernierCoup?.userId].filter(Boolean))];
+        for(let i=0;i<profileIds.length;i+=8)await Promise.all(profileIds.slice(i,i+8).map(async id=>{
+            const member=guild?.members?.cache?.get(id)||await guild?.members?.fetch(id).catch(()=>null);
+            const name=cleanDailyGameName315(canvasDisplayName(member||{id},'Membre',guild))||'Membre';
+            let image=null;try{const url=serverAvatarURL(member,{extension:'png',size:128},guild);if(url)image=await loadImage(url);}catch{}
+            profiles.set(id,{name,image});
+        }));
+        const W=1100, rows=Math.ceil(top.length/3),otherRows=Math.ceil(visibleOthers.length/6);
+        const base=690+(words.length?80:0)+(s.indiceTexte315?48:0)+(s.dernierCoup?110:0);
+        const H=base+54+(rows?rows*285:62)+(otherRows?65+otherRows*78:0)+100;
+        const {canvas,round,txt,gold,white,muted}=dailyGameCanvasStyle315(W,H,'PENDU REGAÏEN',(!s.dateKey?'MODE TEST':'MANCHE '+(s.manche||1)+'/'+(s.totalManches||2)),true);
+        const ctx=canvas.getContext('2d');
+        const green='#78DCA7',red='#EF8290',orange='#FFC17B',accent=errors>=5?red:errors>=4?orange:green;
+        function plain(v,x,y,size,color=white,maxW=1000){ctx.save();ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.fillStyle=color;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(v),x,y,maxW);ctx.restore();}
+        function line(x1,y1,x2,y2,c,w=2){ctx.save();ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.restore();}
+        function avatar(id,x,y,r,c){const p=profiles.get(id)||{name:'Membre'};ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.clip();ctx.fillStyle='#34415F';ctx.fillRect(x-r,y-r,2*r,2*r);if(p.image)ctx.drawImage(p.image,x-r,y-r,r*2,r*2);else plain(p.name[0],x,y,r);ctx.restore();ctx.save();const edge=r+1,ring=ctx.createRadialGradient(x,y,edge,x,y,edge+9);ring.addColorStop(0,c+'B3');ring.addColorStop(.25,c+'99');ring.addColorStop(1,c+'00');ctx.beginPath();ctx.arc(x,y,edge+9,0,Math.PI*2);ctx.arc(x,y,edge,0,Math.PI*2,true);ctx.fillStyle=ring;ctx.fill();ctx.beginPath();ctx.arc(x,y,edge,0,Math.PI*2);ctx.strokeStyle=c;ctx.lineWidth=2;ctx.stroke();ctx.restore();}
+        const status=won?(winners.size>1?'MOT DÉCOUVERT - VICTOIRE PARTAGÉE':'MOT DÉCOUVERT !'):s.termine?(errors===6?'DÉFAITE COLLECTIVE':'MANCHE TERMINÉE - MOT RÉVÉLÉ'):'MOT MYSTÈRE - 7 LETTRES';
+        const letters=s.mot.split('');letters.forEach((l,i)=>{const known=found.has(l),reveal=known||s.termine,c=known?green:s.termine?red:'#7C90B5';round(70+i*138,158,132,108,22,known?'#173D36':s.termine?'#472C40':'#202D49',c,2);plain(reveal?l:'-',136+i*138,212,56,known?'#D8FFEA':s.termine?'#FFD5DB':'#A6B6D1');});
+        plain(status,550,292,21,won?green:s.termine?red:muted);
+        round(45,318,1010,350,22,'rgba(13,23,43,.87)','#7789AC',1.4);
+        const gx=210,gy=414;
+        line(95,630,435,630,'#D3DBEC',9);line(395,630,395,350,'#D3DBEC',9);line(395,350,gx,350,'#D3DBEC',9);line(345,350,395,400,'#D3DBEC',7);line(gx,350,gx,gy-28,'#D3DBEC',6);
+        ctx.save();ctx.strokeStyle=errors>=1?accent:'#43516B';ctx.lineWidth=7;if(errors<1)ctx.setLineDash([5,9]);ctx.beginPath();ctx.arc(gx,gy,28,0,Math.PI*2);ctx.stroke();ctx.restore();
+        [[gx,gy+28,gx,gy+112],[gx,gy+42,gx-48,gy+90],[gx,gy+42,gx+48,gy+90],[gx,gy+112,gx-38,gy+178],[gx,gy+112,gx+38,gy+178]].forEach((a,i)=>{ctx.save();if(errors<i+2)ctx.setLineDash([5,9]);line(...a,errors>=i+2?accent:'#43516B',6);ctx.restore();});
+        line(470,340,470,646,'#596C90',1);
+        plain('ERREURS COLLECTIVES',762,353,19,muted);plain(errors+' / 6',762,405,52,accent);
+        for(let i=0;i<6;i++)round(518+i*83,442,72,13,5,i<errors?red:'#34445E');
+        plain(errors===6?'PLUS AUCUNE VIE':(6-errors)+' ERREUR'+(errors===5?'':'S')+' AVANT LA DÉFAITE',762,474,15,accent);
+        ['ABCDEFGHI','JKLMNOPQR','STUVWXYZ'].forEach((str,r)=>[...str].forEach((l,i)=>{const x=505+i*57+(r===2?28:0),y=492+r*43,c=found.has(l)?green:bad.has(l)?red:'#8295B7';round(x,y,50,37,8,found.has(l)?'#20553F':bad.has(l)?'#63303F':'#253552',c,1);plain(l,x+25,y+19,22,white);if(bad.has(l))line(x+10,y+19,x+40,y+19,red,2);}));
+        plain((26-found.size-bad.size)+' DISPONIBLES  -  '+found.size+' TROUVÉES  -  '+bad.size+' REFUSÉES',762,641,13,muted,540);
+        let y=690;
+        if(words.length){plain('MOTS INCORRECTS',550,y+10,16,muted);words.forEach((w,i)=>{const n=words.length,ww=Math.min(190,970/n-8),x=(W-n*(ww+8)+8)/2+i*(ww+8);round(x,y+30,ww,34,8,'#422D43','#A36C81',1);plain(w,x+ww/2,y+47,17,'#F0B4C1',ww-10);});y+=80;}
+        if(s.indiceTexte315){plain(s.indiceTexte315,550,y+20,17,orange,1000);y+=48;}
+        if(s.dernierCoup){const d=s.dernierCoup,c=/incorrect|refus/i.test(d.statut)?red:/bonne|exact|poker/i.test(d.statut)?green:orange;round(45,y,1010,92,22,'rgba(20,35,49,.92)',c,1.5);avatar(d.userId,100,y+46,30,c);plain('DERNIER COUP',305,y+18,13,muted,300);plain(profiles.get(d.userId)?.name||'Membre',305,y+44,22,white,320);plain('PROPOSITION : '+d.proposition,305,y+70,16,muted,320);plain(cleanDailyGameName315(String(d.statut||'').replace(/[*#`]/g,'')),770,y+46,19,c,510);y+=110;}
+        line(45,y,1055,y,'#DDBE53',1);plain(s.termine?(won?'PODIUM DE LA MANCHE':'CLASSEMENT DE LA MANCHE'):'CLASSEMENT PROVISOIRE',550,y+29,23,gold);y+=54;
+        function reward(p){if(!s.dateKey&&!preview)return 'MODE TEST - AUCUN GAIN';if(!s.termine)return p.rank===1&&p.score>0?'+10 PTS / 3 GEMMES*':'+3 PTS*';if(winners.has(p.id))return (s.recompensesCredites315||[]).includes(p.id)?'+10 PTS / 3 GEMMES':s.recompensesRevelationTraitees?'NON ÉLIGIBLE':'GAIN À CONFIRMER';return (s.participationCreditee315||[]).includes(p.id)?'+3 PTS':s.recompensesParticipationTraitees?'NON ÉLIGIBLE':'GAIN À CONFIRMER';}
+        if(won&&top.length){let seed=315;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};for(let i=0;i<180;i++){ctx.save();ctx.translate(45+rnd()*1010,y+rnd()*rows*285);ctx.rotate(rnd()*6.28);ctx.globalAlpha=.6;ctx.fillStyle=['#FFD34E','#FF729A','#63E6BE','#70B8FF','#B99AFF'][i%5];ctx.fillRect(-2,-4,4,8);ctx.restore();}}
+        if(!top.length){plain(sorted.length?'AUCUNE BONNE LETTRE POUR LE MOMENT':'AUCUNE PARTICIPATION',550,y+26,20,muted);y+=62;}
+        for(let i=0;i<top.length;i+=3){let batch=top.slice(i,i+3);if(batch.length===3&&batch[0].rank===1&&batch[1].rank>1)batch=[batch[1],batch[0],batch[2]];const w=320,gap=20;let x=(W-batch.length*w-(batch.length-1)*gap)/2;for(const p of batch){const c=!s.termine||won?({1:'#FFD34E',2:'#C4D8F4',3:'#EAA16B'}[p.rank]):'#AAB6CE',cy=y+12+(p.rank===1?0:15),bottom=y+265,h=bottom-cy;round(x,cy,w,h,22,'rgba(28,36,55,.90)');ctx.save();ctx.shadowColor=c;ctx.shadowBlur=15;round(x,cy,w,h,22,null,c,1.8);ctx.restore();plain(p.rank===1?'1ER':p.rank+'E',x+w/2,cy+22,19,c);avatar(p.id,x+w/2,cy+83,37,c);plain(profiles.get(p.id)?.name||'Membre',x+w/2,bottom-110,22,white,w-22);plain(p.score+' LETTRE'+(p.score===1?'':'S'),x+w/2,bottom-80,25,c);plain((s.tentativesJoueurs[p.id]||0)+'/3 ESSAIS UTILISÉS',x+w/2,bottom-52,14,muted);line(x+24,bottom-35,x+w-24,bottom-35,c+'88',1);plain(reward(p),x+w/2,bottom-17,16,white,w-20);x+=w+gap;}y+=285;}
+        if(otherRows){plain('AUTRES PARTICIPANT.ES ('+others.length+')',550,y+15,18,gold);y+=32;for(let i=0;i<visibleOthers.length;i+=6){const batch=visibleOthers.slice(i,i+6),step=166;batch.forEach((p,j)=>{const x=(W-(batch.length-1)*step)/2+j*step;avatar(p.id,x,y+21,19,'#9BAAC5');plain(profiles.get(p.id)?.name||'Membre',x,y+48,13,white,155);plain((s.tentativesJoueurs[p.id]||0)+'/3 - '+reward(p),x,y+65,10,muted,155);});y+=78;}if(others.length>visibleOthers.length)plain('ET '+(others.length-visibleOthers.length)+' AUTRES MEMBRES',550,y+10,15,muted);y+=33;}
+        plain(s.termine?'RÉCOMPENSES REGADEX - RÔLE COLLECTIONNEUR.EUSE REQUIS':'* GAINS INDICATIFS SI VICTOIRE - RÔLE COLLECTIONNEUR.EUSE REQUIS',550,H-76,13,muted);
+        const footer=s.termine?(s.manche===1&&s.totalManches===2?'PROCHAINE MANCHE DANS 15 SECONDES':'PROCHAIN PENDU : DEMAIN À 21H00'):'FIN DE MANCHE : '+new Date(s.expireAt).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'});
+        plain(footer,550,H-48,19,white);plain(s.termine?'!JEUX - HORAIRES ET STATISTIQUES':'3 ESSAIS PAR MEMBRE - UNE LETTRE OU UN MOT DE 7 LETTRES',550,H-26,12,muted);
+        const file=new AttachmentBuilder(canvas.toBuffer('image/png'),{name:'pendu.png'});
+        return {embeds:[new EmbedBuilder().setColor(parseInt((won?green:s.termine?red:accent).slice(1),16)).setImage('attachment://pendu.png')],files:[file],attachments:[],allowedMentions:{parse:[]}};
+    }catch(error){console.warn('[PENDU] Canvas :',error?.message||error);return fallback();}
+}
+
 function buildPenduRow(session) {
     // Aucun bouton pour une session absente, terminée ou expirée.
     if (
@@ -476,7 +541,7 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
             sessionId: require('node:crypto').randomUUID()
         };
 
-        const embed = buildPenduEmbed(nouvelleSession);
+        const embed = await penduCanvasPayload315(guild,nouvelleSession);
 
         // Un identifiant aléatoire distingue les publications forcées
         // successives, y compris lorsqu'elles ont la même date.
@@ -523,7 +588,7 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
                 `**MANCHE ${manche}/2 — ${manche === 2 ? 'C’EST REPARTI ! Vos 3 essais sont réinitialisés.' : 'C’EST PARTI !'}**\n` +
                 `Venez deviner le mot mystère de 7 lettres !\n` +
                 `-# Référence Pendu : ${publicationToken}`,
-            embeds: [embed],
+            ...embed,
             components: buildPenduRow(nouvelleSession)
         });
 
@@ -607,7 +672,7 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
                     };
 
                     await ancienMessage.edit({
-                        embeds: [buildPenduEmbed(ancienneSessionTerminee)],
+                        ...await penduCanvasPayload315(guild,ancienneSessionTerminee),
                         components: [buildDailyGameNotificationRow()]
                     });
                 }
@@ -961,7 +1026,7 @@ async function handlePenduMessage(message, response, client, helpers) {
             messageId: null
         };
 
-        const embedTest = buildPenduEmbed(sessionTest);
+        const embedTest = await penduCanvasPayload315(message.guild,sessionTest);
         const rowStop = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
                 .setCustomId(`stop_test_pendu_${message.channel.id}`)
@@ -971,7 +1036,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
         const sentTest = await message.channel.send({
             content: `🧪 **[MODE TEST] Partie de Pendu lancée dans ce salon ! (Essais illimités)**`,
-            embeds: [embedTest],
+            ...embedTest,
             components: [rowStop]
         });
 
@@ -996,7 +1061,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                 if (ancienMessage) {
                     await ancienMessage.edit({
-                        embeds: [buildPenduEmbed(sTest)],
+                        ...await penduCanvasPayload315(message.guild,sTest),
                         components: []
                     }).catch(console.error);
                 }
@@ -1123,7 +1188,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                 if (sTest.messageId) {
                     const msgEmbed = await message.channel.messages.fetch(sTest.messageId).catch(() => null);
                     if (msgEmbed) {
-                        await msgEmbed.edit({ embeds: [buildPenduEmbed(sTest)], components: [] }).catch(() => {});
+                        await msgEmbed.edit({ ...await penduCanvasPayload315(message.guild,sTest), components: [] }).catch(() => {});
                     }
                 }
 
@@ -1158,7 +1223,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                 if (sTest.messageId) {
                     const msgEmbed = await message.channel.messages.fetch(sTest.messageId).catch(() => null);
                     if (msgEmbed) {
-                        await msgEmbed.edit({ embeds: [buildPenduEmbed(sTest)], components: [] }).catch(() => {});
+                        await msgEmbed.edit({ ...await penduCanvasPayload315(message.guild,sTest), components: [] }).catch(() => {});
                     }
                 }
 
@@ -1189,7 +1254,7 @@ async function handlePenduMessage(message, response, client, helpers) {
             if (sTest.messageId) {
                 const msgEmbed = await message.channel.messages.fetch(sTest.messageId).catch(() => null);
                 if (msgEmbed) {
-                    await msgEmbed.edit({ embeds: [buildPenduEmbed(sTest)] }).catch(() => {});
+                    await msgEmbed.edit({ ...await penduCanvasPayload315(message.guild,sTest) }).catch(() => {});
                 }
             }
             return true;
@@ -1216,7 +1281,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                 if (ancienMessage) {
                     await ancienMessage.edit({
-                        embeds: [buildPenduEmbed(session)],
+                        ...await penduCanvasPayload315(message.guild,session),
                         components: [buildDailyGameNotificationRow()]
                     }).catch(console.error);
                 }
@@ -1394,6 +1459,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                             ];
 
                             if (voyellesRestantes.length > 0) {
+                                session.indiceTexte315='INDICE DE SURVIE : '+voyellesRestantes.length+' VOYELLE(S) DISTINCTE(S) À TROUVER';
                                 await message.channel.send(
                                     `🛡️ **INDICE DE SURVIE (4/6 erreurs) :** ` +
                                     `Il reste encore **${voyellesRestantes.length} voyelle(s) différente(s)** ` +
@@ -1415,6 +1481,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                                     ];
 
                                     session.lettresTrouvees.push(lettreOfferte);
+                                    session.indiceTexte315='INDICE DE SURVIE : LETTRE '+lettreOfferte+' OFFERTE';
 
                                     await message.channel.send(
                                         `🛡️ **INDICE DE SURVIE (4/6 erreurs) :** ` +
@@ -1463,6 +1530,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                             ];
 
                             if (voyellesRestantes.length > 0) {
+                                session.indiceTexte315='INDICE DE SURVIE : '+voyellesRestantes.length+' VOYELLE(S) DISTINCTE(S) À TROUVER';
                                 await message.channel.send(
                                     `🛡️ **INDICE DE SURVIE (4/6 erreurs) :** ` +
                                     `Il reste encore **${voyellesRestantes.length} voyelle(s) différente(s)** ` +
@@ -1483,6 +1551,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                                     ];
 
                                     session.lettresTrouvees.push(lettreOfferte);
+                                    session.indiceTexte315='INDICE DE SURVIE : LETTRE '+lettreOfferte+' OFFERTE';
 
                                     await message.channel.send(
                                         `🛡️ **INDICE DE SURVIE (4/6 erreurs) :** ` +
@@ -1634,16 +1703,13 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                         if (msgEmbed) {
                             await msgEmbed.edit({
-                                embeds: [buildPenduEmbed(session)],
+                                ...await penduCanvasPayload315(message.guild,session),
                                 components: [buildDailyGameNotificationRow()]
                             }).catch(console.error);
                         }
                     }
 
-                    await message.channel.send({
-                        ...await dailyResultPayload315(message.guild,penduResultOptions315(session,vainqueurs,tcgRewardPendu,vainqueurs.participationPendu||[])),
-                        components: [rowStats]
-                    });
+                    await message.channel.send({content:'🎉 **Mot découvert !** Consultez le podium sur le canvas de la manche.',components:[rowStats]});
 
                     return true;
                 }
@@ -1661,7 +1727,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                         if (msgEmbed) {
                             await msgEmbed.edit({
-                                embeds: [buildPenduEmbed(session)],
+                                ...await penduCanvasPayload315(message.guild,session),
                                 components: [buildDailyGameNotificationRow()]
                             }).catch(console.error);
                         }
@@ -1725,7 +1791,8 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                     const participationDefaite = await attribuerParticipationPendu(session);
                     if (participationDefaite.length) embedDefaite.setDescription(embedDefaite.data.description + texteParticipationPendu(participationDefaite));
-                    await message.channel.send({...await dailyResultPayload315(message.guild,penduResultOptions315(session,[],[],participationDefaite)),components:[buildDailyGameNotificationRow()]});
+                    if(session.messageId){const board=await message.channel.messages.fetch(session.messageId).catch(()=>null);if(board)await board.edit({...await penduCanvasPayload315(message.guild,session),components:[buildDailyGameNotificationRow()]}).catch(console.error);}
+                    await message.channel.send({content:'💀 **Défaite collective !** Consultez le classement de la manche.',components:[buildDailyGameNotificationRow()]});
                     return true;
                 }
 
@@ -1733,7 +1800,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                 if (session.messageId) {
                     const msgEmbed = await message.channel.messages.fetch(session.messageId).catch(() => null);
                     if (msgEmbed) {
-                        await msgEmbed.edit({ embeds: [buildPenduEmbed(session)], components: buildPenduRow(session) }).catch(() => {});
+                        await msgEmbed.edit({ ...await penduCanvasPayload315(message.guild,session), components: buildPenduRow(session) }).catch(() => {});
                     }
                 }
 
@@ -1751,11 +1818,11 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                     // Envoyer d'abord le rappel pour préserver l'embed actif
                     // si Discord refuse l'envoi du nouveau message.
-                    const embedRappel = buildPenduEmbed(session);
+                    const embedRappel = await penduCanvasPayload315(message.guild,session);
 
                     const sentRappel = await message.channel.send({
                         content: '🔔 **Rappel du mot à deviner :**',
-                        embeds: [embedRappel],
+                        ...embedRappel,
                         components: buildPenduRow(session),
                         flags: [MessageFlags.SuppressNotifications]
                     });
@@ -1837,7 +1904,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
             if (msgEmbed) {
                 await msgEmbed.edit({
-                    embeds: [buildPenduEmbed(session)],
+                    ...await penduCanvasPayload315(message.guild,session),
                     components: motComplete ? [buildDailyGameNotificationRow()] : buildPenduRow(session)
                 }).catch(console.error);
             }
@@ -1921,13 +1988,13 @@ async function handlePenduMessage(message, response, client, helpers) {
             if (message.channel.id === PENDU_CHANNEL_ID) {
                 const ancienMessageId = session.messageId;
 
-                const embed = buildPenduEmbed(session);
+                const embed = await penduCanvasPayload315(message.guild,session);
 
                 // Envoyer d'abord le nouveau message pour ne jamais perdre
                 // l'embed actif si Discord refuse l'envoi.
                 const sent = await message.channel.send({
                     content: '🪢 **Partie de Pendu en cours (remise en bas du salon) :**',
-                    embeds: [embed],
+                    ...embed,
                     components: buildPenduRow(session)
                 });
 
@@ -1952,13 +2019,13 @@ async function handlePenduMessage(message, response, client, helpers) {
             }
 
             // Si tapée dans un autre salon : simple affichage informatif sans toucher à l'embed officiel
-            const embed = buildPenduEmbed(session);
+            const embed = await penduCanvasPayload315(message.guild,session);
             const rowInfo = new ActionRowBuilder().addComponents(
                 new ButtonBuilder().setCustomId('pendu_my_stats').setLabel('Mes stats').setEmoji('📊').setStyle(ButtonStyle.Primary),
                 new ButtonBuilder().setCustomId('pendu_view_guide').setLabel('Guide').setEmoji('📘').setStyle(ButtonStyle.Secondary)
             );
             rowInfo.addComponents(qolCloseButton('pendu_close_'+message.author.id));
-            await sendPersonalMenu(message,'pendu',{ content: `🪢 **Une partie de Pendu est actuellement EN COURS dans <#${PENDU_CHANNEL_ID}> !**`, embeds: [embed], components: [rowInfo] });
+            await sendPersonalMenu(message,'pendu',{ content: `🪢 **Une partie de Pendu est actuellement EN COURS dans <#${PENDU_CHANNEL_ID}> !**`, ...embed, components: [rowInfo] });
             return true;
         }
 
@@ -2051,13 +2118,13 @@ async function handlePenduSlash(interaction) {
         const enCours = session.mot && !session.termine && session.expireAt && now < session.expireAt;
 
         if (enCours) {
-            const embed = buildPenduEmbed(session);
+            const embed = await penduCanvasPayload315(interaction.guild,session);
             const rowInfo = new ActionRowBuilder().addComponents(
                 new ButtonBuilder().setCustomId('pendu_my_stats').setLabel('Mes stats').setEmoji('📊').setStyle(ButtonStyle.Primary),
                 new ButtonBuilder().setCustomId('pendu_view_guide').setLabel('Guide').setEmoji('📘').setStyle(ButtonStyle.Secondary)
             );
             rowInfo.addComponents(qolCloseButton('pendu_close_'+interaction.user.id));
-            return interaction.reply({ content: '🪢 **Une partie de Pendu est actuellement EN COURS !**', embeds: [embed], components: [rowInfo] });
+            return interaction.reply({ content: '🪢 **Une partie de Pendu est actuellement EN COURS !**', ...embed, components: [rowInfo] });
         }
 
         const { jourStr, heures, minutes, timestamp } = tempsAvantProchainPendu();
@@ -2125,7 +2192,8 @@ async function attribuerParticipationPendu(session, gagnants = []) {
     const participation = await penduBridge.grantTcgPoints(ids, 3, cleRecompensePendu(session), 0);
     if (!Array.isArray(participation)) throw new Error('[PENDU] Participation RegaDex non confirmée');
     session.recompensesParticipationTraitees = true;
-    session.gainsParticipation315=participation.length*3;
+    session.participationCreditee315=[...new Set([...(session.participationCreditee315||[]),...participation])];
+    session.gainsParticipation315=session.participationCreditee315.length*3;
     if(session.manche===1&&session.totalManches===2)session.nextRoundAt ||= Date.now()+15000;
     await penduBridge.saveAll();
     return participation;
@@ -2291,7 +2359,8 @@ async function attribuerRecompensesRevelationPendu(
         // Les indisponibilités techniques sont désormais signalées
         // par des exceptions dans tcg.js.
         resultat.tcgRewardPendu = attribution;
-        session.gainsVictoire315={points:attribution.length*10,gems:attribution.length*3};
+        session.recompensesCredites315=[...new Set([...(session.recompensesCredites315||[]),...attribution])];
+        session.gainsVictoire315={points:session.recompensesCredites315.length*10,gems:session.recompensesCredites315.length*3};
     }
 
     // Confirmer la finalisation uniquement après le traitement
@@ -2453,7 +2522,7 @@ async function handlePenduButton(interaction) {
         // Actualiser le message sans répondre une deuxième fois.
         if (interaction.message?.editable) {
             await interaction.editReply({
-                embeds: [buildPenduEmbed(session)],
+                ...await penduCanvasPayload315(interaction.guild,session),
                 components: buildPenduRow(session)
             }).catch(error => {
                 console.error(
@@ -2490,7 +2559,7 @@ async function handlePenduButton(interaction) {
 
                 if (msgEmbed) {
                     await msgEmbed.edit({
-                        embeds: [buildPenduEmbed(session)],
+                        ...await penduCanvasPayload315(interaction.guild,session),
                         components: [buildDailyGameNotificationRow()]
                     }).catch(console.error);
                 }
@@ -2501,7 +2570,7 @@ async function handlePenduButton(interaction) {
                   `— **+3 points** au classement et récompense RegaDex selon éligibilité.`
                 : `\n🏆 Aucun vainqueur individuel : aucune bonne lettre n'avait été trouvée par un joueur.`;
 
-            await interaction.channel.send({...await dailyResultPayload315(interaction.guild,penduResultOptions315(session,vainqueursPacte,vainqueursPacte.tcgRewardPendu||[],vainqueursPacte.participationPendu||[])),components:[buildDailyGameNotificationRow()]});
+            await interaction.channel.send({content:'🎉 **Mot découvert grâce au Pacte !** Consultez le podium de la manche.',components:[buildDailyGameNotificationRow()]});
         }
 
         return true;
@@ -2802,9 +2871,10 @@ async function verifierManchesPendu(guild) {
         await penduBridge.saveAll();
         if (session.messageId) {
             const msg = await channel.messages.fetch(session.messageId).catch(() => null);
-            if (msg) await msg.edit({embeds:[buildPenduEmbed(session)],components:[buildDailyGameNotificationRow()]}).catch(console.error);
+            if (msg) await msg.edit({...await penduCanvasPayload315(guild,session),components:[buildDailyGameNotificationRow()]}).catch(console.error);
         }
         const participation = await attribuerParticipationPendu(session);
+        if(session.messageId){const board=await channel.messages.fetch(session.messageId).catch(()=>null);if(board)await board.edit({...await penduCanvasPayload315(guild,session),components:[buildDailyGameNotificationRow()]}).catch(console.error);}
         await channel.send({content:`⏰ **Temps écoulé pour le Pendu !** Manche ${session.manche || 1}/${session.totalManches || 1} terminée.\n🔤 Le mot était : **${session.mot}** !` + texteParticipationPendu(participation),components:[buildDailyGameNotificationRow()]}).catch(console.error);
     }
     if (session.termine && session.totalManches === 2) {
@@ -2843,7 +2913,7 @@ function executerOperationPendu(operation) {
 
 module.exports = {
     PENDU_CHANNEL_ID,
-    initPenduState,
+    initPenduState, penduCanvasPayload315,
 
     reconcilierPublicationPendu: client =>
         executerOperationPendu(
