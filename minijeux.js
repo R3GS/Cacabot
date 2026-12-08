@@ -893,7 +893,7 @@ async function sendDailyGameNotificationOverflow(channel,plan){
 async function handleDailyGameHub(interaction){
     const [,action,uid]=interaction.customId.split(':');
     if(action==='open-notifications'){
-        await interaction.deferReply();
+        await interaction.deferReply({flags:64});
         const payload=await dailyGameHub(interaction.user.id,interaction.guild,'notifications',interaction.member?.displayName||interaction.user.username);
         await interaction.editReply(payload);return true;
     }
@@ -2270,7 +2270,6 @@ async function verifierReponseRebus(message) {
         const titreReponse = item[1].charAt(0).toUpperCase() + item[1].slice(1);
         await message.reply({ 
             content: `✅ **Bravo <@${uid}> !** C'était bien **${titreReponse}** ! (+1 point)`,
-            components: [buildDailyGameNotificationRow()],
             flags: [MessageFlags.SuppressNotifications],
             allowedMentions: { repliedUser: false }
         });
