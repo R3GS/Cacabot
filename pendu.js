@@ -343,7 +343,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
         const green='#78DCA7',red='#EF8290',orange='#FFC17B',accent=errors>=5?red:errors>=4?orange:green;
         function plain(v,x,y,size,color=white,maxW=1000){ctx.save();ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.fillStyle=color;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(v),x,y,maxW);ctx.restore();}
         function line(x1,y1,x2,y2,c,w=2){ctx.save();ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.restore();}
-        function avatar(id,x,y,r,c){const p=profiles.get(id)||{name:'Membre'};ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.clip();ctx.fillStyle='#34415F';ctx.fillRect(x-r,y-r,2*r,2*r);if(p.image)ctx.drawImage(p.image,x-r,y-r,r*2,r*2);else plain(p.name[0],x,y,r);ctx.restore();ctx.save();const edge=r+1,ring=ctx.createRadialGradient(x,y,edge,x,y,edge+9);ring.addColorStop(0,c+'B3');ring.addColorStop(.25,c+'99');ring.addColorStop(1,c+'00');ctx.beginPath();ctx.arc(x,y,edge+9,0,Math.PI*2);ctx.arc(x,y,edge,0,Math.PI*2,true);ctx.fillStyle=ring;ctx.fill();ctx.beginPath();ctx.arc(x,y,edge,0,Math.PI*2);ctx.strokeStyle=c;ctx.lineWidth=2;ctx.stroke();ctx.restore();}
+        function avatar(id,x,y,r,c){const p=profiles.get(id)||{name:'Membre'};ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.clip();ctx.fillStyle='#34415F';ctx.fillRect(x-r,y-r,2*r,2*r);if(p.image)ctx.drawImage(p.image,x-r,y-r,r*2,r*2);else plain(p.name[0],x,y,r);ctx.restore();ctx.save();const edge=r+1,ring=ctx.createRadialGradient(x,y,edge,x,y,edge+9);ring.addColorStop(0,c+'99');ring.addColorStop(.25,c+'77');ring.addColorStop(1,c+'00');ctx.beginPath();ctx.arc(x,y,edge+9,0,Math.PI*2);ctx.arc(x,y,edge,0,Math.PI*2,true);ctx.fillStyle=ring;ctx.fill();ctx.beginPath();ctx.arc(x,y,edge,0,Math.PI*2);ctx.strokeStyle=c;ctx.lineWidth=2;ctx.stroke();ctx.restore();}
         function atmosphere(height,seed){
             // Des faisceaux très diffus, des arcs et de petites étoiles : décor derrière les informations.
             ctx.save();ctx.beginPath();ctx.rect(0,0,W,height);ctx.clip();
@@ -353,8 +353,8 @@ async function penduCanvasPayload315(guild,s,preview=false){
                 const halo=ctx.createRadialGradient(x,y,0,x,y,r);halo.addColorStop(0,c);halo.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=halo;ctx.fillRect(0,0,W,height);
             }
             ctx.save();ctx.beginPath();ctx.rect(0,0,W,height);ctx.clip();
-            for(let i=0;i<5;i++){ctx.beginPath();ctx.ellipse(W*.08,height*.96,W*(.33+i*.055),height*(.45+i*.07),-.36,0,Math.PI*2);ctx.strokeStyle='rgba(146,191,238,.055)';ctx.lineWidth=1.5;ctx.stroke();}
-            for(let i=0;i<4;i++){ctx.beginPath();ctx.ellipse(W*.94,height*.12,W*(.24+i*.055),height*(.35+i*.08),-.4,0,Math.PI*2);ctx.strokeStyle='rgba(218,173,255,.065)';ctx.lineWidth=1.5;ctx.stroke();}
+            for(let i=0;i<5;i++){ctx.beginPath();ctx.ellipse(W*.08,height*.96,W*(.33+i*.055),height*(.45+i*.07),-.36,0,Math.PI*2);ctx.strokeStyle='rgba(146,191,238,.085)';ctx.lineWidth=1.5;ctx.stroke();}
+            for(let i=0;i<4;i++){ctx.beginPath();ctx.ellipse(W*.94,height*.12,W*(.24+i*.055),height*(.35+i*.08),-.4,0,Math.PI*2);ctx.strokeStyle='rgba(218,173,255,.095)';ctx.lineWidth=1.5;ctx.stroke();}
             const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
             for(let i=0;i<Math.round(height*.18);i++){const x=28+rnd()*(W-56),y=26+rnd()*(height-52),r=1+rnd()*2.2;ctx.fillStyle='rgba(213,226,255,'+(.09+rnd()*.23)+')';ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();}
             if(won){for(let i=0;i<Math.round(height*.48);i++){const x=28+rnd()*(W-56),y=26+rnd()*(height-52);ctx.save();ctx.translate(x,y);ctx.rotate(rnd()*Math.PI*2);ctx.globalAlpha=.24+rnd()*.30;ctx.fillStyle=['#FFD34E','#FF729A','#63E6BE','#70B8FF','#FF9D59','#B99AFF','#F5F7FF'][i%7];if(i%5===0){ctx.beginPath();ctx.arc(0,0,2+rnd()*2,0,Math.PI*2);ctx.fill();}else ctx.fillRect(-2,-4,3+rnd()*4,5+rnd()*6);ctx.restore();}}
@@ -393,7 +393,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
         ({canvas,round,txt,gold,white,muted}=podium);ctx=canvas.getContext('2d');
         atmosphere(podiumH,925);
         y=150;
-        function reward(p){if(!s.dateKey&&!preview)return 'MODE TEST - AUCUN GAIN';if(!s.termine)return p.rank===1&&p.score>0?'+10 PTS / 3 GEMMES REGADEX*':'+3 PTS REGADEX*';if(winners.has(p.id))return (s.recompensesCredites315||[]).includes(p.id)?'+10 PTS / 3 GEMMES REGADEX':s.recompensesRevelationTraitees?'NON ÉLIGIBLE':'GAIN À CONFIRMER';return (s.participationCreditee315||[]).includes(p.id)?'+3 PTS REGADEX':s.recompensesParticipationTraitees?'NON ÉLIGIBLE':'GAIN À CONFIRMER';}
+        function reward(p){if(!s.dateKey&&!preview)return 'MODE TEST - AUCUN GAIN';if(!s.termine)return p.rank===1&&p.score>0?'+10 PTS • +3 GEMMES REGADEX*':'+3 PTS REGADEX*';if(winners.has(p.id))return (s.recompensesCredites315||[]).includes(p.id)?'+10 PTS • +3 GEMMES REGADEX':s.recompensesRevelationTraitees?'NON ÉLIGIBLE':'GAIN À CONFIRMER';return (s.participationCreditee315||[]).includes(p.id)?'+3 PTS REGADEX':s.recompensesParticipationTraitees?'NON ÉLIGIBLE':'GAIN À CONFIRMER';}
         if(!top.length){plain(sorted.length?'AUCUNE BONNE LETTRE POUR LE MOMENT':'AUCUNE PARTICIPATION',W/2,y+42,24,muted);y+=90;}
         function rankIcon(x,y,rank,c){
             ctx.save();ctx.fillStyle=c;
@@ -409,7 +409,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
                 const fill=({1:'rgba(37,40,58,.90)',2:'rgba(28,41,63,.90)',3:'rgba(45,39,53,.90)'})[p.rank];
                 round(x,cy,w,h,22,fill);ctx.save();ctx.shadowColor=c;ctx.shadowBlur=first?21:15;round(x,cy,w,h,22,null,c,first?2.5:1.6);ctx.restore();
                 if(!s.termine||won)rankIcon(center,cy+30,p.rank,c);else plain(p.rank+'E',center,cy+25,20,c);
-                avatar(p.id,center,cy+(first?106:91),first?45:36,c);
+                avatar(p.id,center,bottom-179-(first?9:0),first?45:36,c);
                 plain(profiles.get(p.id)?.name||'Membre',center,bottom-110,first?27:23,white,w-26);
                 plain(p.score+' LETTRE'+(p.score===1?'':'S'),center,bottom-78,first?32:27,c,w-26);
                 plain((s.tentativesJoueurs[p.id]||0)+'/3 ESSAIS UTILISÉS',center,bottom-50,15,muted,w-26);
@@ -419,7 +419,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
         }
         if(otherRows){
             const panelY=y+2,panelH=60+otherRows*otherStep;
-            round(46,panelY,W-92,panelH,22,'rgba(20,34,58,.92)','#697A9B',1.5);
+            const panelW=Math.min(W-92,Math.max(520,Math.min(8,visibleOthers.length)*166+64));round((W-panelW)/2,panelY,panelW,panelH,22,'rgba(20,34,58,.92)','#697A9B',1.5);
             plain('AUTRES PARTICIPANT.ES ('+others.length+')',W/2,panelY+16,19,gold);
             y=panelY+30;
             for(let i=0;i<visibleOthers.length;i+=8){const batch=visibleOthers.slice(i,i+8),step=166;batch.forEach((p,j)=>{const x=(W-(batch.length-1)*step)/2+j*step;avatar(p.id,x,y+22,17,'#9BAAC5');plain(profiles.get(p.id)?.name||'Membre',x,y+47,14,white,155);if(mixedOthers)plain(reward(p),x,y+61,10,white,155);});y+=otherStep;}
@@ -428,7 +428,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
         }
         plain(s.termine?'RÉCOMPENSES REGADEX - RÔLE COLLECTIONNEUR.EUSE REQUIS':'* GAINS INDICATIFS SI VICTOIRE - RÔLE COLLECTIONNEUR.EUSE REQUIS',W/2,podiumH-65,14,muted);
         const footer=s.termine?(s.manche===1&&s.totalManches===2?'PROCHAINE MANCHE DANS 15 SECONDES':'PROCHAIN PENDU : DEMAIN À 21H00'):'FIN DE MANCHE : '+new Date(s.expireAt).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'});
-        const fy=podiumH-35;
+        const fy=podiumH-40;
         ctx.save();ctx.font='bold 18px "LemonMilk", "Sans"';const tw=Math.min(W-150,ctx.measureText(footer).width);ctx.restore();
         const clockX=(W-tw-32)/2+10;
         ctx.save();ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.beginPath();ctx.arc(clockX,fy,10,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(clockX,fy-6);ctx.lineTo(clockX,fy);ctx.lineTo(clockX+4,fy+3);ctx.stroke();ctx.restore();
