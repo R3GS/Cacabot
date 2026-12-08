@@ -3,7 +3,7 @@ const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendP
 const { 
     EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
     StringSelectMenuBuilder, UserSelectMenuBuilder,
-    ModalBuilder, TextInputBuilder, TextInputStyle 
+    ModalBuilder, TextInputBuilder, TextInputStyle, AttachmentBuilder 
 } = require('discord.js');
 
 const {createCanvas}=require('canvas');
@@ -645,27 +645,182 @@ async function envoyerSolutionPrivee(message, titre, description, couleur) {
 }
 
 const DAILY_GAMES_QOL=[['motus-am','🟩 Motus du matin','10h00',MOTUS_CHANNEL_ID],['rebus','🧩 Rébus','15h00',REBUS_CHANNEL_ID],['motus-pm','🟥 Motus du soir','19h00',MOTUS_CHANNEL_ID],['pendu','🪢 Pendu','21h00','1559041872868024370']];
-function dailyGameHub(uid,guildId,mode='home'){
+const DAILY_GAME_COLORS315=['#56D99B','#F5B65D','#FF777F','#B29BFF'];
+const DAILY_GAME_MODES315=new Set(['home','stats','notifications','ranking','global']);
+const dailyGameNumber315=v=>Number.isFinite(Number(v))&&Number(v)>=0?Number(v):0;
+const dailyGameFormat315=v=>dailyGameNumber315(v).toLocaleString('fr-FR');
+
+function dailyGameStatus315(key,uid,motus,pendu,rebus){
+    const now=Date.now(),active=s=>s?.mot&&!s.termine&&s.expireAt>now;
+    if(key==='rebus'){
+        if(!rebus?.active)return ['EN ATTENTE','Session quotidienne à 15h00',false];
+        return [rebus.enPause?'EN PAUSE':'EN COURS','Manche '+rebus.manche+'/'+(rebus.items?.length||7)+' • '+dailyGameFormat315(rebus.scores?.[uid])+' pt(s)',true];
+    }
+    const s=key==='pendu'?pendu:motus;
+    const matches=key==='pendu'||s?.heureSession===(key==='motus-am'?10:19);
+    if(matches&&active(s)){
+        const used=key==='pendu'?dailyGameNumber315(s.tentativesJoueurs?.[uid]):(s.tentatives?.[uid]?.length||0);
+        return ['EN COURS','Manche '+(s.manche||1)+'/'+(s.totalManches||(key==='pendu'?2:3))+' • '+Math.max(0,3-used)+' essai(s) restant(s)',true];
+    }
+    if(matches&&s?.nextRoundAt>now)return ['ENTRE DEUX MANCHES','La prochaine manche arrive',true];
+    return ['EN ATTENTE','Session quotidienne à '+DAILY_GAMES_QOL.find(g=>g[0]===key)[2],false];
+}
+
+// Même clé ISO et même barème que le classement hebdomadaire existant.
+function dailyGameRankingWeek315(){
+    const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+    const get=type=>Number(parts.find(p=>p.type===type)?.value);
+    const date=new Date(Date.UTC(get('year'),get('month')-1,get('day')));
+    date.setUTCDate(date.getUTCDate()+4-(date.getUTCDay()||7));
+    const year=date.getUTCFullYear(),first=new Date(Date.UTC(year,0,1));
+    return year+'-W'+Math.ceil(((date-first)/86400000+1)/7);
+}
+
+function dailyGameRanking315(m,r,p,weekly,weekKey){
+    const ids=new Set([...Object.keys(p),...Object.keys(m),...Object.keys(r)]);
+    return [...ids].map(uid=>{
+        const motus=dailyGameNumber315(weekly?m[uid]?.hebdo?.[weekKey]:m[uid]?.victoires)*3;
+        const rebus=dailyGameNumber315(weekly?r[uid]?.hebdo?.[weekKey]:r[uid]?.points);
+        const pendu=dailyGameNumber315(weekly?p[uid]?.hebdo?.[weekKey]:p[uid]?.points);
+        return {uid,motus,rebus,pendu,total:motus+rebus+pendu};
+    }).filter(row=>row.total>0).sort((a,b)=>b.total-a.total);
+}
+
+function dailyGameCanvasStyle315(W,H,title,subtitle){
+    const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
+    const gold='#FFD45A',white='#FFF8E9',muted='#C3BAD7';
+    const bg=ctx.createLinearGradient(0,0,W,H);
+    bg.addColorStop(0,'#100E25');bg.addColorStop(.52,'#25173E');bg.addColorStop(1,'#0A1025');
+    ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+    const halo=ctx.createRadialGradient(W*.8,H*.2,0,W*.8,H*.2,W*.7);
+    halo.addColorStop(0,'rgba(70,84,170,.20)');halo.addColorStop(1,'rgba(70,84,170,0)');
+    ctx.fillStyle=halo;ctx.fillRect(0,0,W,H);
+    function round(x,y,w,h,r,fill,stroke,width=2){
+        r=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+r,y);
+        ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
+        ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+        if(fill){ctx.fillStyle=fill;ctx.fill();}
+        if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
+    }
+    function txt(value,x,y,size,color=white,maxW=W-100,align='center'){
+        ctx.save();ctx.textBaseline='middle';ctx.textAlign=align;
+        ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.fillStyle=color;
+        if(color===gold){ctx.shadowColor='rgba(255,195,54,.55)';ctx.shadowBlur=9;}
+        ctx.fillText(String(value),x,y,maxW);ctx.restore();
+    }
+    round(18,18,W-36,H-36,25,'rgba(8,10,26,.36)',gold,2.5);
+    txt('✦',64,58,27,gold,45);txt('✦',W-64,58,27,gold,45);
+    txt(title,W/2,58,35,gold,W-160);
+    txt(subtitle,W/2,103,17,muted,W-110);
+    round(45,133,W-90,2,1,'rgba(255,212,90,.65)');
+    return {canvas,round,txt,gold,white,muted};
+}
+
+async function dailyGameHub(uid,guild,mode='home',ownerName=''){
+    if(!DAILY_GAME_MODES315.has(mode))mode='home';
     const motus=minijeuxBridge.getMotusData(),pendu=minijeuxBridge.getPenduData(),rebus=rebusSession;
-    const active=s=>s?.mot&&!s.termine&&s.expireAt>Date.now();
+    const m=minijeuxBridge.getMotusStats()||{},r=minijeuxBridge.getRebusStats()||{},p=minijeuxBridge.getPenduStats()||{};
+    const name=String(ownerName||guild?.members?.cache.get(uid)?.displayName||'Membre');
+    const rawPrefs=minijeuxBridge.getDailyGamePrefs()[uid],prefs=Array.isArray(rawPrefs)?rawPrefs:[];
     const button=(action,label,emoji,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId('dailygames:'+action+':'+uid).setLabel(label).setEmoji(emoji).setStyle(style);
-    const page=new EmbedBuilder().setColor(0xD4AF37).setTitle('🎮 Mini-jeux de Regaïa');
-    const nav=new ActionRowBuilder().addComponents(button('home','Accueil','🏠'),button('refresh','Actualiser','🔄'),qolCloseButton('dailygames:close:'+uid));
-    if(mode==='notifications'){
-        const prefs=minijeuxBridge.getDailyGamePrefs()[uid]||[];
-        page.setTitle('🔔 Notifications des mini-jeux').setDescription('Choisis les sessions pour lesquelles tu souhaites recevoir un MP au lancement. Aucun rappel sans activation.');
-        return {embeds:[page],components:[new ActionRowBuilder().addComponents(...DAILY_GAMES_QOL.map(([key,label])=>button('toggle-'+key,label.replace(/^\S+ /,''),prefs.includes(key)?'✅':'🔕',prefs.includes(key)?ButtonStyle.Success:ButtonStyle.Secondary))),nav]};
+    const nav=new ActionRowBuilder().addComponents(button('home','Accueil','🏠'),button('refresh-'+mode,'Actualiser','🔄'),qolCloseButton('dailygames:close:'+uid));
+    const ranking=mode==='ranking'||mode==='global',weekly=mode==='ranking';
+    const weekKey=dailyGameRankingWeek315();
+    const ranks=ranking?dailyGameRanking315(m,r,p,weekly,weekKey):[];
+    const shown=ranks.slice(0,weekly?7:10);
+    const myRank=ranks.findIndex(row=>row.uid===uid);
+    const title={home:'MINI-JEUX DE REGAÏA',stats:'MES STATISTIQUES',notifications:'MES NOTIFICATIONS',ranking:'CLASSEMENT HEBDOMADAIRE',global:'CLASSEMENT GLOBAL'}[mode];
+    const subtitle=(weekly?weekKey+'  •  ':'')+name;
+    const page=new EmbedBuilder().setColor(0xD4AF37);
+    let components=[nav],fallback='';
+    if(mode==='home'){
+        components=[
+            new ActionRowBuilder().addComponents(button('stats','Mes stats','📊'),button('ranking','Classement','🏆',ButtonStyle.Primary),button('notifications','Notifications','🔔')),
+            new ActionRowBuilder().addComponents(button('refresh-home','Actualiser','🔄'),qolCloseButton('dailygames:close:'+uid))
+        ];
+        if(guild?.id)components.push(new ActionRowBuilder().addComponents(...[['Motus',MOTUS_CHANNEL_ID],['Rébus',REBUS_CHANNEL_ID],['Pendu',DAILY_GAMES_QOL[3][3]]].map(([label,channel])=>new ButtonBuilder().setLabel(label).setStyle(ButtonStyle.Link).setURL('https://discord.com/channels/'+guild.id+'/'+channel))));
+    }else if(mode==='notifications'){
+        components=[new ActionRowBuilder().addComponents(...DAILY_GAMES_QOL.map(([key,label])=>button('toggle-'+key,label.replace(/^\S+ /,''),prefs.includes(key)?'✅':'🔕',prefs.includes(key)?ButtonStyle.Success:ButtonStyle.Secondary))),nav];
+    }else if(ranking){
+        components=[new ActionRowBuilder().addComponents(button(weekly?'global':'ranking',weekly?'Top 10 global':'Classement hebdo',weekly?'👑':'🏆',ButtonStyle.Primary),button('stats','Mes stats','📊')),nav];
     }
-    if(mode==='stats'){
-        const x=minijeuxBridge.getMotusStats()[uid]||{},y=minijeuxBridge.getRebusStats()[uid]||{},z=minijeuxBridge.getPenduStats()[uid]||{};
-        page.setTitle('📊 Mes statistiques').setDescription('🟩 **Motus** — '+(x.victoires||0)+' victoires • '+(x.parties||0)+' parties\n🧩 **Rébus** — '+(y.victoires||0)+' victoires • '+(y.points||0)+' points de classement\n🪢 **Pendu** — '+(z.victoires||0)+' victoires • '+(z.parties||0)+' parties');
-        return {embeds:[page],components:[nav]};
-    }
-    page.setDescription(DAILY_GAMES_QOL.map(([key,label,time,channel])=>{
-        const status=key==='rebus'?(rebus.active?(rebus.enPause?'⏸️ En pause':'🟢 Manche '+rebus.manche+'/'+(rebus.items?.length||7)):'—'):key==='pendu'?(active(pendu)?'🟢 Manche '+(pendu.manche||1)+'/'+(pendu.totalManches||1)+' • '+Math.max(0,3-(pendu.tentativesJoueurs?.[uid]||0))+' essais restants':'—'):(active(motus)&&motus.heureSession===(key==='motus-am'?10:19)?'🟢 Manche '+(motus.manche||1)+'/'+(motus.totalManches||3)+' • '+Math.max(0,3-(motus.tentatives?.[uid]?.length||0))+' essais restants':'—');
-        return '**'+label+' • '+time+'** — <#'+channel+'>\n'+status;
-    }).join('\n\n')).setFooter({text:'Récompenses RegaDex réservées aux collectionneur.euses.'});
-    return {embeds:[page],components:[new ActionRowBuilder().addComponents(button('stats','Mes stats','📊'),new ButtonBuilder().setCustomId('pendu_hebdo_'+uid).setLabel('Classement').setEmoji('🏆').setStyle(ButtonStyle.Primary),button('notifications','Notifications','🔔')),new ActionRowBuilder().addComponents(button('refresh','Actualiser','🔄'),qolCloseButton('dailygames:close:'+uid))]};
+    const W=1100,H=ranking?Math.max(460,282+shown.length*60):mode==='stats'?650:640;
+    let canvas;
+    try{
+        const art=dailyGameCanvasStyle315(W,H,title,subtitle);
+        canvas=art.canvas;
+        const {round,txt,gold,white,muted}=art;
+        if(mode==='home'||mode==='notifications'){
+            DAILY_GAMES_QOL.forEach(([key,label,time],i)=>{
+                const color=DAILY_GAME_COLORS315[i],y=157+i*101;
+                round(46,y,W-92,88,25,'rgba(17,21,45,.90)',color,1.7);
+                round(62,y+16,118,56,17,'rgba(7,10,25,.75)',color,1);
+                txt(time,121,y+44,24,color,104);
+                txt(label.replace(/^\S+ /,''),205,y+26,25,white,540,'left');
+                if(mode==='home'){
+                    const [status,detail,isActive]=dailyGameStatus315(key,uid,motus,pendu,rebus);
+                    txt(detail,205,y+61,17,muted,580,'left');
+                    txt(status,910,y+43,19,isActive?'#56D99B':muted,235);
+                    fallback+=label+' • '+time+' — '+status+' / '+detail+'\n';
+                }else{
+                    const enabled=prefs.includes(key),ink=enabled?'#56D99B':'#A5A1B5';
+                    txt('Rappel par message privé au lancement',205,y+61,17,muted,580,'left');
+                    round(796,y+17,238,54,23,enabled?'#183D33':'#242338',ink,1.5);
+                    txt(enabled?'ACTIVÉES':'DÉSACTIVÉES',915,y+44,19,ink,214);
+                    fallback+=label+' • '+time+' — '+(enabled?'Activées':'Désactivées')+'\n';
+                }
+            });
+            txt(mode==='home'?'RÉCOMPENSES REGADEX RÉSERVÉES AUX COLLECTIONNEUR.EUSES':'SÉLECTIONNE TES SESSIONS • AUCUN MP SANS ACTIVATION',W/2,590,17,gold,W-100);
+        }else if(mode==='stats'){
+            const data=[['MOTUS',m[uid]||{},DAILY_GAME_COLORS315[0]],['RÉBUS',r[uid]||{},DAILY_GAME_COLORS315[1]],['PENDU',p[uid]||{},DAILY_GAME_COLORS315[3]]];
+            const total=dailyGameNumber315(m[uid]?.victoires)*3+dailyGameNumber315(r[uid]?.points)+dailyGameNumber315(p[uid]?.points);
+            data.forEach(([label,stat,color],i)=>{
+                const x=46+i*341,w=326;
+                round(x,157,w,304,25,'rgba(17,21,45,.90)',color,1.7);
+                txt(label,x+w/2,193,25,color,w-24);
+                round(x+22,221,w-44,1,1,'rgba(195,186,215,.3)');
+                txt(dailyGameFormat315(stat.victoires),x+w/2,259,42,gold,w-24);txt('VICTOIRES',x+w/2,296,15,muted,w-24);
+                txt(dailyGameFormat315(stat.parties),x+w/2,332,31,white,w-24);txt(i===1?'SESSIONS JOUÉES':'PARTIES JOUÉES',x+w/2,362,14,muted,w-24);
+                const val=i===0?dailyGameNumber315(stat.victoires)*3:dailyGameNumber315(stat.points);
+                txt(dailyGameFormat315(val),x+w/2,403,28,color,w-24);txt('POINTS DE CLASSEMENT',x+w/2,434,13,muted,w-24);
+                fallback+=label+' — '+dailyGameFormat315(stat.victoires)+' victoires • '+dailyGameFormat315(stat.parties)+' parties • '+dailyGameFormat315(val)+' points\n';
+            });
+            round(46,484,W-92,102,25,'rgba(17,21,45,.94)',gold,2);
+            txt('SCORE GLOBAL COMBINÉ',310,535,25,white,450);
+            txt(dailyGameFormat315(total)+' PTS',820,535,43,gold,380);
+            txt('3 PTS / VICTOIRE MOTUS • POINTS DE CLASSEMENT RÉBUS ET PENDU',W/2,610,15,muted,W-100);
+            fallback+='Score global : '+dailyGameFormat315(total)+' points';
+        }else{
+            const labels=await Promise.all(shown.map(async row=>{
+                const member=guild?.members?.cache.get(row.uid)||(guild?await guild.members.fetch(row.uid).catch(()=>null):null);
+                return member?.displayName||(row.uid===uid?name:'Membre …'+row.uid.slice(-6));
+            }));
+            txt('RANG',94,164,15,muted,85);txt('MEMBRE',188,164,15,muted,300,'left');
+            txt('MOTUS',610,164,15,DAILY_GAME_COLORS315[0],110);txt('RÉBUS',737,164,15,DAILY_GAME_COLORS315[1],110);
+            txt('PENDU',854,164,15,DAILY_GAME_COLORS315[3],110);txt('TOTAL',994,164,15,gold,110);
+            shown.forEach((entry,i)=>{
+                const y=188+i*60,accent=['#FFD45A','#CDD4E3','#D9A079'][i]||'#7B7496';
+                round(46,y,W-92,52,19,entry.uid===uid?'#29354B':'#16172F',entry.uid===uid?'#85B8FF':accent,1.4);
+                txt('#'+(i+1),94,y+26,22,accent,85);txt(labels[i],150,y+26,20,white,370,'left');
+                txt(dailyGameFormat315(entry.motus),610,y+26,20,white,106);
+                txt(dailyGameFormat315(entry.rebus),737,y+26,20,white,106);
+                txt(dailyGameFormat315(entry.pendu),854,y+26,20,white,106);
+                txt(dailyGameFormat315(entry.total),994,y+26,25,gold,112);
+                fallback+='#'+(i+1)+' <@'+entry.uid+'> — '+dailyGameFormat315(entry.total)+' pts\n';
+            });
+            if(!shown.length){txt('AUCUN POINT ENREGISTRÉ',W/2,265,24,muted,W-100);fallback='Aucun point enregistré.';}
+            const personal=myRank<0?'TU N’ES PAS ENCORE CLASSÉ.E':'TA POSITION : #'+(myRank+1)+' • '+dailyGameFormat315(ranks[myRank].total)+' PTS';
+            round(46,H-79,W-92,44,19,'#17192F',gold,1.3);
+            txt(personal,W/2,H-57,19,gold,W-120);fallback+='\n'+personal;
+        }
+        const file=new AttachmentBuilder(canvas.toBuffer('image/png'),{name:'jeux-'+mode+'.png'});
+        page.setImage('attachment://'+file.name);
+        return {embeds:[page],components,files:[file],allowedMentions:{parse:[]}};
+    }catch(error){
+        console.warn('[JEUX] Canvas indisponible :',error?.message||error);
+        page.setTitle(title).setDescription(fallback||'Affichage temporairement indisponible. Actualise le menu.');
+        return {embeds:[page],components,files:[],allowedMentions:{parse:[]}};
+    }finally{if(canvas)canvas.width=canvas.height=0;}
 }
 async function notifyDailyGame(guild,key){
     const game=DAILY_GAMES_QOL.find(g=>g[0]===key);if(!guild||!game)return;
@@ -679,14 +834,16 @@ async function handleDailyGameHub(interaction){
     const [,action,uid]=interaction.customId.split(':');
     if(uid!==interaction.user.id){await interaction.reply({content:'Ce menu ne t’appartient pas.',flags:64});return true;}
     if(action==='close')return closePersonalMenu(interaction);
-    let mode=action;
+    let mode=action.startsWith('refresh-')?action.slice(8):action==='refresh'?'home':action;
+    await interaction.deferUpdate();
     if(action.startsWith('toggle-')){
         const key=action.slice(7);if(!DAILY_GAMES_QOL.some(g=>g[0]===key))return true;
         const all=minijeuxBridge.getDailyGamePrefs(),prefs=new Set(all[uid]||[]);
         if(prefs.has(key))prefs.delete(key);else prefs.add(key);
         all[uid]=[...prefs];minijeuxBridge.demanderSauvegarde();mode='notifications';
     }
-    await interaction.update(dailyGameHub(uid,interaction.guildId,mode));return true;
+    const payload=await dailyGameHub(uid,interaction.guild,mode,interaction.member?.displayName||interaction.user.username);
+    await interaction.editReply({...payload,attachments:[]});return true;
 }
 
 async function handleMotusMessage(message, response, client, helpers) {
@@ -696,7 +853,7 @@ async function handleMotusMessage(message, response, client, helpers) {
     const args = rawContent.split(/\s+/);
     const cmd = args[0]?.toLowerCase();
 
-    if(cmd==='!jeux'){await sendPersonalMenu(message,'dailygames',dailyGameHub(message.author.id,message.guildId));return true;}
+    if(cmd==='!jeux'){await sendPersonalMenu(message,'dailygames',await dailyGameHub(message.author.id,message.guild,'home',message.member?.displayName||message.author.username));return true;}
     if (cmd === '!motussolve') {
         if (message.author.id !== EPSYS_ID) return true;
         const test = args[1]?.toLowerCase() === 'test';
