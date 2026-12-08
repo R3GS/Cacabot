@@ -697,7 +697,7 @@ function dailyGameRanking315(m,r,p,weekly,weekKey){
 
 function dailyGameCanvasStyle315(W,H,title,subtitle){
     const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
-    const gold='#FFD45A',white='#FFF8E9',muted='#C3BAD7';
+    const gold='#FFD700',white='#FFF8E9',muted='#C3BAD7';
     const bg=ctx.createLinearGradient(0,0,W,H);
     bg.addColorStop(0,'#100E25');bg.addColorStop(.52,'#25173E');bg.addColorStop(1,'#0A1025');
     ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
@@ -714,14 +714,14 @@ function dailyGameCanvasStyle315(W,H,title,subtitle){
     function txt(value,x,y,size,color=white,maxW=W-100,align='center'){
         ctx.save();ctx.textBaseline='middle';ctx.textAlign=align;
         ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.fillStyle=color;
-        if(color===gold){ctx.shadowColor='rgba(255,195,54,.55)';ctx.shadowBlur=9;}
+        if(color===gold){ctx.shadowColor='rgba(255,196,45,.85)';ctx.shadowBlur=18;}
         ctx.fillText(String(value),x,y,maxW);ctx.restore();
     }
     round(18,18,W-36,H-36,25,'rgba(8,10,26,.36)',gold,2.5);
     txt('✦',64,58,27,gold,45);txt('✦',W-64,58,27,gold,45);
     txt(title,W/2,58,35,gold,W-160);
     txt(subtitle,W/2,103,17,muted,W-110);
-    round(45,133,W-90,2,1,'rgba(255,212,90,.65)');
+    round(45,133,W-90,2,1,'rgba(255,215,0,.65)');
     return {canvas,round,txt,gold,white,muted};
 }
 
@@ -732,7 +732,6 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
     const name=String(ownerName||guild?.members?.cache.get(uid)?.displayName||'Membre');
     const rawPrefs=minijeuxBridge.getDailyGamePrefs()[uid],prefs=Array.isArray(rawPrefs)?rawPrefs:[];
     const button=(action,label,emoji,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId('dailygames:'+action+':'+uid).setLabel(label).setEmoji(emoji).setStyle(style);
-    const nav=new ActionRowBuilder().addComponents(button('home','Accueil','🏠'),button('refresh-'+mode,'Actualiser','🔄'),qolCloseButton('dailygames:close:'+uid));
     const ranking=mode==='ranking'||mode==='global',weekly=mode==='ranking';
     const weekKey=dailyGameRankingWeek315();
     const ranks=ranking?dailyGameRanking315(m,r,p,weekly,weekKey):[];
@@ -741,17 +740,28 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
     const title={home:'MINI-JEUX DE REGAÏA',stats:'MES STATISTIQUES',notifications:'MES NOTIFICATIONS',ranking:'CLASSEMENT HEBDOMADAIRE',global:'CLASSEMENT GLOBAL'}[mode];
     const subtitle=(weekly?weekKey+'  •  ':'')+name;
     const page=new EmbedBuilder().setColor(0xD4AF37);
-    let components=[nav],fallback='';
-    if(mode==='home'){
-        components=[
-            new ActionRowBuilder().addComponents(button('stats','Mes stats','📊'),button('ranking','Classement','🏆',ButtonStyle.Primary),button('notifications','Notifications','🔔')),
-            new ActionRowBuilder().addComponents(button('refresh-home','Actualiser','🔄'),qolCloseButton('dailygames:close:'+uid))
-        ];
-        if(guild?.id)components.push(new ActionRowBuilder().addComponents(...[['Motus',MOTUS_CHANNEL_ID],['Rébus',REBUS_CHANNEL_ID],['Pendu',DAILY_GAMES_QOL[3][3]]].map(([label,channel])=>new ButtonBuilder().setLabel(label).setStyle(ButtonStyle.Link).setURL('https://discord.com/channels/'+guild.id+'/'+channel))));
-    }else if(mode==='notifications'){
-        components=[new ActionRowBuilder().addComponents(...DAILY_GAMES_QOL.map(([key,label])=>button('toggle-'+key,label.replace(/^\S+ /,''),prefs.includes(key)?'✅':'🔕',prefs.includes(key)?ButtonStyle.Success:ButtonStyle.Secondary))),nav];
+    // Navigation permanente : mêmes deux rangées sur toutes les pages.
+    const tabStyle=active=>active?ButtonStyle.Primary:ButtonStyle.Secondary;
+    let fallback='';
+    const components=[
+        new ActionRowBuilder().addComponents(
+            button('home','Accueil','🏠',tabStyle(mode==='home')),
+            button('stats','Stats','📊',tabStyle(mode==='stats')),
+            button('ranking','Classement','🏆',tabStyle(ranking))
+        ),
+        new ActionRowBuilder().addComponents(
+            button('notifications','Notifications','🔔',tabStyle(mode==='notifications')),
+            qolCloseButton('dailygames:close:'+uid)
+        )
+    ];
+    // Seules les commandes propres à la page occupent une rangée supplémentaire.
+    if(mode==='notifications'){
+        components.push(new ActionRowBuilder().addComponents(...DAILY_GAMES_QOL.map(([key,label])=>button('toggle-'+key,label.replace(/^\S+ /,''),prefs.includes(key)?'✅':'🔕',prefs.includes(key)?ButtonStyle.Success:ButtonStyle.Secondary))));
     }else if(ranking){
-        components=[new ActionRowBuilder().addComponents(button(weekly?'global':'ranking',weekly?'Top 10 global':'Classement hebdo',weekly?'👑':'🏆',ButtonStyle.Primary),button('stats','Mes stats','📊')),nav];
+        components.push(new ActionRowBuilder().addComponents(
+            button('ranking','Hebdomadaire','🏆',tabStyle(weekly)).setDisabled(weekly),
+            button('global','Global','👑',tabStyle(!weekly)).setDisabled(!weekly)
+        ));
     }
     const W=1100,H=ranking?Math.max(460,282+shown.length*60):mode==='stats'?650:640;
     let canvas;
@@ -808,7 +818,7 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
             txt('MOTUS',610,164,15,DAILY_GAME_COLORS315[0],110);txt('RÉBUS',737,164,15,DAILY_GAME_COLORS315[1],110);
             txt('PENDU',854,164,15,DAILY_GAME_COLORS315[3],110);txt('TOTAL',994,164,15,gold,110);
             shown.forEach((entry,i)=>{
-                const y=188+i*60,accent=['#FFD45A','#CDD4E3','#D9A079'][i]||'#7B7496';
+                const y=188+i*60,accent=[gold,'#CDD4E3','#D9A079'][i]||'#7B7496';
                 round(46,y,W-92,52,19,entry.uid===uid?'#29354B':'#16172F',entry.uid===uid?'#85B8FF':accent,1.4);
                 txt('#'+(i+1),94,y+26,22,accent,85);txt(labels[i],150,y+26,20,white,370,'left');
                 txt(dailyGameFormat315(entry.motus),610,y+26,20,white,106);
