@@ -845,7 +845,7 @@ async function dailyResultPayload315(guild,opts){
             for(let i=0;i<others.length;i+=9){
                 const batch=others.slice(i,i+9),step=112,start=(W-(batch.length-1)*step)/2;
                 batch.forEach((p,j)=>{
-                    const xx=start+j*step,cy=y+20;
+                    const xx=start+j*step,cy=y+28;
                     avatar(p.id,xx,cy,19,gain(p.id).points?accent:'#74758D');
                     plain(profiles.get(p.id)?.name||'Membre',xx,cy+29,11,white,105);
                 });y+=65;
