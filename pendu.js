@@ -15,7 +15,7 @@ const {
     MessageFlags
 } = require('discord.js');
 
-const {notifyDailyGame,buildDailyGameNotificationButton,buildDailyGameNotificationRow}=require('./minijeux.js');
+const {dailyGameLaunchPing,sendDailyGameNotificationOverflow,buildDailyGameNotificationButton,buildDailyGameNotificationRow}=require('./minijeux.js');
 const PENDU_CHANNEL_ID = '1559041872868024370';
 const EPSYS_ID = '436218312574107658';
 
@@ -270,8 +270,8 @@ function buildPenduEmbed(session) {
         .setDescription(
             (
                 estModeTest
-                    ? `🧪 **Session de test — sans notification du rôle officiel**\n\n`
-                    : `📢 **Notification :** <@&1559041461230505994>\n\n`
+                    ? `🧪 **Session de test — sans notification**\n\n`
+                    : ''
             ) +
             `🔤 **Mot de 7 lettres à deviner :**\n# \`${masque}\`\n\n` +
             `⌨️ **Disponibles :** ${disposStr}\n` +
@@ -508,9 +508,11 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
 
         // Le token figure dans le message officiel.
         // Il permettra de retrouver exactement cette publication.
+        const ping=dailyGameLaunchPing(guild,'pendu',channel,manche===1&&!force&&!mancheSuivante);
         const sent = await channel.send({
-            content:
-                (manche === 1 ? `📢 <@&1559041461230505994> **LE PENDU QUOTIDIEN DE 21H EST LANCÉ !** 🪢\n` : '') +
+            allowedMentions: ping.allowedMentions,
+            content: ping.prefix+
+                (manche === 1 ? `📢 **LE PENDU QUOTIDIEN DE 21H EST LANCÉ !** 🪢\n` : '') +
                 `**MANCHE ${manche}/2 — ${manche === 2 ? 'C’EST REPARTI ! Vos 3 essais sont réinitialisés.' : 'C’EST PARTI !'}**\n` +
                 `Venez deviner le mot mystère de 7 lettres !\n` +
                 `-# Référence Pendu : ${publicationToken}`,
@@ -525,7 +527,7 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
         // reste présent tant que sa persistance n'est pas confirmée.
         penduBridge.setPenduData(nouvelleSession);
         penduBridge.demanderSauvegarde();
-        if(!force&&!mancheSuivante)void notifyDailyGame(guild,'pendu').catch(console.error);
+        void sendDailyGameNotificationOverflow(channel,ping).catch(console.error);
 
         try {
             // Première sauvegarde :

@@ -544,7 +544,7 @@ function buildMotusTopEmbed(guild) {
         .setFooter({ text: 'Motus 10h & 19h • !pendutop pour le classement combiné' });
 }
 
-async function envoyerMotusQuotidien(guild, heureSession = 10) {
+async function envoyerMotusQuotidien(guild, heureSession = 10, force = false) {
     const channel = guild.channels.cache.get(MOTUS_CHANNEL_ID);
     if (!channel) return;
 
@@ -586,21 +586,22 @@ async function envoyerMotusQuotidien(guild, heureSession = 10) {
     minijeuxBridge.setMotusData(nouvelleData);
 
     const embed = buildMotusEmbed(mot, dateKey, longueur, 1, nouvelleData.totalManches);
-    embed.setDescription(`📢 **Alerte :** <@&1558966826564845590>\n\n` + embed.data.description);
+    const ping=dailyGameLaunchPing(guild,heureSession===19?'motus-pm':'motus-am',channel,!force);
 
     const texteAnnonce = heureSession === 19 
         ? `# 🟥 LE MOTUS DU SOIR (${longueur} LETTRES - MANCHE 1/${nouvelleData.totalManches}) EST LANCÉ !` 
         : `# 🟩 LE MOTUS DU MATIN (${longueur} LETTRES - MANCHE 1/${nouvelleData.totalManches}) EST LANCÉ !`;
 
     const sent = await channel.send({ 
-        content: `📢 <@&1558966826564845590>\n${texteAnnonce}`, 
+        content: ping.prefix+texteAnnonce,
+        allowedMentions: ping.allowedMentions,
         embeds: [embed],
         components: [buildMotusActionRow()]
     });
     nouvelleData.messageId = sent.id;
     minijeuxBridge.setMotusData(nouvelleData);
     minijeuxBridge.demanderSauvegarde();
-    void notifyDailyGame(guild,heureSession===19?'motus-pm':'motus-am').catch(console.error);
+    void sendDailyGameNotificationOverflow(channel,ping).catch(console.error);
 }
 
 function tempsAvantProchainMotus() {
@@ -772,13 +773,13 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
                     fallback+=label+' • '+time+' — '+status+' / '+detail+'\n';
                 }else{
                     const enabled=prefs.includes(key),ink=enabled?'#56D99B':'#A5A1B5';
-                    txt('Rappel par message privé au lancement',205,y+61,17,muted,580,'left');
+                    txt('Mention dans le salon au lancement',205,y+61,17,muted,580,'left');
                     round(796,y+17,238,54,23,enabled?'#183D33':'#242338',ink,1.5);
                     txt(enabled?'ACTIVÉES':'DÉSACTIVÉES',915,y+44,19,ink,214);
                     fallback+=label+' • '+time+' — '+(enabled?'Activées':'Désactivées')+'\n';
                 }
             });
-            txt(mode==='home'?'RÉCOMPENSES REGADEX RÉSERVÉES AUX COLLECTIONNEUR.EUSES':'SÉLECTIONNE TES SESSIONS • AUCUN MP SANS ACTIVATION',W/2,590,17,gold,W-100);
+            txt(mode==='home'?'RÉCOMPENSES REGADEX RÉSERVÉES AUX COLLECTIONNEUR.EUSES':'CHOISIS TES SESSIONS • AUCUNE MENTION SANS ACTIVATION',W/2,590,17,gold,W-100);
         }else if(mode==='stats'){
             const data=[['MOTUS',m[uid]||{},DAILY_GAME_COLORS315[0]],['RÉBUS',r[uid]||{},DAILY_GAME_COLORS315[1]],['PENDU',p[uid]||{},DAILY_GAME_COLORS315[3]]];
             const total=dailyGameNumber315(m[uid]?.victoires)*3+dailyGameNumber315(r[uid]?.points)+dailyGameNumber315(p[uid]?.points);
@@ -830,13 +831,33 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
         return {embeds:[page],components,files:[],allowedMentions:{parse:[]}};
     }finally{if(canvas)canvas.width=canvas.height=0;}
 }
-async function notifyDailyGame(guild,key){
-    const game=DAILY_GAMES_QOL.find(g=>g[0]===key);if(!guild||!game)return;
-    const subscribers=Object.entries(minijeuxBridge.getDailyGamePrefs()).filter(([,prefs])=>Array.isArray(prefs)&&prefs.includes(key));
-    for(let n=0;n<subscribers.length;n+=5)await Promise.allSettled(subscribers.slice(n,n+5).map(async([uid])=>{
-        const member=await guild.members.fetch(uid).catch(()=>null);if(!member||member.user.bot)return;
-        await member.send({content:'🔔 **'+game[1]+' commence !** https://discord.com/channels/'+guild.id+'/'+game[3],allowedMentions:{parse:[]}}).catch(()=>{});
-    }));
+// Les préférences existantes deviennent des mentions publiques, jamais des MP.
+function dailyGameLaunchPing(guild,key,channel,enabled=true){
+    const game=DAILY_GAMES_QOL.find(g=>g[0]===key);
+    const ids=enabled&&guild&&game?Object.entries(minijeuxBridge.getDailyGamePrefs()||{}).filter(([uid,prefs])=>{
+        if(!/^\d{17,20}$/.test(uid)||!Array.isArray(prefs)||!prefs.includes(key))return false;
+        const member=guild.members.cache.get(uid);
+        // Les membres non en cache ne sont pas exclus arbitrairement.
+        if(member?.user?.bot)return false;
+        if(member&&channel?.permissionsFor(member)?.has('ViewChannel')===false)return false;
+        return true;
+    }).map(([uid])=>uid):[];
+    const first=ids.slice(0,60);
+    return {
+        label:game?.[1]||'Mini-jeu',
+        prefix:first.length?'🔔 '+first.map(uid=>'<@'+uid+'>').join(' ')+'\n':'',
+        allowedMentions:{parse:[],users:first,repliedUser:false},
+        remaining:ids.slice(60)
+    };
+}
+async function sendDailyGameNotificationOverflow(channel,plan){
+    for(let i=0;i<plan.remaining.length;i+=60){
+        const users=plan.remaining.slice(i,i+60);
+        await channel.send({
+            content:'🔔 **'+plan.label+' commence !**\n'+users.map(uid=>'<@'+uid+'>').join(' '),
+            allowedMentions:{parse:[],users,repliedUser:false}
+        }).catch(error=>console.warn('[JEUX] Mentions de lancement :',error?.message||error));
+    }
 }
 async function handleDailyGameHub(interaction){
     const [,action,uid]=interaction.customId.split(':');
@@ -1179,7 +1200,7 @@ async function handleMotusMessage(message, response, client, helpers) {
 
         await message.reply(`♻️ **Session Motus précédente fermée !** Lancement immédiat d'une toute nouvelle session (${heureSession === 19 ? '7 lettres' : '6 lettres'})...`);
         if (message.guild) {
-            await envoyerMotusQuotidien(message.guild, heureSession);
+            await envoyerMotusQuotidien(message.guild, heureSession, true);
         }
         return true;
     }
@@ -1915,7 +1936,6 @@ async function executerLancementRebus(guild, channel, dateKey, force = false) {
         .setColor(theme.couleur || 0xf39c12)
         .setTitle('🧩 LE RÉBUS REGAÏEN DU JOUR EST LANCÉ !')
         .setDescription(
-            `📢 **Notification :** <@&1559041004114542592>\n\n` +
             `🎭 **Thème du jour :** ${theme.nom}\n` +
             `🎯 **7 manches au programme** • **5 minutes** par manche !\n` +
             `⏳ **Session ouverte jusqu'à 16h00 pile !**\n\n` +
@@ -1923,13 +1943,15 @@ async function executerLancementRebus(guild, channel, dateKey, force = false) {
         )
         .setFooter({ text: 'Rébus Regaïen tous les jours à 15h00 • Clôture à 16h00' });
 
+    const ping=dailyGameLaunchPing(guild,'rebus',channel,!force);
     await channel.send({
-        content: `📢 <@&1559041004114542592> **Le Rébus Regaïen de 15h00 commence !**`,
+        content: ping.prefix+'📢 **Le Rébus Regaïen de 15h00 commence !**',
+        allowedMentions: ping.allowedMentions,
         embeds: [embedAnnonceRebus],
         components: [buildDailyGameNotificationRow()]
     });
 
-    if(!force)void notifyDailyGame(guild,'rebus').catch(console.error);
+    void sendDailyGameNotificationOverflow(channel,ping).catch(console.error);
     const sessionLancee = rebusSession;
 
     setTimeout(() => {
@@ -3358,7 +3380,7 @@ function isRebusSessionActive() {
 }
 
 module.exports = {
-    prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, notifyDailyGame, verifierSuiteMotus315,
+    prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, dailyGameLaunchPing, sendDailyGameNotificationOverflow, verifierSuiteMotus315,
     buildDailyGameNotificationButton, buildDailyGameNotificationRow,
     buildJeuPtsEmbed, buildJeuPtsComponents,
     MOTUS_CHANNEL_ID,
