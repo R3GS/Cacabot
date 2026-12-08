@@ -759,7 +759,7 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
         components.push(new ActionRowBuilder().addComponents(...DAILY_GAMES_QOL.map(([key,label])=>button('toggle-'+key,label.replace(/^\S+ /,''),prefs.includes(key)?'✅':'🔕',prefs.includes(key)?ButtonStyle.Success:ButtonStyle.Secondary))));
     }else if(ranking){
         components.push(new ActionRowBuilder().addComponents(
-            button('ranking','Hebdomadaire','🏆',tabStyle(weekly)).setDisabled(weekly),
+            button('ranking-weekly','Hebdomadaire','🏆',tabStyle(weekly)).setDisabled(weekly),
             button('global','Global','👑',tabStyle(!weekly)).setDisabled(!weekly)
         ));
     }
@@ -878,7 +878,7 @@ async function handleDailyGameHub(interaction){
     }
     if(uid!==interaction.user.id){await interaction.reply({content:'Ce menu ne t’appartient pas.',flags:64});return true;}
     if(action==='close')return closePersonalMenu(interaction);
-    let mode=action.startsWith('refresh-')?action.slice(8):action==='refresh'?'home':action;
+    let mode=action==='ranking-weekly'?'ranking':action.startsWith('refresh-')?action.slice(8):action==='refresh'?'home':action;
     await interaction.deferUpdate();
     if(action.startsWith('toggle-')){
         const key=action.slice(7);if(!DAILY_GAMES_QOL.some(g=>g[0]===key))return true;

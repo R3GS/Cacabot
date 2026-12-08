@@ -310,7 +310,7 @@ const ROULETTE_TEXT_MALUS_IDS = new Set([
 ]);
 const ROULETTE_ROLE_JOUEUR_ID = '1558968669751615528';
 const ROULETTE_ADDICT_SEUIL = 500;
-const ROULETTE_TAUX_ECHEC = 0.4;
+const ROULETTE_TAUX_ECHEC = 0.35;
 const ROULETTE_PITY_MALUS = 3;
 const ROULETTE_PITY_NULS = 5;
 
@@ -673,7 +673,7 @@ const ROULETTE_NOMS_COMMANDES = {
 // proportionnellement aux 23 malus textuels, à poids total inchangé.
 const ROULETTE_TEXT_MALUS_WEIGHT_MULTIPLIER = 1.3012878431818051;
 
-const ROULETTE_TABLE = [
+const ROULETTE_TABLE_BASE = [
     { id: 'bonus-gif-ou-audio', type: 'bonus', poids: 1/10, nom: 'PAPAYOU.mp3', desc: 'PAPAYOU.mp3' },
     { id: 'bonus-cooldown-court', type: 'bonus', poids: 1/10, nom: 'Cooldown réduit à 5 min', desc: 'Les 3 prochains tirages ont un cooldown de 5 minutes' },
     { id: 'bonus-bouclier', type: 'bonus', poids: 1/12, nom: 'Immunité au prochain malus', desc: 'Immunité au prochain malus' },
@@ -753,6 +753,54 @@ const ROULETTE_TABLE = [
     { id: 'bonus-tcg-10boosters', type: 'bonus', tcgOnly: true, poids: 1/1248, nom: '+10 Boosters RegaDex', desc: '+10 Boosters RegaDex prêts à ouvrir' },
     { id: 'bonus-booster-consolation', type: 'bonus', tcgOnly: true, poids: 1/200, nom: 'Booster de consolation RegaDex', desc: 'Réduit de 3h le cooldown de ton prochain booster gratuit RegaDex' }
 ];
+
+// Objectifs de base : 35 % de nuls, 30 % de bonus et 35 % de malus + spéciaux.
+// Les deux résultats spéciaux gardent leur probabilité absolue d'avant le patch.
+// Les récompenses rares, bonus RegaDex et malus non textuels gardent aussi leurs taux.
+// Le calcul est effectué séparément pour les deux pools d'éligibilité.
+const ROULETTE_ANCIEN_TAUX_ECHEC = 0.4;
+const ROULETTE_TAUX_BONUS_CIBLE = 0.30;
+const ROULETTE_MALUS_TEXTUELS = new Set([
+    "malus-begaiement",
+    "malus-publicite",
+    "malus-autocorrect",
+    "malus-mocking",
+    "malus-bebe",
+    "malus-echo",
+    "malus-boomer",
+    "malus-emoji",
+    "malus-oyez",
+    "malus-existentiel",
+    "malus-linkedin",
+    "malus-caps",
+    "malus-emoji-only",
+    "malus-uwu-24h",
+    "malus-censure",
+    "malus-mots-melanges",
+    "malus-lettres-melangees",
+    "malus-sans-consonne",
+    "malus-limite-100",
+    "malus-sans-voyelle",
+    "malus-limite-30",
+    "malus-leet",
+    "malus-lettre-interdite"
+]);
+function reequilibrerPoidsRoulette(pool) {
+    const totalAvant = pool.reduce((sum,e)=>sum+e.poids,0);
+    const totalApres = totalAvant*(1-ROULETTE_TAUX_ECHEC)/(1-ROULETTE_ANCIEN_TAUX_ECHEC);
+    const bonusOrdinaire = e => e.type==='bonus' && !e.tcgOnly && e.poids*(1-ROULETTE_ANCIEN_TAUX_ECHEC)/totalAvant>0.005;
+    const malusTextuel = e => e.type==='malus' && ROULETTE_MALUS_TEXTUELS.has(e.id);
+    const somme = predicate => pool.filter(predicate).reduce((sum,e)=>sum+e.poids,0);
+    const bonusFixes = somme(e=>e.type==='bonus'&&!bonusOrdinaire(e));
+    const poidsSpeciaux = somme(e=>e.type==='special');
+    const malusFixes = somme(e=>e.type==='malus'&&!malusTextuel(e));
+    const cibleBonus = totalApres*ROULETTE_TAUX_BONUS_CIBLE/(1-ROULETTE_TAUX_ECHEC);
+    const facteurBonus = (cibleBonus-bonusFixes)/somme(bonusOrdinaire);
+    const facteurMalus = (totalApres-cibleBonus-poidsSpeciaux-malusFixes)/somme(malusTextuel);
+    return pool.map(e=>({...e,poids:e.poids*(bonusOrdinaire(e)?facteurBonus:malusTextuel(e)?facteurMalus:1)}));
+}
+const ROULETTE_TABLE = reequilibrerPoidsRoulette(ROULETTE_TABLE_BASE);
+const ROULETTE_TABLE_SANS_TCG = reequilibrerPoidsRoulette(ROULETTE_TABLE_BASE.filter(e=>!e.tcgOnly));
 
 const ROULETTE_NOMS = Object.fromEntries(ROULETTE_TABLE.map(e => [e.id, e.nom]));
 const ROULETTE_ID_VERS_SLUG = Object.fromEntries(Object.entries(ROULETTE_NOMS_COMMANDES).map(([slug, id]) => [id, slug]));
@@ -1844,7 +1892,7 @@ const ROULETTE_CHANCE_OPTIONS = [
 function tirerRoulette(userId, guildId = null, isTcgCollector = false) {
     const pity = roulettePity.get(userId) ?? { malus: 0, nuls: 0 };
     const garanti = pity.malus >= ROULETTE_PITY_MALUS || pity.nuls >= ROULETTE_PITY_NULS;
-    const poolEligible = ROULETTE_TABLE.filter(e => !e.tcgOnly || isTcgCollector);
+    const poolEligible = isTcgCollector ? ROULETTE_TABLE : ROULETTE_TABLE_SANS_TCG;
 
     const modifier = rouletteChanceModifiers.get(userId);
     let modifierActif = modifier || null;
