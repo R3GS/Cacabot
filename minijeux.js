@@ -742,6 +742,14 @@ function dailyResultNext315(game,hour,round,total){
     if(game==='motus')return Number(hour)===10?'PROCHAIN MOTUS : CE SOIR À 19H00':'PROCHAIN MOTUS : DEMAIN À 10H00';
     return game==='rebus'?'PROCHAIN RÉBUS : DEMAIN À 15H00':'PROCHAIN PENDU : DEMAIN À 21H00';
 }
+function rebusRewardGroups315(scores,participants){
+    const ordered=Object.entries(scores||{}).filter(([,n])=>Number(n)>0).sort((a,b)=>b[1]-a[1]);
+    const groups=[{points:10,gems:3,ids:[]},{points:8,gems:1,ids:[]},{points:5,gems:0,ids:[]},{points:3,gems:0,ids:[]}];
+    let rank=0,last=null;ordered.forEach(([id,score],i)=>{if(score!==last)rank=i+1;last=score;groups[Math.min(rank,4)-1].ids.push(id);});
+    const scored=new Set(ordered.map(([id])=>id));
+    groups[3].ids.push(...[...new Set(participants||[])].filter(id=>!scored.has(id)));
+    return groups;
+}
 async function dailyResultPayload315(guild,opts){
     const game=opts.game, title={motus:'MOTUS REGAÏEN',rebus:'RÉBUS REGAÏEN',pendu:'PENDU REGAÏEN'}[game];
     const accent=game==='motus'?'#56D99B':game==='rebus'?'#F5B65D':'#B29BFF';
@@ -755,7 +763,7 @@ async function dailyResultPayload315(guild,opts){
     const next=dailyResultNext315(game,opts.hour,opts.round,opts.total);
     const embed=new EmbedBuilder().setColor(parseInt(accent.slice(1),16))
         .setTitle(opts.preview?'APERÇU — '+title: title+' — '+(winners.size?'Résultats':'Manche terminée'))
-        .setDescription(opts.solution?'Mot : **'+opts.solution+'**':winners.size?'Félicitations aux membres ayant remporté la session !':'Aucun.e gagnant.e pour cette session.')
+        .setDescription([winners.size?'Félicitations à '+[...winners].slice(0,12).map(id=>'<@'+id+'>').join(', ')+(winners.size>12?' et les autres ex æquo':'')+' !':'Aucun.e gagnant.e pour cette session.',opts.solution?'Mot : **'+opts.solution+'**':null].filter(Boolean).join('\n'))
         .setFooter({text:'!jeux • Horaires, statistiques et notifications'});
     const fallback=()=>embed.setDescription([embed.data.description,...sorted.map(p=>'<@'+p.id+'> — '+p.score+' '+(opts.unit||'pts')), ...ids.filter(id=>rewarded.has(id)||participation.has(id)||credits[id]).map(id=>{const c=credits[id]||{points:rewarded.has(id)?10:3,gems:rewarded.has(id)?3:0};return '<@'+id+'> : +'+c.points+' pts RegaDex / +'+c.gems+' gemmes';}),next].join('\n').slice(0,3900));
     try{
@@ -768,48 +776,80 @@ async function dailyResultPayload315(guild,opts){
             let image=null;try{const url=serverAvatarURL(member,{extension:'png',size:128},guild);if(url)image=await loadImage(url);}catch{}
             profiles.set(id,{name,image});
         }));
-        const W=1100, podiumRows=Math.max(1,Math.ceil(podium.length/3)), otherRows=Math.ceil(others.length/8);
-        const H=150+podiumRows*238+175+(otherRows?65+otherRows*112:0)+70;
+        const W=1100,podiumRows=Math.max(1,Math.ceil(podium.length/3)),otherRows=Math.ceil(others.length/7);
+        const H=150+podiumRows*306+(otherRows?53+otherRows*112:0)+70;
         const {canvas,round,txt,gold,white,muted}=dailyGameCanvasStyle315(W,H,title,opts.subtitle||(opts.round&&opts.total?'MANCHE '+opts.round+'/'+opts.total:'PODIUM FINAL'));
         const ctx=canvas.getContext('2d');
-        function avatar(id,x,y,r,color){
-            const profile=profiles.get(id)||{name:'Membre'};
-            ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.clip();ctx.fillStyle='#31354C';ctx.fillRect(x-r,y-r,r*2,r*2);
-            if(profile.image)ctx.drawImage(profile.image,x-r,y-r,r*2,r*2);else txt(profile.name.slice(0,1),x,y,r,white,r*2);
-            ctx.restore();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.stroke();
+        const colors={1:'#FFD700',2:'#D6E6FF',3:'#F6A66B'};
+        const rankColor=r=>colors[r]||accent;
+        function glow(x,y,r,color){
+            const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color+'48');g.addColorStop(1,color+'00');ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2);
         }
-        const rankColor=r=>r===1?gold:r===2?'#C9D3E5':'#D49A77';
-        function gain(id){return credits[id]||{points:rewarded.has(id)?10:participation.has(id)?3:0,gems:rewarded.has(id)?3:0};}
-        function gainText(id){const c=gain(id);return c.points||c.gems?'+'+c.points+' PTS • +'+c.gems+' GEMMES':'AUCUN BONUS REGADEX';}
-        if(!podium.length){txt('AUCUN PODIUM',550,250,33,muted);txt('Aucun score positif enregistré',550,300,19,muted);}
-        for(let i=0;i<podium.length;i+=3){
-            let batch=podium.slice(i,i+3);if(batch.length===3&&i===0&&batch[0].rank===1&&batch[1].rank>1)batch=[batch[1],batch[0],batch[2]];
-            const w=302,gap=24,start=(W-(batch.length*w+(batch.length-1)*gap))/2;
-            batch.forEach((p,j)=>{
-                const x=start+j*(w+gap), y=158+Math.floor(i/3)*238, color=rankColor(p.rank),center=x+w/2;
-                round(x,y,w,222,22,'#171E35',color,p.rank===1?2.5:1.5);
-                txt('#'+p.rank,center,y+20,19,color,w-20);
-                avatar(p.id,center,y+72,p.rank===1?39:34,color);
-                txt(profiles.get(p.id)?.name||'Membre',center,y+125,22,white,w-22);
-                txt(p.score+' '+(opts.unit||'PTS'),center,y+160,29,color,w-20);
-                txt(gainText(p.id),center,y+195,14,muted,w-18);
-            });
-        }
-        let y=158+podiumRows*238;
-        txt('RÉCOMPENSES REGADEX',550,y+17,23,gold);y+=43;
-        const totalGains=ids.map(gain).reduce((a,c)=>({points:a.points+(Number(c.points)||0),gems:a.gems+(Number(c.gems)||0)}),{points:0,gems:0});
-        const hasIndividual=Object.keys(credits).length>0;
-        const blocks=hasIndividual?[['POINTS DISTRIBUÉS','+'+totalGains.points+' PTS'],['GEMMES DISTRIBUÉES','+'+totalGains.gems+' GEMMES']]:[['VICTOIRE',rewarded.size?'+10 PTS • +3 GEMMES':'NON ATTRIBUÉE'],['PARTICIPATION',participation.size?'+3 PTS PAR MEMBRE':'NON ATTRIBUÉE']];
-        blocks.forEach(([label,value],i)=>{const x=46+i*514;round(x,y,494,79,22,'#171E35',i?accent:gold,1.5);txt(label,x+247,y+20,16,muted,470);txt(value,x+247,y+51,23,i?accent:gold,470);});
-        y+=104;
-        if(others.length){
-            txt('AUTRES PARTICIPANT.ES',550,y+15,22,gold);y+=46;
-            for(let i=0;i<others.length;i+=8){
-                const batch=others.slice(i,i+8), step=124,start=(W-(batch.length-1)*step)/2;
-                batch.forEach((p,j)=>{const x=start+j*step,cy=y+34;avatar(p.id,x,cy,30,participation.has(p.id)||gain(p.id).points?accent:'#74758D');txt(profiles.get(p.id)?.name||'Membre',x,cy+47,12,white,116);const c=gain(p.id);txt(c.points||c.gems?'+'+c.points+' PTS':p.score+' '+(opts.unit||'PTS'),x,cy+65,12,muted,116);});y+=112;
+        // Confettis déterministes et faisceaux colorés, uniquement autour du podium.
+        ctx.save();ctx.beginPath();ctx.rect(27,139,W-54,podiumRows*306);ctx.clip();
+        if(podium.length){
+            glow(550,250,450,gold);glow(190,300,260,'#527BFF');glow(920,300,260,'#F68D52');
+            for(let i=0;i<95;i++){
+                const x=43+(i*137.51)%1014,y=145+(i*71.37)%290;
+                ctx.save();ctx.translate(x,y);ctx.rotate(i*2.39);ctx.globalAlpha=.25+(i%4)*.13;
+                ctx.fillStyle=[gold,'#F6A66B','#9AC8FF','#D1A8FF','#67E2C2'][i%5];
+                ctx.fillRect(-2,-5,4+(i%3),8+(i%5));ctx.restore();
             }
         }
-        txt(next,550,H-39,19,gold,W-90);
+        ctx.restore();
+        function avatar(id,x,y,r,color){
+            const profile=profiles.get(id)||{name:'Membre'};
+            ctx.save();ctx.shadowColor=color;ctx.shadowBlur=15;ctx.beginPath();ctx.arc(x,y,r+2,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.restore();
+            ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.clip();ctx.fillStyle='#31354C';ctx.fillRect(x-r,y-r,r*2,r*2);
+            if(profile.image)ctx.drawImage(profile.image,x-r,y-r,r*2,r*2);else txt(profile.name.slice(0,1),x,y,r,white,r*2);
+            ctx.restore();
+        }
+        function medal(x,y,rank,color){
+            ctx.save();ctx.fillStyle=color;ctx.globalAlpha=.8;
+            ctx.beginPath();ctx.moveTo(x-15,y-20);ctx.lineTo(x-3,y-20);ctx.lineTo(x+7,y-1);ctx.lineTo(x-5,y+4);ctx.closePath();ctx.fill();
+            ctx.beginPath();ctx.moveTo(x+15,y-20);ctx.lineTo(x+3,y-20);ctx.lineTo(x-7,y-1);ctx.lineTo(x+5,y+4);ctx.closePath();ctx.fill();
+            ctx.globalAlpha=1;ctx.beginPath();ctx.arc(x,y+5,15,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.restore();txt(String(rank),x,y+5,16,'#182033',25);
+        }
+        function crown(x,y){ctx.save();ctx.fillStyle=gold;ctx.shadowColor=gold;ctx.shadowBlur=14;ctx.beginPath();ctx.moveTo(x-25,y-15);ctx.lineTo(x-13,y-6);ctx.lineTo(x,y-23);ctx.lineTo(x+13,y-6);ctx.lineTo(x+25,y-15);ctx.lineTo(x+19,y+8);ctx.lineTo(x-19,y+8);ctx.closePath();ctx.fill();ctx.restore();}
+        function gain(id){return credits[id]||{points:rewarded.has(id)?10:participation.has(id)?3:0,gems:rewarded.has(id)?3:0};}
+        function gainText(id){const c=gain(id),parts=[];if(c.points)parts.push('+'+c.points+' PTS REGADEX');if(c.gems)parts.push('+'+c.gems+' '+(c.gems===1?'GEMME':'GEMMES'));return parts.join(' • ');}
+        function scoreText(p){const unit=opts.unit||'PTS';return p.score+' '+(p.score===1?(unit==='PTS'?'PT':unit==='LETTRES'?'LETTRE':unit):unit);}
+        if(!podium.length){txt('AUCUN PODIUM',550,260,33,muted);txt('Aucun score positif enregistré',550,310,19,muted);}
+        for(let i=0;i<podium.length;i+=3){
+            let batch=podium.slice(i,i+3);if(batch.length===3&&batch[0].rank===1&&batch[1].rank>1)batch=[batch[1],batch[0],batch[2]];
+            const widths=batch.map(p=>p.rank===1?334:290),gap=22;let x=(W-widths.reduce((a,b)=>a+b,0)-(batch.length-1)*gap)/2;
+            batch.forEach((p,j)=>{
+                const w=widths[j],first=p.rank===1,color=rankColor(p.rank),center=x+w/2,base=149+Math.floor(i/3)*306,y=base+(first?0:42),h=first?285:243;
+                const fill=ctx.createLinearGradient(x,y,x+w,y+h);fill.addColorStop(0,color+'35');fill.addColorStop(.55,'#1A213B');fill.addColorStop(1,color+'20');
+                ctx.save();ctx.shadowColor=color;ctx.shadowBlur=first?25:14;round(x,y,w,h,22,fill,color,first?3:2);ctx.restore();
+                if(first){crown(center,y+28);}else medal(center,y+27,p.rank,color);
+                avatar(p.id,center,y+(first?100:85),first?57:47,color);
+                txt(profiles.get(p.id)?.name||'Membre',center,y+(first?174:148),first?25:22,white,w-22);
+                txt(scoreText(p),center,y+(first?213:181),first?36:29,color,w-20);
+                const g=gainText(p.id);if(g)txt(g,center,y+h-21,15,muted,w-18);
+                x+=w+gap;
+            });
+        }
+        let y=149+podiumRows*306;
+        if(others.length){
+            const groups=new Map();
+            for(const p of others){const g=gain(p.id),key=g.points+':'+g.gems;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(p);}
+            // All avatars share one line per reward group; no repeated +3 under each avatar.
+            txt('AUTRES PARTICIPANT.ES',550,y+10,23,gold);y+=43;
+            for(let i=0;i<others.length;i+=7){
+                const batch=others.slice(i,i+7),step=142,start=(W-(batch.length-1)*step)/2;
+                batch.forEach((p,j)=>{const xx=start+j*step,cy=y+38;avatar(p.id,xx,cy,35,gain(p.id).points?accent:'#74758D');txt(profiles.get(p.id)?.name||'Membre',xx,cy+48,15,white,132);if(p.score>0)txt(scoreText(p),xx,cy+66,13,muted,132);});y+=112;
+            }
+            const paid=others.filter(p=>gain(p.id).points||gain(p.id).gems);
+            if(paid.length){
+                const same=paid.every(p=>gain(p.id).points===gain(paid[0].id).points&&gain(p.id).gems===gain(paid[0].id).gems);
+                if(same){const g=gain(paid[0].id);txt((paid.length===others.length?'PARTICIPATION : ':paid.length+' MEMBRE'+(paid.length>1?'S':'')+' ÉLIGIBLE'+(paid.length>1?'S':'')+' : ')+gainText(paid[0].id)+' PAR MEMBRE',550,y-4,17,accent,W-90);}
+                else txt('PARTICIPATION : +'+paid.reduce((n,p)=>n+gain(p.id).points,0)+' PTS REGADEX • +'+paid.reduce((n,p)=>n+gain(p.id).gems,0)+' GEMMES DISTRIBUÉS',550,y-4,17,accent,W-90);
+            }
+        }
+        const fy=H-35;
+        ctx.save();ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.beginPath();ctx.arc(78,fy,10,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(78,fy-6);ctx.lineTo(78,fy);ctx.lineTo(83,fy+3);ctx.stroke();ctx.restore();
+        txt(next,550,fy,19,gold,W-155);
         const file=new AttachmentBuilder(canvas.toBuffer('image/png'),{name:'resultat-jeu.png'});
         embed.setImage('attachment://resultat-jeu.png');
         return {embeds:[embed],files:[file],allowedMentions:{parse:[]}};
@@ -831,7 +871,8 @@ async function dailyCanvasPreview315(guild,uid,key='rebus',variant='podium'){
     const n=variant==='solo'?1:Math.min(members.length,7),ids=members.slice(0,n),scores={};
     ids.forEach((id,i)=>scores[id]=variant==='empty'?0:i===0?4:i===1&&variant==='tie'?4:i===1?2:i===2?1:0);
     const game=key.startsWith('motus')?'motus':key,winners=variant==='empty'?[]:ids.filter(id=>scores[id]===4);
-    const payload=await dailyResultPayload315(guild,{game,hour:key==='motus-am'?10:19,scores,winners,participants:ids,rewarded:winners,participation:ids.filter(id=>!winners.includes(id)),preview:true,unit:game==='pendu'?'LETTRES':game==='motus'?'VICT.':'PTS'});
+    const credits=game==='rebus'?Object.fromEntries(rebusRewardGroups315(scores,ids).flatMap(g=>g.ids.map(id=>[id,{points:g.points,gems:g.gems}]))):{};
+    const payload=await dailyResultPayload315(guild,{game,hour:key==='motus-am'?10:19,scores,winners,participants:ids,rewarded:winners,participation:ids.filter(id=>!winners.includes(id)),credits,preview:true,unit:game==='pendu'?'LETTRES':game==='motus'?'VICT.':'PTS'});
     const menu=new StringSelectMenuBuilder().setCustomId('dailygames:canvasgame:'+uid+':'+variant).setPlaceholder('Mini-jeu').addOptions(DAILY_GAMES_QOL.map(([k,label])=>({label:label.replace(/^\S+ /,''),value:k,default:k===key})));
     const variants=new StringSelectMenuBuilder().setCustomId('dailygames:canvasvariant:'+uid+':'+key).setPlaceholder('Variante').addOptions([{label:'Podium complet',value:'podium'},{label:'Victoire solo',value:'solo'},{label:'Égalité',value:'tie'},{label:'Aucun gagnant',value:'empty'}].map(o=>({...o,default:o.value===variant})));
     return {...payload,components:[new ActionRowBuilder().addComponents(menu),new ActionRowBuilder().addComponents(variants),new ActionRowBuilder().addComponents(qolCloseButton('dailygames:close:'+uid))]};
@@ -1902,7 +1943,7 @@ function buildRebusGuideEmbed() {
             `• Si personne ne joue sur une manche, la partie se met en **pause** pour ne pas tourner dans le vide.\n\n` +
             `### 🏆 Récompenses\n` +
             `• **+1 point** par manche remportée au classement (\`!rebustop\` & \`!pendutop\`).\n` +
-            `• **+10 points RegaDex et 3 gemmes** pour le/la/les vainqueur·es du podium final, **+3 points RegaDex** pour les autres participant.e.s *(rôle Collectionneur.euse requis)*.`
+            `• Récompenses RegaDex : **1re place : +10 pts et 3 gemmes • 2e : +8 pts et 1 gemme • 3e : +5 pts • autres : +3 pts** *(rôle Collectionneur.euse requis ; ex æquo au même rang)*.`
         )
         .setFooter({ text: 'Tape !rebus pour connaître l\'heure de la prochaine session' });
 }
@@ -2509,49 +2550,20 @@ async function terminerSessionRebus(channel) {
 
     const rewardKey = `rebus:${rebusSession.dateKey}`;
 
-    const tcgRewardRebus = await minijeuxBridge.grantTcgPoints?.(
-        vainqueursIds,
-        10,
-        rewardKey,
-        3
-    ) || [];
-
-    const nonGagnants=[...new Set([...(rebusSession.participants || []), ...scoresList.map(([id])=>id)])].filter(id=>!vainqueursIds.includes(id));
-    const participationRebus=await minijeuxBridge.grantTcgPoints?.(nonGagnants,3,rewardKey,0)||[];
-    // Enregistrer ensemble les statistiques et les crédits RegaDex
-    // avant de publier le podium.
-    await minijeuxBridge.saveNow();
-
-    const vainqueurs = vainqueursIds.map(id => `<@${id}>`);
-    let texteVictoire = vainqueurs.length > 1
-        ? `🤝 **ÉGALITÉ AU SOMMET !** Victoire partagée entre ${vainqueurs.join(' et ')} (**${maxScore} pts**) !`
-        : `Félicitations à ${vainqueurs[0]} pour cette victoire (**${maxScore} pts**) !`;
-    if (tcgRewardRebus.length > 0) {
-        texteVictoire += `\n\n🃏 **Bonus RegaDex :** **+10 points RegaDex et 3 gemmes** par gagnant !`;
-
-        for (const uid of tcgRewardRebus) {
-            const soldeRebus = tcgRewardRebus.balances?.[uid];
-
-            texteVictoire += Number.isFinite(soldeRebus)
-                ? `\n• <@${uid}> — 💰 **Nouveau solde : ${soldeRebus} points RegaDex**`
-                : `\n• <@${uid}> — 🃏 **+10 points RegaDex et 3 gemmes attribués**`;
-        }
+    // Une seule clé par session et membre, y compris les ex æquo.
+    const credits={};
+    for(const group of rebusRewardGroups315(Object.fromEntries(scoresList),rebusSession.participants||[])){
+        if(!group.ids.length)continue;
+        const awarded=await minijeuxBridge.grantTcgPoints?.(group.ids,group.points,rewardKey,group.gems)||[];
+        for(const id of awarded)credits[id]={points:group.points,gems:group.gems};
     }
-
-    const embedVictoire = new EmbedBuilder()
-        .setColor(0xf1c40f)
-        .setTitle('🏆 PODIUM DU RÉBUS REGAÏEN !')
-        .setDescription(
-            `${texteVictoire}${formatMotusParticipation(participationRebus)}\n\n` +
-            `**__Classement de la session :__**\n${lignesPodium}`
-        )
-        .setFooter({ text: 'Rendez-vous demain à 15h00 ! • !rebus pour voir le statut • !jeux pour les horaires, stats et notifications' });
+    await minijeuxBridge.saveNow();
 
     const rowStats = buildRebusActionRow();
 
     const { MessageFlags } = require('discord.js');
     await channel.send({
-        ...await dailyResultPayload315(channel.guild,{game:'rebus',scores:Object.fromEntries(scoresList),winners:vainqueursIds,participants:rebusSession.participants||[],rewarded:tcgRewardRebus,participation:participationRebus}),
+        ...await dailyResultPayload315(channel.guild,{game:'rebus',scores:Object.fromEntries(scoresList),winners:vainqueursIds,participants:rebusSession.participants||[],credits}),
         components: [rowStats],
         flags: [MessageFlags.SuppressNotifications]
     });
