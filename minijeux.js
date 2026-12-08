@@ -782,20 +782,30 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
         const {round,txt,gold,white,muted}=art;
         if(mode==='home'||mode==='notifications'){
             DAILY_GAMES_QOL.forEach(([key,label,time],i)=>{
-                const color=DAILY_GAME_COLORS315[i],y=157+i*101;
-                round(46,y,W-92,88,25,'rgba(17,21,45,.90)',color,1.7);
-                round(62,y+16,118,56,17,'rgba(7,10,25,.75)',color,1);
+                const enabled=prefs.includes(key),dim=mode==='notifications'&&!enabled;
+                const color=dim?'#777783':DAILY_GAME_COLORS315[i],y=157+i*101;
+                const rowMuted=dim?'#858591':muted;
+                round(46,y,W-92,88,25,dim?'#1B1B26':'rgba(17,21,45,.90)',color,1.7);
+                round(62,y+16,118,56,17,dim?'#15151E':'rgba(7,10,25,.75)',color,1);
                 txt(time,121,y+44,24,color,104);
-                txt(label.replace(/^\S+ /,''),205,y+26,25,white,540,'left');
+                txt(label.replace(/^\S+ /,''),205,y+26,25,dim?'#A5A5AF':white,540,'left');
                 if(mode==='home'){
                     const [status,detail,isActive]=dailyGameStatus315(key,uid,motus,pendu,rebus);
                     txt(detail,205,y+61,17,muted,580,'left');
-                    txt(status,910,y+43,19,isActive?'#56D99B':muted,235);
+                    txt(status,875,y+43,19,isActive?'#56D99B':muted,235);
+                    // Cloche vectorielle : indépendante de la police LemonMilk.
+                    const ctx=canvas.getContext('2d');
+                    ctx.save();ctx.translate(1023,y+44);
+                    ctx.strokeStyle=enabled?'#56D99B':'#858591';ctx.lineWidth=2.5;ctx.lineCap='round';ctx.lineJoin='round';
+                    ctx.beginPath();ctx.moveTo(-13,8);ctx.quadraticCurveTo(-9,4,-9,-5);ctx.bezierCurveTo(-9,-17,9,-17,9,-5);ctx.quadraticCurveTo(9,4,13,8);ctx.closePath();ctx.stroke();
+                    ctx.beginPath();ctx.moveTo(-4,12);ctx.quadraticCurveTo(0,18,4,12);ctx.stroke();
+                    if(!enabled){ctx.beginPath();ctx.moveTo(-16,-17);ctx.lineTo(16,16);ctx.stroke();}
+                    ctx.restore();
                     fallback+=label+' • '+time+' — '+status+' / '+detail+'\n';
                 }else{
-                    const enabled=prefs.includes(key),ink=enabled?'#56D99B':'#A5A1B5';
-                    txt('Mention dans le salon au lancement',205,y+61,17,muted,580,'left');
-                    round(796,y+17,238,54,23,enabled?'#183D33':'#242338',ink,1.5);
+                    const ink=enabled?'#56D99B':'#858591';
+                    txt('Mention dans le salon au lancement',205,y+61,17,rowMuted,580,'left');
+                    round(796,y+17,238,54,23,enabled?'#183D33':'#27272F',ink,1.5);
                     txt(enabled?'ACTIVÉES':'DÉSACTIVÉES',915,y+44,19,ink,214);
                     fallback+=label+' • '+time+' — '+(enabled?'Activées':'Désactivées')+'\n';
                 }
