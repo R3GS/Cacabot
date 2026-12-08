@@ -15,7 +15,7 @@ const {
     MessageFlags
 } = require('discord.js');
 
-const {notifyDailyGame}=require('./minijeux.js');
+const {notifyDailyGame,buildDailyGameNotificationButton,buildDailyGameNotificationRow}=require('./minijeux.js');
 const PENDU_CHANNEL_ID = '1559041872868024370';
 const EPSYS_ID = '436218312574107658';
 
@@ -305,7 +305,7 @@ function buildPenduRow(session) {
         !Number.isFinite(session.expireAt) ||
         Date.now() >= session.expireAt
     ) {
-        return [];
+        return session?[buildDailyGameNotificationRow()]:[];
     }
 
     const nbVotes = (session.votesPacte || []).length;
@@ -320,7 +320,7 @@ function buildPenduRow(session) {
         .setStyle(estTropDangereux ? ButtonStyle.Secondary : ButtonStyle.Danger)
         .setDisabled(estTropDangereux);
 
-    return [new ActionRowBuilder().addComponents(btnPacte)];
+    return [new ActionRowBuilder().addComponents(btnPacte,buildDailyGameNotificationButton())];
 }
 
 let lancementPenduEnCours = false;
@@ -599,7 +599,7 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
 
                     await ancienMessage.edit({
                         embeds: [buildPenduEmbed(ancienneSessionTerminee)],
-                        components: []
+                        components: [buildDailyGameNotificationRow()]
                     });
                 }
             } catch (error) {
@@ -1208,15 +1208,16 @@ async function handlePenduMessage(message, response, client, helpers) {
                 if (ancienMessage) {
                     await ancienMessage.edit({
                         embeds: [buildPenduEmbed(session)],
-                        components: []
+                        components: [buildDailyGameNotificationRow()]
                     }).catch(console.error);
                 }
             }
 
-            await message.channel.send(
-                `⏰ **TEMPS ÉCOULÉ !** La manche ${session.manche || 1}/${session.totalManches || 1} est terminée.\n` +
-                `🔤 Le mot mystère était : **${session.mot}**.` + texteParticipationPendu(await attribuerParticipationPendu(session))
-            ).catch(console.error);
+            await message.channel.send({
+                content: `⏰ **TEMPS ÉCOULÉ !** La manche ${session.manche || 1}/${session.totalManches || 1} est terminée.\n` +
+                `🔤 Le mot mystère était : **${session.mot}**.` + texteParticipationPendu(await attribuerParticipationPendu(session)),
+                components:[buildDailyGameNotificationRow()]
+            }).catch(console.error);
 
             return false;
         }
@@ -1611,7 +1612,8 @@ async function handlePenduMessage(message, response, client, helpers) {
                             .setCustomId(`pendu_view_hebdo_${vainqueurs[0]}`)
                             .setLabel('Classement Hebdomadaire')
                             .setEmoji('🏆')
-                            .setStyle(ButtonStyle.Success)
+                            .setStyle(ButtonStyle.Success),
+                        buildDailyGameNotificationButton()
                     );
 
                     // Mise à jour finale de l'embed principal
@@ -1624,7 +1626,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                         if (msgEmbed) {
                             await msgEmbed.edit({
                                 embeds: [buildPenduEmbed(session)],
-                                components: []
+                                components: [buildDailyGameNotificationRow()]
                             }).catch(console.error);
                         }
                     }
@@ -1651,7 +1653,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                         if (msgEmbed) {
                             await msgEmbed.edit({
                                 embeds: [buildPenduEmbed(session)],
-                                components: []
+                                components: [buildDailyGameNotificationRow()]
                             }).catch(console.error);
                         }
                     }
@@ -1713,7 +1715,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                     const participationDefaite = await attribuerParticipationPendu(session);
                     if (participationDefaite.length) embedDefaite.setDescription(embedDefaite.data.description + texteParticipationPendu(participationDefaite));
-                    await message.channel.send({ embeds: [embedDefaite] });
+                    await message.channel.send({ embeds: [embedDefaite], components: [buildDailyGameNotificationRow()] });
                     return true;
                 }
 
@@ -1826,7 +1828,7 @@ async function handlePenduMessage(message, response, client, helpers) {
             if (msgEmbed) {
                 await msgEmbed.edit({
                     embeds: [buildPenduEmbed(session)],
-                    components: motComplete ? [] : buildPenduRow(session)
+                    components: motComplete ? [buildDailyGameNotificationRow()] : buildPenduRow(session)
                 }).catch(console.error);
             }
         }
@@ -1887,7 +1889,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
             if (ancienMessage) {
                 await ancienMessage.edit({
-                    components: []
+                    components: [buildDailyGameNotificationRow()]
                 }).catch(console.error);
             }
         }
@@ -2479,7 +2481,7 @@ async function handlePenduButton(interaction) {
                 if (msgEmbed) {
                     await msgEmbed.edit({
                         embeds: [buildPenduEmbed(session)],
-                        components: []
+                        components: [buildDailyGameNotificationRow()]
                     }).catch(console.error);
                 }
             }
@@ -2489,12 +2491,13 @@ async function handlePenduButton(interaction) {
                   `— **+3 points** au classement et récompense RegaDex selon éligibilité.`
                 : `\n🏆 Aucun vainqueur individuel : aucune bonne lettre n'avait été trouvée par un joueur.`;
 
-            await interaction.channel.send(
-                `🎉 **LE PACTE A RÉVÉLÉ LA DERNIÈRE LETTRE !** ` +
+            await interaction.channel.send({
+                content: `🎉 **LE PACTE A RÉVÉLÉ LA DERNIÈRE LETTRE !** ` +
                 `Le mot était **« ${motComplet} »** ! ` +
                 `Bravo à toute l'équipe !` +
-                annonceVainqueurs + (vainqueursPacte.tcgRewardPendu?.length ? '\n🃏 **+10 points RegaDex et 3 gemmes** : ' + vainqueursPacte.tcgRewardPendu.map(id=>'<@'+id+'>').join(', ') : '') + texteParticipationPendu(vainqueursPacte.participationPendu)
-            );
+                annonceVainqueurs + (vainqueursPacte.tcgRewardPendu?.length ? '\n🃏 **+10 points RegaDex et 3 gemmes** : ' + vainqueursPacte.tcgRewardPendu.map(id=>'<@'+id+'>').join(', ') : '') + texteParticipationPendu(vainqueursPacte.participationPendu),
+                components:[buildDailyGameNotificationRow()]
+            });
         }
 
         return true;
@@ -2795,10 +2798,10 @@ async function verifierManchesPendu(guild) {
         await penduBridge.saveAll();
         if (session.messageId) {
             const msg = await channel.messages.fetch(session.messageId).catch(() => null);
-            if (msg) await msg.edit({embeds:[buildPenduEmbed(session)],components:[]}).catch(console.error);
+            if (msg) await msg.edit({embeds:[buildPenduEmbed(session)],components:[buildDailyGameNotificationRow()]}).catch(console.error);
         }
         const participation = await attribuerParticipationPendu(session);
-        await channel.send(`⏰ **Temps écoulé pour le Pendu !** Manche ${session.manche || 1}/${session.totalManches || 1} terminée.\n🔤 Le mot était : **${session.mot}** !` + texteParticipationPendu(participation)).catch(console.error);
+        await channel.send({content:`⏰ **Temps écoulé pour le Pendu !** Manche ${session.manche || 1}/${session.totalManches || 1} terminée.\n🔤 Le mot était : **${session.mot}** !` + texteParticipationPendu(participation),components:[buildDailyGameNotificationRow()]}).catch(console.error);
     }
     if (session.termine && session.totalManches === 2) {
         const revele = session.mot.split('').every(l => (session.lettresTrouvees || []).includes(l));
@@ -2813,7 +2816,7 @@ async function verifierManchesPendu(guild) {
             if(!session.nextRoundAt){session.nextRoundAt=Date.now()+15000;await penduBridge.saveAll();}
             if(Date.now()>=session.nextRoundAt)return lancerPenduQuotidien(guild,false,true);
         }else if(!session.bilanAnnonce315){
-            await channel.send({embeds:[new EmbedBuilder().setColor(0xf1c40f).setTitle('🏁 Bilan du Pendu quotidien').setDescription(session.bilanManches.map(x=>'**Manche '+x.manche+'** — '+x.mot+' • '+(x.winners.length?x.winners.map(id=>'<@'+id+'>').join(', '):'aucun.e gagnant.e')+'\n'+x.points+' pts / '+x.gems+' 💎 distribués').join('\n\n'))]});
+            await channel.send({embeds:[new EmbedBuilder().setColor(0xf1c40f).setTitle('🏁 Bilan du Pendu quotidien').setDescription(session.bilanManches.map(x=>'**Manche '+x.manche+'** — '+x.mot+' • '+(x.winners.length?x.winners.map(id=>'<@'+id+'>').join(', '):'aucun.e gagnant.e')+'\n'+x.points+' pts / '+x.gems+' 💎 distribués').join('\n\n'))],components:[buildDailyGameNotificationRow()]});
             session.bilanAnnonce315=true;await penduBridge.saveAll();
         }
     }

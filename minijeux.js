@@ -448,7 +448,8 @@ function buildMotusActionRow() {
             .setCustomId('motus_view_guide')
             .setLabel('Guide')
             .setEmoji('📘')
-            .setStyle(ButtonStyle.Secondary)
+            .setStyle(ButtonStyle.Secondary),
+        buildDailyGameNotificationButton()
     );
 }
 
@@ -511,7 +512,7 @@ async function disableMinijeuxButtonsOnMessage(msg) {
         for (const comp of row.components) {
             const json = comp.toJSON();
             if (json.type === 2) {
-                json.disabled = true;
+                if(json.custom_id!=='dailygames:open-notifications')json.disabled = true;
                 newRow.addComponents(ButtonBuilder.from(json));
             }
         }
@@ -645,6 +646,13 @@ async function envoyerSolutionPrivee(message, titre, description, couleur) {
 }
 
 const DAILY_GAMES_QOL=[['motus-am','🟩 Motus du matin','10h00',MOTUS_CHANNEL_ID],['rebus','🧩 Rébus','15h00',REBUS_CHANNEL_ID],['motus-pm','🟥 Motus du soir','19h00',MOTUS_CHANNEL_ID],['pendu','🪢 Pendu','21h00','1559041872868024370']];
+// Bouton public : chacun ouvre ses propres préférences, sans toucher à l'annonce.
+function buildDailyGameNotificationButton(){
+    return new ButtonBuilder().setCustomId('dailygames:open-notifications').setLabel('Notifications').setEmoji('🔔').setStyle(ButtonStyle.Secondary);
+}
+function buildDailyGameNotificationRow(){
+    return new ActionRowBuilder().addComponents(buildDailyGameNotificationButton());
+}
 const DAILY_GAME_COLORS315=['#56D99B','#F5B65D','#FF777F','#B29BFF'];
 const DAILY_GAME_MODES315=new Set(['home','stats','notifications','ranking','global']);
 const dailyGameNumber315=v=>Number.isFinite(Number(v))&&Number(v)>=0?Number(v):0;
@@ -832,6 +840,11 @@ async function notifyDailyGame(guild,key){
 }
 async function handleDailyGameHub(interaction){
     const [,action,uid]=interaction.customId.split(':');
+    if(action==='open-notifications'){
+        await interaction.deferReply();
+        const payload=await dailyGameHub(interaction.user.id,interaction.guild,'notifications',interaction.member?.displayName||interaction.user.username);
+        await interaction.editReply(payload);return true;
+    }
     if(uid!==interaction.user.id){await interaction.reply({content:'Ce menu ne t’appartient pas.',flags:64});return true;}
     if(action==='close')return closePersonalMenu(interaction);
     let mode=action.startsWith('refresh-')?action.slice(8):action==='refresh'?'home':action;
@@ -1745,7 +1758,8 @@ function buildRebusActionRow() {
             .setCustomId('rebus_view_guide')
             .setLabel('Guide')
             .setEmoji('📘')
-            .setStyle(ButtonStyle.Secondary)
+            .setStyle(ButtonStyle.Secondary),
+        buildDailyGameNotificationButton()
     );
 }
 
@@ -1840,13 +1854,13 @@ async function lancerSessionRebus(guild, force = false) {
     lancementRebusEnCours = true;
 
     try {
-        return await executerLancementRebus(guild, channel, dateKey);
+        return await executerLancementRebus(guild, channel, dateKey, force);
     } finally {
         lancementRebusEnCours = false;
     }
 }
 
-async function executerLancementRebus(guild, channel, dateKey) {
+async function executerLancementRebus(guild, channel, dateKey, force = false) {
     const theme = getRebusThemeDuJour(dateKey);
 
     const shuffled = [...theme.pool].sort(() => 0.5 - Math.random());
@@ -1911,7 +1925,8 @@ async function executerLancementRebus(guild, channel, dateKey) {
 
     await channel.send({
         content: `📢 <@&1559041004114542592> **Le Rébus Regaïen de 15h00 commence !**`,
-        embeds: [embedAnnonceRebus]
+        embeds: [embedAnnonceRebus],
+        components: [buildDailyGameNotificationRow()]
     });
 
     if(!force)void notifyDailyGame(guild,'rebus').catch(console.error);
@@ -1960,7 +1975,7 @@ function mettreEnPauseSessionRebus(channel, guild, mancheTerminee) {
         )
         .setFooter({ text: 'Régulation anti-ghosting • Annulation automatique à 16h00' });
 
-    channel.send({ embeds: [embedPause], components: [rowPause] }).catch(() => {});
+    channel.send({ embeds: [embedPause], components: [rowPause.addComponents(buildDailyGameNotificationButton())] }).catch(() => {});
 }
 
 function verifierFin16hRebus(guild) {
@@ -1999,7 +2014,7 @@ function verifierFin16hRebus(guild) {
             )
             .setFooter({ text: 'Rébus Regaïen tous les jours à 15h00' });
 
-        channel.send({ embeds: [embedAnnulation] }).catch(() => {});
+        channel.send({ embeds: [embedAnnulation], components: [buildDailyGameNotificationRow()] }).catch(() => {});
     }
 }
 
@@ -2033,7 +2048,7 @@ async function passerMancheSuivanteRebus(guild) {
 
     const { MessageFlags } = require('discord.js');
     const embed = buildRebusEmbed(rebusSession.manche, item, rebusSession.expireAt);
-    await channel.send({ embeds: [embed], flags: [MessageFlags.SuppressNotifications] });
+    await channel.send({ embeds: [embed], components: [buildDailyGameNotificationRow()], flags: [MessageFlags.SuppressNotifications] });
 
     // Indice automatique à 2 min 30 (mi-temps).
     // Un indice ne doit jamais être envoyé pour une manche
@@ -2099,7 +2114,8 @@ async function passerMancheSuivanteRebus(guild) {
         sauvegarderEtatRebus();
 
         await channel.send({
-            content: `⏰ **Temps écoulé !** Personne n'a trouvé la manche ${mancheEnCours}/${totalManchesRebus()}, c'était **${titreReponse}** !`
+            content: `⏰ **Temps écoulé !** Personne n'a trouvé la manche ${mancheEnCours}/${totalManchesRebus()}, c'était **${titreReponse}** !`,
+            components: [buildDailyGameNotificationRow()]
         }).catch(console.error);
 
         if (mancheEnCours >= totalManchesRebus()) {
@@ -2201,6 +2217,7 @@ async function verifierReponseRebus(message) {
         const titreReponse = item[1].charAt(0).toUpperCase() + item[1].slice(1);
         await message.reply({ 
             content: `✅ **Bravo <@${uid}> !** C'était bien **${titreReponse}** ! (+1 point)`,
+            components: [buildDailyGameNotificationRow()],
             flags: [MessageFlags.SuppressNotifications],
             allowedMentions: { repliedUser: false }
         });
@@ -2274,7 +2291,7 @@ async function terminerSessionRebus(channel) {
         rebusSession.clotureEnCours = false;
         sauvegarderEtatRebus();
 
-        await channel.send({ embeds: [embedNul] }).catch(console.error);
+        await channel.send({ embeds: [embedNul], components: [buildDailyGameNotificationRow()] }).catch(console.error);
         return;
     }
 
@@ -3244,9 +3261,10 @@ async function restaurerSessionRebus(guild) {
 
             const titre = item[1].charAt(0).toUpperCase() + item[1].slice(1);
 
-            await channel.send(
-                `⏰ **Temps écoulé !** Personne n'a trouvé la manche ${manche}/${totalManchesRebus()}, c'était **${titre}** !`
-            ).catch(console.error);
+            await channel.send({
+                content: `⏰ **Temps écoulé !** Personne n'a trouvé la manche ${manche}/${totalManchesRebus()}, c'était **${titre}** !`,
+                components: [buildDailyGameNotificationRow()]
+            }).catch(console.error);
 
             if (manche >= totalManchesRebus() || rebusSession.aEuActiviteManche) {
                 programmerTransition();
@@ -3313,7 +3331,7 @@ async function verifierSuiteMotus315(guild){
             const participants=await rewardMotusParticipation(s,null,key);
             enregistrerBilanMotus315(s,null,[],participants);
             await minijeuxBridge.saveNow();
-            await channel.send({embeds:[new EmbedBuilder().setColor(0xe74c3c).setTitle('⏰ Temps écoulé — Manche '+manche+'/'+total).setDescription('Le mot était **'+s.mot+'** !'+formatMotusParticipation(participants)+(manche<total?'\n\nLa manche suivante commence dans 15 secondes !':texteBilanMotus315(s)))]}).catch(console.error);
+            await channel.send({embeds:[new EmbedBuilder().setColor(0xe74c3c).setTitle('⏰ Temps écoulé — Manche '+manche+'/'+total).setDescription('Le mot était **'+s.mot+'** !'+formatMotusParticipation(participants)+(manche<total?'\n\nLa manche suivante commence dans 15 secondes !':texteBilanMotus315(s)))],components:[buildDailyGameNotificationRow()]}).catch(console.error);
             programmerSuiteMotus315(guild,s);
             return true;
         }
@@ -3341,6 +3359,7 @@ function isRebusSessionActive() {
 
 module.exports = {
     prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, notifyDailyGame, verifierSuiteMotus315,
+    buildDailyGameNotificationButton, buildDailyGameNotificationRow,
     buildJeuPtsEmbed, buildJeuPtsComponents,
     MOTUS_CHANNEL_ID,
     REBUS_CHANNEL_ID,
