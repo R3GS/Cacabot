@@ -819,9 +819,9 @@ async function dailyResultPayload315(guild,opts){
             ctx.restore();
             // Halo court et intense, peint uniquement autour de l'avatar.
             ctx.save();
-            const edge=r+1,spread=r>=35?8:6;
+            const edge=r+1,spread=r>=35?10:8;
             const ring=ctx.createRadialGradient(x,y,edge,x,y,edge+spread);
-            ring.addColorStop(0,color);ring.addColorStop(.22,color+'DD');ring.addColorStop(.60,color+'55');ring.addColorStop(1,color+'00');
+            ring.addColorStop(0,color+'B3');ring.addColorStop(.22,color+'99');ring.addColorStop(.60,color+'38');ring.addColorStop(1,color+'00');
             ctx.beginPath();ctx.arc(x,y,edge+spread,0,Math.PI*2);ctx.arc(x,y,edge,0,Math.PI*2,true);ctx.fillStyle=ring;ctx.fill();
             ctx.beginPath();ctx.arc(x,y,edge,0,Math.PI*2);ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();ctx.restore();
         }
