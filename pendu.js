@@ -330,14 +330,14 @@ async function penduCanvasPayload315(guild,s,preview=false){
         }));
         const W=1440, rows=Math.ceil(top.length/3),otherRows=Math.ceil(visibleOthers.length/8);
         const base=598+(s.indiceTexte315?42:0)+(s.dernierCoup?80:0);
-        const H=base+54;
+        const H=base+(s.termine?54:82);
         const mixedOthers=visibleOthers.some(p=>reward(p)!==reward(visibleOthers[0]));
         const otherStep=mixedOthers?68:56;
         const podiumH=150+(rows?rows*310:90)+(otherRows?64+otherRows*otherStep:0)+(others.length>visibleOthers.length?24:0)+88;
         const subtitle=!s.dateKey?'MODE TEST':'MANCHE '+(s.manche||1)+'/'+(s.totalManches||2);
         // Les deux images sont indépendantes : Discord peut les afficher à pleine largeur.
         const board=dailyGameCanvasStyle315(W,H,'PENDU REGAÏEN',subtitle,true);
-        const podium=dailyGameCanvasStyle315(W,podiumH,won?(winners.size>1?'VICTOIRE PARTAGÉE !':'VICTOIRE COLLECTIVE !'):s.termine?'BILAN DE LA MANCHE':'CLASSEMENT PROVISOIRE',subtitle,true);
+        const podium=s.termine?dailyGameCanvasStyle315(W,podiumH,won?(winners.size>1?'VICTOIRE PARTAGÉE !':'VICTOIRE COLLECTIVE !'):s.termine?'BILAN DE LA MANCHE':'CLASSEMENT PROVISOIRE',subtitle,true):null;
         let {canvas,round,txt,gold,white,muted}=board;
         let ctx=canvas.getContext('2d');
         const lost=Boolean(s.termine&&!won),defeat=lost&&errors===6;
@@ -389,8 +389,20 @@ async function penduCanvasPayload315(guild,s,preview=false){
         let y=598;
         if(s.indiceTexte315){plain(s.indiceTexte315,W/2,y+15,18,orange,W-100);y+=42;}
         if(s.dernierCoup){const d=s.dernierCoup,c=/incorrect|refus/i.test(d.statut)?red:/bonne|exact|poker/i.test(d.statut)?green:orange;round(45,y,W-90,64,22,'rgba(20,35,49,.92)',c,1.5);avatar(d.userId,88,y+32,23,c);plain('DERNIER COUP',305,y+17,13,muted,330);plain(profiles.get(d.userId)?.name||'Membre',305,y+40,21,white,330);plain('PROPOSITION : '+d.proposition,720,y+32,18,white,410);plain(cleanDailyGameName315(String(d.statut||'').replace(/[*#`]/g,'')),1160,y+32,19,c,410);y+=80;}
-        plain(s.termine?(won?'BRAVO À TOUTES LES PERSONNES AYANT PARTICIPÉ !':'LA MANCHE EST TERMINÉE'):'3 ESSAIS PAR MEMBRE - UNE LETTRE OU UN MOT DE 7 LETTRES',W/2,H-33,15,white,W-110);
+        function glowingClockFooter(label,fy){
+            ctx.save();ctx.font='bold 18px "LemonMilk", "Sans"';const tw=Math.min(W-150,ctx.measureText(label).width);ctx.restore();
+            const clockX=(W-tw-32)/2+10;
+            ctx.save();ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.shadowColor='rgba(255,196,45,.75)';ctx.shadowBlur=8;ctx.beginPath();ctx.arc(clockX,fy,10,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(clockX,fy-6);ctx.lineTo(clockX,fy);ctx.lineTo(clockX+4,fy+3);ctx.stroke();
+            ctx.font='bold 18px "LemonMilk", "Sans"';ctx.fillStyle=gold;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(label,W/2+16,fy,W-150);ctx.restore();
+        }
+        plain(s.termine?(won?'BRAVO À TOUTES LES PERSONNES AYANT PARTICIPÉ !':'LA MANCHE EST TERMINÉE'):'3 ESSAIS PAR MEMBRE - UNE LETTRE OU UN MOT DE 7 LETTRES',W/2,H-(s.termine?33:61),15,white,W-110);
+        if(!s.termine){
+            const minutes=Math.max(0,Math.ceil((Number(s.expireAt)-Date.now())/60000));
+            const time=Number.isFinite(minutes)?(minutes<=1?'MOINS D’UNE MINUTE':minutes+' MIN'):'';
+            glowingClockFooter('TEMPS RESTANT : '+time,H-33);
+        }
         const boardFile=new AttachmentBuilder(canvas.toBuffer('image/png'),{name:'pendu.png'});
+        if(!s.termine)return {embeds:[new EmbedBuilder().setColor(parseInt(accent.slice(1),16)).setImage('attachment://pendu.png')],files:[boardFile],attachments:[],allowedMentions:{parse:[]}};
         ({canvas,round,txt,gold,white,muted}=podium);ctx=canvas.getContext('2d');
         atmosphere(podiumH,925);
         y=150;
@@ -429,11 +441,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
         }
         plain(s.termine?'RÉCOMPENSES REGADEX - RÔLE COLLECTIONNEUR.EUSE REQUIS':'* GAINS INDICATIFS SI VICTOIRE - RÔLE COLLECTIONNEUR.EUSE REQUIS',W/2,podiumH-65,14,muted);
         const footer=s.termine?(s.manche===1&&s.totalManches===2?'PROCHAINE MANCHE DANS 15 SECONDES':'PROCHAIN PENDU : DEMAIN À 21H00'):'FIN DE MANCHE : '+new Date(s.expireAt).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'});
-        const fy=podiumH-40;
-        ctx.save();ctx.font='bold 18px "LemonMilk", "Sans"';const tw=Math.min(W-150,ctx.measureText(footer).width);ctx.restore();
-        const clockX=(W-tw-32)/2+10;
-        ctx.save();ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.beginPath();ctx.arc(clockX,fy,10,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(clockX,fy-6);ctx.lineTo(clockX,fy);ctx.lineTo(clockX+4,fy+3);ctx.stroke();ctx.restore();
-        plain(footer,W/2+16,fy,18,gold,W-150);
+        glowingClockFooter(footer,podiumH-40);
         const file=new AttachmentBuilder(canvas.toBuffer('image/png'),{name:'pendu-podium.png'});
         const color=parseInt((won?green:s.termine?red:accent).slice(1),16);
         return {embeds:[new EmbedBuilder().setColor(color).setImage('attachment://pendu.png'),new EmbedBuilder().setColor(color).setImage('attachment://pendu-podium.png')],files:[boardFile,file],attachments:[],allowedMentions:{parse:[]}};
