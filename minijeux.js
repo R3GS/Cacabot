@@ -710,12 +710,20 @@ function dailyGameCanvasStyle315(W,H,title,subtitle,resultStyle=false){
     const gold='#FFD700',white='#FFF8E9',muted='#C3BAD7';
     const bg=ctx.createLinearGradient(0,0,W,H);
     if(resultStyle){
-        bg.addColorStop(0,'#101932');bg.addColorStop(.32,'#24365E');bg.addColorStop(.68,'#232348');bg.addColorStop(1,'#0B1530');
+        bg.addColorStop(0,'#0C183B');bg.addColorStop(.33,'#31569B');bg.addColorStop(.66,'#403477');bg.addColorStop(1,'#17132F');
     }else{bg.addColorStop(0,'#100E25');bg.addColorStop(.52,'#25173E');bg.addColorStop(1,'#0A1025');}
     ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
     const halo=ctx.createRadialGradient(W*.8,H*.2,0,W*.8,H*.2,W*.7);
     halo.addColorStop(0,'rgba(70,84,170,.20)');halo.addColorStop(1,'rgba(70,84,170,0)');
     ctx.fillStyle=halo;ctx.fillRect(0,0,W,H);
+    if(resultStyle){
+        const light=ctx.createRadialGradient(W*.28,H*.28,0,W*.28,H*.28,W*.69);
+        light.addColorStop(0,'rgba(70,132,236,.30)');light.addColorStop(1,'rgba(70,132,236,0)');
+        ctx.fillStyle=light;ctx.fillRect(0,0,W,H);
+        const vignette=ctx.createRadialGradient(W*.5,H*.48,Math.min(W,H)*.24,W*.5,H*.48,Math.hypot(W,H)*.53);
+        vignette.addColorStop(0,'rgba(0,0,0,0)');vignette.addColorStop(.65,'rgba(0,0,0,.10)');vignette.addColorStop(1,'rgba(0,0,0,.35)');
+        ctx.fillStyle=vignette;ctx.fillRect(0,0,W,H);
+    }
     function round(x,y,w,h,r,fill,stroke,width=2){
         r=Math.min(r,w/2,h/2);ctx.beginPath();ctx.moveTo(x+r,y);
         ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
@@ -729,7 +737,7 @@ function dailyGameCanvasStyle315(W,H,title,subtitle,resultStyle=false){
         if(color===gold){ctx.shadowColor='rgba(255,196,45,.85)';ctx.shadowBlur=18;}
         ctx.fillText(String(value),x,y,maxW);ctx.restore();
     }
-    round(18,18,W-36,H-36,resultStyle?22:25,'rgba(8,10,26,.36)',resultStyle?null:gold,2.5);
+    round(18,18,W-36,H-36,resultStyle?22:25,resultStyle?null:'rgba(8,10,26,.36)',resultStyle?null:gold,2.5);
     if(resultStyle){
         ctx.save();ctx.shadowColor='#FFD34E';ctx.shadowBlur=19;round(18,18,W-36,H-36,22,null,'#FFD34E',2.4);ctx.restore();
     }
@@ -787,7 +795,7 @@ async function dailyResultPayload315(guild,opts){
         const {canvas,round,txt,gold,white,muted}=dailyGameCanvasStyle315(W,H,title,opts.subtitle||(opts.round&&opts.total?'MANCHE '+opts.round+'/'+opts.total:'PODIUM FINAL'),true);
         const ctx=canvas.getContext('2d');
         const colors={1:'#FFD34E',2:'#C4D8F4',3:'#EAA16B'};
-        const fills={1:'#25283A',2:'#1C293F',3:'#2D2735'};
+        const fills={1:'rgba(37,40,58,.90)',2:'rgba(28,41,63,.90)',3:'rgba(45,39,53,.90)'};
         function plain(value,x,y,size,color=white,maxW=1000){
             ctx.save();ctx.shadowBlur=0;ctx.fillStyle=color;ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(value),x,y,maxW);ctx.restore();
         }
@@ -808,7 +816,14 @@ async function dailyResultPayload315(guild,opts){
             const profile=profiles.get(id)||{name:'Membre'};
             ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.clip();ctx.fillStyle='#31354C';ctx.fillRect(x-r,y-r,r*2,r*2);
             if(profile.image)ctx.drawImage(profile.image,x-r,y-r,r*2,r*2);else plain(profile.name.slice(0,1),x,y,r,white,r*2);
-            ctx.restore();ctx.save();ctx.beginPath();ctx.arc(x,y,r+1,0,Math.PI*2);ctx.strokeStyle=color;ctx.lineWidth=2;ctx.shadowColor=color;ctx.shadowBlur=r>=35?15:7;ctx.stroke();ctx.restore();
+            ctx.restore();
+            // Halo court et intense, peint uniquement autour de l'avatar.
+            ctx.save();
+            const edge=r+1,spread=r>=35?8:6;
+            const ring=ctx.createRadialGradient(x,y,edge,x,y,edge+spread);
+            ring.addColorStop(0,color);ring.addColorStop(.22,color+'DD');ring.addColorStop(.60,color+'55');ring.addColorStop(1,color+'00');
+            ctx.beginPath();ctx.arc(x,y,edge+spread,0,Math.PI*2);ctx.arc(x,y,edge,0,Math.PI*2,true);ctx.fillStyle=ring;ctx.fill();
+            ctx.beginPath();ctx.arc(x,y,edge,0,Math.PI*2);ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();ctx.restore();
         }
         function medal(x,y,rank,color){
             ctx.save();ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x-12,y-19);ctx.lineTo(x-2,y-19);ctx.lineTo(x+6,y-3);ctx.lineTo(x-5,y+1);ctx.closePath();ctx.fill();
