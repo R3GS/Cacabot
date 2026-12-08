@@ -392,7 +392,7 @@ function buildMotusEmbed(mot, dateKey, longueur = 6, manche = 1, totalManches = 
             `⬛ **Noir** : Lettre absente\n\n` +
             `*Écris simplement un mot de ${longueur} lettres commençant par **${premiereLettre}** dans ce salon !*`
         )
-        .setFooter({ text: `Manche ${manche}/${totalManches} • Difficulté : ${diffStr} • !motus pour le statut` });
+        .setFooter({ text: `Manche ${manche}/${totalManches} • Difficulté : ${diffStr} • !motus pour le statut • !jeux pour les horaires, stats et notifications` });
 }
 
 function getMinijeuxWeekKey() {
@@ -1124,7 +1124,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                             ligneTcgM1.trimEnd() + formatMotusParticipation(participationM1) + `\n\n` +
                             `⏳ **La manche ${prochaineManche} commence dans 15 secondes !** Vos 3 essais seront réinitialisés pour le prochain mot !`
                         )
-                        .setFooter({ text: `Manche ${prochaineManche} dans 15 secondes chrono !` });
+                        .setFooter({ text: `Manche ${prochaineManche} dans 15 secondes chrono ! • !jeux pour les horaires, stats et notifications` });
 
                     await message.channel.send({ embeds: [embedManche1], components: [rowStats] });
 
@@ -1166,7 +1166,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                         `🏆 **Total de victoires de ${message.member?.displayName ?? message.author.username} :** **${motusStats[message.author.id].victoires}**` +
                         ligneTcgM2 + formatMotusParticipation(participationM2) + texteBilanMotus315(motusData)
                     )
-                    .setFooter({ text: prochainRdv });
+                    .setFooter({ text: prochainRdv+' • !jeux pour les horaires, stats et notifications' });
 
                 await message.channel.send({ embeds: [embedVictoire], components: [rowStats] });
                 return true;
@@ -1845,7 +1845,7 @@ function buildRebusEmbed(manche, item, expireAt) {
             `⏳ **Temps limite :** 5 minutes (<t:${Math.floor(expireAt / 1000)}:R>) !\n` +
             `💬 *Tape directement le titre dans ce salon !*`
         )
-        .setFooter({ text: `Manche ${manche}/${totalManchesRebus()} • Le/la premier.e qui trouve marque 1 point` });
+        .setFooter({ text: `Manche ${manche}/${totalManchesRebus()} • Le/la premier.e qui trouve marque 1 point • !jeux pour les horaires, stats et notifications` });
 }
 
 let lancementRebusEnCours = false;
@@ -1941,7 +1941,7 @@ async function executerLancementRebus(guild, channel, dateKey, force = false) {
             `⏳ **Session ouverte jusqu'à 16h00 pile !**\n\n` +
             `*La première manche commence dans quelques secondes...*`
         )
-        .setFooter({ text: 'Rébus Regaïen tous les jours à 15h00 • Clôture à 16h00' });
+        .setFooter({ text: 'Rébus Regaïen tous les jours à 15h00 • Clôture à 16h00 • !jeux pour les horaires, stats et notifications' });
 
     const ping=dailyGameLaunchPing(guild,'rebus',channel,!force);
     await channel.send({
@@ -1995,7 +1995,7 @@ function mettreEnPauseSessionRebus(channel, guild, mancheTerminee) {
             `👉 Cliquez sur **« Reprendre le Rébus »** (ou écrivez un message ici) pour lancer la manche suivante.\n` +
             `⏳ *Si la session n'est pas reprise avant **16h00**, elle sera automatiquement annulée.*`
         )
-        .setFooter({ text: 'Régulation anti-ghosting • Annulation automatique à 16h00' });
+        .setFooter({ text: 'Régulation anti-ghosting • Annulation automatique à 16h00 • !jeux pour les horaires, stats et notifications' });
 
     channel.send({ embeds: [embedPause], components: [rowPause.addComponents(buildDailyGameNotificationButton())] }).catch(() => {});
 }
@@ -2034,7 +2034,7 @@ function verifierFin16hRebus(guild) {
                 `Il est 16h00 et la session n'a pas été terminée !\n\n` +
                 `La session du jour est annulée. Rendez-vous demain à **15h00** pour une nouvelle session !`
             )
-            .setFooter({ text: 'Rébus Regaïen tous les jours à 15h00' });
+            .setFooter({ text: 'Rébus Regaïen tous les jours à 15h00 • !jeux pour les horaires, stats et notifications' });
 
         channel.send({ embeds: [embedAnnulation], components: [buildDailyGameNotificationRow()] }).catch(() => {});
     }
@@ -2308,7 +2308,8 @@ async function terminerSessionRebus(channel) {
         const embedNul = new EmbedBuilder()
             .setColor(0xe74c3c)
             .setTitle('🏁 Fin du Rébus Regaïen')
-            .setDescription(`Aucun point n'a été marqué aujourd'hui !\nRendez-vous demain à **15h00** pour une nouvelle session !` + formatMotusParticipation(participation));
+            .setDescription(`Aucun point n'a été marqué aujourd'hui !\nRendez-vous demain à **15h00** pour une nouvelle session !` + formatMotusParticipation(participation))
+            .setFooter({text:'!jeux pour les horaires, stats et notifications'});
         rebusSession.transition = 'terminee';
         rebusSession.clotureEnCours = false;
         sauvegarderEtatRebus();
@@ -2406,7 +2407,7 @@ async function terminerSessionRebus(channel) {
             `${texteVictoire}${formatMotusParticipation(participationRebus)}\n\n` +
             `**__Classement de la session :__**\n${lignesPodium}`
         )
-        .setFooter({ text: 'Rendez-vous demain à 15h00 ! • !rebus pour voir le statut' });
+        .setFooter({ text: 'Rendez-vous demain à 15h00 ! • !rebus pour voir le statut • !jeux pour les horaires, stats et notifications' });
 
     const rowStats = buildRebusActionRow();
 
@@ -3353,7 +3354,7 @@ async function verifierSuiteMotus315(guild){
             const participants=await rewardMotusParticipation(s,null,key);
             enregistrerBilanMotus315(s,null,[],participants);
             await minijeuxBridge.saveNow();
-            await channel.send({embeds:[new EmbedBuilder().setColor(0xe74c3c).setTitle('⏰ Temps écoulé — Manche '+manche+'/'+total).setDescription('Le mot était **'+s.mot+'** !'+formatMotusParticipation(participants)+(manche<total?'\n\nLa manche suivante commence dans 15 secondes !':texteBilanMotus315(s)))],components:[buildDailyGameNotificationRow()]}).catch(console.error);
+            await channel.send({embeds:[new EmbedBuilder().setColor(0xe74c3c).setTitle('⏰ Temps écoulé — Manche '+manche+'/'+total).setDescription('Le mot était **'+s.mot+'** !'+formatMotusParticipation(participants)+(manche<total?'\n\nLa manche suivante commence dans 15 secondes !':texteBilanMotus315(s))).setFooter({text:'!jeux pour les horaires, stats et notifications'})],components:[buildDailyGameNotificationRow()]}).catch(console.error);
             programmerSuiteMotus315(guild,s);
             return true;
         }

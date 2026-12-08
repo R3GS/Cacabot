@@ -293,7 +293,7 @@ function buildPenduEmbed(session) {
         .setFooter({
             text: estModeTest
                 ? 'Mode test du Pendu • Aucun classement officiel'
-                : 'Rendez-vous tous les soirs à 21h00 ! • !pendu pour voir le statut'
+                : 'Rendez-vous tous les soirs à 21h00 ! • !pendu pour voir le statut • !jeux pour les horaires, stats et notifications'
         });
 }
 
@@ -1597,7 +1597,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                             `📝 **Mots tentés :** \`${motsTentesFinal}\`\n\n` +
                             `👥 **__Bilan des participant(e)s :__**\n${lignesParticipants || '*Aucun participant*'}`
                         )
-                        .setFooter({ text: session.manche === 1 && session.totalManches === 2 ? 'La manche 2/2 démarre dans 15 secondes !' : 'Rendez-vous demain soir à 21h00 pour le prochain Pendu !' });
+                        .setFooter({ text: (session.manche === 1 && session.totalManches === 2 ? 'La manche 2/2 démarre dans 15 secondes !' : 'Rendez-vous demain soir à 21h00 pour le prochain Pendu !')+' • !jeux pour les horaires, stats et notifications' });
 
                     const rowStats = new ActionRowBuilder().addComponents(
                         new ButtonBuilder()
@@ -1713,7 +1713,8 @@ async function handlePenduMessage(message, response, client, helpers) {
                             `📝 **Mots tentés :** \`${motsTentesFinal}\`\n\n` +
                             `👥 **__Bilan des participant(e)s :__**\n${lignesDefaite || '*Aucune*'}\n\n` +
                             (session.manche === 1 && session.totalManches === 2 ? `La manche 2/2 démarre dans 15 secondes : une nouvelle chance !` : `Rendez-vous demain soir à **21h00** pour prendre votre revanche !`)
-                        );
+                        )
+                        .setFooter({text:'!jeux pour les horaires, stats et notifications'});
 
                     const participationDefaite = await attribuerParticipationPendu(session);
                     if (participationDefaite.length) embedDefaite.setDescription(embedDefaite.data.description + texteParticipationPendu(participationDefaite));
@@ -2818,7 +2819,7 @@ async function verifierManchesPendu(guild) {
             if(!session.nextRoundAt){session.nextRoundAt=Date.now()+15000;await penduBridge.saveAll();}
             if(Date.now()>=session.nextRoundAt)return lancerPenduQuotidien(guild,false,true);
         }else if(!session.bilanAnnonce315){
-            await channel.send({embeds:[new EmbedBuilder().setColor(0xf1c40f).setTitle('🏁 Bilan du Pendu quotidien').setDescription(session.bilanManches.map(x=>'**Manche '+x.manche+'** — '+x.mot+' • '+(x.winners.length?x.winners.map(id=>'<@'+id+'>').join(', '):'aucun.e gagnant.e')+'\n'+x.points+' pts / '+x.gems+' 💎 distribués').join('\n\n'))],components:[buildDailyGameNotificationRow()]});
+            await channel.send({embeds:[new EmbedBuilder().setColor(0xf1c40f).setTitle('🏁 Bilan du Pendu quotidien').setDescription(session.bilanManches.map(x=>'**Manche '+x.manche+'** — '+x.mot+' • '+(x.winners.length?x.winners.map(id=>'<@'+id+'>').join(', '):'aucun.e gagnant.e')+'\n'+x.points+' pts / '+x.gems+' 💎 distribués').join('\n\n')).setFooter({text:'!jeux pour les horaires, stats et notifications'})],components:[buildDailyGameNotificationRow()]});
             session.bilanAnnonce315=true;await penduBridge.saveAll();
         }
     }
