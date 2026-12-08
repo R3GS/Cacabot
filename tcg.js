@@ -3083,18 +3083,25 @@ function buildBoosterAvailableDmEmbed315(userObj){
 
 async function boosterAvailableCanvas315(free,max,recipient=null){
     const W=1100,H=456,{canvas,ctx,round,txt}=tcgAnnouncementStyle(W,H,'BOOSTER GRATUIT DISPONIBLE !','');
-    const x=115,y=137,size=170,radius=25;
+    const x=115,size=170,radius=25,nameSize=22,nameOffset=size+31;
     const name=String(recipient?.displayName||recipient?.globalName||recipient?.username||'Collectionneur.euse');
+    // Centrer le bloc avatar + pseudo entre le bas du séparateur et l'intérieur du cadre général.
+    const dividerBottom=98,frameBottom=H-18-1.5;
+    ctx.save();ctx.font=`bold ${nameSize}px "LemonMilk", "Sans"`;ctx.textBaseline='middle';
+    const nameMetrics=ctx.measureText(name);ctx.restore();
+    const nameDescent=Number.isFinite(nameMetrics.actualBoundingBoxDescent)?nameMetrics.actualBoundingBoxDescent:nameSize/2;
+    const y=(dividerBottom+frameBottom-(nameOffset+nameDescent-1))/2;
+    const nameY=y+nameOffset,avatarCx=x+size/2,avatarCy=y+size/2;
     const url=recipient?.displayAvatarURL?.({extension:'png',size:256})||recipient?.user?.displayAvatarURL?.({extension:'png',size:256});
     let avatar=null;
     if(url)try{avatar=await loadImage(url);}catch(error){console.warn('[TCG] Avatar notification booster :',error?.message||error);}
     round(x,y,size,size,radius,'#231B38');
     ctx.save();drawRoundRect(ctx,x,y,size,size,radius);ctx.clip();
     if(avatar){const side=Math.min(avatar.width,avatar.height);ctx.drawImage(avatar,(avatar.width-side)/2,(avatar.height-side)/2,side,side,x,y,size,size);}
-    else drawTcgGalleryIcon(ctx,'booster',200,222,70,TCG_CANVAS_TEXT_GOLD);
+    else drawTcgGalleryIcon(ctx,'booster',avatarCx,avatarCy,70,TCG_CANVAS_TEXT_GOLD);
     ctx.restore();
     ctx.save();ctx.shadowColor=TCG_CANVAS_GOLD_GLOW;ctx.shadowBlur=10;drawRoundRect(ctx,x,y,size,size,radius);ctx.strokeStyle=TCG_CANVAS_TEXT_GOLD;ctx.lineWidth=2;ctx.stroke();ctx.restore();
-    txt(name,200,338,22,'#FFF8E9',290);
+    txt(name,avatarCx,nameY,nameSize,'#FFF8E9',290);
     round(360,124,680,246,22,'#1B172E','#BCA16A',2);
     txt('BOOSTERS DISPONIBLES',700,167,23,'#D8CFE8',610);
     txt(free+' / '+max,700,235,68,TCG_CANVAS_TEXT_GOLD,610);
