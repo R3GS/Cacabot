@@ -1,3 +1,4 @@
+const {closePersonalMenu}=require('./qol.js');
 const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 /**
  * Module Outils & Utilitaires pour Cacabot
@@ -1752,8 +1753,7 @@ async function handleToolsInteraction(interaction, client) {
         if (interaction.user.id !== ownerId) {
             return interaction.reply({ content: "Tu ne peux pas fermer ce panneau !", flags: 64 });
         }
-        await interaction.message.delete().catch(() => {});
-        return true;
+        return closePersonalMenu(interaction,{ownerId});
     }
 
     if (interaction.isButton() && interaction.customId.startsWith('checklist_cleardone_')) {

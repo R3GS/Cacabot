@@ -13462,7 +13462,7 @@ async function tcgAdminInteraction(i, parts) {
  if(!session || Date.now()>session.expires) {await i.reply({content:'Menu expiré. Relance !tcgadmin.',flags:64});return true;}
  const data=getStoreData(), u=data.users[session.target];
  if(!u) {await i.reply({content:'Compte introuvable.',flags:64});return true;}
- if(action==='close'){tcgAdminSessions.delete(id);await i.update({components:[]});return true;}
+ if(action==='close'){tcgAdminSessions.delete(id);return closePersonalMenu(i);}
  if(action==='reset1'||action==='reset2'){session.page='reset';session.set=Number(action.slice(-1));session.fields=tcgAdminResetFields.map(x=>x[0]);await i.update(tcgAdminPanel(id,session));return true;}
  if(action==='select'){session.fields=i.values.filter(v=>tcgAdminResetFields.some(x=>x[0]===v));await i.update(tcgAdminPanel(id,session));return true;}
 
@@ -15229,21 +15229,8 @@ async function handleTcgInteraction(interaction) {
             await interaction.reply({ content: "Seul l'auteur de ce menu peut le fermer !", flags: 64 });
             return true;
         }
-        const msg = interaction.message;
-        cancelPanelAutoDelete(msg?.id);
-        if (msg?.flags?.has?.(MessageFlags.Ephemeral)) {
-            return closePersonalMenu(interaction);
-        }
-        await interaction.deferUpdate().catch(() => {});
-        const refId = msg?.reference?.messageId;
-        if (refId && msg.channel) {
-            const triggerMsg = await msg.channel.messages.fetch(refId).catch(() => null);
-            if (triggerMsg && (triggerMsg.author?.id === interaction.user.id || canControlTcgOwner(interaction.user.id, triggerMsg.author?.id))) {
-                await triggerMsg.delete().catch(() => {});
-            }
-        }
-        await msg.delete().catch(() => {});
-        return true;
+        cancelPanelAutoDelete(interaction.message?.id);
+        return closePersonalMenu(interaction,{ownerId});
     }
 
     // ----- RETOUR ACCUEIL HUB -----

@@ -1,5 +1,5 @@
 const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
-const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
+const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu,rememberMenuOrigin}=require('./qol.js');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -7269,9 +7269,7 @@ async function handleRouletteChanceInteraction(interaction) {
 
     if (action === 'close') {
         rouletteChancePanels.delete(interaction.message.id);
-        await interaction.deferUpdate();
-        await interaction.message.delete().catch(() => {});
-        return true;
+        return closePersonalMenu(interaction);
     }
 
     let feedback = null;
@@ -8475,7 +8473,7 @@ async function handleRouletteMessage(message, response, client, helpers) {
             ...hubPayload,
             flags: [MessageFlags.SuppressNotifications]
         }).catch(() => null));
-        if (sentHub) scheduleRouletteHubAutoDelete(sentHub, message);
+        if (sentHub) {rememberMenuOrigin(sentHub,message);scheduleRouletteHubAutoDelete(sentHub, message);}
         return true;
     }
 
@@ -8787,21 +8785,8 @@ async function handleRouletteButton(interaction, client) {
         if (!canControlRouletteOwner(interaction.user.id, ownerId)) {
             return interaction.reply({ content: "Seul l'auteur de ce menu peut le fermer !", flags: 64 });
         }
-        const msg = interaction.message;
-        cancelRouletteHubAutoDelete(msg?.id);
-        if (msg?.flags?.has?.(MessageFlags.Ephemeral)) {
-            return closePersonalMenu(interaction);
-        }
-        await interaction.deferUpdate().catch(() => {});
-        const refId = msg?.reference?.messageId;
-        if (refId && msg.channel) {
-            const triggerMsg = await msg.channel.messages.fetch(refId).catch(() => null);
-            if (triggerMsg && !triggerMsg.author?.bot && canControlRouletteOwner(interaction.user.id, triggerMsg.author?.id)) {
-                await triggerMsg.delete().catch(() => {});
-            }
-        }
-        await msg.delete().catch(() => {});
-        return true;
+        cancelRouletteHubAutoDelete(interaction.message?.id);
+        return closePersonalMenu(interaction,{ownerId});
     }
 
     if (interaction.isButton() && (customId === 'rlt_vote_pour' || customId === 'rlt_vote_contre')) {
@@ -9373,8 +9358,7 @@ async function handleRouletteButton(interaction, client) {
             return interaction.reply({ content: "Réservé à Epsys 😌", flags: 64 });
         }
         if (sub === 'close') {
-            await interaction.message.delete().catch(() => {});
-            return true;
+            return closePersonalMenu(interaction,{ownerId});
         }
         if (sub === 'purge') {
             const removed = purgeRouletteProxies();
@@ -9408,11 +9392,7 @@ async function handleRouletteButton(interaction, client) {
 
         if (action === 'close') {
             cancelRouletteHubAutoDelete(interaction.message?.id);
-            await interaction.message.delete().catch(() => {});
-            if (origMsgId && interaction.channel) {
-                interaction.channel.messages.fetch(origMsgId).then(m => m.delete().catch(() => {})).catch(() => {});
-            }
-            return true;
+            return closePersonalMenu(interaction,{ownerId:authorId,originalMessageId:origMsgId});
         }
 
         const member = interaction.member || interaction.guild?.members?.cache?.get(authorId) || await interaction.guild?.members?.fetch?.(authorId).catch(() => null);

@@ -1,3 +1,4 @@
+const {closePersonalMenu}=require('./qol.js');
 const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 // ==========================================
 //   AIDE : !help et !helpx pour Cacabot
@@ -889,11 +890,7 @@ async function runHelpInteraction(interaction) {
             return interaction.reply({ content: "Tu ne peux pas supprimer ce message !", flags: 64 });
         }
 
-        await interaction.message.delete().catch(() => {});
-        if (originalMessageId && originalMessageId !== '') {
-            const originalMsg = await interaction.channel.messages.fetch(originalMessageId).catch(() => null);
-            if (originalMsg) await originalMsg.delete().catch(() => {});
-        }
+        await closePersonalMenu(interaction,{ownerId:authorId,originalMessageId});
         return;
     }
 
@@ -937,11 +934,7 @@ async function runHelpInteraction(interaction) {
             return interaction.reply({ content: "Tu ne peux pas supprimer ce message !", flags: 64 });
         }
 
-        await interaction.message.delete().catch(() => {});
-        if (originalMessageId && originalMessageId !== '') {
-            const originalMsg = await interaction.channel.messages.fetch(originalMessageId).catch(() => null);
-            if (originalMsg) await originalMsg.delete().catch(() => {});
-        }
+        await closePersonalMenu(interaction,{ownerId:authorId,originalMessageId});
         return;
     }
 
@@ -985,11 +978,7 @@ async function runHelpInteraction(interaction) {
             return interaction.reply({ content: "Tu ne peux pas supprimer ce message !", flags: 64 });
         }
 
-        await interaction.message.delete().catch(() => {});
-        if (originalMessageId && originalMessageId !== '') {
-            const originalMsg = await interaction.channel.messages.fetch(originalMessageId).catch(() => null);
-            if (originalMsg) await originalMsg.delete().catch(() => {});
-        }
+        await closePersonalMenu(interaction,{ownerId:authorId,originalMessageId});
         return;
     }
 }

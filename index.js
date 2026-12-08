@@ -1,3 +1,4 @@
+const {closePersonalMenu}=require('./qol.js');
 require('dotenv').config();
 const { validateBackup, computeBackupChecksum } = require('./backup-validator.js');
 const { acquireInstanceGuard } = require('./instance-guard.js');
@@ -1352,7 +1353,7 @@ async function memberAdminInteraction(i){
  if(date===null)delete dates[s.id];else dates[s.id]=date;
  s.confirm=false;demanderSauvegarde();await i.editReply(memberAdminPayload(token,s));return true;
  }
- if(action==='close'){memberAdminSessions.delete(token);await i.update({components:[]});return true;}
+ if(action==='close'){memberAdminSessions.delete(token);return closePersonalMenu(i);}
  if(action==='tcg'||action==='games'||action==='roulette'){
  await i.deferUpdate();
  const member=await i.guild.members.fetch(s.id).catch(()=>null);
@@ -2076,11 +2077,7 @@ try {
         }
 
         if (action === 'fermer') {
-            await interaction.update({
-                components: [],
-                embeds: interaction.message.embeds,
-                content: null
-            });
+            await closePersonalMenu(interaction,{ownerId});
             return;
         }
 

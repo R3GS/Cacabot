@@ -1,3 +1,4 @@
+const {closePersonalMenu}=require('./qol.js');
 const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 /**
  * Module Sécurité & Modération pour Cacabot
@@ -3269,12 +3270,7 @@ async function handleSecurityInteraction(interaction) {
         if (interaction.user.id !== authorId && interaction.user.id !== securityState.EPSYS_ID) {
             return interaction.reply({ content: "❌ Seul le modérateur ayant lancé la commande (ou Epsys) peut fermer ce message.", flags: 64 });
         }
-        await interaction.message.delete().catch(() => {});
-        if (originalMsgId) {
-            const origMsg = await interaction.channel?.messages?.fetch(originalMsgId).catch(() => null);
-            if (origMsg) await origMsg.delete().catch(() => {});
-        }
-        return true;
+        return closePersonalMenu(interaction,{ownerId:authorId,originalMessageId:originalMsgId});
     }
 
     // --- !bannir : Sélection de membre depuis menu utilisateur ---

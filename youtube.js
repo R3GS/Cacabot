@@ -1,3 +1,4 @@
+const {closePersonalMenu}=require('./qol.js');
 /**
  * Module YouTube pour Cacabot
  * Commandes : !youtube, !last, !stats, !ytabo config et leurs équivalents Slash
@@ -688,8 +689,7 @@ async function handleYoutubeInteraction(interaction) {
 
         if (action === 'close') {
             youtubeSearches.delete(interaction.message.id);
-            await interaction.message.delete().catch(() => {});
-            return true;
+            return closePersonalMenu(interaction,{ownerId:authorId});
         }
 
         const search = youtubeSearches.get(interaction.message.id);
