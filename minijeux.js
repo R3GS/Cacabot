@@ -237,6 +237,13 @@ function buildMotusEmbed(mot, dateKey, longueur = 6, manche = 1, totalManches = 
         .setFooter({ text: `Manche ${manche}/${totalManches} • Difficulté : ${diffStr} • !motus pour le statut • !jeux pour les horaires, stats et notifications` });
 }
 
+// Même bandeau pour tous les énoncés Motus, en test comme en public.
+function motusIntroPayload315(embed, longueur) {
+    const intro = dailyIntroBanner315Safe('motus', {longueur});
+    if (intro) embed.setImage(intro.url);
+    return {embeds: [embed], files: intro ? [intro.attachment] : []};
+}
+
 function getMinijeuxWeekKey() {
     const d = new Date();
     const paris = new Date(d.toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
@@ -432,13 +439,10 @@ async function envoyerMotusQuotidien(guild, heureSession = 10, force = false) {
 
     const texteAnnonce = motusLaunchContent315(heureSession,longueur,nouvelleData.totalManches);
 
-    const intro=dailyIntroBanner315Safe('motus',{longueur});
-    if(intro)embed.setImage(intro.url);
     const sent = await channel.send({ 
         content: ping.prefix+texteAnnonce,
         allowedMentions: ping.allowedMentions,
-        embeds: [embed],
-        ...(intro?{files:[intro.attachment]}:{}),
+        ...motusIntroPayload315(embed, longueur),
         components: [buildMotusActionRow()]
     });
     nouvelleData.messageId = sent.id;
@@ -791,7 +795,7 @@ async function dailyCanvasPreview315(guild,uid,key='rebus',variant='podium'){
     const hour=key==='motus-am'?10:19,word=hour===10?'SOLEIL':'COULEUR';
     if(game==='motus'&&['active','guess'].includes(variant)){
         const sample={mot:word,longueur:word.length,dateKey:'preview',tentatives:{[uid]:[hour===10?'SAVOIR':'COURAGE']}};
-        payload=variant==='guess'?{content:buildMotusGuessContent(sample,sample.tentatives[uid][0],1),embeds:[],files:[]}:{content:motusLaunchContent315(hour,word.length,3),embeds:[buildMotusEmbed(word,'preview',word.length,1,3)],files:[]};
+        payload=variant==='guess'?{content:buildMotusGuessContent(sample,sample.tentatives[uid][0],1),embeds:[],files:[]}:{content:motusLaunchContent315(hour,word.length,3),...motusIntroPayload315(buildMotusEmbed(word,'preview',word.length,1,3),word.length)};
         publicRows=variant==='guess'?[buildMotusOriginalRow(sample)]:[buildMotusActionRow()];
     }else if(game==='rebus'&&['active','correct','expired'].includes(variant)){
         const item=getRebusThemeDuJour(getMotusDateKey()).pool[0];
@@ -1103,7 +1107,7 @@ async function handleMotusMessage(message, response, client, helpers) {
 
         await message.reply({
             content: motusLaunchContent315(longueur===7?19:10,longueur,3),
-            embeds: [embed],
+            ...motusIntroPayload315(embed, longueur),
             components: [rowStop]
         });
         return true;
@@ -1363,7 +1367,7 @@ async function handleMotusMessage(message, response, client, helpers) {
             );
             const sent = await message.channel.send({
                 content: '🟩 **Partie de Motus en cours (remise en bas du salon) :**',
-                embeds: [embedOriginal],
+                ...motusIntroPayload315(embedOriginal, motusData.longueur || 6),
                 components: [buildMotusActionRow()]
             });
             motusData.messageId = sent.id;
@@ -1462,7 +1466,7 @@ async function handleMotusMessage(message, response, client, helpers) {
             await interaction.reply({ content: 'Cet énoncé de test a expiré.', flags: 64 });
             return true;
         }
-        await interaction.reply({ embeds: [buildMotusEmbed(session.mot, getMotusDateKey(), session.longueur, 1, 1)], flags: 64 });
+        await interaction.reply({ ...motusIntroPayload315(buildMotusEmbed(session.mot, getMotusDateKey(), session.longueur, 1, 1), session.longueur), flags: 64 });
         return true;
     }
 
@@ -1473,7 +1477,7 @@ async function handleMotusMessage(message, response, client, helpers) {
         const mot = motusData.mot || getMotDuJour(dateKey, longueur);
         const embed = buildMotusEmbed(mot, dateKey, longueur, motusData.manche || 1, motusData.totalManches || 2);
         embed.addFields({name:'🎯 Tes essais restants',value:String(Math.max(0,3-(motusData.tentatives?.[interaction.user.id]?.length||0)))+'/3'});
-        await interaction.reply({ embeds: [embed], components:[qolCloseRow('minijeux:close:motus:'+interaction.user.id)], flags: 64 });
+        await interaction.reply({ ...motusIntroPayload315(embed, longueur), components:[qolCloseRow('minijeux:close:motus:'+interaction.user.id)], flags: 64 });
         return true;
     }
 
@@ -3324,7 +3328,7 @@ async function verifierSuiteMotus315(guild){
         const words=s.motsDeSession||[s.mot],dico=longueur===7?MOTUS_7_LETTRES:MOTUS_6_LETTRES;
         let mot=longueur===7?pickSeven(s.dateKey,'motus',next,words):getMotDuJour(Number(String(s.dateKey).split('_')[0])+5555*manche,longueur);
         if(words.includes(mot)||!mot)mot=dico.find(w=>!words.includes(w));
-        const sent=await channel.send({content:'📢 **C’EST PARTI POUR LA MANCHE '+next+'/'+total+' !**',embeds:[buildMotusEmbed(mot,s.dateKey,longueur,next,total)],components:[buildMotusActionRow()]});
+        const sent=await channel.send({content:'📢 **C’EST PARTI POUR LA MANCHE '+next+'/'+total+' !**',...motusIntroPayload315(buildMotusEmbed(mot,s.dateKey,longueur,next,total),longueur),components:[buildMotusActionRow()]});
         if(minijeuxBridge.getMotusData()!==s){await sent.delete().catch(()=>{});return false;}
         Object.assign(s,{mot,longueur,manche:next,motsDeSession:[...words,mot],termine:false,vainqueurId:null,tentatives:{},expireAt:Date.now()+3600000,messageId:sent.id,nextRoundAt:0,enAttenteManche2:false});
         await minijeuxBridge.saveNow();return true;
