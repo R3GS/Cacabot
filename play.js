@@ -181,6 +181,8 @@ let playReady = false;
 let scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
 let scheduleDataBridge = null;
 let schedulerTimer = null;
+let schedulerBusy315=false;
+const launchingChannels315=new Set();
 let playBgCache = null;
 
 const escapeText = text => String(text).replace(/[\\`*_~|<>]/g, '\\$&');
@@ -298,7 +300,7 @@ function ensureScheduleWeek(dateKey) {
             order: shuffled(Object.keys(GUIDES)),
             started: {},
             daily: {},
-            notificationPrefs: scheduleState.notificationPrefs || {}
+            notificationPrefs: scheduleState.notificationPrefs || {},notificationGames:scheduleState.notificationGames||{},pendingRewards315:scheduleState.pendingRewards315||{}
         };
         saveScheduleState();
     }
@@ -360,7 +362,12 @@ async function announceTomorrow(channel) {
         .setFooter({ text: 'Rendez-vous dans le salon des mini-jeux à 20 h • !play pour le programme' })] }))
         .catch(error => console.warn('[PLAY] Annonce du prochain rendez-vous :', error));
 }
-async function makeSession(channel, { host, game, test = false, invited = null, botCount = 0, startRound = 1, scheduled = false, sunday = false, forced = false } = {}) {
+async function makeSession(channel, options={}){
+    if(launchingChannels315.has(channel.id)||sessions.get(channel.id)&&sessions.get(channel.id).phase!=='closed')return null;
+    launchingChannels315.add(channel.id);
+    try{return await makeSessionUnlocked315(channel,options);}finally{launchingChannels315.delete(channel.id);}
+}
+async function makeSessionUnlocked315(channel, { host, game, test = false, invited = null, botCount = 0, startRound = 1, scheduled = false, sunday = false, forced = false } = {}) {
     const id = channel.id;
     const existing = sessions.get(id);
     if (existing && existing.phase !== 'closed') return existing;
@@ -373,7 +380,7 @@ async function makeSession(channel, { host, game, test = false, invited = null, 
     const bots = new Map(test ? TEST_NAMES.slice(0, botCount).map((name, i) => ['bot-' + i, { id: 'bot-' + i, name: name + ' [bot]' }]) : []);
     const players = new Map(host && !scheduled ? [[host, hostPlayer], ...bots] : [...bots]);
     const session = {
-        channel, host: hostPlayer.id, game, invited, test, bots, allowLate: !test && game !== 'undercover', queue: Promise.resolve(),
+        channel, phase:'opening', host: hostPlayer.id, game, invited, test, bots, allowLate: !test && game !== 'undercover', queue: Promise.resolve(),
         players, people: new Map(players), pending: new Map(), optedOut: new Set(), results: new Map(),
         timer: null, botTimer: null, curfewTimer: null, round: 0, startRound: safeStartRound, roundStarted: false,
         scheduled, sunday, forced, scheduleDate: scheduled ? localDateKey(localParisParts()) : null,
@@ -387,12 +394,16 @@ async function launchScheduledSession(client, { game = null, sunday = false, dat
     if (!channel?.isTextBased()) return;
     if (sessions.get(channel.id)?.phase && sessions.get(channel.id).phase !== 'closed') return;
     const session = await makeSession(channel, { host: client.user.id, game: game || 'vitrine', scheduled: true, sunday });
+    if(!session)return false;
     session.scheduleDate = dateKey;
     publicCutoff(session);
-    if (sunday) return openPublicGameVote(session, true);
-    await openLobby(session);
+    try{if(sunday)await openPublicGameVote(session,true);else await openLobby(session);return true;}catch(error){await closeSession(session,'Le lancement a échoué.');throw error;}
 }
-async function tickPlaySchedule(client) {
+async function tickPlaySchedule(client){
+    if(!playReady||schedulerBusy315)return;
+    schedulerBusy315=true;try{return await tickPlaySchedule315(client);}finally{schedulerBusy315=false;}
+}
+async function tickPlaySchedule315(client) {
     if (!playReady) return;
     const parts = localParisParts(), dateKey = localDateKey(parts), hour = Number(parts.hour);
     ensureScheduleWeek(dateKey);
@@ -410,16 +421,13 @@ async function tickPlaySchedule(client) {
     }
     if (dow === 0) {
         if (hour >= SUNDAY_CUTOFF_HOUR || scheduleState.started[dateKey]) return;
-        scheduleState.started[dateKey] = true; saveScheduleState();
-        return launchScheduledSession(client, { sunday: true, dateKey });
+        if(await launchScheduledSession(client,{sunday:true,dateKey})){scheduleState.started[dateKey]=true;saveScheduleState();}return;
     }
     if (scheduleState.started[dateKey]) return;
     const game = weekdayGame(dateKey);
     if (!game) return;
-    scheduleState.started[dateKey] = true;
-    scheduleState.daily[dateKey] = { sessions: 0, game };
-    saveScheduleState();
-    return launchScheduledSession(client, { game, dateKey });
+    scheduleState.daily[dateKey] ||= {sessions:0,game};
+    if(await launchScheduledSession(client,{game,dateKey})){scheduleState.started[dateKey]=true;saveScheduleState();}
 }
 async function startPlayScheduler(client, storageBridge = null) {
     scheduleDataBridge = storageBridge;
@@ -431,12 +439,12 @@ async function startPlayScheduler(client, storageBridge = null) {
                 order: Array.isArray(persistent.order) ? persistent.order : [],
                 started: persistent.started && typeof persistent.started === 'object' ? persistent.started : {},
                 daily: persistent.daily && typeof persistent.daily === 'object' ? persistent.daily : {},
-                notificationPrefs: persistent.notificationPrefs && typeof persistent.notificationPrefs === 'object' ? persistent.notificationPrefs : {}
+                notificationPrefs: persistent.notificationPrefs && typeof persistent.notificationPrefs === 'object' ? persistent.notificationPrefs : {},notificationGames:persistent.notificationGames||{},pendingRewards315:persistent.pendingRewards315||{}
             };
         } else if (fs.existsSync(STATE_PATH)) {
             const saved = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
             if (saved && typeof saved === 'object' && !Array.isArray(saved))
-                scheduleState = { weekKey: saved.weekKey || '', order: saved.order || [], started: saved.started || {}, daily: saved.daily || {}, notificationPrefs: saved.notificationPrefs || {} };
+                scheduleState = { weekKey: saved.weekKey || '', order: saved.order || [], started: saved.started || {}, daily: saved.daily || {}, notificationPrefs: saved.notificationPrefs || {},notificationGames:saved.notificationGames||{},pendingRewards315:saved.pendingRewards315||{} };
         }
         ensureScheduleWeek(localDateKey(localParisParts()));
     } catch (error) {
@@ -447,8 +455,9 @@ async function startPlayScheduler(client, storageBridge = null) {
     playReady = true;
     void Promise.all([getPlayBgCanvas(true),getVitrineBg(false,true),getVitrineBg(true,true)]).catch(error=>console.warn('[PLAY] Préparation des fonds :',error));
     if (schedulerTimer) clearInterval(schedulerTimer);
-    schedulerTimer = setInterval(() => { void tickPlaySchedule(client).catch(error => console.error('[PLAY] Planification :', error)); }, 10_000);
+    schedulerTimer = setInterval(() => { void tickPlaySchedule(client).catch(error => console.error('[PLAY] Planification :', error));void retryArcadeRewards315(client).catch(console.error); }, 10_000);
     schedulerTimer.unref?.();
+    await retryArcadeRewards315(client);
     await tickPlaySchedule(client);
 }
 
@@ -682,10 +691,9 @@ async function handlePlayMessage(message) {
                 await message.reply(silent({ content: 'Aucun chrono de test actif. Lance !playx pour préparer un test.' }));
                 return true;
             }
-            const advance = testSession.advancePhase;
-            clearTimeout(testSession.timer); clearTimeout(testSession.botTimer); testSession.timerRevision++;
-            await message.reply(silent({ content: '⏩ Chrono avancé. La prochaine étape du test démarre.' }));
-            await enqueue(testSession, advance);
+            const revision=testSession.timerRevision;
+            await enqueue(testSession,async()=>{if(testSession.phase==='closed'||revision!==testSession.timerRevision||!testSession.advancePhase)return;const advance=testSession.advancePhase;clearTimeout(testSession.timer);clearTimeout(testSession.botTimer);testSession.timerRevision++;await advance();});
+            await message.reply(silent({content:'⏩ Chrono avancé.'}));
             return true;
         }
         if (action === 'stop') {
@@ -693,7 +701,7 @@ async function handlePlayMessage(message) {
                 await message.reply(silent({ content: 'Aucun test actif à arrêter.' }));
                 return true;
             }
-            await closeSession(testSession, 'Test arrêté par Epsys.');
+            await enqueue(testSession,()=>closeSession(testSession,'Test arrêté par Epsys.'));
             await message.reply(silent({ content: '🛑 Test fermé.' }));
             return true;
         }
@@ -726,6 +734,7 @@ async function handlePlayMessage(message) {
             return true;
         }
         const session = await makeSession(message.channel, { host: message.author.id, game, forced: true });
+        if(!session){await message.reply(silent({content:'Une ouverture est déjà en cours.'}));return true;}
         await openLobby(session);
         await message.reply(silent({ content: '🧪 Session de test forcée : **' + GUIDES[game][0] + '**.' }));
         return true;
@@ -788,7 +797,7 @@ async function notifyPlaySubscribers(session, selection = false) {
         session.publicNotified = true;
     }
     const prefs = scheduleState.notificationPrefs || {};
-    const allowed=id=>{const games=scheduleState.notificationGames?.[id];return !Array.isArray(games)||(selection?games.length>0:games.includes(session.game));};
+    const allowed=id=>{if(!/^\d{17,20}$/.test(id))return false;const member=session.channel.guild?.members.cache.get(id);if(member?.user?.bot||member&&session.channel.permissionsFor(member)?.has('ViewChannel')===false)return false;const games=scheduleState.notificationGames?.[id];return !Array.isArray(games)||(selection?games.length>0:games.includes(session.game));};
     const channelUsers = Object.entries(prefs).filter(([id,route]) => route === 'channel'&&allowed(id)).map(([id]) => id);
     const dmUsers = Object.entries(prefs).filter(([id,route]) => route === 'dm'&&allowed(id)).map(([id]) => id);
     for (let i = 0; i < channelUsers.length; i += 50) {
@@ -852,6 +861,7 @@ async function createSession(interaction, menu, invited = null, botCount = 0, st
         const session = await makeSession(channel, {
             host: menu.owner, game: menu.game, invited, test: menu.test, botCount, startRound
         });
+        if(!session)return interaction.editReply({embeds:[embed('Une session est déjà active')],components:[]});
         if (sunday && menu.test) {
             session.sunday = true;
             await startTestSundayVote(session);
@@ -1194,7 +1204,7 @@ async function openLobby(session) {
     const joined = promotePending(session);
     session.phase = 'lobby';
     session.board = null; session.state = null; session.ballot = null;
-    session.lobbyId = (session.lobbyId || 0) + 1; session.round = 0;
+    session.lobbyId = (session.lobbyId || (Date.now()*1000+randomInt(1000))) + 1; session.round = 0;
     session.participants315=new Set();
     session.scores = new Map(); session.loveUsed = new Set(); session.best = [];
     session.prompts = shuffled(PROMPTS); session.usedPrompts = new Set();
@@ -2083,7 +2093,7 @@ async function closeSession(session, reason) {
     if (session.phase === 'closed') return;
     session.phase = 'closed'; session.stopVoteActive = false; session.pausedState = null;
     if(session.state?.fmkPresentationView){await updateFmkPresentationFooter(session,'🛑 Présentation interrompue',true);session.state.fmkPresentationView=null;}
-    clearTimeout(session.timer); clearTimeout(session.botTimer); clearTimeout(session.curfewTimer); clearTimeout(session.lobbyReminderTimer);
+    clearTimeout(session.timer); clearTimeout(session.botTimer); clearTimeout(session.curfewTimer); clearTimeout(session.lobbyReminderTimer);clearTimeout(session.qolReminder315);session.timerRevision++;session.advancePhase=null;
     await restoreSlowmode(session);
     const promptMsg = session.state?.turnPromptMsg;
     if (session.state) session.state.turnPromptMsg = null;
@@ -2267,7 +2277,7 @@ async function getPlayBgCanvas(prepare=false) {
 
 function exportPng(canvas) {
     try {
-        return canvas.toBuffer('image/png');
+        return canvas.toBuffer('image/png',{compressionLevel:1});
     } finally {
         canvas.width = canvas.height = 0;
     }
@@ -3779,7 +3789,7 @@ async function sessionInteraction(interaction, session, action, parts) {
             return privateResponse(interaction, 'Cette partie ne t’est pas ouverte.');
         if (session.players.has(user) || session.pending.has(user)) return privateResponse(interaction, 'Tu es déjà inscrit.e.');
         if (session.phase === 'starting' || (session.phase === 'lobby' && (Date.now() >= session.deadline || !publicWindowOpen(session)))) return privateResponse(interaction, 'Les inscriptions viennent de se terminer.');
-        if (session.phase !== 'lobby' && !session.allowLate) return privateResponse(interaction, 'Les arrivées en cours sont fermées.');
+        if (session.phase !== 'lobby' && (!session.allowLate||!publicWindowOpen(session)||session.state?.step==='finished')) return privateResponse(interaction, 'Les arrivées en cours sont fermées.');
         const target = session.phase === 'lobby' ? session.players : session.pending;
         target.set(user, player);
         session.people.set(user, player);
@@ -3901,6 +3911,8 @@ async function handlePlayInteraction(interaction) {
                 await sessionInteraction(interaction,session,action,parts);
             } else if (action === 'gameaction' && session.game === 'fmk' && await acknowledgeFmkInteraction(interaction,parts[2])) {
                 await enqueue(session,()=>sessionInteraction(interaction,session,action,parts));
+            } else if(['join','ballot','qolafk','rankvote'].includes(action)){
+                await interaction.deferReply({flags:MessageFlags.Ephemeral});fmkAcknowledgements.set(interaction,'reply');await enqueue(session,()=>sessionInteraction(interaction,session,action,parts));
             } else if(action==='rate') {
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});
                 await enqueue(session,()=>rateResponse(interaction,session,parts));
@@ -4215,15 +4227,27 @@ function arcadeRewardGroups(session, userIds, standings = null) {
 }
 
 async function rewardMinigameWinners(session, userIds, standings = null) {
-    if (session.test) return [];
+    if (session.test||session.canvasPreview) return [];
     const key = 'play-' + session.runId + '-' + session.lobbyId + '-' + session.game;
+    session.rewardJobs315||=new Map();if(session.rewardJobs315.has(key))return session.rewardJobs315.get(key);
+    const job=rewardArcadeOnce315(session,userIds,standings,key);session.rewardJobs315.set(key,job);return job;
+}
+let rewardRetryBusy315=false;
+const liveRewardKeys315=new Set();
+async function retryArcadeRewards315(client){
+    if(rewardRetryBusy315)return;rewardRetryBusy315=true;
+    try{for(const [key,record] of Object.entries(scheduleState.pendingRewards315||{})){if(liveRewardKeys315.has(key))continue;try{for(const group of record.groups||[])if(group.ids.length)await grantMinigameTcgPoints(client,group.ids,group.points,key,group.gems);delete scheduleState.pendingRewards315[key];saveScheduleState();}catch(error){console.warn('[PLAY] Reprise récompenses :',key,error?.message||error);}}}finally{rewardRetryBusy315=false;}
+}
+async function rewardArcadeOnce315(session,userIds,standings,key){
     const winnersRewarded = [];
     const lines = [], recipients = [];
     session.qolRewards ||= new Map();
     if(!session.qolRewards.has(session.lobbyId))session.qolRewards.set(session.lobbyId,new Map());
     const rewardRecords=session.qolRewards.get(session.lobbyId);
+    const groups=arcadeRewardGroups(session,userIds,standings);
+    scheduleState.pendingRewards315||={};scheduleState.pendingRewards315[key]={groups,createdAt:Date.now()};saveScheduleState();liveRewardKeys315.add(key);
     try {
-        for (const group of arcadeRewardGroups(session, userIds, standings)) {
+        for (const group of groups) {
             if (!group.ids.length) continue;
             const credited = await grantMinigameTcgPoints(session.channel.client, group.ids, group.points, key, group.gems);
             if (!credited.length) continue;
@@ -4233,15 +4257,17 @@ async function rewardMinigameWinners(session, userIds, standings = null) {
             const reward = '+' + group.points + ' points RegaDex' + (group.gems ? ' et ' + group.gems + ' gemme' + (group.gems>1?'s':'') : '');
             lines.push(group.label + ' — **' + reward + '** : ' + credited.map(id=>playerRef(session,id)).join(', '));
         }
+        delete scheduleState.pendingRewards315[key];saveScheduleState();
     } catch (error) {
         console.error('[PLAY] Récompenses RegaDex :', error);
-        lines.push('⚠️ Certaines récompenses n’ont pas pu être confirmées. L’équipe a été avertie.');
-    }
+        lines.push('⚠️ Certaines récompenses sont en attente de confirmation. Une nouvelle attribution sera tentée automatiquement.');
+    }finally{liveRewardKeys315.delete(key);}
     if (lines.length) await session.channel.send(silent({content:lines.join('\n'),components:[row(button(controlId(session,'qolrecap',session.lobbyId),'Mon bilan',ButtonStyle.Secondary,'📊'))],allowedMentions:{parse:[],users:[...new Set(recipients)]}})).catch(error=>console.error('[PLAY] Annonce des récompenses :',error));
     return winnersRewarded;
 }
 
 async function finishGame(session, text, attachment = null, components = [], reuseBoard = false, extraAttachment = null, leadingEmbed = null) {
+    if(session.phase==='closed'||session.state?.step==='finished')return;
     if (session.game === 'undercover' && typeof text === 'string' && /^\*\*Les (civils|Undercover) gagnent !\*\*/.test(text) && session.state?.roles) {
         const role = text.startsWith('**Les civils') ? 'civil' : 'undercover';
         const winners = [...session.state.roles].filter(([id, value]) => value === role && !session.bots.has(id)).map(([id]) => id);
