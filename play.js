@@ -269,7 +269,9 @@ async function restoreArcade315(client){
         try{
             const channel=await client.channels.fetch(id);
             if(!channel?.isTextBased()||channel.guildId!==REGAIA_GUILD_ID)throw Error('Salon Arcade introuvable.');
-            session=await decodeArcade315(record.data,channel,new Map());session.channel=channel;session.queue=Promise.resolve();session.timer=null;session.botTimer=null;session.rewardJobs315=new Map();
+            session=await decodeArcade315(record.data,channel,new Map());session.channel=channel;
+            if(Boolean(session.test)!==(id===PLAY_TEST_CHANNEL_ID) || (session.test&&session.host!==PLAY_TEST_OWNER_ID) || (session.forced&&session.scheduled))throw Error('Contexte de sauvegarde Arcade invalide.');
+            session.queue=Promise.resolve();session.timer=null;session.botTimer=null;session.rewardJobs315=new Map();
             session.bmcInteractions=new Map();session.bmcDraftDeckImages=new Map();
             if(session.state){session.state.privateCanvases=new Map();session.state.fmkPresentationCache=new Map();session.state.secretCanvasPromise=null;}
             if(session.phase==='ballot'&&session.ballot)restoreBallot315(session,session.ballot);
@@ -402,6 +404,11 @@ function mondayOf(dateKey) {
     return date.toISOString().slice(0, 10);
 }
 function saveScheduleState() {
+    scheduleState.updatedAt315=Date.now();
+    fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
+    const temp = STATE_PATH + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify(scheduleState), { mode: 0o600 });
+    fs.renameSync(temp, STATE_PATH);
     try {
         const data = scheduleDataBridge?.getData?.();
         if (data && typeof data === 'object') {
@@ -411,10 +418,6 @@ function saveScheduleState() {
     } catch (error) {
         console.warn('[PLAY] Sauvegarde persistante du calendrier :', error.message);
     }
-    fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
-    const temp = STATE_PATH + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(scheduleState), { mode: 0o600 });
-    fs.renameSync(temp, STATE_PATH);
 }
 function ensureScheduleWeek(dateKey) {
     const monday = mondayOf(dateKey);
@@ -495,6 +498,7 @@ async function makeSessionUnlocked315(channel, { host, game, test = false, invit
     const id = channel.id;
     const existing = sessions.get(id);
     if (existing && existing.phase !== 'closed') return existing;
+    if(channel.guildId!==REGAIA_GUILD_ID || (test ? id!==PLAY_TEST_CHANNEL_ID || host!==PLAY_TEST_OWNER_ID : id!==PLAY_CHANNEL_ID) || (forced && (test || scheduled || host!==PLAY_TEST_OWNER_ID)))throw Error('Contexte de session Arcade interdit.');
     const totalRounds = (game === 'vitrine' || game === 'cavale') ? gameRoundCount(game) : 1;
     const safeStartRound = test ? Math.min(totalRounds, Math.max(1, Number(startRound) || 1)) : 1;
     const member = host && host !== channel.client.user.id ? (channel.guild.members.cache.get(host)||await channel.guild.members.fetch(host).catch(()=>null)) : null;
@@ -556,14 +560,15 @@ async function tickPlaySchedule315(client) {
 async function startPlayScheduler(client, storageBridge = null) {
     scheduleDataBridge = storageBridge;
     try {
-        const persistent = scheduleDataBridge?.getData?.()?.playScheduleState;
+        let persistent = scheduleDataBridge?.getData?.()?.playScheduleState;
+        if(fs.existsSync(STATE_PATH))try{const local=JSON.parse(fs.readFileSync(STATE_PATH,'utf8'));if(local&&typeof local==='object'&&!Array.isArray(local)&&(!persistent||Number(local.updatedAt315||0)>Number(persistent.updatedAt315||0)))persistent=local;}catch(error){console.warn('[PLAY] Lecture de la sauvegarde locale :',error?.message||error);}
         if (persistent && typeof persistent === 'object' && !Array.isArray(persistent)) {
             scheduleState = {
                 weekKey: persistent.weekKey || '',
                 order: Array.isArray(persistent.order) ? persistent.order : [],
                 started: persistent.started && typeof persistent.started === 'object' ? persistent.started : {},
                 daily: persistent.daily && typeof persistent.daily === 'object' ? persistent.daily : {},
-                notificationPrefs: persistent.notificationPrefs && typeof persistent.notificationPrefs === 'object' ? persistent.notificationPrefs : {},notificationGames:persistent.notificationGames||{},pendingRewards315:persistent.pendingRewards315||{}
+                notificationPrefs: persistent.notificationPrefs && typeof persistent.notificationPrefs === 'object' ? persistent.notificationPrefs : {},notificationGames:persistent.notificationGames||{},pendingRewards315:persistent.pendingRewards315||{},updatedAt315:persistent.updatedAt315||0
             };
         } else if (fs.existsSync(STATE_PATH)) {
             const saved = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
@@ -812,7 +817,7 @@ async function handlePlayMessage(message) {
 
     const testMatch = trimmed.match(/^!playx(?:\s+(next|stop))?$/i);
     if (testMatch) {
-        if (message.channelId !== PLAY_TEST_CHANNEL_ID || message.author.id !== PLAY_TEST_OWNER_ID) return false;
+        if (message.guild?.id!==REGAIA_GUILD_ID || message.channelId !== PLAY_TEST_CHANNEL_ID || message.author.id !== PLAY_TEST_OWNER_ID) return false;
         const action = testMatch[1]?.toLowerCase();
         const testSession = sessions.get(message.channelId);
         if (action === 'next') {
@@ -851,7 +856,7 @@ async function handlePlayMessage(message) {
 
     const force = trimmed.match(/^!tcgforce\s+(\S+)$/i);
     if (force) {
-        if (message.author.id !== PLAY_TEST_OWNER_ID || message.channelId !== PLAY_CHANNEL_ID) return false;
+        if (!playReady || message.guild?.id!==REGAIA_GUILD_ID || message.author.id !== PLAY_TEST_OWNER_ID || message.channelId !== PLAY_CHANNEL_ID) return false;
         if (active && active.phase !== 'closed') {
             await message.reply(silent({ content: 'Une session est déjà en cours dans le salon des mini-jeux. Termine-la avant de forcer un autre jeu.' }));
             return true;
@@ -920,7 +925,7 @@ async function handlePlayNotification(interaction, choice) {
 }
 
 async function notifyPlaySubscribers(session, selection = false) {
-    if (!session || session.test || session.invited) return;
+    if (!session || session.test || session.forced || session.invited) return;
     if (isScheduledPublic(session)) {
         if (session.publicNotified) return;
         session.publicNotified = true;
@@ -1227,7 +1232,7 @@ function arcadeRulesEmbed(game) {
             {name:'🎮 Format',value:guide.format,inline:true},
             {name:'⏱️ Chronos',value:guide.rhythm,inline:true},
             ...guide.chapters.map(([name,value],i)=>({name:(i===0?SEP+'\n':'')+name,value:value+'\n\u200b',inline:false})),
-            {name:'🎁 Récompenses RegaDex',value:(ARCADE_PODIUM_GAMES.has(game)?'🥇 **20 pts + 5 gemmes**\n🥈 **15 pts + 3 gemmes**\n🥉 **10 pts + 1 gemme**\n🎮 Autres participant.e.s : **5 pts**':'🏆 Victoire : **10 pts + 3 gemmes**\n🎮 Autres participant.e.s : **3 pts**')+'\n*Rôle Collectionneur.euse requis.*',inline:false}
+            {name:'🎁 Récompenses RegaDex',value:arcadeRewardText315(game)+'\n*Rôle Collectionneur.euse et participation réelle requis. Aucun gain en test.*',inline:false}
         )
         .setFooter({text:guide.footer});
 }
@@ -1305,7 +1310,7 @@ function lobbyPayload(session, joined = []) {
         )
         .setFooter({ text: 'RegaDex Arcade • ' + name });
     if (!session.test) page.addFields({ name: '⏳ Départ', value: isPublic ? '5 min maximum après avoir atteint le minimum. Les inscriptions ferment à 21 h.' : '5 min maximum après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
-    page.addFields({name:'🎁 Récompenses RegaDex',value:ARCADE_PODIUM_GAMES.has(session.game)?'🥇 20 pts + 5 💎 • 🥈 15 pts + 3 💎 • 🥉 10 pts + 1 💎\n🎮 Participation : 5 pts':'🏆 Victoire : 10 pts + 3 💎 • 🎮 Participation : 3 pts',inline:false});
+    page.addFields({name:'🎁 Récompenses RegaDex',value:session.test||session.forced?'🧪 Partie de test : aucune récompense.':arcadeRewardText315(session.game),inline:false});
     const art = arcadeLobbyArt315(page,session.game);
     if(!art.files)page.addFields({name:'📘 Comment jouer',value:arcadeShortRules(session.game),inline:false});
     const realJoined = joined.filter(id => !session.bots.has(id));
@@ -1337,6 +1342,8 @@ async function openLobby(session) {
     session.board = null; session.state = null; session.ballot = null;
     session.lobbyId = (session.lobbyId || (Date.now()*1000+randomInt(1000))) + 1; session.round = 0;
     session.participants315=new Set();
+    session.rewardActivity315=new Set();
+    session.ratedAnswers315=new Set();
     session.scores = new Map(); session.loveUsed = new Set(); session.best = [];
     session.prompts = shuffled(PROMPTS); session.usedPrompts = new Set();
     const openedAt = Date.now();
@@ -2058,6 +2065,7 @@ async function finishBmcRating(session,entry){
     session.timerRevision=(session.timerRevision||0)+1;
     session.advancePhase=null;
     for(const points of entry.votes.values())entry.score+=points;
+    if(entry.votes.size){session.ratedAnswers315 ||= new Set();session.ratedAnswers315.add(entry.user);}
     session.scores.set(entry.user,(session.scores.get(entry.user)??0)+entry.score);
     session.voteIndex++;
     await showRating(session);
@@ -2147,7 +2155,7 @@ function bestResponseDescription(best) {
 async function showPodium(session) {
     session.phase = 'continue';
     const entries = [];
-    for (const player of session.players.values()) entries.push({ user: player.id, score: session.scores.get(player.id) ?? 0 });
+    for (const player of session.players.values()) if(session.ratedAnswers315?.has(player.id))entries.push({ user: player.id, score: session.scores.get(player.id) ?? 0 });
     const standings = ranked(entries);
     const top = standings.filter(entry => entry.rank <= 3);
     session.results.set(session.lobbyId, { entries: [...top.slice(3), ...standings.filter(entry => entry.rank > 3)], best: session.best });
@@ -2195,6 +2203,7 @@ async function finishContinue(session) {
         await closeSession(session, 'La session est terminée. Merci d’avoir joué !');
         return;
     }
+    if (session.forced) return closeSession(session, 'Session de test forcée terminée — aucune récompense ni quota officiel modifié.');
     if (session.test || session.sunday) {
         if (session.sunday && Number(localParisParts().hour) >= SUNDAY_CUTOFF_HOUR) {
             return closeSession(session, 'Le rendez-vous du dimanche se termine à 21 h.');
@@ -3750,6 +3759,7 @@ async function rateResponse(interaction, session, parts) {
     if (rating === 'love' && session.loveUsed.has(id)) return respond('Tu as déjà utilisé **J’adore !** pendant cette manche.');
     if (rating === 'love') session.loveUsed.add(id);
     entry.votes.set(id, note[2]);
+    markArcadeActivity315(session,id);
     touchInteraction(session, interaction);
     const prefix = note[4] ? note[4] + ' ' : '';
     await respond(prefix + '**' + note[1] + '** enregistré (`' + (note[2] > 0 ? '+' : '') + note[2] + ' pts`).');
@@ -3763,7 +3773,7 @@ async function pickInteraction(interaction, session, action, parts) {
     const [lobbyId, round, owner] = parts;
     if (session.phase !== 'pick' || Number(lobbyId) !== session.lobbyId || Number(round) !== session.round || Date.now() >= session.deadline)
         return privateResponse(interaction, 'La sélection de cette manche est terminée.');
-    if (!session.roundPlayers.has(id) || (owner && owner !== id)) return privateResponse(interaction, 'Cette sélection ne t’est pas ouverte.');
+    if (!session.players.has(id) || !session.roundPlayers.has(id) || (owner && owner !== id)) return privateResponse(interaction, 'Cette sélection ne t’est pas ouverte.');
     let draft = session.drafts.get(id);
     if (!draft) {
         draft = { query: '', page: 0, cards: [] };
@@ -3816,6 +3826,7 @@ async function pickInteraction(interaction, session, action, parts) {
         const selected = draft.cards.map(cardId => owned.find(card => card.id === cardId));
         if (selected.length !== session.holes || selected.some(card => !card) || new Set(draft.cards).size !== session.holes) return privateResponse(interaction, 'Choisis des cartes distinctes parmi les catégories autorisées pour cette phrase.');
         session.answers.set(id, { user: id, cards: selected, votes: new Map(), score: 0 });
+        markArcadeActivity315(session,id);
         const hand = session.bmcDecks.get(id);
         for (const card of selected) {
             const list = hand?.[card.category];
@@ -3892,7 +3903,7 @@ async function sessionInteraction(interaction, session, action, parts) {
         const [lobbyId, round, owner, ...rest] = parts;
         if (session.phase !== 'pick' || Number(lobbyId) !== session.lobbyId || Number(round) !== session.round || Date.now() >= session.deadline)
             return privateResponse(interaction, 'La sélection de cette manche est terminée.');
-        if (!session.roundPlayers.has(user) || (owner && owner !== user))
+        if (!session.players.has(user) || !session.roundPlayers.has(user) || (owner && owner !== user))
             return privateResponse(interaction, 'Cette sélection ne t’est pas ouverte.');
         const params = action === 'pbinder'
             ? [1, 0, 'B', '18']
@@ -4004,6 +4015,7 @@ async function sessionInteraction(interaction, session, action, parts) {
 
 async function handlePlayInteraction(interaction) {
     if (!interaction.customId?.startsWith('play:')) return false;
+    if(interaction.guildId!==REGAIA_GUILD_ID){await privateResponse(interaction,'Cette interaction est réservée à Regaïa.');return true;}
     const [, action, id, ...parts] = interaction.customId.split(':');
     if(action==='canvasgallery'){
         if(interaction.guildId!==REGAIA_GUILD_ID||interaction.user.id!==PLAY_TEST_OWNER_ID){await privateResponse(interaction,'Cette galerie est réservée à Epsys.');return true;}
@@ -4334,15 +4346,27 @@ async function startSelectedGame(session) {
 
 const ARCADE_PODIUM_GAMES = new Set(['vitrine','cavale','classement','fmk']);
 const ARCADE_PODIUM_REWARDS = [
-    {rank:1,points:20,gems:5,label:'🥇 1ère place'},
-    {rank:2,points:15,gems:3,label:'🥈 2ème place'},
-    {rank:3,points:10,gems:1,label:'🥉 3ème place'}
+    {rank:1,points:10,gems:3,label:'🥇 1ère place'},
+    {rank:2,points:8,gems:1,label:'🥈 2ème place'},
+    {rank:3,points:5,gems:0,label:'🥉 3ème place'}
 ];
 
+function arcadeRewardText315(game) {
+    return (ARCADE_PODIUM_GAMES.has(game)?ARCADE_PODIUM_REWARDS.map(t=>t.label+' : **'+t.points+' pts'+(t.gems?' + '+t.gems+' gemme'+(t.gems>1?'s':''):'')+'**').join('\n'):'🏆 Victoire : **10 pts + 3 gemmes**')+'\n🎮 Autres participant.e.s actifs : **3 pts**';
+}
+function arcadeRewardsEnabled315(session) {
+    return Boolean(session && !session.test && !session.forced && !session.canvasPreview &&
+        session.channel?.id===PLAY_CHANNEL_ID && session.channel?.guildId===REGAIA_GUILD_ID);
+}
+function markArcadeActivity315(session,id) {
+    if(!/^\d{17,20}$/.test(String(id)) || session.bots.has(id) || !session.players.has(id))return;
+    session.rewardActivity315 ||= new Set();
+    session.rewardActivity315.add(id);
+}
 function arcadeRewardGroups(session, userIds, standings = null) {
-    const human = id => Boolean(id && !session.bots.has(id));
+    const human = id => Boolean(/^\d{17,20}$/.test(String(id)) && !session.bots.has(id) && session.rewardActivity315?.has(id) && !session.optedOut?.has(id));
     const winners = [...new Set((userIds || []).filter(human))];
-    const participants = [...new Set([...(session.participants315 || new Set(session.players.keys()))].filter(human))];
+    const participants = [...new Set([...(session.rewardActivity315 || [])].filter(human))];
     const podium = ARCADE_PODIUM_GAMES.has(session.game);
     const assigned = new Set();
     const groups = [];
@@ -4357,21 +4381,30 @@ function arcadeRewardGroups(session, userIds, standings = null) {
         winners.forEach(id => assigned.add(id));
         groups.push({rank:1,points:10,gems:3,label:'🏆 Victoire',ids:winners});
     }
-    groups.push({rank:null,points:podium?5:3,gems:0,label:'🎮 Participation',ids:participants.filter(id=>!assigned.has(id))});
+    groups.push({rank:null,points:3,gems:0,label:'🎮 Participation',ids:participants.filter(id=>!assigned.has(id))});
     return groups;
 }
 
 async function rewardMinigameWinners(session, userIds, standings = null) {
-    if (session.test||session.canvasPreview) return [];
+    if (!arcadeRewardsEnabled315(session)) return [];
     const key = 'play-' + session.runId + '-' + session.lobbyId + '-' + session.game;
     session.rewardJobs315||=new Map();if(session.rewardJobs315.has(key))return session.rewardJobs315.get(key);
     const job=rewardArcadeOnce315(session,userIds,standings,key);session.rewardJobs315.set(key,job);return job;
 }
 let rewardRetryBusy315=false;
 const liveRewardKeys315=new Set();
+function validArcadeRewardRecord315(key,record){
+    if(!/^play-[a-z0-9]+-[a-z0-9]+-\d+-(vitrine|cavale|classement|fmk|devine|undercover)$/.test(key)||record?.public315!==true||record.channelId!==PLAY_CHANNEL_ID||record.guildId!==REGAIA_GUILD_ID||!Array.isArray(record.groups))return false;
+    const ids=new Set();
+    for(const g of record.groups){
+        if(!Array.isArray(g.ids)||![[10,3],[8,1],[5,0],[3,0]].some(([p,m])=>g.points===p&&g.gems===m))return false;
+        for(const id of g.ids){if(!/^\d{17,20}$/.test(id)||ids.has(id))return false;ids.add(id);}
+    }
+    return true;
+}
 async function retryArcadeRewards315(client){
     if(rewardRetryBusy315)return;rewardRetryBusy315=true;
-    try{for(const [key,record] of Object.entries(scheduleState.pendingRewards315||{})){if(liveRewardKeys315.has(key))continue;try{for(const group of record.groups||[])if(group.ids.length)await grantMinigameTcgPoints(client,group.ids,group.points,key,group.gems);delete scheduleState.pendingRewards315[key];saveScheduleState();}catch(error){console.warn('[PLAY] Reprise récompenses :',key,error?.message||error);}}}finally{rewardRetryBusy315=false;}
+    try{for(const [key,record] of Object.entries(scheduleState.pendingRewards315||{})){if(liveRewardKeys315.has(key)||!validArcadeRewardRecord315(key,record))continue;try{for(const group of record.groups||[])if(group.ids.length)await grantMinigameTcgPoints(client,group.ids,group.points,key,group.gems);delete scheduleState.pendingRewards315[key];saveScheduleState();}catch(error){console.warn('[PLAY] Reprise récompenses :',key,error?.message||error);}}}finally{rewardRetryBusy315=false;}
 }
 async function rewardArcadeOnce315(session,userIds,standings,key){
     const winnersRewarded = [];
@@ -4379,8 +4412,13 @@ async function rewardArcadeOnce315(session,userIds,standings,key){
     session.qolRewards ||= new Map();
     if(!session.qolRewards.has(session.lobbyId))session.qolRewards.set(session.lobbyId,new Map());
     const rewardRecords=session.qolRewards.get(session.lobbyId);
-    const groups=arcadeRewardGroups(session,userIds,standings);
-    scheduleState.pendingRewards315||={};scheduleState.pendingRewards315[key]={groups,createdAt:Date.now()};saveScheduleState();liveRewardKeys315.add(key);
+    scheduleState.pendingRewards315||={};
+    const previous=scheduleState.pendingRewards315[key];
+    if(previous && !validArcadeRewardRecord315(key,previous))throw Error('Plan de récompense Arcade non vérifié.');
+    const groups=previous?.groups||arcadeRewardGroups(session,userIds,standings);
+    if(!groups.some(g=>g.ids.length))return [];
+    if(!previous)scheduleState.pendingRewards315[key]={groups,createdAt:Date.now(),channelId:PLAY_CHANNEL_ID,guildId:REGAIA_GUILD_ID,public315:true};
+    saveScheduleState();liveRewardKeys315.add(key);
     try {
         for (const group of groups) {
             if (!group.ids.length) continue;
@@ -4490,6 +4528,7 @@ async function voteBallot(interaction, session, [id], explicitValue = null) {
     if (ballot.publicGameVote ? interaction.user.bot : !ballot.voters.has(user)) return privateResponse(interaction, 'Ce vote ne t’est pas ouvert.');
     if (!ballot.options.some(option => option.value === value)) return privateResponse(interaction, 'Ce choix ne fait pas partie du vote.');
     ballot.votes.set(user, value);
+    if(ballot.resumeKind315==='ranking')markArcadeActivity315(session,user);
     if (ballot.publicGameVote && !ballot.publicVoteStarted) {
         ballot.publicVoteStarted = true;
         const remaining = Math.max(1, publicCutoff(session) - Date.now());
@@ -4866,7 +4905,11 @@ async function cavaleZoom(session, duration = CAVALE_ZOOM_MS) {
 async function cavaleGuess(session, message) {
     if (session.stopVoteActive || session.phase !== 'game' || session.state.step !== 'guess' || !session.players.has(message.author.id)) return false;
     const state = session.state;
-    if (session.deadline <= (message.createdTimestamp||Date.now()) || !matchesCavaleCard(message.content, state.cards[state.index], state.names)) return false;
+    if (session.deadline <= (message.createdTimestamp||Date.now()) || (message.createdTimestamp&&message.createdTimestamp<state.roundStarted))return false;
+    const guess=answerKey(message.content);
+    const correct=matchesCavaleCard(message.content,state.cards[state.index],state.names);
+    if(correct||state.names.has(guess))markArcadeActivity315(session,message.author.id);
+    if(!correct)return false;
     await revealCavale(session, message.author.id);
     return true;
 }
@@ -5301,6 +5344,7 @@ async function devineAction(interaction, session, op, argument) {
         }
         state.investigators.get(question.asker).left--;
         state.log.push({ ...question, answer: argument === 'yes' ? 'Oui' : 'Non' });
+        markArcadeActivity315(session,user);
         state.idleActors.clear();
         const promptToClear = state.turnPromptMsg;
         state.turnPromptMsg = null;
@@ -5331,6 +5375,7 @@ async function devineAction(interaction, session, op, argument) {
         investigator.misses = 0;
         investigator.lastPassed = false;
         state.pendingQuestion = { asker: user, question: text };
+        markArcadeActivity315(session,user);
         state.questionsAsked=(state.questionsAsked||0)+1;
         touchInteraction(session, interaction);
         await interaction.deferUpdate().catch(() => {});
@@ -5346,6 +5391,7 @@ async function devineAction(interaction, session, op, argument) {
         if (inFinal) state.finalGuesses.add(user);
         else investigator.lastPassed = false;
         const correct = matchesCard(guess, state.card, state.names);
+        markArcadeActivity315(session,user);
         state.proposals=(state.proposals||0)+1;
         if(!correct)state.wrongProposals=(state.wrongProposals||0)+1;
         await ack(correct ? '🎉 Bonne réponse !' : '❌ Ce n’est pas la bonne carte.');
@@ -6001,6 +6047,7 @@ async function undercoverWordSubmit(interaction,session,final=false){
     const word=interaction.fields.getTextInputValue('word').trim();
     if(!UndercoverBots.allowed(word,state.cards.get(user),state.usedWords,distance))return privateResponse(interaction,'Choisis un seul mot inédit, différent des indices précédents et du nom de ta carte.');
     const displayedWord=undercoverRecordWord(state,user,word,final);
+    markArcadeActivity315(session,user);
     if(session.bots.has(user))await interaction.deferUpdate().catch(()=>{});
     else await privateResponse(interaction,'✅ Ton indice « '+escapeText(displayedWord)+' » est enregistré.');
     if(final){state.finalWordIndex++;return undercoverFinalWordNext(session);}
@@ -6026,6 +6073,7 @@ async function submitUndercoverVote(interaction,session,target){
     if(state.step!=='undercoverVote'||!state.voters.has(user))return privateResponse(interaction,'Ce vote ne t’est pas ouvert.');
     if(target&&(!state.alive.has(target)||target===user))return privateResponse(interaction,'Choisis une autre personne en jeu.');
     state.votes.set(user,target||null);
+    markArcadeActivity315(session,user);
     await privateResponse(interaction,'✅ Vote enregistré. Tu peux modifier ton choix avant la clôture.');
     if(state.votes.size>=state.voters.size)return finishUndercoverVote(session);
     return undercoverRefreshVote(session);
@@ -6221,7 +6269,7 @@ async function undercoverAction(interaction,session,op,argument){
     if(op==='undercoverFinalVote'){
         if(state.step!=='undercoverFinal'||!state.finalVoters.has(user))return privateResponse(interaction,'Ce vote est réservé aux personnes éliminées.');
         const target=interaction.values?.[0];if(!state.finalCandidates.includes(target))return privateResponse(interaction,'Choisis un finaliste.');
-        state.finalVotes.set(user,target);await privateResponse(interaction,'✅ Ton vote final est enregistré.');
+        state.finalVotes.set(user,target);markArcadeActivity315(session,user);await privateResponse(interaction,'✅ Ton vote final est enregistré.');
         if(state.finalVotes.size>=state.finalVoters.size)return finishUndercoverFinalVote(session);
         return undercoverRefreshFinal(session);
     }
@@ -6531,12 +6579,15 @@ async function socialAction(interaction, session, op) {
                 slot.locked = false;
                 throw error;
             }
+            markArcadeActivity315(session,user);
+            checkpointArcade315(session);
             // La modale est déjà ouverte ; ne sérialiser que l'actualisation publique.
             if (session.bots.has(user)) return;
             return enqueue(session,async()=>{
                 if(session.state===state&&state.step==='socialChoices'&&session.phase==='game')await renderSocialBoard(session);
             });
         }
+        markArcadeActivity315(session,user);
         await interaction.update(panelUpdate());
         if (socialAllReady(state)) await finishSocialChoices(session);
         else await renderSocialBoard(session);
@@ -6744,7 +6795,7 @@ function computeFmkScores(slots){
         return tally;
     });
     return [...slots].map(([id,slot])=>{
-        const eligible=valid.some(([uid])=>uid===id);
+        const eligible=n>1&&valid.some(([uid])=>uid===id);
         const matches=eligible?slot.order.map((card,i)=>counts[i].get(card)||0):[0,0,0];
         const affinityParts=matches.map(c=>eligible&&n>1?Math.round(100*(c-1)/(n-1)):0);
         const identical=eligible&&valid.some(([uid,other])=>uid!==id&&other.order.every((card,i)=>card===slot.order[i]));
@@ -7269,7 +7320,7 @@ function rankVoteButtons(session, presenter) {
 async function rankVoteInteraction(interaction, session, [rawLobby, presenterId, choice]) {
     const state = session.state;
     const user = interaction.user.id;
-    if (session.phase !== 'game' || session.game !== 'classement' || state?.step !== 'presenting' || Number(rawLobby) !== session.lobbyId) {
+    if (session.phase !== 'game' || session.game !== 'classement' || state?.step !== 'presenting' || Number(rawLobby) !== session.lobbyId || state.presenter!==presenterId || Date.now()>=session.deadline) {
         return privateResponse(interaction, 'Les votes pour ces présentations sont clos.');
     }
     if (!session.players.has(user) && !session.pending.has(user)) {
@@ -7284,6 +7335,7 @@ async function rankVoteInteraction(interaction, session, [rawLobby, presenterId,
     }
     const pts = choice === 'agree' ? 50 : -50;
     votesMap.set(user, pts);
+    markArcadeActivity315(session,user);
     touchInteraction(session, interaction);
     const presenterName = escapeText(session.people.get(presenterId)?.name || 'Membre');
     await privateResponse(interaction, (pts > 0 ? '👍 **D’accord (+50 pts)**' : '👎 **Pas d’accord (-50 pts)**') + ' enregistré pour **' + presenterName + '** !');
@@ -7586,7 +7638,7 @@ async function rankingRecapPages(interaction, session, [rawLobby, rawPage]) {
 async function finishRankingPresentation(session) {
     const state = session.state;
     await Promise.allSettled((state.presentationMsgs || []).map(item => editPlayMessage(session, item.message, { components: [] })));
-    const standings = ranked(state.presentationOrder.map(uid => {
+    const standings = ranked(state.presentationOrder.filter(uid=>state.rankVotes?.get(uid)?.size).map(uid => {
         const votes = state.rankVotes?.get(uid);
         let score = 0;
         if (votes) for (const pts of votes.values()) score += pts;
@@ -7648,6 +7700,7 @@ async function gameInteraction(interaction, session, [lobby, revision, op, argum
     if (!state || session.phase !== 'game' || session.lobbyId !== Number(lobby) ||
         (!isDevineSecretView && !isUndercoverUtility && (state.revision !== Number(revision) || (session.deadline > 0 && Date.now() >= session.deadline))))
         return privateResponse(interaction, 'Cette action a expiré.');
+    if(!session.players.has(interaction.user.id) && !isDevineSecretView && !isUndercoverUtility && op!=='history')return privateResponse(interaction,'Tu ne participes plus à cette partie.');
     if (session.game === 'cavale') return cavaleAction(interaction, session, op);
     if (session.game === 'devine') return devineAction(interaction, session, op, argument);
     if (session.game === 'undercover') return undercoverAction(interaction, session, op, argument);
