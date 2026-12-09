@@ -184,6 +184,119 @@ let schedulerTimer = null;
 let schedulerBusy315=false;
 const launchingChannels315=new Set();
 let playBgCache = null;
+const ACTIVE_PLAY_PATH315=STATE_PATH+'.active.json';
+const runtimeKeys315=new Set(['channel','queue','timer','botTimer','curfewTimer','lobbyReminderTimer','qolReminder315','advancePhase','choose','canFinishEarly','rewardJobs315','bmcInteractions','bmcDraftDeckImages','privateCanvases','secretCanvasPromise','fmkPresentationCache','image']);
+function encodeArcade315(value,key='',ancestors=new Set()){
+    if(runtimeKeys315.has(key)||value===undefined||typeof value==='function')return undefined;
+    if(value===null||typeof value!=='object')return value;
+    if(Buffer.isBuffer(value))return {__arcade315:'buffer',data:value.toString('base64')};
+    if(value instanceof EmbedBuilder)return {__arcade315:'embed',data:value.toJSON()};
+    if(value instanceof AttachmentBuilder)return {__arcade315:'attachment',data:encodeArcade315(value.attachment),name:value.name};
+    if(value.id&&value.channelId&&value.author&&typeof value.edit==='function')return {__arcade315:'message',id:value.id};
+    if(ancestors.has(value))throw Error('Cycle dans la sauvegarde Arcade : '+key);
+    ancestors.add(value);let out;
+    if(value instanceof Map)out={__arcade315:'map',data:[...value].map(([k,v])=>[k,encodeArcade315(v,'',ancestors)])};
+    else if(value instanceof Set)out={__arcade315:'set',data:[...value].map(v=>encodeArcade315(v,'',ancestors))};
+    else if(Array.isArray(value))out=value.map(v=>encodeArcade315(v,'',ancestors));
+    else{out={};for(const k of Object.keys(value)){const v=encodeArcade315(value[k],k,ancestors);if(v!==undefined)out[k]=v;}}
+    ancestors.delete(value);return out;
+}
+async function decodeArcade315(value,channel,messages){
+    if(value===null||typeof value!=='object')return value;
+    if(value.__arcade315==='buffer')return Buffer.from(value.data,'base64');
+    if(value.__arcade315==='embed')return new EmbedBuilder(value.data);
+    if(value.__arcade315==='attachment')return new AttachmentBuilder(await decodeArcade315(value.data,channel,messages),{name:value.name});
+    if(value.__arcade315==='message'){
+        if(!messages.has(value.id))messages.set(value.id,channel.messages.fetch(value.id).catch(()=>({id:value.id})));
+        return messages.get(value.id);
+    }
+    if(value.__arcade315==='map')return new Map(await Promise.all(value.data.map(async([k,v])=>[k,await decodeArcade315(v,channel,messages)])));
+    if(value.__arcade315==='set')return new Set(await Promise.all(value.data.map(v=>decodeArcade315(v,channel,messages))));
+    if(Array.isArray(value))return Promise.all(value.map(v=>decodeArcade315(v,channel,messages)));
+    return Object.fromEntries(await Promise.all(Object.entries(value).map(async([k,v])=>[k,await decodeArcade315(v,channel,messages)])));
+}
+let activeSnapshots315={};
+function writeArcadeSnapshots315(){
+    fs.mkdirSync(path.dirname(ACTIVE_PLAY_PATH315),{recursive:true});
+    const tmp=ACTIVE_PLAY_PATH315+'.tmp';
+    fs.writeFileSync(tmp,JSON.stringify(activeSnapshots315),{mode:0o600});fs.renameSync(tmp,ACTIVE_PLAY_PATH315);
+}
+function checkpointArcade315(session){
+    if(!session||session.canvasPreview||sessions.get(session.channel.id)!==session)return;
+    try{
+        if(session.phase==='closed'){delete activeSnapshots315[session.channel.id];writeArcadeSnapshots315();return;}
+        if(!session.resumeTimer315&&!['stopVote'].includes(session.state?.step))return;
+        if(!['lobby','pick','rating','intermission','continue','ballot','game'].includes(session.phase))return;
+        if(session.phase==='game'&&!session.resumeTimer315&&session.state?.step!=='stopVote')return;
+        activeSnapshots315[session.channel.id]={version:1,savedAt:Date.now(),data:encodeArcade315(session)};
+        writeArcadeSnapshots315();
+    }catch(error){console.error('[PLAY] Sauvegarde de la partie :',error);}
+}
+function restoredTimer315(session,key){
+    const st=session.state;
+    const actions={
+        startSelected:()=>startSelectedGame(session),lobbyDeadline:()=>checkLobbyDeadline(session),lobbyStart:()=>prepareGameStart(session),
+        bmcRatings:()=>startRatings(session),bmcRating:()=>finishBmcRating(session,session.entries[session.voteIndex]),bmcNext:()=>session.round>=ROUND_COUNT?showPodium(session):startRound(session),
+        continue:()=>finishContinue(session),ballot:()=>finishBallot(session,session.ballot),
+        zoom:()=>advanceCavaleZoom(session),cavaleNext:()=>cavaleRound(session),
+        devineSetup:()=>setupDevine(session),devineStop:()=>openDevineStop(session),devinePass:()=>devinePass(session,true),devineDormant:()=>finishDevine(session,'Personne n’a repris la partie.'),devineLast:()=>finishDevine(session,'Personne n’a trouvé pendant la dernière chance.'),
+        underExtension:()=>undercoverWordExtension(session),underEliminate:async()=>{const current=st.order[st.wordIndex];await eliminateUndercover(session,current,'délai dépassé',true);st.wordIndex++;return undercoverNextWord(session);},
+        underVote:()=>finishUndercoverVote(session),underRound:()=>startUndercoverRound(session),underFinalVote:()=>finishUndercoverFinalVote(session),
+        underFinalExtension:()=>undercoverFinalExtension315(session),underFinalEliminate:()=>undercoverFinalEliminate315(session),
+        socialChoices:()=>finishSocialChoices(session),fmkNext:()=>startSocialChoices(session,'fmk'),fmkPresent:()=>presentNext(session),rankingPresent:()=>presentRankingNext(session)
+    };
+    return actions[key]||null;
+}
+function restoreBallot315(session,ballot){
+    if(!ballot)return;
+    ballot.canFinishEarly=()=>true;
+    if(ballot.resumeKind315==='stop'){
+        ballot.choose=async(_leaders,votes)=>{const stop=[...votes.values()].filter(v=>v==='stop').length,resume=[...votes.values()].filter(v=>v==='resume').length;session.stopVoteActive=false;if(stop>resume){session.pausedState=null;return closeSession(session,'🛑 La partie a été arrêtée par vote.');}return resumeFromStopVote(session);};
+    }else if(['public','next','testSunday'].includes(ballot.resumeKind315)){
+        ballot.choose=async(leaders,votes)=>{if(!leaders.length||!publicWindowOpen(session))return closeSession(session,'Aucun nouveau jeu sélectionné.');session.game=leaders[randomInt(leaders.length)];if(ballot.resumeKind315==='public'&&!ballot.first315)for(const id of session.players.keys())if(!votes.has(id))session.players.delete(id);await session.channel.send(silent({embeds:[embed('📊 Résultat du vote',gameColor(session.game)).setDescription('Le prochain jeu est **'+GUIDES[session.game][0]+'**.')]}));return openLobby(session);};
+    }else if(ballot.resumeKind315==='ranking'){
+        ballot.choose=async(leaders,votes)=>{const counts=new Map();for(const id of votes.values())counts.set(id,(counts.get(id)||0)+1);await rewardMinigameWinners(session,leaders,ranked([...counts].map(([user,score])=>({user,score}))));return finishGame(session,leaders.length?'🏆 '+leaders.map(id=>playerRef(session,id)).join(', '):'Aucun vote enregistré.');};
+    }else throw Error('Type de scrutin Arcade inconnu.');
+}
+async function restoreArcade315(client){
+    try{if(fs.existsSync(ACTIVE_PLAY_PATH315))activeSnapshots315=JSON.parse(fs.readFileSync(ACTIVE_PLAY_PATH315,'utf8'));}catch(error){console.error('[PLAY] Lecture des parties :',error);return;}
+    for(const [id,record] of Object.entries(activeSnapshots315)){
+        if(![PLAY_CHANNEL_ID,PLAY_TEST_CHANNEL_ID].includes(id)||record.version!==1)continue;
+        if(sessions.get(id)&&sessions.get(id).phase!=='closed')continue;
+        let session;
+        try{
+            const channel=await client.channels.fetch(id);
+            if(!channel?.isTextBased()||channel.guildId!==REGAIA_GUILD_ID)throw Error('Salon Arcade introuvable.');
+            session=await decodeArcade315(record.data,channel,new Map());session.channel=channel;session.queue=Promise.resolve();session.timer=null;session.botTimer=null;session.rewardJobs315=new Map();
+            session.bmcInteractions=new Map();session.bmcDraftDeckImages=new Map();
+            if(session.state){session.state.privateCanvases=new Map();session.state.fmkPresentationCache=new Map();session.state.secretCanvasPromise=null;}
+            if(session.ballot)restoreBallot315(session,session.ballot);
+            if(session.pausedState){restoreBallot315(session,session.pausedState.ballot);session.pausedState.advancePhase=restoredTimer315(session,session.pausedState.resumeTimer315);}
+            const action=restoredTimer315(session,session.resumeTimer315);
+            if(!action&&session.state?.step!=='stopVote')throw Error('Transition de reprise inconnue.');
+            if(session.game==='cavale'&&session.state?.step==='guess'){
+                session.state.image=await loadArcadeCardProxy(session.state.cards[session.state.index],700);
+                if(!session.state.image)throw Error('Illustration Arcade indisponible.');
+            }
+            const downtime=Math.max(0,Date.now()-record.savedAt);
+            if(session.state?.roundStarted)session.state.roundStarted+=downtime;
+            if(session.state?.startedAt)session.state.startedAt+=downtime;
+            const remaining=Math.max(1000,(session.deadline||record.savedAt)-record.savedAt);
+            const cutoff=session.scheduled&&['lobby','ballot','continue'].includes(session.phase)&&!session.stopVoteActive;
+            const ms=cutoff?Math.min(remaining,Math.max(1,publicCutoff(session)-Date.now())):remaining;
+            session.deadline=action?Date.now()+ms:0;
+            if(session.state?.choiceDeadline&&session.state.step==='socialChoices')session.state.choiceDeadline=session.deadline;
+            sessions.set(id,session);
+            if(session.scheduled&&session.scheduleDate){scheduleState.started[session.scheduleDate]=true;saveScheduleState();}
+            await channel.send(silent({content:'🔄 **RegaDex Arcade : partie restaurée après le redémarrage.** Les choix et scores sauvegardés sont conservés.'}));
+            if(session.phase==='lobby'){if(session.lobby)session.lobby=await editPlayMessage(session,session.lobby,lobbyPayload(session))||session.lobby;else session.lobby=await channel.send(lobbyPayload(session));}
+            else if(session.phase==='ballot'&&session.ballot){session.ballot.message=await editPlayMessage(session,session.ballot.message,ballotPayload(session,session.ballot))||session.ballot.message;}
+            else if(session.phase==='continue'&&session.continueMessage)session.continueMessage=await editPlayMessage(session,session.continueMessage,continuePayload(session))||session.continueMessage;
+            else if(session.phase==='rating'&&session.ratingPage&&session.board){session.ratingPage.setDescription(bmcRatingDescription(session,session.entries[session.voteIndex]));await editPlayMessage(session,session.board,{embeds:[session.ratingPage]});}
+            if(action)phaseTimer(session,ms,action,session.resumeTimer315);else checkpointArcade315(session);
+        }catch(error){console.error('[PLAY] Reprise de partie '+id+' :',error);if(session){sessions.set(id,session);await closeSession(session,'La restauration de la partie a échoué. Les récompenses déjà enregistrées sont conservées.').catch(console.error);}}
+    }
+}
 
 const escapeText = text => String(text).replace(/[\\`*_~|<>]/g, '\\$&');
 const normalize = text => String(text)
@@ -452,6 +565,7 @@ async function startPlayScheduler(client, storageBridge = null) {
         scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
         ensureScheduleWeek(localDateKey(localParisParts()));
     }
+    await restoreArcade315(client);
     playReady = true;
     void Promise.all([getPlayBgCanvas(true),getVitrineBg(false,true),getVitrineBg(true,true)]).catch(error=>console.warn('[PLAY] Préparation des fonds :',error));
     if (schedulerTimer) clearInterval(schedulerTimer);
@@ -462,7 +576,7 @@ async function startPlayScheduler(client, storageBridge = null) {
 }
 
 function enqueue(session, action) {
-    const job = session.queue.then(action);
+    const job = session.queue.then(async()=>{try{return await action();}finally{checkpointArcade315(session);}});
     session.queue = job.catch(() => {});
     return job;
 }
@@ -491,7 +605,7 @@ function toggleArcadeAfk315(session,id){
     if(arcadeTurnOwner315(session)===id&&session.advancePhase&&session.deadline>Date.now()+10000)phaseTimer(session,10000,session.advancePhase);
     return true;
 }
-function phaseTimer(session, ms, action) {
+function phaseTimer(session, ms, action, resumeKey=null) {
     // Une galerie de visuels ne planifie jamais de transition ni de bot.
     if(session.canvasPreview){session.deadline=Date.now()+ms;return;}
     clearTimeout(session.timer);
@@ -509,6 +623,7 @@ function phaseTimer(session, ms, action) {
     }, ms);
     session.timer.unref();
     session.advancePhase = action;
+    session.resumeTimer315=resumeKey||session.resumeTimer315;
     if(!session.test&&ms>15000){
         session.qolReminder315=setTimeout(()=>{
             if(sessions.get(session.channel.id)!==session||session.timerRevision!==revision||session.phase==='closed')return;
@@ -517,6 +632,7 @@ function phaseTimer(session, ms, action) {
         },ms-15000);session.qolReminder315.unref?.();
     }
     if (session.test) scheduleTestBots(session, revision, ms);
+    checkpointArcade315(session);
 }
 
 function shuffled(values) {
@@ -829,7 +945,7 @@ async function startTestSundayVote(session) {
     await session.channel.send(silent({ embeds: [embed('☀️ Simulation du dimanche', 0xf1c40f)
         .setDescription('Les bots vont voter au hasard. Vote aux côtés des bots pour choisir le premier jeu, puis teste les scrutins après les parties. Les chronos restent accélérables avec !playx next.')]}));
     await openBallot(session, {
-        title: '🗳️ Vote test · Choisissez le mini-jeu',
+        resumeKind315:'testSunday',title: '🗳️ Vote test · Choisissez le mini-jeu',
         description: 'Vote aléatoire des bots activé. Le vote se ferme dès que tous les bots et Epsys ont répondu ou après une minute.',
         voters, options: Object.entries(GUIDES).map(([value, [label, , emoji]]) => ({ value, label, emoji })), ms: 60_000,
         choose: async (leaders, votes) => {
@@ -1200,7 +1316,7 @@ async function openLobby(session) {
     session.curfewTimer = null;
     if (session.lobby) await editPlayMessage(session, session.lobby, { components: [] });
     if (session.lobbyId) session.startRound = 1;
-    session.roundStarted = false;
+    session.roundStarted = false;session.resultPublished315=false;session.resumeTimer315=null;
     const joined = promotePending(session);
     session.phase = 'lobby';
     session.board = null; session.state = null; session.ballot = null;
@@ -1219,10 +1335,10 @@ async function openLobby(session) {
     session.lobby = await session.channel.send(lobby);
     void notifyPlaySubscribers(session);
     if (session.test) {
-        phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => startSelectedGame(session));
+        phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => startSelectedGame(session),'startSelected');
         return;
     }
-    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => checkLobbyDeadline(session));
+    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => checkLobbyDeadline(session),'lobbyDeadline');
     await maybeStartLobbyCountdown(session);
 }
 function lobbyCountdownDuration(session, now = Date.now()) {
@@ -1254,7 +1370,7 @@ async function maybeStartLobbyCountdown(session) {
         clearTimeout(session.lobbyReminderTimer);
         const nextDeadline = Date.now() < session.signupDeadline ? session.signupDeadline : session.lobbyHardDeadline;
         if (nextDeadline <= Date.now()) return checkLobbyDeadline(session);
-        phaseTimer(session, nextDeadline - Date.now(), () => checkLobbyDeadline(session));
+        phaseTimer(session, nextDeadline - Date.now(), () => checkLobbyDeadline(session),'lobbyDeadline');
         await updateLobby(session);
         return;
     }
@@ -1262,7 +1378,7 @@ async function maybeStartLobbyCountdown(session) {
     session.lobbyCountdownStarted = true;
     const ms = lobbyCountdownDuration(session);
     if (ms <= 0) return prepareGameStart(session);
-    phaseTimer(session, ms, () => prepareGameStart(session));
+    phaseTimer(session, ms, () => prepareGameStart(session),'lobbyStart');
     armLobbyReminder(session);
     await updateLobby(session);
     await session.channel.send(silent({ content: '⏳ Le minimum de participant.e.s est atteint. **Départ ' + expiry(session.deadline) + '** ; les inscriptions restent ouvertes jusque-là.' })).catch(() => {});
@@ -1277,7 +1393,7 @@ async function checkLobbyDeadline(session) {
     if (Date.now() >= session.lobbyHardDeadline) {
         return closeSession(session, isScheduledPublic(session) ? PUBLIC_CLOSED_REASON : 'Le lobby est fermé : le nombre minimum de participant.e.s n’a pas été atteint en 20 minutes.');
     }
-    phaseTimer(session, Math.max(1, session.lobbyHardDeadline - Date.now()), () => checkLobbyDeadline(session));
+    phaseTimer(session, Math.max(1, session.lobbyHardDeadline - Date.now()), () => checkLobbyDeadline(session),'lobbyDeadline');
     await updateLobby(session);
 }
 
@@ -1698,7 +1814,7 @@ async function startRound(session) {
     session.deadline = Date.now() + PICK_MS;
     if (starting && session.lobby) await editPlayMessage(session, session.lobby, { components: [] });
     session.board = await session.channel.send(await pickPayload(session, joined));
-    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => startRatings(session));
+    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => startRatings(session),'bmcRatings');
 }
 
 function searchModal(session, player, draft) {
@@ -1958,7 +2074,7 @@ async function showRating(session) {
         )))])
     }));
     session.phase = 'rating';
-    phaseTimer(session, RATE_MS, () => finishBmcRating(session,entry));
+    phaseTimer(session, RATE_MS, () => finishBmcRating(session,entry),'bmcRating');
     if(bmcRatingProgress(session,entry).total===0)await finishBmcRating(session,entry);
 }
 
@@ -1994,7 +2110,7 @@ async function finishRound(session) {
 
     if (standings.length) {
         session.phase = 'intermission';
-        phaseTimer(session, 10_000, () => (isFinalRound ? showPodium(session) : startRound(session)));
+        phaseTimer(session, 10_000, () => (isFinalRound ? showPodium(session) : startRound(session)),'bmcNext');
         return;
     }
     if (isFinalRound) await showPodium(session);
@@ -2091,7 +2207,7 @@ async function finishContinue(session) {
 
 async function closeSession(session, reason) {
     if (session.phase === 'closed') return;
-    session.phase = 'closed'; session.stopVoteActive = false; session.pausedState = null;
+    session.phase = 'closed'; session.stopVoteActive = false; session.pausedState = null;checkpointArcade315(session);
     if(session.state?.fmkPresentationView){await updateFmkPresentationFooter(session,'🛑 Présentation interrompue',true);session.state.fmkPresentationView=null;}
     clearTimeout(session.timer); clearTimeout(session.botTimer); clearTimeout(session.curfewTimer); clearTimeout(session.lobbyReminderTimer);clearTimeout(session.qolReminder315);session.timerRevision++;session.advancePhase=null;
     await restoreSlowmode(session);
@@ -3927,7 +4043,7 @@ async function handlePlayInteraction(interaction) {
         else await interaction.followUp({ content: 'Le mini-jeu a rencontré une erreur.', flags: MessageFlags.Ephemeral }).catch(() => {});
         if (session && ['lock', 'join', 'late', 'cancel', 'quit', 'yes', 'leave', 'gameaction', 'ballot', 'skipClock', 'forceStart'].includes(action))
             await recoverSession(session, error);
-    }
+    }finally{if(session)checkpointArcade315(session);}
     return true;
 }
 
@@ -3997,7 +4113,7 @@ async function triggerStopVote(session, message) {
         phase: session.phase,
         hadDeadline: Boolean(session.deadline && session.deadline > now),
         deadlineRemaining: session.advancePhase && session.deadline > now ? Math.max(5_000, session.deadline - now) : 0,
-        advancePhase: session.advancePhase || null,
+        advancePhase: session.advancePhase || null,resumeTimer315:session.resumeTimer315,
         ballot: session.phase === 'ballot' ? session.ballot : null,
         ballotDeadlineRemaining: session.phase === 'ballot' && session.ballot ? Math.max(5_000, (session.deadline || now) - now) : 0
     };
@@ -4008,7 +4124,7 @@ async function triggerStopVote(session, message) {
     session.timerRevision = (session.timerRevision || 0) + 1;
 
     await openBallot(session, {
-        title: '🛑 Vote d’arrêt de la partie (!stop)',
+        resumeKind315:'stop',title: '🛑 Vote d’arrêt de la partie (!stop)',
         description: playerRef(session, uid) + ' demande d’arrêter la partie en cours.\n⏸️ **Le jeu et le chronomètre sont mis en pause** jusqu’à la clôture du vote *(2 minutes)*.',
         voters,
         ms: STOP_VOTE_MS,
@@ -4049,7 +4165,7 @@ async function resumeFromStopVote(session) {
         session.ballot = saved.ballot;
         session.deadline = Date.now() + saved.ballotDeadlineRemaining;
         await editPlayMessage(session, saved.ballot.message, ballotPayload(session, saved.ballot));
-        phaseTimer(session, Math.max(1000, saved.ballotDeadlineRemaining), () => finishBallot(session, saved.ballot));
+        phaseTimer(session, Math.max(1000, saved.ballotDeadlineRemaining), () => finishBallot(session, saved.ballot),'ballot');
         return;
     }
 
@@ -4059,7 +4175,7 @@ async function resumeFromStopVote(session) {
     }
     if (saved.advancePhase) {
         session.deadline = saved.hadDeadline ? Date.now() + saved.deadlineRemaining : 0;
-        phaseTimer(session, Math.max(1000, saved.deadlineRemaining), saved.advancePhase);
+        phaseTimer(session, Math.max(1000, saved.deadlineRemaining), saved.advancePhase,saved.resumeTimer315);
     }
     if (saved.phase === 'lobby' && session.lobby) await updateLobby(session).catch(() => {});
     else if (saved.phase === 'pick' && session.board) await editPlayMessage(session, session.board, await pickPayload(session));
@@ -4117,6 +4233,7 @@ function gameStep(session, step) {
     session.timerRevision = (session.timerRevision || 0) + 1;
     session.phase = 'game';
     session.state.step = step;
+    session.resumeTimer315=null;session.advancePhase=null;
     session.state.revision++;
     session.deadline = 0;
 }
@@ -4267,7 +4384,7 @@ async function rewardArcadeOnce315(session,userIds,standings,key){
 }
 
 async function finishGame(session, text, attachment = null, components = [], reuseBoard = false, extraAttachment = null, leadingEmbed = null) {
-    if(session.phase==='closed'||session.state?.step==='finished')return;
+    if(session.phase==='closed'||session.resultPublished315)return;session.resultPublished315=true;
     if (session.game === 'undercover' && typeof text === 'string' && /^\*\*Les (civils|Undercover) gagnent !\*\*/.test(text) && session.state?.roles) {
         const role = text.startsWith('**Les civils') ? 'civil' : 'undercover';
         const winners = [...session.state.roles].filter(([id, value]) => value === role && !session.bots.has(id)).map(([id]) => id);
@@ -4305,23 +4422,23 @@ async function offerNextPublicRound(session) {
     const ms = isScheduledPublic(session) ? Math.min(CONTINUE_MS, Math.max(1, publicCutoff(session) - Date.now())) : CONTINUE_MS;
     session.deadline = Date.now() + ms;
     session.continueMessage = await session.channel.send(continuePayload(session));
-    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishContinue(session));
+    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishContinue(session),'continue');
 }
 
-async function openBallot(session, { title, description, voters, options, choose, ms = CONTINUE_MS, canFinishEarly = () => true, allowPendingVoter = false, publicGameVote = false, resultInPlace = false, fmkPreview = null }) {
+async function openBallot(session, { title, description, voters, options, choose, ms = CONTINUE_MS, canFinishEarly = () => true, allowPendingVoter = false, publicGameVote = false, resultInPlace = false, fmkPreview = null, resumeKind315=null,first315=false }) {
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
     session.phase = 'ballot';
     const ballot = {
         id: session.ballotId = (session.ballotId || 0) + 1,
-        voters, options, votes: new Map(), choose, title, description, canFinishEarly, allowPendingVoter, publicGameVote, resultInPlace, fmkPreview:Boolean(fmkPreview), publicVoteStarted: false
+        voters, options, votes: new Map(), choose, title, description, canFinishEarly, allowPendingVoter, publicGameVote, resultInPlace, fmkPreview:Boolean(fmkPreview), publicVoteStarted: false,resumeKind315,first315
     };
     session.ballot = ballot;
     session.deadline = publicGameVote ? publicCutoff(session) : Date.now() + ms;
     const payload=ballotPayload(session,ballot);
     if(fmkPreview)payload.files=[new AttachmentBuilder(fmkPreview,{name:'fmk-vote-apercu.png'})];
     ballot.message = await session.channel.send(silent(payload));
-    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishBallot(session, ballot));
+    phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishBallot(session, ballot),'ballot');
 }
 
 function ballotPayload(session, ballot) {
@@ -4358,7 +4475,7 @@ async function voteBallot(interaction, session, [id], explicitValue = null) {
     if (ballot.publicGameVote && !ballot.publicVoteStarted) {
         ballot.publicVoteStarted = true;
         const remaining = Math.max(1, publicCutoff(session) - Date.now());
-        phaseTimer(session, Math.min(CONTINUE_MS, Math.max(1, Math.floor(remaining / 2))), () => finishBallot(session, ballot));
+        phaseTimer(session, Math.min(CONTINUE_MS, Math.max(1, Math.floor(remaining / 2))), () => finishBallot(session, ballot),'ballot');
     }
     touchInteraction(session, interaction);
     await privateResponse(interaction, '✅ Ton vote est enregistré.');
@@ -4401,7 +4518,7 @@ async function openPublicGameVote(session, first = false) {
     if (!publicWindowOpen(session)) return closeSession(session, PUBLIC_CLOSED_REASON);
     if (first) { session.players.clear(); session.people.clear(); }
     await openBallot(session, {
-        title: first ? '☀️ Dimanche RegaDex · Choisissez le jeu' : '🎮 Prochain mini-jeu',
+        resumeKind315:'public',first315:first,title: first ? '☀️ Dimanche RegaDex · Choisissez le jeu' : '🎮 Prochain mini-jeu',
         description: 'Choisis parmi les six mini-jeux. Le vote attend le premier choix jusqu’à 21 h, puis laisse une minute maximum pour voter (moins à l’approche de 21 h). En cas d’égalité, Cacabot tire au sort. Une partie lancée peut se terminer après 21 h.',
         voters: new Set(), publicGameVote: true,
         options: Object.entries(GUIDES).map(([value, [label, , emoji]]) => ({ value, label, emoji })),
@@ -4422,7 +4539,7 @@ async function nextGamePoll(session, voters) {
     if (!voters.size) return closeSession(session, 'Session terminée. Merci d’avoir joué !');
     const options = Object.entries(GUIDES).map(([value, [label, , emoji]]) => ({ value, label, emoji }));
     await openBallot(session, {
-        title: '🎮 Prochain mini-jeu',
+        resumeKind315:'next',title: '🎮 Prochain mini-jeu',
         description: session.sunday
             ? 'Votez pour le prochain mini-jeu à jouer avant 21 h. Le scrutin se ferme quand tout le monde a voté ou après une minute. En cas d’égalité, Cacabot tire au sort.'
             : 'Choisissez le prochain jeu à enchaîner. En cas d’égalité, Cacabot départage au hasard.',
@@ -4725,7 +4842,7 @@ async function cavaleZoom(session, duration = CAVALE_ZOOM_MS) {
         ],
         { ...(contentPrefix ? { contentPrefix } : {}), inPlace: state.zoom > 0 || duration !== CAVALE_ZOOM_MS }
     );
-    phaseTimer(session, Math.max(1, deadline - Date.now()), () => advanceCavaleZoom(session));
+    phaseTimer(session, Math.max(1, deadline - Date.now()), () => advanceCavaleZoom(session),'zoom');
 }
 
 async function cavaleGuess(session, message) {
@@ -4765,7 +4882,7 @@ async function revealCavale(session, winner = null, skipped = false) {
     state.image = null;
     state.index++;
     if (skipped) return cavaleRound(session);
-    phaseTimer(session, CAVALE_REVEAL_GAP_MS, () => cavaleRound(session));
+    phaseTimer(session, CAVALE_REVEAL_GAP_MS, () => cavaleRound(session),'cavaleNext');
 }
 
 async function renderDevineVolunteers(session) {
@@ -4799,7 +4916,7 @@ async function startDevine(session) {
     gameStep(session, 'volunteer');
     session.deadline = Date.now() + DEVINE_VOLUNTEER_MS;
     await renderDevineVolunteers(session);
-    phaseTimer(session, DEVINE_VOLUNTEER_MS, () => setupDevine(session));
+    phaseTimer(session, DEVINE_VOLUNTEER_MS, () => setupDevine(session),'devineSetup');
 }
 
 async function setupDevine(session, forcedMj = null) {
@@ -4840,7 +4957,7 @@ async function setupDevine(session, forcedMj = null) {
         [row(gameButton(session, 'secret', 'Ouvrir la carte secrète', ButtonStyle.Primary, '', '🗝️'))],
         null, [state.mj]
     );
-    phaseTimer(session, CONTINUE_MS, () => openDevineStop(session));
+    phaseTimer(session, CONTINUE_MS, () => openDevineStop(session),'devineStop');
 }
 
 function devineHistory(session) {
@@ -4935,7 +5052,7 @@ async function devineTurn(session, samePlayer = null) {
     };
     if (realCurrent.length) promptPayload.content = playerRef(session, current);
     state.turnPromptMsg = await session.channel.send(realCurrent.length ? promptPayload : silent(promptPayload)).catch(() => null);
-    phaseTimer(session, CONTINUE_MS, () => devinePass(session, true));
+    phaseTimer(session, CONTINUE_MS, () => devinePass(session, true),'devinePass');
 }
 
 async function devinePass(session, expired) {
@@ -4958,7 +5075,7 @@ async function devineDormant(session) {
         '⏸️ Personne n’a joué pendant le dernier tour de table. Cliquez pour reprendre avant ' + expiry(session.deadline) + '.',
         [row(gameButton(session, 'resume', 'Reprendre la partie', ButtonStyle.Primary, '', '▶️'))]
     );
-    phaseTimer(session, CONTINUE_MS, () => finishDevine(session, 'Personne n’a repris la partie.'));
+    phaseTimer(session, CONTINUE_MS, () => finishDevine(session, 'Personne n’a repris la partie.'),'devineDormant');
 }
 
 async function devineLastChance(session) {
@@ -4971,7 +5088,7 @@ async function devineLastChance(session) {
         '⏳ **Dernière chance** — Chaque joueur.euse peut tenter une ultime proposition en privé avant ' + expiry(session.deadline) + '.',
         [row(gameButton(session, 'guess', 'Proposer ma dernière carte', ButtonStyle.Success, '', '🎯'))]
     );
-    phaseTimer(session, CONTINUE_MS, () => finishDevine(session, 'Personne n’a trouvé pendant la dernière chance.'));
+    phaseTimer(session, CONTINUE_MS, () => finishDevine(session, 'Personne n’a trouvé pendant la dernière chance.'),'devineLast');
 }
 
 async function devineWaitingMJ(session) {
@@ -5013,7 +5130,7 @@ async function devineWaitingMJ(session) {
             allowedMentions: { parse: [], users: realMj }
         })).catch(() => null);
     }
-    phaseTimer(session, CONTINUE_MS, () => openDevineStop(session));
+    phaseTimer(session, CONTINUE_MS, () => openDevineStop(session),'devineStop');
 }
 
 async function openDevineStop(session) {
@@ -5021,6 +5138,7 @@ async function openDevineStop(session) {
     const state = session.state;
     state.stopVotes = new Set();
     await showDevineStop(session);
+    session.resumeTimer315=null;checkpointArcade315(session);
     if (session.test) scheduleTestBots(session, session.timerRevision, CONTINUE_MS);
 }
 
@@ -5837,13 +5955,13 @@ async function undercoverNextWord(session){
     const current=state.order[state.wordIndex];gameStep(session,'undercoverWords');
     const ms=undercoverMs(session,'word');session.deadline=Date.now()+ms;
     await undercoverBoard(session,'**À '+undercoverName(session,current)+' de jouer.** Propose un mot lié à ta carte, sans en donner le nom. '+expiry(session.deadline)+'.',undercoverWordButton(session),[current],'💬 Undercover · Manche '+state.round);
-    phaseTimer(session,ms,()=>undercoverWordExtension(session));
+    phaseTimer(session,ms,()=>undercoverWordExtension(session),'underExtension');
 }
 async function undercoverWordExtension(session){
     const state=session.state,current=state.order[state.wordIndex];if(!current||!state.alive.has(current))return undercoverNextWord(session);
     const ms=undercoverMs(session,'extension');session.deadline=Date.now()+ms;
     await undercoverBoard(session,'⏰ Dernière chance : '+expiry(session.deadline)+'. Sans indice, tu seras éliminé.e.',undercoverWordButton(session),[current],'💬 Undercover · Manche '+state.round);
-    phaseTimer(session,ms,async()=>{await eliminateUndercover(session,current,'délai dépassé',true);state.wordIndex++;return undercoverNextWord(session);});
+    phaseTimer(session,ms,async()=>{await eliminateUndercover(session,current,'délai dépassé',true);state.wordIndex++;return undercoverNextWord(session);},'underEliminate');
 }
 function undercoverDisplayWord(word){
     const chars=Array.from(String(word??'').trim());
@@ -5878,7 +5996,7 @@ async function startUndercoverVote(session){
     gameStep(session,'undercoverVote');state.votes=new Map();state.voters=new Set(state.alive);
     const ms=undercoverMs(session,'vote');session.deadline=Date.now()+ms;
     await undercoverRefreshVote(session);
-    phaseTimer(session,ms,()=>finishUndercoverVote(session));
+    phaseTimer(session,ms,()=>finishUndercoverVote(session),'underVote');
 }
 async function undercoverRefreshVote(session){
     const state=session.state,done=state.votes.size,total=state.voters.size;
@@ -5914,7 +6032,7 @@ async function finishUndercoverVote(session){
     else await undercoverBoard(session,'**Personne n’est éliminée.** '+reason,[],[],'🎯 Manche '+state.round+' · Résultats',[{name:'🗳️ Dépouillement',value:cut(summary,1024),inline:false}]);
     if(await checkUndercoverEnd(session))return;
     const ms=undercoverMs(session,'between');
-    phaseTimer(session,ms,()=>startUndercoverRound(session));
+    phaseTimer(session,ms,()=>startUndercoverRound(session),'underRound');
 }
 async function eliminateUndercover(session,id,reason,revealRole,votes=0,total=0,summary=''){
     const state=session.state;if(!state.alive.has(id))return;
@@ -5953,7 +6071,7 @@ async function startUndercoverFinal(session){
     state.finalVotes=new Map();state.finalVoters=new Set(state.eliminated);state.finalCandidates=[...state.alive];
     if(!state.finalVoters.size){const out=state.finalCandidates[randomInt(state.finalCandidates.length)];await eliminateUndercover(session,out,'départage sans vote',true);return finishUndercover(session,state.roles.get(out)==='civil'?'undercover':'civil');}
     const ms=undercoverMs(session,'final');session.deadline=Date.now()+ms;
-    await undercoverRefreshFinal(session);phaseTimer(session,ms,()=>finishUndercoverFinalVote(session));
+    await undercoverRefreshFinal(session);phaseTimer(session,ms,()=>finishUndercoverFinalVote(session),'underFinalVote');
 }
 async function undercoverRefreshFinal(session){
     const state=session.state,done=state.finalVotes.size,total=state.finalVoters.size;
@@ -5971,11 +6089,15 @@ async function undercoverFinalWordNext(session){
     const current=state.finalTurnOrder[state.finalWordIndex];gameStep(session,'undercoverFinalWord');
     const ms=undercoverMs(session,'word');session.deadline=Date.now()+ms;
     await undercoverBoard(session,'Égalité au vote final. **'+undercoverName(session,current)+'**, propose un nouvel indice. '+expiry(session.deadline)+'.',undercoverWordButton(session),[current],'💬 Undercover · Dernier mot');
-    phaseTimer(session,ms,async()=>{
-        const extra=undercoverMs(session,'extension');session.deadline=Date.now()+extra;
-        await undercoverBoard(session,'⏰ Dernière chance : '+expiry(session.deadline),undercoverWordButton(session),[current],'💬 Undercover · Dernier mot');
-        phaseTimer(session,extra,async()=>{await eliminateUndercover(session,current,'absence au dernier mot',true);return finishUndercover(session,state.roles.get(current)==='civil'?'undercover':'civil');});
-    });
+    phaseTimer(session,ms,()=>undercoverFinalExtension315(session),'underFinalExtension');
+}
+async function undercoverFinalExtension315(session){
+    const state=session.state,current=state.finalTurnOrder[state.finalWordIndex],extra=undercoverMs(session,'extension');session.deadline=Date.now()+extra;
+    await undercoverBoard(session,'⏰ Dernière chance : '+expiry(session.deadline),undercoverWordButton(session),[current],'💬 Undercover · Dernier mot');
+    phaseTimer(session,extra,()=>undercoverFinalEliminate315(session),'underFinalEliminate');
+}
+async function undercoverFinalEliminate315(session){
+    const state=session.state,current=state.finalTurnOrder[state.finalWordIndex];await eliminateUndercover(session,current,'absence au dernier mot',true);return finishUndercover(session,state.roles.get(current)==='civil'?'undercover':'civil');
 }
 function undercoverBotWord(session,id){const state=session.state;return UndercoverBots.chooseWord(state.cards.get(id),state.usedWords,state.history.map(e=>e.word),session.bots.get(id)?.name?.split(' ')[0],randomInt,distance);}
 function undercoverBotVote(session,id,targets,allowContinue){return UndercoverBots.chooseVote(stateCard(session,id),session.state.history,targets,session.bots.get(id)?.name?.split(' ')[0],randomInt,allowContinue);}
@@ -6059,7 +6181,7 @@ async function undercoverAction(interaction,session,op,argument){
         if(op==='undercoverTestEliminate'&&state.alive.has(interaction.values?.[0])){
             await privateResponse(interaction,'⏩ Élimination simulée.');await undercoverArchiveBoard(session,'Étape clôturée pour le test.');gameStep(session,'undercoverResult');
             await eliminateUndercover(session,interaction.values[0],'simulation',true);if(await checkUndercoverEnd(session))return;
-            return phaseTimer(session,undercoverMs(session,'between'),()=>startUndercoverRound(session));
+            return phaseTimer(session,undercoverMs(session,'between'),()=>startUndercoverRound(session),'underRound');
         }
         return privateResponse(interaction,'Cette commande ne correspond pas à la phase actuelle.');
     }
@@ -6211,7 +6333,7 @@ async function startSocialChoices(session, kind, mode = 'common') {
             .catch(error => { console.warn('[PLAY] Cartes du tirage :', error); return null; })
         : null;
     await renderSocialBoard(session, art ? new AttachmentBuilder(art, { name: kind === 'classement' ? 'tirage-commun.png' : 'tirage.png' }) : null);
-    phaseTimer(session, Math.max(1, state.choiceDeadline - Date.now()), () => finishSocialChoices(session));
+    phaseTimer(session, Math.max(1, state.choiceDeadline - Date.now()), () => finishSocialChoices(session),'socialChoices');
 }
 
 function socialLabels(state) {
@@ -6833,7 +6955,7 @@ async function finishFmkCombined(session){
     else{delete payload.attachments;session.board=await session.channel.send(silent(payload));}
     state.fmkPresentationCache?.clear();
     if(round<FMK_ROUNDS){
-        session.board=null;phaseTimer(session,10_000,()=>startSocialChoices(session,'fmk'));return;
+        session.board=null;phaseTimer(session,10_000,()=>startSocialChoices(session,'fmk'),'fmkNext');return;
     }
     const final={round:0,entries:fmkCumulative(state.fmkHistory),people,history:state.fmkHistory.slice()};
     archive.set(0,final);
@@ -7116,7 +7238,7 @@ async function presentNext(session,reason='timeout') {
         const speakers=shuffled([...session.bots.keys()].filter(id=>session.players.has(id)));
         state.fmkTestDiscussion={speakers:speakers.slice(0,4),next:0,voted:false};
     }
-    phaseTimer(session,ms,()=>presentNext(session));
+    phaseTimer(session,ms,()=>presentNext(session),'fmkPresent');
 }
 
 function rankVoteButtons(session, presenter) {
@@ -7198,7 +7320,7 @@ async function presentRankingNext(session) {
         components: rankVoteButtons(session, presenter)
     }));
     if (sent) state.presentationMsgs.push({ presenter, message: sent });
-    phaseTimer(session, RANKING_PRESENT_MS, () => presentRankingNext(session));
+    phaseTimer(session, RANKING_PRESENT_MS, () => presentRankingNext(session),'rankingPresent');
 }
 
 async function classementRecapPage1Canvas(session, recap) {
@@ -7483,7 +7605,7 @@ async function socialFinalVote(session) {
     if(session.board)await editPlayMessage(session,session.board,{components:[]});
     session.board=null;
     await openBallot(session,{
-        title:'📋 Meilleur classement défendu',
+        resumeKind315:'ranking',title:'📋 Meilleur classement défendu',
         description:'Votez pour la prestation la plus drôle ou la mieux argumentée.',
         voters,allowPendingVoter:true,
         options:ids.map(value=>({value,label:session.people.get(value)?.name||'Membre',emoji:'📋'})),
