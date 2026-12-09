@@ -361,6 +361,9 @@ function evaluerMotus(guess, solution, longueur = 6) {
     return res.join('');
 }
 
+function motusLaunchContent315(hour,length,total){return hour===19?'# 🟥 LE MOTUS DU SOIR ('+length+' LETTRES - MANCHE 1/'+total+') EST LANCÉ !':'# 🟩 LE MOTUS DU MATIN ('+length+' LETTRES - MANCHE 1/'+total+') EST LANCÉ !';}
+function rebusCorrectContent315(uid,item){return '✅ **Bravo <@'+uid+'> !** C’était bien **'+item[1].charAt(0).toUpperCase()+item[1].slice(1)+'** ! (+1 point)';}
+function rebusExpiredContent315(round,item){return '⏰ **Temps écoulé !** Personne n’a trouvé la manche '+round+'/'+totalManchesRebus()+', c’était **'+item[1].charAt(0).toUpperCase()+item[1].slice(1)+'** !';}
 function buildMotusEmbed(mot, dateKey, longueur = 6, manche = 1, totalManches = 3) {
     const premiereLettre = mot.charAt(0);
     const masque = `${premiereLettre} ` + '_ '.repeat(longueur - 1).trim();
@@ -588,9 +591,7 @@ async function envoyerMotusQuotidien(guild, heureSession = 10, force = false) {
     const embed = buildMotusEmbed(mot, dateKey, longueur, 1, nouvelleData.totalManches);
     const ping=dailyGameLaunchPing(guild,heureSession===19?'motus-pm':'motus-am',channel,!force);
 
-    const texteAnnonce = heureSession === 19 
-        ? `# 🟥 LE MOTUS DU SOIR (${longueur} LETTRES - MANCHE 1/${nouvelleData.totalManches}) EST LANCÉ !` 
-        : `# 🟩 LE MOTUS DU MATIN (${longueur} LETTRES - MANCHE 1/${nouvelleData.totalManches}) EST LANCÉ !`;
+    const texteAnnonce = motusLaunchContent315(heureSession,longueur,nouvelleData.totalManches);
 
     const sent = await channel.send({ 
         content: ping.prefix+texteAnnonce,
@@ -775,7 +776,7 @@ async function dailyResultPayload315(guild,opts){
     const others=sorted.filter(p=>!podium.includes(p));
     const next=dailyResultNext315(game,opts.hour,opts.round,opts.total);
     const embed=new EmbedBuilder().setColor(parseInt(accent.slice(1),16))
-        .setTitle(opts.preview?'APERÇU — '+title: title+' — '+(winners.size?'Résultats':'Manche terminée'))
+        .setTitle(title+' — '+(winners.size?'Résultats':'Manche terminée'))
         .setDescription([winners.size?'Félicitations à '+[...winners].slice(0,12).map(id=>'<@'+id+'>').join(', ')+(winners.size>12?' et les autres ex æquo':'')+' !':'Aucun.e gagnant.e pour cette session.',opts.solution?'Mot : **'+opts.solution+'**':null].filter(Boolean).join('\n'))
         .setFooter({text:'!jeux • Horaires, statistiques et notifications'});
     const fallback=()=>embed.setDescription([embed.data.description,...sorted.map(p=>'<@'+p.id+'> — '+p.score+' '+(opts.unit||'pts')), ...ids.filter(id=>rewarded.has(id)||participation.has(id)||credits[id]).map(id=>{const c=credits[id]||{points:rewarded.has(id)?10:3,gems:rewarded.has(id)?3:0};return '<@'+id+'> : +'+c.points+' pts RegaDex / +'+c.gems+' gemmes';}),next].join('\n').slice(0,3900));
@@ -903,19 +904,42 @@ async function dailyCanvasPreview315(guild,uid,key='rebus',variant='podium'){
     const members=[uid,...(guild?.members?.cache?.filter(m=>!m.user.bot&&m.id!==uid).keys()||[])].slice(0,7);
     const n=variant==='solo'?1:Math.min(members.length,7),ids=members.slice(0,n),scores={};
     ids.forEach((id,i)=>scores[id]=variant==='empty'?0:i===0?4:i===1&&variant==='tie'?4:i===1?2:i===2?1:0);
-    if(key!=='pendu'&&['active','danger','expired'].includes(variant))variant='podium';
+    if(key!=='pendu'&&variant==='danger')variant='active';
+    if(key!=='motus-am'&&key!=='motus-pm'&&variant==='guess')variant='active';
+    if(key!=='rebus'&&variant==='correct')variant='active';
     const game=key.startsWith('motus')?'motus':key,winners=variant==='empty'?[]:ids.filter(id=>scores[id]===4);
     const credits=game==='rebus'?Object.fromEntries(rebusRewardGroups315(scores,ids).flatMap(g=>g.ids.map(id=>[id,{points:g.points,gems:g.gems}]))):{};
-    const payload=game==='pendu'?await require('./pendu.js').penduCanvasPayload315(guild,(()=>{
+    let publicRows=[],payload;
+    const hour=key==='motus-am'?10:19,word=hour===10?'SOLEIL':'COULEUR';
+    if(game==='motus'&&['active','guess'].includes(variant)){
+        const sample={mot:word,longueur:word.length,dateKey:'preview',tentatives:{[uid]:[hour===10?'SAVOIR':'COURAGE']}};
+        payload=variant==='guess'?{content:buildMotusGuessContent(sample,sample.tentatives[uid][0],1),embeds:[],files:[]}:{content:motusLaunchContent315(hour,word.length,3),embeds:[buildMotusEmbed(word,'preview',word.length,1,3)],files:[]};
+        publicRows=variant==='guess'?[buildMotusOriginalRow(sample)]:[buildMotusActionRow()];
+    }else if(game==='rebus'&&['active','correct','expired'].includes(variant)){
+        const item=getRebusThemeDuJour(getMotusDateKey()).pool[0];
+        payload=variant==='active'?{embeds:[buildRebusEmbed(1,item,Date.now()+300000)],files:[]}:{content:variant==='correct'?rebusCorrectContent315(uid,item):rebusExpiredContent315(1,item),embeds:[],files:[]};
+        publicRows=variant==='correct'?[]:[buildDailyGameNotificationRow()];
+    }else if(game==='motus'&&variant==='expired'){
+        payload=await dailyResultPayload315(guild,{game,hour,scores:{},participants:ids,participation:ids,round:1,total:3,solution:word,unit:'VICT.'});publicRows=[buildMotusActionRow()];
+    }else payload=game==='pendu'?await require('./pendu.js').penduCanvasPayload315(guild,(()=>{
         const active=variant==='active'||variant==='danger',lost=variant==='empty'||variant==='expired';
         const players=ids.slice(0,variant==='solo'?1:Math.min(5,ids.length));
         const points=Object.fromEntries(players.map((id,i)=>[id,variant==='tie'&&i<2?2:i===0?3:i===1?2:i===2?1:0]));
         const victors=players.filter(id=>points[id]===Math.max(...Object.values(points)));
         return {dateKey:'preview',mot:'COULEUR',manche:2,totalManches:2,termine:!active,expireAt:Date.now()+(variant==='expired'?-60000:2400000),erreursCollectives:variant==='empty'?6:variant==='danger'?5:4,lettresTrouvees:active||lost?['O','U','E']:['C','O','U','L','E','R'],lettresFausses:variant==='empty'?['B','A','I']:variant==='danger'?['B','A']:['B'],motsTentes:['CARTELS','GRATUIT','STUPEUR'],tentativesJoueurs:Object.fromEntries(players.map(id=>[id,3])),bonnesLettresParJoueur:points,dernierCoup:{userId:players[0],proposition:active||lost?'B':'COULEUR',statut:active||lost?'Lettre refusée':'Mot exact trouvé !'},recompensesVainqueurs:lost?[]:victors,recompensesCredites315:lost?[]:victors,participationCreditee315:players.filter(id=>lost||!victors.includes(id)),recompensesRevelationTraitees:!active&&!lost,recompensesParticipationTraitees:!active};
-    })(),true):await dailyResultPayload315(guild,{game,hour:key==='motus-am'?10:19,scores,winners,participants:ids,rewarded:winners,participation:ids.filter(id=>!winners.includes(id)),credits,preview:true,unit:game==='motus'?'VICT.':'PTS'});
+    })(),true):await dailyResultPayload315(guild,{game,hour,scores:game==='motus'?Object.fromEntries(ids.map((id,i)=>[id,variant==='empty'?0:variant==='solo'?3:variant==='tie'?(i<3?1:0):i===0?2:i===1?1:0])):scores,winners:game==='motus'&&variant==='tie'?ids.slice(0,3):winners,participants:ids,rewarded:winners,participation:ids.filter(id=>!winners.includes(id)),credits,unit:game==='motus'?'VICT.':'PTS'});
+    if(game==='pendu'){
+        const active=variant==='active'||variant==='danger';
+        const pendu=require('./pendu.js');
+        payload.content=pendu.penduLaunchContent315(2);
+        publicRows=pendu.buildPenduRow({termine:!active,expireAt:Date.now()+2400000,erreursCollectives:variant==='danger'?5:4,votesPacte:[]});
+    }else if(!publicRows.length&&!['correct'].includes(variant))publicRows=[game==='motus'?buildMotusActionRow():buildRebusActionRow()];
+    // Les boutons publics sont reproduits mais inactifs dans la galerie : aucun effet sur la vraie partie.
+    publicRows=publicRows.map(row=>new ActionRowBuilder().addComponents(row.components.map(c=>ButtonBuilder.from(c).setDisabled(true))));
+    payload.content=payload.content||'';
     const menu=new StringSelectMenuBuilder().setCustomId('dailygames:canvasgame:'+uid+':'+variant).setPlaceholder('Mini-jeu').addOptions(DAILY_GAMES_QOL.map(([k,label])=>({label:label.replace(/^\S+ /,''),value:k,default:k===key})));
-    const variants=new StringSelectMenuBuilder().setCustomId('dailygames:canvasvariant:'+uid+':'+key).setPlaceholder('Variante').addOptions([{label:'Podium complet',value:'podium'},{label:'Victoire solo',value:'solo'},{label:'Égalité',value:'tie'},{label:game==='pendu'?'Défaite collective':'Aucun gagnant',value:'empty'},...(game==='pendu'?[{label:'Manche en cours',value:'active'},{label:'Dernière vie',value:'danger'},{label:'Temps écoulé',value:'expired'}]:[])].map(o=>({...o,default:o.value===variant})));
-    return {...payload,components:[new ActionRowBuilder().addComponents(menu),new ActionRowBuilder().addComponents(variants),new ActionRowBuilder().addComponents(qolCloseButton('dailygames:close:'+uid))]};
+    const variants=new StringSelectMenuBuilder().setCustomId('dailygames:canvasvariant:'+uid+':'+key).setPlaceholder('Variante').addOptions([{label:'Podium complet',value:'podium'},{label:'Victoire solo',value:'solo'},{label:'Égalité',value:'tie'},{label:game==='pendu'?'Défaite collective':'Aucun gagnant',value:'empty'},{label:'Manche en cours',value:'active'},...(game==='pendu'?[{label:'Dernière vie',value:'danger'}]:game==='motus'?[{label:'Exemple de proposition',value:'guess'}]:[{label:'Bonne réponse',value:'correct'}]),{label:'Temps écoulé',value:'expired'}].map(o=>({...o,default:o.value===variant})));
+    return {...payload,components:[...publicRows,new ActionRowBuilder().addComponents(menu),new ActionRowBuilder().addComponents(variants),new ActionRowBuilder().addComponents(qolCloseButton('dailygames:close:'+uid))]};
 }
 
 async function dailyGameHub(uid,guild,mode='home',ownerName=''){
@@ -1078,7 +1102,7 @@ async function handleDailyGameHub(interaction){
     if(action==='canvasgame'||action==='canvasvariant'){
         if(interaction.user.id!==EPSYS_ID||uid!==EPSYS_ID||!interaction.isStringSelectMenu())return interaction.reply({content:'Accès réservé à Epsys.',flags:64}),true;
         const key=action==='canvasgame'?interaction.values[0]:extra,variant=action==='canvasvariant'?interaction.values[0]:extra;
-        if(!DAILY_GAMES_QOL.some(([k])=>k===key)||!['podium','solo','tie','empty','active','danger','expired'].includes(variant)){await interaction.reply({content:'Ce choix a expiré. Relance !jeucanvas.',flags:64});return true;}
+        if(!DAILY_GAMES_QOL.some(([k])=>k===key)||!['podium','solo','tie','empty','active','danger','expired','guess','correct'].includes(variant)){await interaction.reply({content:'Ce choix a expiré. Relance !jeucanvas.',flags:64});return true;}
         await interaction.deferUpdate();
         await interaction.editReply({attachments:[],...await dailyCanvasPreview315(interaction.guild,uid,key,variant)});return true;
     }
@@ -1191,7 +1215,7 @@ async function handleMotusMessage(message, response, client, helpers) {
             tentatives: {}
         });
 
-        const embed = buildMotusEmbed(mot, getMotusDateKey(), longueur, 1, 1);
+        const embed = buildMotusEmbed(mot, getMotusDateKey(), longueur, 1, 3);
         const rowStop = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
                 .setCustomId(`stop_test_motus_${message.channel.id}`)
@@ -1200,7 +1224,7 @@ async function handleMotusMessage(message, response, client, helpers) {
         );
 
         await message.reply({
-            content: `🧪 **[MODE TEST] Motus solo lancé dans ce salon !** (Mot de ${longueur} lettres)`,
+            content: motusLaunchContent315(longueur===7?19:10,longueur,3),
             embeds: [embed],
             components: [rowStop]
         });
@@ -1231,12 +1255,13 @@ async function handleMotusMessage(message, response, client, helpers) {
                 const essaiNum = userTries.length;
                 const success = rawGuess === sessionTest.mot;
                 if (success) sessionTest.termine = true;
-                const content = buildMotusGuessContent(sessionTest, rawGuess, essaiNum, true);
+                const content = buildMotusGuessContent(sessionTest, rawGuess, essaiNum);
                 await message.reply({
-                    content: content + (success ? '\n\n🎉 **[TEST RÉUSSI]** Bravo ! Le mot était bien **' + sessionTest.mot + '** !' : ''),
+                    content,
                     components: [buildMotusOriginalRow(sessionTest, true)],
                     allowedMentions: { repliedUser: false }
                 });
+                if(success)await message.channel.send({...await dailyResultPayload315(message.guild,{game:'motus',hour:sessionTest.longueur===7?19:10,round:1,total:3,scores:{[message.author.id]:1},winners:[message.author.id],participants:Object.keys(sessionTest.tentatives),rewarded:[message.author.id],participation:Object.keys(sessionTest.tentatives).filter(id=>id!==message.author.id),solution:sessionTest.mot,unit:'VICT.'}),components:[buildMotusActionRow()]});
                 return true;
             }
         }
@@ -2369,7 +2394,7 @@ async function passerMancheSuivanteRebus(guild) {
         sauvegarderEtatRebus();
 
         await channel.send({
-            content: `⏰ **Temps écoulé !** Personne n'a trouvé la manche ${mancheEnCours}/${totalManchesRebus()}, c'était **${titreReponse}** !`,
+            content: rebusExpiredContent315(mancheEnCours,item),
             components: [buildDailyGameNotificationRow()]
         }).catch(console.error);
 
@@ -2471,7 +2496,7 @@ async function verifierReponseRebus(message) {
         const { MessageFlags } = require('discord.js');
         const titreReponse = item[1].charAt(0).toUpperCase() + item[1].slice(1);
         await message.reply({ 
-            content: `✅ **Bravo <@${uid}> !** C'était bien **${titreReponse}** ! (+1 point)`,
+            content: rebusCorrectContent315(uid,item),
             flags: [MessageFlags.SuppressNotifications],
             allowedMentions: { repliedUser: false }
         });
@@ -2736,15 +2761,7 @@ async function handleRebusMessage(message, response, client, helpers) {
             themeNom: theme.nom
         });
 
-        const embedTest = new EmbedBuilder()
-            .setColor(theme.couleur || 0xf39c12)
-            .setTitle(`🧩 [TEST] Manche Rébus Test (${theme.nom})`)
-            .setDescription(
-                `Devine ce que représentent ces emojis :\n\n` +
-                `# ${itemAlea[0]}\n\n` +
-                `⏳ **Temps limite :** 5 minutes\n` +
-                `💬 *Tape directement le titre dans ce salon !*`
-            );
+        const embedTest = buildRebusEmbed(1,itemAlea,expireAt);
 
         const rowStop = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
@@ -2771,7 +2788,8 @@ async function handleRebusMessage(message, response, client, helpers) {
             if (reponsesValides.includes(guessNorm)) {
                 rebusTestSessions.delete(message.channel.id);
                 const titreReponse = sTest.item[1].charAt(0).toUpperCase() + sTest.item[1].slice(1);
-                await message.reply(`✅ **[TEST RÉUSSI]** Bravo ! C'était bien **${titreReponse}** !`);
+                await message.reply({content:rebusCorrectContent315(message.author.id,sTest.item),allowedMentions:{parse:[],repliedUser:false}});
+                await message.channel.send({...await dailyResultPayload315(message.guild,{game:'rebus',scores:{[message.author.id]:1},winners:[message.author.id],participants:[message.author.id],credits:{[message.author.id]:{points:10,gems:3}}}),components:[buildRebusActionRow()]});
                 return true;
             }
         }

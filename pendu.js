@@ -406,7 +406,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
         ({canvas,round,txt,gold,white,muted}=podium);ctx=canvas.getContext('2d');
         atmosphere(podiumH,925);
         y=150;
-        function reward(p){if(!s.dateKey&&!preview)return 'MODE TEST - AUCUN GAIN';if(!s.termine)return p.rank===1&&p.score>0?'+10 PTS • +3 GEMMES REGADEX*':'+3 PTS REGADEX*';if(winners.has(p.id))return (s.recompensesCredites315||[]).includes(p.id)?'+10 PTS • +3 GEMMES REGADEX':s.recompensesRevelationTraitees?'NON ÉLIGIBLE':'GAIN À CONFIRMER';return (s.participationCreditee315||[]).includes(p.id)?'+3 PTS REGADEX':s.recompensesParticipationTraitees?'NON ÉLIGIBLE':'GAIN À CONFIRMER';}
+        function reward(p){if(!s.dateKey&&!preview)return winners.has(p.id)?'+10 PTS • +3 GEMMES REGADEX (SIMULÉS)':'+3 PTS REGADEX (SIMULÉS)';if(!s.termine)return p.rank===1&&p.score>0?'+10 PTS • +3 GEMMES REGADEX*':'+3 PTS REGADEX*';if(winners.has(p.id))return (s.recompensesCredites315||[]).includes(p.id)?'+10 PTS • +3 GEMMES REGADEX':s.recompensesRevelationTraitees?'NON ÉLIGIBLE':'GAIN À CONFIRMER';return (s.participationCreditee315||[]).includes(p.id)?'+3 PTS REGADEX':s.recompensesParticipationTraitees?'NON ÉLIGIBLE':'GAIN À CONFIRMER';}
         if(!top.length){plain(sorted.length?'AUCUNE BONNE LETTRE POUR LE MOMENT':'AUCUNE PARTICIPATION',W/2,y+42,24,muted);y+=90;}
         function rankIcon(x,y,rank,c){
             ctx.save();ctx.fillStyle=c;
@@ -448,6 +448,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
     }catch(error){console.warn('[PENDU] Canvas :',error?.message||error);return fallback();}
 }
 
+function penduLaunchContent315(manche){return (manche===1?'📢 **LE PENDU QUOTIDIEN DE 21H EST LANCÉ !** 🪢\n':'')+'**MANCHE '+manche+'/2 — '+(manche===2?'C’EST REPARTI ! Vos 3 essais sont réinitialisés.':'C’EST PARTI !')+'**\nVenez deviner le mot mystère de 7 lettres !';}
 function buildPenduRow(session) {
     // Aucun bouton pour une session absente, terminée ou expirée.
     if (
@@ -662,11 +663,7 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
         const ping=dailyGameLaunchPing(guild,'pendu',channel,manche===1&&!force&&!mancheSuivante);
         const sent = await channel.send({
             allowedMentions: ping.allowedMentions,
-            content: ping.prefix+
-                (manche === 1 ? `📢 **LE PENDU QUOTIDIEN DE 21H EST LANCÉ !** 🪢\n` : '') +
-                `**MANCHE ${manche}/2 — ${manche === 2 ? 'C’EST REPARTI ! Vos 3 essais sont réinitialisés.' : 'C’EST PARTI !'}**\n` +
-                `Venez deviner le mot mystère de 7 lettres !\n` +
-                `-# Référence Pendu : ${publicationToken}`,
+            content: ping.prefix+penduLaunchContent315(manche)+`\n-# Référence Pendu : ${publicationToken}`,
             ...embed,
             components: buildPenduRow(nouvelleSession)
         });
@@ -1101,6 +1098,7 @@ async function handlePenduMessage(message, response, client, helpers) {
             termine: false,
             tentatives: 0,
             bonnesLettres: 0,
+            tentativesJoueurs:{},bonnesLettresParJoueur:{},manche:1,totalManches:2,
             lettresRefusees: [],
             messageId: null
         };
@@ -1197,6 +1195,10 @@ async function handlePenduMessage(message, response, client, helpers) {
             }
 
             sTest.tentatives++;
+            const previousScore=sTest.bonnesLettres;
+            const uid=message.author.id;
+            sTest.tentativesJoueurs||={};sTest.bonnesLettresParJoueur||={};
+            sTest.tentativesJoueurs[uid]=(sTest.tentativesJoueurs[uid]||0)+1;
 
             // Cas 1 : Mot complet de 7 lettres
             if (rawGuess.length === 7) {
@@ -1257,6 +1259,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                 }
             }
 
+            sTest.bonnesLettresParJoueur[uid]=(sTest.bonnesLettresParJoueur[uid]||0)+sTest.bonnesLettres-previousScore;
             // Vérification VICTOIRE
             const gagneTest = sTest.mot.split('').every(l => sTest.lettresTrouvees.includes(l));
             if (gagneTest) {
@@ -1289,7 +1292,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                         `• **Mots incorrects :** \`${motsIncorrectsTest.join(', ') || 'Aucun'}\``
                     );
 
-                await message.channel.send({ embeds: [embedVictoireTest] });
+                await message.channel.send({content:'🎉 **Mot découvert !** Consultez le podium sur le canvas de la manche.'});
                 return true;
             }
 
@@ -1325,7 +1328,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                         `📝 **Mots incorrects :** \`${motsIncorrectsTest.join(', ') || 'Aucun'}\``
                     );
 
-                await message.channel.send({ embeds: [embedDefaiteTest] });
+                await message.channel.send({content:'💀 **Défaite collective !** Consultez le classement de la manche.'});
                 return true;
             }
 
@@ -2992,7 +2995,7 @@ function executerOperationPendu(operation) {
 
 module.exports = {
     PENDU_CHANNEL_ID,
-    initPenduState, penduCanvasPayload315,
+    initPenduState, penduCanvasPayload315, penduLaunchContent315, buildPenduRow,
 
     reconcilierPublicationPendu: client =>
         executerOperationPendu(
