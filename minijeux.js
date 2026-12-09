@@ -1545,7 +1545,7 @@ async function handleMotusSlash(interaction) {
 const {REBUS_FILMS,REBUS_JEUX,REBUS_SERIES,REBUS_ANIMES,REBUS_MUSIQUE,REBUS_GEOGRAPHIE,REBUS_PERSONNAGES}=require('./rebus-catalogue.js');
 const {getRebusThemeDuJour,REBUS_THEMES}=require('./rebus-rotation.js');
 const {matchRebus}=require('./rebus-answers.js');
-const {buildRebusHint}=require('./rebus-hints.js');
+const {buildRebusHint,hintPool}=require('./rebus-hints.js');
 
 
 
@@ -1706,13 +1706,39 @@ function determinerThemeItem(item) {
     return (current||matches[0])?.id||null;
 }
 
-function genererIndiceRebus(item) {
+function genererIndiceRebus(item, final = false) {
     if (!item) return "Aucun rébus en cours.";
     const themeKey = determinerThemeItem(item) || REBUS_THEMES.find(t=>t.nom===rebusSession.themeNom)?.id;
     const reponses = item.slice(1).map(normaliserRebus);
     const genres = REBUS_GENRES_PAR_THEME[themeKey] || {};
     const genre = Object.entries(genres).find(([,titles])=>titles.some(t=>reponses.includes(normaliserRebus(t))))?.[0] || null;
-    return buildRebusHint(item,themeKey,genre);
+    const pool=hintPool(item,themeKey,genre);
+    if(final) return '⏳ **Dernier indice — 30 secondes !**\n'+buildRebusHint(item,themeKey,genre, pool.context.length<=1 && !hintPool(item,themeKey).context.length ? ()=>0.99 : Math.random).replace(/^💡 \*\*Indices :\*\*\n/,'');
+    // Mi-temps : un indice de forme modéré, éventuellement le genre ou la région,
+    // mais jamais le contexte précis de l'intrigue, de l'artiste ou du personnage.
+    const light=pool.form.slice(0,5);
+    const hints=[];
+    if(themeKey==='geographie'&&pool.context.length>=2)hints.push(pool.context[0]);
+    else if(genre)hints.push('Genre : **'+genre+'**.');
+    if(light.length)hints.push(light[Math.floor(Math.random()*light.length)]);
+    return '💡 **Indice de mi-manche :**\n'+hints.map(x=>'• '+x).join('\n');
+}
+
+function planifierIndicesRebus(channel, session) {
+    const manche=session.manche, expireAt=session.expireAt, item=session.currentItem;
+    const finalAt=expireAt-30_000;
+    const active=()=>rebusSession===session && session.active && !session.enPause && session.currentItem===item && session.manche===manche && session.expireAt===expireAt && Date.now()<expireAt && (!session.limite16hTimestamp || Date.now()<session.limite16hTimestamp);
+    for(const [final,flag,at] of [[false,'indiceAffiche',expireAt-150_000],[true,'indiceFinalAffiche',finalAt]]){
+        if(session[flag] || !item || Date.now()>=expireAt || (!final&&Date.now()>=finalAt))continue;
+        setTimeout(async()=>{
+            if(!active()||session[flag]||(!final&&Date.now()>=finalAt))return;
+            session[flag]=true;
+            sauvegarderEtatRebus();
+            // Recheck after the synchronous checkpoint before sending.
+            if(!active())return;
+            await channel.send(genererIndiceRebus(item,final)).catch(error=>console.error('[RÉBUS] Envoi indice '+manche+' :',error));
+        },Math.max(0,at-Date.now()));
+    }
 }
 
 function normaliserRebus(str) {
@@ -1752,7 +1778,7 @@ function buildRebusGuideEmbed() {
             `• Sept thèmes, un par jour, dans un ordre aléatoire chaque semaine : 🎬 Films, 🎮 Jeux vidéo, 📺 Séries TV, ⛩️ Animés & Mangas, 🎵 Musique, 🌍 Pays & Villes et 👤 Personnages fictifs.\n\n` +
             `### 🎯 Règles du jeu\n` +
             `• Déchiffre les emojis et écris directement ta réponse dans le salon *(les titres abrégés, variantes et petites fautes de frappe peuvent être acceptés)*.\n` +
-            `• Des **indices automatiques** adaptés au thème sont révélés après **2 min 30** si la manche n'est pas terminée.\n` +
+            `• Un **indice léger** est révélé après **2 min 30**, puis un **dernier indice plus précis** à 30 secondes de la fin si personne n'a trouvé.\n` +
             `• Si personne ne joue sur une manche, la partie se met en **pause** pour ne pas tourner dans le vide.\n\n` +
             `### 🏆 Récompenses\n` +
             `• **+1 point** par manche remportée au classement (\`!rebustop\` & \`!pendutop\`).\n` +
@@ -2057,6 +2083,7 @@ async function passerMancheSuivanteRebus(guild) {
     rebusSession.compteurMessages = 0;
     rebusSession.aEuActiviteManche = false;
     rebusSession.indiceAffiche = false;
+    rebusSession.indiceFinalAffiche = false;
     rebusSession.enPause = false;
     rebusSession.transition = 'manche_active';
     rebusSession.prochaineTransitionAt = 0;
@@ -2069,40 +2096,9 @@ async function passerMancheSuivanteRebus(guild) {
     const embed = buildRebusEmbed(rebusSession.manche, item, rebusSession.expireAt);
     await channel.send({ embeds: [embed], components: [buildDailyGameNotificationRow()], flags: [MessageFlags.SuppressNotifications] });
 
-    // Indice automatique à 2 min 30 (mi-temps).
-    // Un indice ne doit jamais être envoyé pour une manche
-    // qui a été résolue, remplacée ou mise en pause.
     const mancheEnCours = rebusSession.manche;
     const expireAtManche = rebusSession.expireAt;
-
-    setTimeout(async () => {
-        if (
-            !rebusSession.active ||
-            rebusSession.enPause ||
-            !rebusSession.currentItem ||
-            rebusSession.manche !== mancheEnCours ||
-            rebusSession.expireAt !== expireAtManche ||
-            rebusSession.indiceAffiche ||
-            Date.now() >= expireAtManche
-        ) {
-            return;
-        }
-
-        rebusSession.indiceAffiche = true;
-
-        // Conserver l'information pour qu'un redémarrage
-        // ne provoque pas l'envoi d'un second indice.
-        sauvegarderEtatRebus();
-
-        const indice = genererIndiceRebus(item);
-
-        await channel.send(indice).catch(error => {
-            console.error(
-                `[RÉBUS] Impossible d'envoyer l'indice de la manche ${mancheEnCours} :`,
-                error
-            );
-        });
-    }, 150 * 1000);
+    planifierIndicesRebus(channel,rebusSession);
 
     const sessionMinuterie = rebusSession;
 
@@ -2415,7 +2411,10 @@ async function handleRebusMessage(message, response, client, helpers) {
             await message.reply("Aucune manche de Rébus n'est en cours actuellement.");
             return true;
         }
-        const indice = genererIndiceRebus(rebusSession.currentItem);
+        const remaining=rebusSession.expireAt-Date.now();
+        if(rebusSession.enPause||remaining<=0){await message.reply('Cette manche est terminée.');return true;}
+        const final=remaining<=30_000;
+        const indice = genererIndiceRebus(rebusSession.currentItem,final);
         await message.channel.send(indice);
         return true;
     }
@@ -2781,7 +2780,7 @@ async function handleRebusButton(interaction) {
     // Neutraliser les anciens boutons d'indice encore présents sur Discord.
     if (interaction.customId.startsWith('rebus_demander_indice_')) {
         await interaction.reply({
-            content: "💡 Le bouton d'indice manuel a été supprimé. L'indice arrive automatiquement à mi-temps.",
+            content: "💡 Le bouton d'indice manuel a été supprimé. Un indice arrive à mi-temps, puis un dernier à 30 secondes de la fin.",
             flags: 64
         });
         return true;
@@ -3176,30 +3175,7 @@ async function restaurerSessionRebus(guild) {
         const expireAt = rebusSession.expireAt;
         const item = rebusSession.currentItem;
 
-        if (!rebusSession.indiceAffiche) {
-            const debutManche = expireAt - 5 * 60 * 1000;
-            const indiceAt = debutManche + 150 * 1000;
-
-            setTimeout(async () => {
-                if (
-                    rebusSession !== sessionRestauree ||
-                    !rebusSession.active ||
-                    rebusSession.enPause ||
-                    !rebusSession.currentItem ||
-                    rebusSession.manche !== manche ||
-                    rebusSession.expireAt !== expireAt ||
-                    rebusSession.indiceAffiche ||
-                    Date.now() >= expireAt
-                ) {
-                    return;
-                }
-
-                rebusSession.indiceAffiche = true;
-                sauvegarderEtatRebus();
-
-                await channel.send(genererIndiceRebus(item)).catch(console.error);
-            }, Math.max(0, indiceAt - Date.now()));
-        }
+        planifierIndicesRebus(channel,sessionRestauree);
 
         rebusSession.timer = setTimeout(async () => {
             if (
