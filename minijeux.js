@@ -432,10 +432,13 @@ async function envoyerMotusQuotidien(guild, heureSession = 10, force = false) {
 
     const texteAnnonce = motusLaunchContent315(heureSession,longueur,nouvelleData.totalManches);
 
+    const intro=dailyIntroBanner315Safe('motus',{longueur});
+    if(intro)embed.setImage(intro.url);
     const sent = await channel.send({ 
         content: ping.prefix+texteAnnonce,
         allowedMentions: ping.allowedMentions,
         embeds: [embed],
+        ...(intro?{files:[intro.attachment]}:{}),
         components: [buildMotusActionRow()]
     });
     nouvelleData.messageId = sent.id;
@@ -543,6 +546,42 @@ function cleanDailyGameName315(value){
         .replace(/\s+/g,' ')
         .replace(/[^\x20-\x7E\u00A0-\u017F\u2013-\u2026\u20AC]/g,'')
         .replace(/\s+/g,' ').trim();
+}
+
+// Bandeau décoratif de lancement, dessiné localement (aucune image générée).
+function dailyIntroBanner315(game,options={}){
+    const W=1200,H=260;
+    const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
+    const colors={films:'#dca768',jeux:'#65dca9',series:'#78b5f2',animes:'#e78aba',musique:'#b69aef',geographie:'#6ad5d5',personnages:'#e5b775'};
+    const title=game==='motus'?'MOTUS':game==='rebus'?'RÉBUS':'PENDU';
+    const length=Number(options.longueur)||6;
+    const sub=game==='motus'?((length<=6?'FACILE':'DIFFICILE')+' • '+length+' LETTRES'):game==='rebus'?cleanDailyGameName315(options.theme?.nom||'').toUpperCase():'';
+    const color=game==='motus'?(length<=6?'#65dca9':'#ed7586'):game==='rebus'?(colors[options.theme?.id]||'#b69aef'):'#e5b775';
+    function round(x,y,w,h,r,fill,stroke,width=1){
+        ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+        if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
+    }
+    round(0,0,W,H,22,'#0b101e');
+    ctx.save();round(0,0,W,H,22);ctx.clip();
+    const bg=ctx.createRadialGradient(600,260,0,600,260,850);
+    bg.addColorStop(0,color+'2b');bg.addColorStop(1,color+'00');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);ctx.restore();
+    ctx.save();ctx.shadowColor=color;ctx.shadowBlur=15;round(17,17,1166,226,22,null,color,2.5);ctx.restore();
+    round(17,17,1166,226,22,null,color,2.5);
+    round(46,38,1108,184,19,'rgba(14,18,33,.65)',color+'5c',1.5);
+    ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.font='bold 100px "LemonMilk", "Sans"';ctx.fillStyle='#f3f1ff';
+    ctx.save();ctx.shadowColor='#f3f1ff';ctx.shadowBlur=15;ctx.fillText(title,600,sub?130:157,1000);ctx.restore();
+    ctx.fillText(title,600,sub?130:157,1000);
+    if(sub){ctx.font='bold 24px "LemonMilk", "Sans"';ctx.fillStyle=color;ctx.fillText(sub,600,172,1000);}
+    ctx.save();ctx.strokeStyle=color;ctx.lineWidth=2;ctx.shadowColor=color;ctx.shadowBlur=8;ctx.beginPath();ctx.moveTo(350,199);ctx.lineTo(568,199);ctx.moveTo(632,199);ctx.lineTo(850,199);ctx.stroke();ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(600,189);ctx.lineTo(610,199);ctx.lineTo(600,209);ctx.lineTo(590,199);ctx.closePath();ctx.fill();ctx.restore();
+    const name='daily-intro-'+game+'.png';
+    const attachment=new (require('discord.js').AttachmentBuilder)(canvas.toBuffer('image/png'),{name});
+    return {attachment,url:'attachment://'+name,color:parseInt(color.slice(1),16)};
+}
+function dailyIntroBanner315Safe(game,options={}){
+    try{return dailyIntroBanner315(game,options);}catch(error){console.error('[JEUX] Bandeau de lancement :',error);return null;}
+}
+function dailyIntroEmbed315(game,options={}){
+    const b=dailyIntroBanner315Safe(game,options);return b?{embed:new EmbedBuilder().setColor(b.color).setImage(b.url),file:b.attachment}:null;
 }
 
 function dailyGameCanvasStyle315(W,H,title,subtitle,resultStyle=false){
@@ -1914,10 +1953,13 @@ async function executerLancementRebus(guild, channel, dateKey, force = false) {
         .setFooter({ text: 'Rébus Regaïen tous les jours à 15h00 • Clôture à 16h00 • !jeux pour les horaires, stats et notifications' });
 
     const ping=dailyGameLaunchPing(guild,'rebus',channel,!force);
+    const intro=dailyIntroBanner315Safe('rebus',{theme});
+    if(intro)embedAnnonceRebus.setImage(intro.url);
     await channel.send({
         content: ping.prefix+'📢 **Le Rébus Regaïen de 15h00 commence !**',
         allowedMentions: ping.allowedMentions,
         embeds: [embedAnnonceRebus],
+        ...(intro?{files:[intro.attachment]}:{}),
         components: [buildDailyGameNotificationRow()]
     });
 
@@ -3294,7 +3336,7 @@ function isRebusSessionActive() {
 
 module.exports = {
     prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, dailyGameLaunchPing, sendDailyGameNotificationOverflow, verifierSuiteMotus315,
-    buildDailyGameNotificationButton, buildDailyGameNotificationRow, dailyResultPayload315, dailyGameCanvasStyle315, cleanDailyGameName315,
+    buildDailyGameNotificationButton, buildDailyGameNotificationRow, dailyResultPayload315, dailyGameCanvasStyle315, cleanDailyGameName315, dailyIntroEmbed315,
     buildJeuPtsEmbed, buildJeuPtsComponents,
     MOTUS_CHANNEL_ID,
     REBUS_CHANNEL_ID,

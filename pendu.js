@@ -15,7 +15,7 @@ const {
     MessageFlags
 } = require('discord.js');
 
-const {dailyGameLaunchPing,sendDailyGameNotificationOverflow,buildDailyGameNotificationButton,buildDailyGameNotificationRow,dailyResultPayload315,dailyGameCanvasStyle315,cleanDailyGameName315}=require('./minijeux.js');
+const {dailyGameLaunchPing,sendDailyGameNotificationOverflow,buildDailyGameNotificationButton,buildDailyGameNotificationRow,dailyResultPayload315,dailyGameCanvasStyle315,cleanDailyGameName315,dailyIntroEmbed315}=require('./minijeux.js');
 function penduResultOptions315(session,winners=[],rewarded=[],participation=[]){
     const participants=Object.keys(session.tentativesJoueurs||{});
     const scores=Object.fromEntries(participants.map(id=>[id,Number(session.bonnesLettresParJoueur?.[id])||0]));
@@ -659,6 +659,8 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
         };
 
         const embed = await penduCanvasPayload315(guild,nouvelleSession);
+        // Le plateau occupe déjà l'image du premier embed. Ajouter le bandeau en dessous, dans le même message.
+        if(manche===1){const intro=dailyIntroEmbed315('pendu');if(intro){embed.embeds.push(intro.embed);embed.files=[...(embed.files||[]),intro.file];}}
 
         // Un identifiant aléatoire distingue les publications forcées
         // successives, y compris lorsqu'elles ont la même date.
