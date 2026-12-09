@@ -192,7 +192,7 @@ function encodeArcade315(value,key='',ancestors=new Set()){
     if(Buffer.isBuffer(value))return {__arcade315:'buffer',data:value.toString('base64')};
     if(value instanceof EmbedBuilder)return {__arcade315:'embed',data:value.toJSON()};
     if(value instanceof AttachmentBuilder)return {__arcade315:'attachment',data:encodeArcade315(value.attachment),name:value.name};
-    if(value.id&&value.channelId&&value.author&&typeof value.edit==='function')return {__arcade315:'message',id:value.id};
+    if(value.id&&value.channelId&&value.author&&typeof value.edit==='function')return {__arcade315:'message',id:value.id,content:value.content||'',embeds:(value.embeds||[]).map(e=>e.toJSON()),components:(value.components||[]).map(c=>c.toJSON())};
     if(ancestors.has(value))throw Error('Cycle dans la sauvegarde Arcade : '+key);
     ancestors.add(value);let out;
     if(value instanceof Map)out={__arcade315:'map',data:[...value].map(([k,v])=>[k,encodeArcade315(v,'',ancestors)])};
@@ -207,7 +207,7 @@ async function decodeArcade315(value,channel,messages){
     if(value.__arcade315==='embed')return new EmbedBuilder(value.data);
     if(value.__arcade315==='attachment')return new AttachmentBuilder(await decodeArcade315(value.data,channel,messages),{name:value.name});
     if(value.__arcade315==='message'){
-        if(!messages.has(value.id))messages.set(value.id,channel.messages.fetch(value.id).catch(()=>({id:value.id})));
+        if(!messages.has(value.id))messages.set(value.id,channel.messages.fetch(value.id).catch(()=>({id:value.id,missing315:true,content:value.content||'',embeds:value.embeds||[],components:value.components||[],delete:async()=>{}})));
         return messages.get(value.id);
     }
     if(value.__arcade315==='map')return new Map(await Promise.all(value.data.map(async([k,v])=>[k,await decodeArcade315(v,channel,messages)])));
@@ -222,12 +222,14 @@ function writeArcadeSnapshots315(){
     fs.writeFileSync(tmp,JSON.stringify(activeSnapshots315),{mode:0o600});fs.renameSync(tmp,ACTIVE_PLAY_PATH315);
 }
 function checkpointArcade315(session){
-    if(!session||session.canvasPreview||sessions.get(session.channel.id)!==session)return;
+    if(!session||session.canvasPreview||sessions.get(session.channel.id)!==session||session.restoring315)return;
     try{
         if(session.phase==='closed'){delete activeSnapshots315[session.channel.id];writeArcadeSnapshots315();return;}
         if(!session.resumeTimer315&&!['stopVote'].includes(session.state?.step))return;
         if(!['lobby','pick','rating','intermission','continue','ballot','game'].includes(session.phase))return;
         if(session.phase==='game'&&!session.resumeTimer315&&session.state?.step!=='stopVote')return;
+        if(session.phase==='continue'&&(!session.continuing||!session.leaving))return;
+        if(session.phase==='ballot'&&!session.ballot?.resumeKind315)return;
         activeSnapshots315[session.channel.id]={version:1,savedAt:Date.now(),data:encodeArcade315(session)};
         writeArcadeSnapshots315();
     }catch(error){console.error('[PLAY] Sauvegarde de la partie :',error);}
@@ -270,8 +272,8 @@ async function restoreArcade315(client){
             session=await decodeArcade315(record.data,channel,new Map());session.channel=channel;session.queue=Promise.resolve();session.timer=null;session.botTimer=null;session.rewardJobs315=new Map();
             session.bmcInteractions=new Map();session.bmcDraftDeckImages=new Map();
             if(session.state){session.state.privateCanvases=new Map();session.state.fmkPresentationCache=new Map();session.state.secretCanvasPromise=null;}
-            if(session.ballot)restoreBallot315(session,session.ballot);
-            if(session.pausedState){restoreBallot315(session,session.pausedState.ballot);session.pausedState.advancePhase=restoredTimer315(session,session.pausedState.resumeTimer315);}
+            if(session.phase==='ballot'&&session.ballot)restoreBallot315(session,session.ballot);
+            if(session.pausedState){const saved=session.pausedState;restoreBallot315(session,saved.ballot);saved.advancePhase=saved.phase==='ballot'&&saved.ballot?()=>finishBallot(session,saved.ballot):restoredTimer315(session,saved.resumeTimer315);}
             const action=restoredTimer315(session,session.resumeTimer315);
             if(!action&&session.state?.step!=='stopVote')throw Error('Transition de reprise inconnue.');
             if(session.game==='cavale'&&session.state?.step==='guess'){
@@ -284,17 +286,27 @@ async function restoreArcade315(client){
             const remaining=Math.max(1000,(session.deadline||record.savedAt)-record.savedAt);
             const cutoff=session.scheduled&&['lobby','ballot','continue'].includes(session.phase)&&!session.stopVoteActive;
             const ms=cutoff?Math.min(remaining,Math.max(1,publicCutoff(session)-Date.now())):remaining;
+            const oldDeadline=session.deadline;
             session.deadline=action?Date.now()+ms:0;
+            if(session.phase==='lobby'&&!session.scheduled){for(const k of ['lobbyHardDeadline','signupDeadline','lobbyOpenedAt'])if(Number.isFinite(session[k]))session[k]+=downtime;}
             if(session.state?.choiceDeadline&&session.state.step==='socialChoices')session.state.choiceDeadline=session.deadline;
-            sessions.set(id,session);
+            session.restoring315=true;sessions.set(id,session);
             if(session.scheduled&&session.scheduleDate){scheduleState.started[session.scheduleDate]=true;saveScheduleState();}
             await channel.send(silent({content:'🔄 **RegaDex Arcade : partie restaurée après le redémarrage.** Les choix et scores sauvegardés sont conservés.'}));
             if(session.phase==='lobby'){if(session.lobby)session.lobby=await editPlayMessage(session,session.lobby,lobbyPayload(session))||session.lobby;else session.lobby=await channel.send(lobbyPayload(session));}
             else if(session.phase==='ballot'&&session.ballot){session.ballot.message=await editPlayMessage(session,session.ballot.message,ballotPayload(session,session.ballot))||session.ballot.message;}
             else if(session.phase==='continue'&&session.continueMessage)session.continueMessage=await editPlayMessage(session,session.continueMessage,continuePayload(session))||session.continueMessage;
             else if(session.phase==='rating'&&session.ratingPage&&session.board){session.ratingPage.setDescription(bmcRatingDescription(session,session.entries[session.voteIndex]));await editPlayMessage(session,session.board,{embeds:[session.ratingPage]});}
+            if(session.phase==='game'&&session.state?.step==='guess'&&session.game==='cavale'&&session.board?.missing315){session.board=null;session.restoring315=false;await cavaleZoom(session,ms);continue;}
+            if(session.phase==='pick'&&session.board?.missing315){session.board=await channel.send(await pickPayload(session));}
+            if(session.phase==='game'&&session.state?.step==='socialChoices'&&session.board?.missing315){session.board=null;await renderSocialBoard(session);}
+            const refs=[session.board,session.state?.turnPromptMsg,session.state?.statusMessage,session.state?.fmkPresentationView?.message,...(session.state?.presentationMsgs||[]).map(x=>x.message)].filter(Boolean);
+            const replacements=new Map();
+            for(const msg of refs){if(replacements.has(msg.id))continue;const embeds=(msg.embeds||[]).map(e=>typeof e.toJSON==='function'?e.toJSON():e);const components=(msg.components||[]).map(c=>typeof c.toJSON==='function'?c.toJSON():c);const revised=embeds.map(e=>{const adjust=t=>typeof t==='string'&&oldDeadline&&session.deadline?t.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):t;return {...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{})};});if(msg.missing315){if(!components.length)continue;const safe=revised.map(e=>{const copy={...e};if(copy.image?.url?.startsWith('attachment://'))delete copy.image;if(copy.thumbnail?.url?.startsWith('attachment://'))delete copy.thumbnail;return copy;});const sent=await channel.send(silent({content:msg.content||undefined,embeds:safe,components}));replacements.set(msg.id,sent);}else if(oldDeadline&&session.deadline&&JSON.stringify(embeds)!==JSON.stringify(revised)){await editPlayMessage(session,msg,{embeds:revised});}}
+            const replace=m=>m&&replacements.get(m.id)||m;session.board=replace(session.board);if(session.state){session.state.turnPromptMsg=replace(session.state.turnPromptMsg);session.state.statusMessage=replace(session.state.statusMessage);if(session.state.fmkPresentationView)session.state.fmkPresentationView.message=replace(session.state.fmkPresentationView.message);for(const item of session.state.presentationMsgs||[])item.message=replace(item.message);}
+            session.restoring315=false;
             if(action)phaseTimer(session,ms,action,session.resumeTimer315);else checkpointArcade315(session);
-        }catch(error){console.error('[PLAY] Reprise de partie '+id+' :',error);if(session){sessions.set(id,session);await closeSession(session,'La restauration de la partie a échoué. Les récompenses déjà enregistrées sont conservées.').catch(console.error);}}
+        }catch(error){console.error('[PLAY] Reprise de partie '+id+' :',error);if(session){session.restoring315=false;sessions.set(id,session);await closeSession(session,'La restauration de la partie a échoué. Les récompenses déjà enregistrées sont conservées.').catch(console.error);}}
     }
 }
 
@@ -777,6 +789,7 @@ async function handlePlayMessage(message) {
         return true;
     }
     const active = sessions.get(message.channelId);
+    if(active?.restoring315)return false;
     if(active&&active.phase!=='closed'&&/^!afk$/i.test(trimmed)){
         if(!active.players.has(message.author.id))return false;
         await enqueue(active,async()=>{const afk=toggleArcadeAfk315(active,message.author.id);await message.reply(silent({content:afk?'💤 Mode AFK activé. Tes tours individuels durent 10 secondes. Tape !afk pour revenir.':'✅ De retour dans la partie !'}));});return true;
@@ -794,7 +807,8 @@ async function handlePlayMessage(message) {
     }
     if (active?.game === 'cavale' && !active.stopVoteActive && active.phase === 'game' && active.state?.step === 'guess' &&
         active.players.has(message.author.id) && !trimmed.startsWith('!')) {
-        return enqueue(active, () => cavaleGuess(active, message)).catch(async error => { await recoverSession(active, error); return true; });
+        const index=active.state.index;
+        return enqueue(active, () => active.state?.index===index?cavaleGuess(active,message):false).catch(async error => { await recoverSession(active, error); return true; });
     }
 
     const testMatch = trimmed.match(/^!playx(?:\s+(next|stop))?$/i);
@@ -1317,6 +1331,8 @@ async function openLobby(session) {
     if (session.lobby) await editPlayMessage(session, session.lobby, { components: [] });
     if (session.lobbyId) session.startRound = 1;
     session.roundStarted = false;session.resultPublished315=false;session.resumeTimer315=null;
+    for(const key of ['results','qolRewards','fmkResults','fmkScoreResults','rankingRecaps','rewardJobs315']){const map=session[key];if(map instanceof Map)while(map.size>8)map.delete(map.keys().next().value);}
+    session.bmcDraftDeckImages?.clear();session.bmcInteractions?.clear();
     const joined = promotePending(session);
     session.phase = 'lobby';
     session.board = null; session.state = null; session.ballot = null;
@@ -2224,6 +2240,8 @@ async function closeSession(session, reason) {
         components: [row(button(idFor('notify', 'open'), 'Me prévenir des prochaines parties', ButtonStyle.Primary, '🔔'))]
     })).catch(error => console.warn('[PLAY] Clôture :', error));
     if (session.scheduled && !session.test) await announceTomorrow(session.channel);
+    session.bmcDraftDeckImages?.clear();session.bmcInteractions?.clear();session.state?.privateCanvases?.clear();session.state?.fmkPresentationCache?.clear();
+    if(session.state){session.state.image=null;session.state.secretCanvasPromise=null;session.state.fmkChoiceArt=null;}
 }
 
 async function recoverSession(session, error) {
@@ -4016,6 +4034,7 @@ async function handlePlayInteraction(interaction) {
         if (menu && interaction.channelId === menu.channelId && interaction.message?.id === menu.messageId && menu.expires > Date.now())
             await menuInteraction(interaction, action, menu);
         else if (session && interaction.channelId === id) {
+            if(session.restoring315){await privateResponse(interaction,'La partie est en cours de restauration.');return true;}
             if (session.test && interaction.user.id !== PLAY_TEST_OWNER_ID) {
                 await privateResponse(interaction, 'Cette session de test est réservée à Epsys.');
                 return true;
@@ -4283,7 +4302,7 @@ async function startSelectedGame(session) {
     if (isScheduledPublic(session)) {
         const day = session.scheduleDate || localDateKey(localParisParts());
         const daily = scheduleState.daily[day] || { sessions: 0, game: session.game };
-        daily.sessions++; daily.game = session.game; scheduleState.daily[day] = daily; saveScheduleState();
+        daily.countedLobbies315||=[];if(!daily.countedLobbies315.includes(session.lobbyId)){daily.countedLobbies315.push(session.lobbyId);daily.sessions++;}daily.game = session.game; scheduleState.daily[day] = daily; saveScheduleState();
     }
     if (session.game === 'vitrine') {
         session._freshJoined = joined;
@@ -4430,7 +4449,7 @@ async function openBallot(session, { title, description, voters, options, choose
     clearTimeout(session.botTimer);
     session.phase = 'ballot';
     const ballot = {
-        id: session.ballotId = (session.ballotId || 0) + 1,
+        id: session.ballotId = (session.ballotId || (Date.now()*1000+randomInt(1000))) + 1,
         voters, options, votes: new Map(), choose, title, description, canFinishEarly, allowPendingVoter, publicGameVote, resultInPlace, fmkPreview:Boolean(fmkPreview), publicVoteStarted: false,resumeKind315,first315
     };
     session.ballot = ballot;
@@ -4848,7 +4867,7 @@ async function cavaleZoom(session, duration = CAVALE_ZOOM_MS) {
 async function cavaleGuess(session, message) {
     if (session.stopVoteActive || session.phase !== 'game' || session.state.step !== 'guess' || !session.players.has(message.author.id)) return false;
     const state = session.state;
-    if (session.deadline <= Date.now() || !matchesCavaleCard(message.content, state.cards[state.index], state.names)) return false;
+    if (session.deadline <= (message.createdTimestamp||Date.now()) || !matchesCavaleCard(message.content, state.cards[state.index], state.names)) return false;
     await revealCavale(session, message.author.id);
     return true;
 }
