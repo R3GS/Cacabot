@@ -1499,7 +1499,8 @@ async function handleMotusSlash(interaction) {
 //               PARTIE RÉBUS
 // ==========================================
 
-const {REBUS_FILMS,REBUS_JEUX,REBUS_SERIES,REBUS_ANIMES}=require('./rebus-catalogue.js');
+const {REBUS_FILMS,REBUS_JEUX,REBUS_SERIES,REBUS_ANIMES,REBUS_MUSIQUE,REBUS_GEOGRAPHIE,REBUS_PERSONNAGES}=require('./rebus-catalogue.js');
+const {getRebusThemeDuJour,REBUS_THEMES}=require('./rebus-rotation.js');
 const {matchRebus}=require('./rebus-answers.js');
 
 
@@ -1655,12 +1656,10 @@ const REBUS_GENRES_PAR_THEME = {
 };
 
 function determinerThemeItem(item) {
-    const itemStr = item[0];
-    if (REBUS_ANIMES.some(i => i[0] === itemStr)) return 'animes';
-    if (REBUS_SERIES.some(i => i[0] === itemStr)) return 'series';
-    if (REBUS_JEUX.some(i => i[0] === itemStr)) return 'jeux';
-    if (REBUS_FILMS.some(i => i[0] === itemStr)) return 'films';
-    return null;
+    if(!item)return null;
+    const matches=REBUS_THEMES.filter(theme=>theme.pool.some(i=>i[0]===item[0]&&normaliserRebus(i[1])===normaliserRebus(item[1])));
+    const current=matches.find(theme=>theme.nom===rebusSession.themeNom);
+    return (current||matches[0])?.id||null;
 }
 
 function genererIndiceRebus(item) {
@@ -1668,6 +1667,7 @@ function genererIndiceRebus(item) {
     const reponses = item.slice(1);
     const titrePrincipal = item[1];
     const themeKey = determinerThemeItem(item);
+    if(themeKey==='geographie'&&/^([🇦-🇿]{2})$/u.test(item[0]))return '💡 **Indice :** Cherche le nom du pays représenté.';
 
     // 1. Recherche UNIQUEMENT dans le thème approprié (comparaison stricte, zéro faux positif !)
     if (themeKey && REBUS_GENRES_PAR_THEME[themeKey]) {
@@ -1699,15 +1699,6 @@ function normaliserRebus(str) {
         .replace(/[^a-z0-9]/g, "");
 }
 
-function getRebusThemeDuJour(dateKey) {
-    const themes = [
-        { id: 'films', nom: '🎬 Films', pool: REBUS_FILMS, couleur: 0xe67e22 },
-        { id: 'jeux', nom: '🎮 Jeux Vidéo', pool: REBUS_JEUX, couleur: 0x2ecc71 },
-        { id: 'series', nom: '📺 Séries TV', pool: REBUS_SERIES, couleur: 0x3498db },
-        { id: 'animes', nom: '⛩️ Animés & Mangas', pool: REBUS_ANIMES, couleur: 0xe91e63 }
-    ];
-    return themes[dateKey % themes.length];
-}
 
 function tempsAvantProchainRebus() {
     const now = new Date();
@@ -1734,9 +1725,9 @@ function buildRebusGuideEmbed() {
         .setDescription(
             `Le Rébus Regaïen se joue tous les jours à **15h00** dans <#${REBUS_CHANNEL_ID}> (jusqu'à **16h00** max) :\n\n` +
             `• **7 manches** de **5 minutes** chacune.\n` +
-            `• Un thème différent chaque jour : 🎬 Films, 🎮 Jeux Vidéo, 📺 Séries TV ou ⛩️ Animés & Mangas.\n\n` +
+            `• Sept thèmes, un par jour, dans un ordre aléatoire chaque semaine : 🎬 Films, 🎮 Jeux vidéo, 📺 Séries TV, ⛩️ Animés & Mangas, 🎵 Musique, 🌍 Pays & Villes et 👤 Personnages fictifs.\n\n` +
             `### 🎯 Règles du jeu\n` +
-            `• Déchiffre les emojis et écris directement le titre dans le salon *(les petites fautes de frappe déclenchent une réaction 🔥)*.\n` +
+            `• Déchiffre les emojis et écris directement ta réponse dans le salon *(les titres abrégés, variantes et petites fautes de frappe peuvent être acceptés)*.\n` +
             `• Un **indice automatique** est révélé après **2 min 30** si la manche n'est pas terminée.\n` +
             `• Si personne ne joue sur une manche, la partie se met en **pause** pour ne pas tourner dans le vide.\n\n` +
             `### 🏆 Récompenses\n` +
@@ -2428,7 +2419,7 @@ async function handleRebusMessage(message, response, client, helpers) {
         } else {
             // Cas 2 : Recherche dans tous les pools existants
             const queryNorm = normaliserRebus(query);
-            const tousLesPools = [...REBUS_FILMS, ...REBUS_JEUX, ...REBUS_SERIES, ...REBUS_ANIMES];
+            const tousLesPools = REBUS_THEMES.flatMap(theme=>theme.pool);
             itemChoisi = tousLesPools.find(item => item.slice(1).some(rep => normaliserRebus(rep) === queryNorm || rep.toLowerCase().includes(query.toLowerCase())));
         }
 
