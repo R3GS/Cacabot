@@ -305,6 +305,38 @@ function buildPenduEmbed(session) {
 }
 
 
+const penduAvatarCache315=new Map(),penduBackgroundCache315=new Map(),penduRefreshQueues315=new WeakMap();
+function penduImage315(url,loadImage){
+    if(!url)return Promise.resolve(null);
+    const cached=penduAvatarCache315.get(url);if(cached&&cached.until>Date.now())return cached.promise;
+    let timer;const promise=Promise.race([Promise.resolve().then(()=>loadImage(url)),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1800);})]).catch(()=>null).finally(()=>clearTimeout(timer));
+    const entry={promise,until:Date.now()+600000};penduAvatarCache315.set(url,entry);
+    promise.then(img=>{if(!img&&penduAvatarCache315.get(url)===entry)penduAvatarCache315.delete(url);});
+    while(penduAvatarCache315.size>128)penduAvatarCache315.delete(penduAvatarCache315.keys().next().value);
+    return promise;
+}
+function penduPng315(canvas){return new Promise((resolve,reject)=>canvas.toBuffer((err,buf)=>err?reject(err):resolve(buf),'image/png',{compressionLevel:1}));}
+function refreshPendu315(channel,guild,session,test=false){
+    if(!session.messageId)return Promise.resolve();
+    let q=penduRefreshQueues315.get(session);
+    if(q){q.dirty=true;return q.promise;}
+    q={dirty:true,promise:null};penduRefreshQueues315.set(session,q);
+    q.promise=(async()=>{
+        await new Promise(resolve=>setTimeout(resolve,100));
+        while(q.dirty){
+            q.dirty=false;
+            const id=session.messageId;
+            const snap=JSON.parse(JSON.stringify(session));
+            const payload=await penduCanvasPayload315(guild,snap);
+            if(q.dirty||id!==session.messageId){q.dirty=true;continue;}
+            if(!test&&penduBridge.getPenduData()!==session)return;
+            const board=channel.messages.cache?.get(id)||await channel.messages.fetch(id).catch(()=>null);
+            if(q.dirty||id!==session.messageId){q.dirty=true;continue;}
+            if(board)await board.edit({...payload,...(test&&!snap.termine?{}:{components:test?[]:buildPenduRow(session)})}).catch(console.error);
+        }
+    })().catch(console.error).finally(()=>{penduRefreshQueues315.delete(session);if(q.dirty)void refreshPendu315(channel,guild,session,test);});
+    return q.promise;
+}
 async function penduCanvasPayload315(guild,s,preview=false){
     const fallback=()=>({embeds:[buildPenduEmbed(s)],attachments:[]});
     try{
@@ -321,11 +353,11 @@ async function penduCanvasPayload315(guild,s,preview=false){
         const winners=new Set(won?(s.recompensesVainqueurs||sorted.filter(p=>p.rank===1&&p.score>0).map(p=>p.id)):[]);
         const top=sorted.filter(p=>p.rank<=3&&p.score>0),others=sorted.filter(p=>!top.includes(p));
         const visibleOthers=others.slice(0,48),words=(s.motsTentes||[]).slice(0,6);
-        const profiles=new Map(), profileIds=[...new Set([...top.map(p=>p.id),...visibleOthers.map(p=>p.id),s.dernierCoup?.userId].filter(Boolean))];
+        const profiles=new Map(), profileIds=[...new Set([...(s.termine?[...top.map(p=>p.id),...visibleOthers.map(p=>p.id)]:[]),s.dernierCoup?.userId].filter(Boolean))];
         for(let i=0;i<profileIds.length;i+=8)await Promise.all(profileIds.slice(i,i+8).map(async id=>{
             const member=guild?.members?.cache?.get(id)||await guild?.members?.fetch(id).catch(()=>null);
             const name=cleanDailyGameName315(canvasDisplayName(member||{id},'Membre',guild))||'Membre';
-            let image=null;try{const url=serverAvatarURL(member,{extension:'png',size:128},guild);if(url)image=await loadImage(url);}catch{}
+            let image=null;try{const url=serverAvatarURL(member,{extension:'png',size:128},guild);if(url)image=await penduImage315(url,loadImage);}catch{}
             profiles.set(id,{name,image});
         }));
         const W=1440, rows=Math.ceil(top.length/3),otherRows=Math.ceil(visibleOthers.length/8);
@@ -346,6 +378,8 @@ async function penduCanvasPayload315(guild,s,preview=false){
         function line(x1,y1,x2,y2,c,w=2){ctx.save();ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap='round';if(c===red||c===orange){ctx.shadowColor=c;ctx.shadowBlur=6;}ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.restore();}
         function avatar(id,x,y,r,c){const p=profiles.get(id)||{name:'Membre'};ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.clip();ctx.fillStyle='#34415F';ctx.fillRect(x-r,y-r,2*r,2*r);if(p.image)ctx.drawImage(p.image,x-r,y-r,r*2,r*2);else plain(p.name[0],x,y,r);ctx.restore();ctx.save();const edge=r+1,ring=ctx.createRadialGradient(x,y,edge,x,y,edge+9);ring.addColorStop(0,c+'99');ring.addColorStop(.25,c+'77');ring.addColorStop(1,c+'00');ctx.beginPath();ctx.arc(x,y,edge+9,0,Math.PI*2);ctx.arc(x,y,edge,0,Math.PI*2,true);ctx.fillStyle=ring;ctx.fill();ctx.beginPath();ctx.arc(x,y,edge,0,Math.PI*2);ctx.strokeStyle=c;ctx.lineWidth=2;ctx.stroke();ctx.restore();}
         function atmosphere(height,seed){
+            const key=[height,seed,subtitle,won,lost,winners.size>1].join(':');
+            const cached=penduBackgroundCache315.get(key);if(cached){ctx.drawImage(cached,0,0);return;}
             // Des faisceaux très diffus, des arcs et de petites étoiles : décor derrière les informations.
             ctx.save();ctx.beginPath();ctx.rect(0,0,W,height);ctx.clip();
             const bg=ctx.createLinearGradient(0,0,W,height);bg.addColorStop(0,lost?'#080E20':'#101E3B');bg.addColorStop(.38,lost?'#14233B':'#234A7A');bg.addColorStop(.72,lost?'#301C32':'#403364');bg.addColorStop(1,lost?'#100B1C':'#161B38');
@@ -367,6 +401,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
             txt(canvas===board.canvas?'PENDU REGAÏEN':won?(winners.size>1?'VICTOIRE PARTAGÉE !':'VICTOIRE COLLECTIVE !'):s.termine?'BILAN DE LA MANCHE':'CLASSEMENT PROVISOIRE',W/2,58,35,gold,W-160);
             txt(subtitle,W/2,103,17,muted,W-110);
             ctx.save();ctx.shadowColor='#FFD34E';ctx.shadowBlur=5;round(45,133,W-90,2,1,'rgba(255,215,0,.65)');ctx.restore();
+            const layer=require('canvas').createCanvas(W,height);layer.getContext('2d').drawImage(canvas,0,0);penduBackgroundCache315.set(key,layer);while(penduBackgroundCache315.size>8)penduBackgroundCache315.delete(penduBackgroundCache315.keys().next().value);
         }
         atmosphere(H,315);
         const status=won?(winners.size>1?'MOT DÉCOUVERT - VICTOIRE PARTAGÉE':'MOT DÉCOUVERT !'):s.termine?(errors===6?'DÉFAITE COLLECTIVE':'TEMPS ÉCOULÉ - MOT RÉVÉLÉ'):'MOT MYSTÈRE - 7 LETTRES';
@@ -374,18 +409,19 @@ async function penduCanvasPayload315(guild,s,preview=false){
         round(leftX,151,leftW,429,22,'rgba(13,23,43,.87)','#7789AC',1.4);
         plain('ERREURS COLLECTIVES',250,176,19,muted);plain(errors+' / 6',250,223,52,accent);
         for(let i=0;i<6;i++){ctx.save();if(i<errors){ctx.shadowColor=red;ctx.shadowBlur=6;}round(72+i*60,260,52,12,5,i<errors?red:'#34445E');ctx.restore();}
-        const gx=169,gy=366;
-        line(77,536,423,536,'#D3DBEC',8);line(379,536,379,302,'#D3DBEC',8);line(379,302,gx,302,'#D3DBEC',8);line(333,302,379,348,'#D3DBEC',7);line(gx,302,gx,gy-25,'#D3DBEC',6);
-        ctx.save();ctx.strokeStyle=errors>=1?accent:'#43516B';ctx.lineWidth=6;if(errors>=4){ctx.shadowColor=accent;ctx.shadowBlur=7;}if(errors<1)ctx.setLineDash([5,9]);ctx.beginPath();ctx.arc(gx,gy,25,0,Math.PI*2);ctx.stroke();ctx.restore();
-        [[gx,gy+25,gx,gy+95],[gx,gy+37,gx-44,gy+76],[gx,gy+37,gx+44,gy+76],[gx,gy+95,gx-36,gy+153],[gx,gy+95,gx+36,gy+153]].forEach((a,i)=>{ctx.save();if(errors<i+2)ctx.setLineDash([5,9]);line(...a,errors>=i+2?accent:'#43516B',6);ctx.restore();});
+        const gx=331,gy=366;
+        line(77,536,423,536,'#D3DBEC',8);line(121,536,121,302,'#D3DBEC',8);line(121,302,gx,302,'#D3DBEC',8);line(167,302,121,348,'#D3DBEC',7);line(gx,302,gx,gy-25,'#D3DBEC',6);
+        function bodyPart(placed,draw){ctx.save();ctx.strokeStyle=placed?accent:'#8295B7';ctx.lineWidth=6;ctx.lineCap='round';if(placed){ctx.shadowColor=accent;ctx.shadowBlur=8;}else{ctx.globalAlpha=.6;ctx.setLineDash([5,9]);}ctx.beginPath();draw();ctx.stroke();ctx.restore();}
+        bodyPart(errors>=1,()=>ctx.arc(gx,gy,25,0,Math.PI*2));
+        [[gx,gy+25,gx,gy+95],[gx,gy+37,gx-44,gy+76],[gx,gy+37,gx+44,gy+76],[gx,gy+95,gx-36,gy+153],[gx,gy+95,gx+36,gy+153]].forEach(([x1,y1,x2,y2],i)=>bodyPart(errors>=i+2,()=>{ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);}));
         plain(errors===6?'PLUS AUCUNE VIE':(6-errors)+' ERREUR'+(errors===5?'':'S')+' AVANT LA DÉFAITE',250,558,15,accent,380);
         plain('MOT MYSTÈRE',cx,164,16,muted);
         s.mot.split('').forEach((l,i)=>{const known=found.has(l),reveal=known||s.termine,c=known?green:s.termine?red:'#7C90B5';const x=leftX+leftW+31+i*130;round(x,183,120,88,17,known?'#173D36':s.termine?'#472C40':'#202D49',c,2);if(c===red){ctx.save();ctx.shadowColor=red;ctx.shadowBlur=6;round(x,183,120,88,17,null,c,2);ctx.restore();}plain(reveal?l:'-',x+60,227,48,known?'#D8FFEA':s.termine?'#FFD5DB':'#A6B6D1');});
         plain(status,cx,294,19,won?green:s.termine?red:muted,880);
-        ['AZERTYUIOP','QSDFGHJKLM','WXCVBN'].forEach((str,r)=>[...str].forEach((l,i)=>{const step=87,x=cx-(str.length*step-8)/2+i*step,y=318+r*53,c=found.has(l)?green:bad.has(l)?red:'#8295B7';round(x,y,79,45,9,found.has(l)?'#20553F':bad.has(l)?'#63303F':'#253552',c,1.3);plain(l,x+39.5,y+22.5,26,white);}));
-        plain((26-found.size-bad.size)+' DISPONIBLES  -  '+found.size+' TROUVÉE'+(found.size===1?'':'S')+'  -  '+bad.size+' REFUSÉE'+(bad.size===1?'':'S'),cx,482,16,muted,880);
-        if(words.length){plain('MOTS INCORRECTS',cx,509,14,muted);words.forEach((w,i)=>{const n=words.length,ww=Math.min(245,870/n-9),x=cx-(n*(ww+9)-9)/2+i*(ww+9);round(x,530,ww,35,8,'#422D43','#A36C81',1);plain(w,x+ww/2,547.5,17,'#F0B4C1',ww-10);});}
-        else plain('AUCUN MOT INCORRECT',cx,548,15,muted);
+        ['AZERTYUIOP','QSDFGHJKLM','WXCVBN'].forEach((str,r)=>[...str].forEach((l,i)=>{const step=90,x=cx-(str.length*step-7)/2+i*step,y=312+r*62,c=found.has(l)?green:bad.has(l)?red:'#8295B7';round(x,y,83,54,10,found.has(l)?'#20553F':bad.has(l)?'#63303F':'#253552',c,1.3);plain(l,x+41.5,y+27,30,white);}));
+        plain((26-found.size-bad.size)+' DISPONIBLES  -  '+found.size+' TROUVÉE'+(found.size===1?'':'S')+'  -  '+bad.size+' REFUSÉE'+(bad.size===1?'':'S'),cx,503,16,muted,880);
+        if(words.length){plain('MOTS INCORRECTS',cx,527,14,muted);words.forEach((w,i)=>{const n=words.length,ww=Math.min(245,870/n-9),x=cx-(n*(ww+9)-9)/2+i*(ww+9);round(x,542,ww,35,8,'#422D43','#A36C81',1);plain(w,x+ww/2,559.5,17,'#F0B4C1',ww-10);});}
+        else plain('AUCUN MOT INCORRECT',cx,558,15,muted);
         let y=598;
         if(s.indiceTexte315){plain(s.indiceTexte315,W/2,y+15,18,orange,W-100);y+=42;}
         if(s.dernierCoup){const d=s.dernierCoup,c=/incorrect|refus/i.test(d.statut)?red:/bonne|exact|poker/i.test(d.statut)?green:orange;round(45,y,W-90,64,22,'rgba(20,35,49,.92)',c,1.5);avatar(d.userId,88,y+32,23,c);plain('DERNIER COUP',305,y+17,13,muted,330);plain(profiles.get(d.userId)?.name||'Membre',305,y+40,21,white,330);plain('PROPOSITION : '+d.proposition,720,y+32,18,white,410);plain(cleanDailyGameName315(String(d.statut||'').replace(/[*#`]/g,'')),1160,y+32,19,c,410);y+=80;}
@@ -401,7 +437,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
             const time=Number.isFinite(minutes)?(minutes<=1?'MOINS D’UNE MINUTE':minutes+' MIN'):'';
             glowingClockFooter('TEMPS RESTANT : '+time,H-33);
         }
-        const boardFile=new AttachmentBuilder(canvas.toBuffer('image/png'),{name:'pendu.png'});
+        const boardFile=new AttachmentBuilder(await penduPng315(canvas),{name:'pendu.png'});
         if(!s.termine)return {embeds:[new EmbedBuilder().setColor(parseInt(accent.slice(1),16)).setImage('attachment://pendu.png')],files:[boardFile],attachments:[],allowedMentions:{parse:[]}};
         ({canvas,round,txt,gold,white,muted}=podium);ctx=canvas.getContext('2d');
         atmosphere(podiumH,925);
@@ -442,7 +478,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
         plain(s.termine?'RÉCOMPENSES REGADEX - RÔLE COLLECTIONNEUR.EUSE REQUIS':'* GAINS INDICATIFS SI VICTOIRE - RÔLE COLLECTIONNEUR.EUSE REQUIS',W/2,podiumH-65,14,muted);
         const footer=s.termine?(s.manche===1&&s.totalManches===2?'PROCHAINE MANCHE DANS 15 SECONDES':'PROCHAIN PENDU : DEMAIN À 21H00'):'FIN DE MANCHE : '+new Date(s.expireAt).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'});
         glowingClockFooter(footer,podiumH-40);
-        const file=new AttachmentBuilder(canvas.toBuffer('image/png'),{name:'pendu-podium.png'});
+        const file=new AttachmentBuilder(await penduPng315(canvas),{name:'pendu-podium.png'});
         const color=parseInt((won?green:s.termine?red:accent).slice(1),16);
         return {embeds:[new EmbedBuilder().setColor(color).setImage('attachment://pendu.png'),new EmbedBuilder().setColor(color).setImage('attachment://pendu-podium.png')],files:[boardFile,file],attachments:[],allowedMentions:{parse:[]}};
     }catch(error){console.warn('[PENDU] Canvas :',error?.message||error);return fallback();}
@@ -1137,10 +1173,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                     .catch(() => null);
 
                 if (ancienMessage) {
-                    await ancienMessage.edit({
-                        ...await penduCanvasPayload315(message.guild,sTest),
-                        components: []
-                    }).catch(console.error);
+                    await refreshPendu315(message.channel,message.guild,sTest,true);
                 }
             }
 
@@ -1191,7 +1224,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
             // Suppression automatique si c'est 1 seule lettre pour laisser le chat propre
             if (rawGuess.length === 1) {
-                await message.delete().catch(() => {});
+                void message.delete().catch(() => {});
             }
 
             sTest.tentatives++;
@@ -1270,7 +1303,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                 if (sTest.messageId) {
                     const msgEmbed = await message.channel.messages.fetch(sTest.messageId).catch(() => null);
                     if (msgEmbed) {
-                        await msgEmbed.edit({ ...await penduCanvasPayload315(message.guild,sTest), components: [] }).catch(() => {});
+                        await refreshPendu315(message.channel,message.guild,sTest,true);
                     }
                 }
 
@@ -1305,7 +1338,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                 if (sTest.messageId) {
                     const msgEmbed = await message.channel.messages.fetch(sTest.messageId).catch(() => null);
                     if (msgEmbed) {
-                        await msgEmbed.edit({ ...await penduCanvasPayload315(message.guild,sTest), components: [] }).catch(() => {});
+                        await refreshPendu315(message.channel,message.guild,sTest,true);
                     }
                 }
 
@@ -1333,12 +1366,7 @@ async function handlePenduMessage(message, response, client, helpers) {
             }
 
             // Si la partie continue : mise à jour sur place de l'embed
-            if (sTest.messageId) {
-                const msgEmbed = await message.channel.messages.fetch(sTest.messageId).catch(() => null);
-                if (msgEmbed) {
-                    await msgEmbed.edit({ ...await penduCanvasPayload315(message.guild,sTest) }).catch(() => {});
-                }
-            }
+            void refreshPendu315(message.channel,message.guild,sTest,true);
             return true;
         }
     }
@@ -1362,10 +1390,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                     .catch(() => null);
 
                 if (ancienMessage) {
-                    await ancienMessage.edit({
-                        ...await penduCanvasPayload315(message.guild,session),
-                        components: [buildDailyGameNotificationRow()]
-                    }).catch(console.error);
+                    await refreshPendu315(message.guild.channels.cache.get(PENDU_CHANNEL_ID)||message.channel,message.guild,session);
                 }
             }
 
@@ -1433,7 +1458,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                 // 3. Proposition valide : suppression immédiate de la lettre pour laisser le chat propre
                 if (rawGuess.length === 1) {
-                    await message.delete().catch(() => {});
+                    void message.delete().catch(() => {});
                 }
 
                 session.tentativesJoueurs[uid]++;
@@ -1542,11 +1567,11 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                             if (voyellesRestantes.length > 0) {
                                 session.indiceTexte315='INDICE DE SURVIE : '+voyellesRestantes.length+' VOYELLE(S) DISTINCTE(S) À TROUVER';
-                                await message.channel.send(
+                                void message.channel.send(
                                     `🛡️ **INDICE DE SURVIE (4/6 erreurs) :** ` +
                                     `Il reste encore **${voyellesRestantes.length} voyelle(s) différente(s)** ` +
                                     `non découverte(s) dans ce mot !`
-                                );
+                                ).catch(console.error);
                             } else {
                                 const lettresRestantes = [
                                     ...new Set(
@@ -1565,11 +1590,11 @@ async function handlePenduMessage(message, response, client, helpers) {
                                     session.lettresTrouvees.push(lettreOfferte);
                                     session.indiceTexte315='INDICE DE SURVIE : LETTRE '+lettreOfferte+' OFFERTE';
 
-                                    await message.channel.send(
+                                    void message.channel.send(
                                         `🛡️ **INDICE DE SURVIE (4/6 erreurs) :** ` +
                                         `La potence approche ! Cacabot vous offre ` +
                                         `la lettre **« ${lettreOfferte} »** !`
-                                    );
+                                    ).catch(console.error);
                                 }
                             }
                         }
@@ -1613,11 +1638,11 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                             if (voyellesRestantes.length > 0) {
                                 session.indiceTexte315='INDICE DE SURVIE : '+voyellesRestantes.length+' VOYELLE(S) DISTINCTE(S) À TROUVER';
-                                await message.channel.send(
+                                void message.channel.send(
                                     `🛡️ **INDICE DE SURVIE (4/6 erreurs) :** ` +
                                     `Il reste encore **${voyellesRestantes.length} voyelle(s) différente(s)** ` +
                                     `non découverte(s) dans ce mot !`
-                                );
+                                ).catch(console.error);
                             } else {
                                 const lettresRestantes = [
                                     ...new Set(
@@ -1635,11 +1660,11 @@ async function handlePenduMessage(message, response, client, helpers) {
                                     session.lettresTrouvees.push(lettreOfferte);
                                     session.indiceTexte315='INDICE DE SURVIE : LETTRE '+lettreOfferte+' OFFERTE';
 
-                                    await message.channel.send(
+                                    void message.channel.send(
                                         `🛡️ **INDICE DE SURVIE (4/6 erreurs) :** ` +
                                         `La potence approche ! Cacabot vous offre ` +
                                         `la lettre **« ${lettreOfferte} »** !`
-                                    );
+                                    ).catch(console.error);
                                 }
                             }
                         }
@@ -1784,10 +1809,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                             .catch(() => null);
 
                         if (msgEmbed) {
-                            await msgEmbed.edit({
-                                ...await penduCanvasPayload315(message.guild,session),
-                                components: [buildDailyGameNotificationRow()]
-                            }).catch(console.error);
+                            await refreshPendu315(message.guild.channels.cache.get(PENDU_CHANNEL_ID)||message.channel,message.guild,session);
                         }
                     }
 
@@ -1801,21 +1823,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                     session.termine = true;
                     penduBridge.demanderSauvegarde();
 
-                    // Retirer le bouton Pacte de l'embed officiel.
-                    if (session.messageId) {
-                        const msgEmbed = await message.channel.messages
-                            .fetch(session.messageId)
-                            .catch(() => null);
-
-                        if (msgEmbed) {
-                            await msgEmbed.edit({
-                                ...await penduCanvasPayload315(message.guild,session),
-                                components: [buildDailyGameNotificationRow()]
-                            }).catch(console.error);
-                        }
-                    }
-
-                    const participantsDefaite = Object.keys(
+                                        const participantsDefaite = Object.keys(
                         session.tentativesJoueurs || {}
                     );
 
@@ -1873,20 +1881,14 @@ async function handlePenduMessage(message, response, client, helpers) {
 
                     const participationDefaite = await attribuerParticipationPendu(session);
                     if (participationDefaite.length) embedDefaite.setDescription(embedDefaite.data.description + texteParticipationPendu(participationDefaite));
-                    if(session.messageId){const board=await message.channel.messages.fetch(session.messageId).catch(()=>null);if(board)await board.edit({...await penduCanvasPayload315(message.guild,session),components:[buildDailyGameNotificationRow()]}).catch(console.error);}
+                    if(session.messageId){const board=await message.channel.messages.fetch(session.messageId).catch(()=>null);if(board)await refreshPendu315(message.channel,message.guild,session);}
                     await message.channel.send({content:'💀 **Défaite collective !** Consultez le classement de la manche.',components:[buildDailyGameNotificationRow()]});
                     return true;
                 }
 
                 // Modification directe sur place de l'embed principal du salon
-                if (session.messageId) {
-                    const msgEmbed = await message.channel.messages.fetch(session.messageId).catch(() => null);
-                    if (msgEmbed) {
-                        await msgEmbed.edit({ ...await penduCanvasPayload315(message.guild,session), components: buildPenduRow(session) }).catch(() => {});
-                    }
-                }
-
                 penduBridge.demanderSauvegarde();
+                void refreshPendu315(message.channel,message.guild,session);
                 return true;
             }
 
@@ -1985,10 +1987,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                 .catch(() => null);
 
             if (msgEmbed) {
-                await msgEmbed.edit({
-                    ...await penduCanvasPayload315(message.guild,session),
-                    components: motComplete ? [buildDailyGameNotificationRow()] : buildPenduRow(session)
-                }).catch(console.error);
+                await refreshPendu315(message.guild.channels.cache.get(PENDU_CHANNEL_ID)||message.channel,message.guild,session);
             }
         }
 
@@ -2603,15 +2602,7 @@ async function handlePenduButton(interaction) {
         // Le clic a déjà été reconnu avant son entrée dans la file.
         // Actualiser le message sans répondre une deuxième fois.
         if (interaction.message?.editable) {
-            await interaction.editReply({
-                ...await penduCanvasPayload315(interaction.guild,session),
-                components: buildPenduRow(session)
-            }).catch(error => {
-                console.error(
-                    '[PENDU] Impossible d’actualiser le Pacte :',
-                    error
-                );
-            });
+            await refreshPendu315(interaction.channel,interaction.guild,session);
         }
 
         // Les récompenses peuvent être traitées après l'accusé
@@ -2640,10 +2631,7 @@ async function handlePenduButton(interaction) {
                     .catch(() => null);
 
                 if (msgEmbed) {
-                    await msgEmbed.edit({
-                        ...await penduCanvasPayload315(interaction.guild,session),
-                        components: [buildDailyGameNotificationRow()]
-                    }).catch(console.error);
+                    await refreshPendu315(interaction.channel,interaction.guild,session);
                 }
             }
 
@@ -2953,10 +2941,10 @@ async function verifierManchesPendu(guild) {
         await penduBridge.saveAll();
         if (session.messageId) {
             const msg = await channel.messages.fetch(session.messageId).catch(() => null);
-            if (msg) await msg.edit({...await penduCanvasPayload315(guild,session),components:[buildDailyGameNotificationRow()]}).catch(console.error);
+            if (msg) await refreshPendu315(channel,guild,session);
         }
         const participation = await attribuerParticipationPendu(session);
-        if(session.messageId){const board=await channel.messages.fetch(session.messageId).catch(()=>null);if(board)await board.edit({...await penduCanvasPayload315(guild,session),components:[buildDailyGameNotificationRow()]}).catch(console.error);}
+        if(session.messageId){const board=await channel.messages.fetch(session.messageId).catch(()=>null);if(board)await refreshPendu315(channel,guild,session);}
         await channel.send({content:`⏰ **Temps écoulé pour le Pendu !** Manche ${session.manche || 1}/${session.totalManches || 1} terminée.\n🔤 Le mot était : **${session.mot}** !` + texteParticipationPendu(participation),components:[buildDailyGameNotificationRow()]}).catch(console.error);
     }
     if (session.termine && session.totalManches === 2) {
