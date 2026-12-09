@@ -1545,6 +1545,7 @@ async function handleMotusSlash(interaction) {
 const {REBUS_FILMS,REBUS_JEUX,REBUS_SERIES,REBUS_ANIMES,REBUS_MUSIQUE,REBUS_GEOGRAPHIE,REBUS_PERSONNAGES}=require('./rebus-catalogue.js');
 const {getRebusThemeDuJour,REBUS_THEMES}=require('./rebus-rotation.js');
 const {matchRebus}=require('./rebus-answers.js');
+const {buildRebusHint}=require('./rebus-hints.js');
 
 
 
@@ -1707,31 +1708,11 @@ function determinerThemeItem(item) {
 
 function genererIndiceRebus(item) {
     if (!item) return "Aucun rébus en cours.";
-    const reponses = item.slice(1);
-    const titrePrincipal = item[1];
-    const themeKey = determinerThemeItem(item);
-    if(themeKey==='geographie'&&/^([🇦-🇿]{2})$/u.test(item[0]))return '💡 **Indice :** Cherche le nom du pays représenté.';
-
-    // 1. Recherche UNIQUEMENT dans le thème approprié (comparaison stricte, zéro faux positif !)
-    if (themeKey && REBUS_GENRES_PAR_THEME[themeKey]) {
-        for (const [genreLabel, titresDuGenre] of Object.entries(REBUS_GENRES_PAR_THEME[themeKey])) {
-            const match = reponses.some(rep => {
-                const normRep = normaliserRebus(rep);
-                return titresDuGenre.some(t => normRep === normaliserRebus(t));
-            });
-            if (match) {
-                return `💡 **Indice :** C'est **${genreLabel}** !`;
-            }
-        }
-    }
-
-    // 2. Si aucun sous-genre spécifique : masque des initiales de chaque mot
-    const masque = titrePrincipal.split(' ').map(mot => {
-        if (mot.length <= 2) return mot;
-        return mot[0].toUpperCase() + ' ' + '_ '.repeat(mot.length - 1).trim();
-    }).join('   ');
-
-    return `💡 **Indice :** Le titre ressemble à :\n# \`${masque}\``;
+    const themeKey = determinerThemeItem(item) || REBUS_THEMES.find(t=>t.nom===rebusSession.themeNom)?.id;
+    const reponses = item.slice(1).map(normaliserRebus);
+    const genres = REBUS_GENRES_PAR_THEME[themeKey] || {};
+    const genre = Object.entries(genres).find(([,titles])=>titles.some(t=>reponses.includes(normaliserRebus(t))))?.[0] || null;
+    return buildRebusHint(item,themeKey,genre);
 }
 
 function normaliserRebus(str) {
@@ -1771,7 +1752,7 @@ function buildRebusGuideEmbed() {
             `• Sept thèmes, un par jour, dans un ordre aléatoire chaque semaine : 🎬 Films, 🎮 Jeux vidéo, 📺 Séries TV, ⛩️ Animés & Mangas, 🎵 Musique, 🌍 Pays & Villes et 👤 Personnages fictifs.\n\n` +
             `### 🎯 Règles du jeu\n` +
             `• Déchiffre les emojis et écris directement ta réponse dans le salon *(les titres abrégés, variantes et petites fautes de frappe peuvent être acceptés)*.\n` +
-            `• Un **indice automatique** est révélé après **2 min 30** si la manche n'est pas terminée.\n` +
+            `• Des **indices automatiques** adaptés au thème sont révélés après **2 min 30** si la manche n'est pas terminée.\n` +
             `• Si personne ne joue sur une manche, la partie se met en **pause** pour ne pas tourner dans le vide.\n\n` +
             `### 🏆 Récompenses\n` +
             `• **+1 point** par manche remportée au classement (\`!rebustop\` & \`!pendutop\`).\n` +
