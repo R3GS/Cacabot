@@ -39,27 +39,7 @@ const PENDU_DESSINS = [
     "```\n  +---+\n  |   |\n  O   |\n /|\\  |\n / \\  |\n      |\n=========\n```"
 ];
 
-// Dictionnaire de 150 mots variés de 7 lettres
-const PENDU_DICTIONNAIRE = [
-    "ABRICOT", "ANIMAUX", "BAGARRE", "BATEAUX", "BICYCLE", "BISTROT", "BONHEUR", "BOUQUET", "BUREAUX", "CAPRICE",
-    "CHATEAU", "CHARIOT", "CLAVIER", "COFFRET", "COPAINS", "COULEUR", "COURAGE", "COUTEAU", "CUISINE", "DANGERS",
-    "DESTINS", "DIAMANT", "DIPLOME", "DRAPEAU", "ECLIPSE", "ENFANTS", "ENIGMES", "ETOILES", "FAMILLE", "FANTOME",
-    "FLAMMES", "FLEUVES", "FORTUNE", "FOUDRES", "FROMAGE", "GALAXIE", "GATEAUX", "GLACONS", "GUITARE", "HORIZON",
-    "JOURNAL", "JOURNEE", "JUNGLES", "LANGAGE", "LEGENDE", "LIVRETS", "LUMIERE", "LUNETTE", "MACHINE", "MAISONS",
-    "MANIERE", "MARTEAU", "MESSAGE", "MINUTES", "MIRACLE", "MONSTRE", "MUSIQUE", "MYSTERE", "NATIONS", "NAVIGUE",
-    "NOUVEAU", "NUMEROS", "OCTOBRE", "OISEAUX", "ORANGES", "PANIERS", "PAQUETS", "PARFUMS", "PATRONS", "PENSEES",
-    "PIERRES", "PLANETE", "POISSON", "POLICES", "POMPIER", "PORTAIL", "POUVOIR", "PRINCES", "PROPOSE", "RACINES",
-    "RAYONNE", "REGARDS", "RESEAUX", "RIDEAUX", "RIVAGES", "ROCHERS", "SAISONS", "SALADES", "SECRETS", "SERPENT",
-    "SILENCE", "SOLEILS", "SOMMETS", "SOURCES", "TABLEAU", "TALENTS", "TORTUES", "TOURNER", "TRAVAIL", "TRESORS",
-    "TROUPES", "TUNNELS", "VACANCE", "VALEURS", "VALISES", "VAPEURS", "VERTIGE", "VILLAGE", "VISAGES", "VOITURE",
-    "VOYAGES", "VOYANTS", "CIRCULE", "CONSEIL", "CONTACT", "CORRECT", "COUREUR", "CREATIF", "CRISTAL", "CULTURE",
-    "DECIDER", "DEFENSE", "DISCUTE", "ECHELLE", "EMOTION", "ENERGIE", "ESPACES", "ESSENCE", "EXEMPLE", "FACTEUR",
-    "FESTIFS", "FIDELES", "FINALES", "FLEXION", "FORMULE", "FOULEES", "GLISSES", "HABITAT", "HORLOGE", "HAUTEUR",
-    "HORREUR", "HAMEAUX", "IMPACTS", "INVENTE", "LECTEUR", "LOGIQUE", "LUNAIRE", "MEMOIRE", "MEMBRES", "MENSUEL",
-    "NATURES", "OPINION", "ORGANES", "ORIGINE", "PARFUME", "PARTAGE", "PASSION", "PENSEUR", "PISTONS", "POURPRE",
-    "PORTIER", "POTIONS", "PRESENT", "RAPIDES", "RECOLTE", "REFLETS", "REGULER", "RELIURE", "REPOSER", "ROUTIER",
-    "SECONDE", "SENTIER", "STATION", "TACTILE", "TEMPLES", "TORRENT", "THEATRE", "UNIVERS", "VALIDES", "VARIETE"
-].filter(m => m.length === 7);
+const {WORDS_7: PENDU_DICTIONNAIRE, pickSeven} = require('./daily-words.js');
 
 let penduBridge = {
     getPenduData: () => ({}),
@@ -650,8 +630,7 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
         }
 
         const manche = mancheSuivante ? 2 : 1;
-        let mot = getMotDuPendu(dateKey + (manche - 1) * 5555);
-        if (mancheSuivante && mot === sessionActuelle.mot) mot = PENDU_DICTIONNAIRE.find(m => m !== sessionActuelle.mot);
+        const mot = pickSeven(dateKey,'pendu',manche,mancheSuivante?[sessionActuelle.mot]:[]);
         const expireAt = Date.now() + 60 * 60 * 1000;
 
         const nouvelleSession = {
