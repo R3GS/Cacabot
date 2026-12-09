@@ -4346,13 +4346,21 @@ async function startSelectedGame(session) {
 
 const ARCADE_PODIUM_GAMES = new Set(['vitrine','cavale','classement','fmk']);
 const ARCADE_PODIUM_REWARDS = [
-    {rank:1,points:10,gems:3,label:'🥇 1ère place'},
-    {rank:2,points:8,gems:1,label:'🥈 2ème place'},
-    {rank:3,points:5,gems:0,label:'🥉 3ème place'}
+    {rank:1,points:15,gems:3,label:'🥇 1ère place'},
+    {rank:2,points:10,gems:2,label:'🥈 2ème place'},
+    {rank:3,points:7,gems:1,label:'🥉 3ème place'}
 ];
+const ARCADE_WIN_REWARD315 = {rank:1,points:15,gems:3,label:'🏆 Victoire'};
+const ARCADE_PARTICIPATION_REWARD315 = {rank:null,points:5,gems:0,label:'🎮 Participation'};
+const ARCADE_REWARD_VERSION315=2;
+
+function arcadeRewardLabel315(t){
+    return t.label+' : **'+t.points+' pts'+(t.gems?' + '+t.gems+' gemme'+(t.gems>1?'s':''):'')+'**';
+}
 
 function arcadeRewardText315(game) {
-    return (ARCADE_PODIUM_GAMES.has(game)?ARCADE_PODIUM_REWARDS.map(t=>t.label+' : **'+t.points+' pts'+(t.gems?' + '+t.gems+' gemme'+(t.gems>1?'s':''):'')+'**').join('\n'):'🏆 Victoire : **10 pts + 3 gemmes**')+'\n🎮 Autres participant.e.s actifs : **3 pts**';
+    const tiers=ARCADE_PODIUM_GAMES.has(game)?ARCADE_PODIUM_REWARDS:[ARCADE_WIN_REWARD315];
+    return tiers.map(arcadeRewardLabel315).join('\n')+'\n'+arcadeRewardLabel315({...ARCADE_PARTICIPATION_REWARD315,label:'🎮 Autres participant.e.s actifs'});
 }
 function arcadeRewardsEnabled315(session) {
     return Boolean(session && !session.test && !session.forced && !session.canvasPreview &&
@@ -4379,9 +4387,9 @@ function arcadeRewardGroups(session, userIds, standings = null) {
         }
     } else {
         winners.forEach(id => assigned.add(id));
-        groups.push({rank:1,points:10,gems:3,label:'🏆 Victoire',ids:winners});
+        groups.push({...ARCADE_WIN_REWARD315,ids:winners});
     }
-    groups.push({rank:null,points:3,gems:0,label:'🎮 Participation',ids:participants.filter(id=>!assigned.has(id))});
+    groups.push({...ARCADE_PARTICIPATION_REWARD315,ids:participants.filter(id=>!assigned.has(id))});
     return groups;
 }
 
@@ -4395,9 +4403,18 @@ let rewardRetryBusy315=false;
 const liveRewardKeys315=new Set();
 function validArcadeRewardRecord315(key,record){
     if(!/^play-[a-z0-9]+-[a-z0-9]+-\d+-(vitrine|cavale|classement|fmk|devine|undercover)$/.test(key)||record?.public315!==true||record.channelId!==PLAY_CHANNEL_ID||record.guildId!==REGAIA_GUILD_ID||!Array.isArray(record.groups))return false;
-    const ids=new Set();
+    // Une reprise conserve le barème figé lors de la création du plan.
+    // Les anciens plans publics vérifiés ne doivent être ni bloqués ni recalculés.
+    const podium=ARCADE_PODIUM_GAMES.has(key.split('-').pop());
+    const tiers=record.rewardVersion315===ARCADE_REWARD_VERSION315
+        ? [...(podium?ARCADE_PODIUM_REWARDS:[ARCADE_WIN_REWARD315]),ARCADE_PARTICIPATION_REWARD315]
+        : record.rewardVersion315===undefined
+            ? [...(podium?[{rank:1,points:10,gems:3},{rank:2,points:8,gems:1},{rank:3,points:5,gems:0}]:[{rank:1,points:10,gems:3}]),{rank:null,points:3,gems:0}]
+            : [];
+    const ids=new Set(),ranks=new Set();
     for(const g of record.groups){
-        if(!Array.isArray(g.ids)||![[10,3],[8,1],[5,0],[3,0]].some(([p,m])=>g.points===p&&g.gems===m))return false;
+        if(!g||!Array.isArray(g.ids)||ranks.has(g.rank)||!tiers.some(t=>g.rank===t.rank&&g.points===t.points&&g.gems===t.gems))return false;
+        ranks.add(g.rank);
         for(const id of g.ids){if(!/^\d{17,20}$/.test(id)||ids.has(id))return false;ids.add(id);}
     }
     return true;
@@ -4417,7 +4434,7 @@ async function rewardArcadeOnce315(session,userIds,standings,key){
     if(previous && !validArcadeRewardRecord315(key,previous))throw Error('Plan de récompense Arcade non vérifié.');
     const groups=previous?.groups||arcadeRewardGroups(session,userIds,standings);
     if(!groups.some(g=>g.ids.length))return [];
-    if(!previous)scheduleState.pendingRewards315[key]={groups,createdAt:Date.now(),channelId:PLAY_CHANNEL_ID,guildId:REGAIA_GUILD_ID,public315:true};
+    if(!previous)scheduleState.pendingRewards315[key]={groups,createdAt:Date.now(),channelId:PLAY_CHANNEL_ID,guildId:REGAIA_GUILD_ID,public315:true,rewardVersion315:ARCADE_REWARD_VERSION315};
     saveScheduleState();liveRewardKeys315.add(key);
     try {
         for (const group of groups) {
