@@ -292,7 +292,6 @@ async function restoreArcade315(client){
             if(session.state?.choiceDeadline&&session.state.step==='socialChoices')session.state.choiceDeadline=session.deadline;
             session.restoring315=true;sessions.set(id,session);
             if(session.scheduled&&session.scheduleDate){scheduleState.started[session.scheduleDate]=true;saveScheduleState();}
-            await channel.send(silent({content:'🔄 **RegaDex Arcade : partie restaurée après le redémarrage.** Les choix et scores sauvegardés sont conservés.'}));
             if(session.phase==='lobby'){if(session.lobby)session.lobby=await editPlayMessage(session,session.lobby,lobbyPayload(session))||session.lobby;else session.lobby=await channel.send(lobbyPayload(session));}
             else if(session.phase==='ballot'&&session.ballot){session.ballot.message=await editPlayMessage(session,session.ballot.message,ballotPayload(session,session.ballot))||session.ballot.message;}
             else if(session.phase==='continue'&&session.continueMessage)session.continueMessage=await editPlayMessage(session,session.continueMessage,continuePayload(session))||session.continueMessage;
