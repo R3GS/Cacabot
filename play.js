@@ -471,6 +471,38 @@ function nextPlayInfo(now = new Date()) {
     const availableToday=Number(parts.hour)*60+Number(parts.minute)<endMinute315(today)&&(!scheduleState.started[today]||active&&active.phase!=='closed'&&active.scheduleDate===today);
     return plannedGame315(availableToday?today:ArcadeAdmin315.addDays(today,1));
 }
+// Read-only snapshot for the !jeux Arcade tab, using the official calendar
+// and the same preferences as the notification delivery code.
+function arcadeHubData315(uid){
+    const today=localDateKey(localParisParts()),next=nextPlayInfo();
+    const available=Object.keys(GUIDES);
+    const route=scheduleState.notificationPrefs?.[uid];
+    const raw=scheduleState.notificationGames?.[uid];
+    const selected=Array.isArray(raw)?available.filter(key=>raw.includes(key)):available;
+    const label=plan=>plan.sunday?'Vote de la communauté':GUIDES[plan.game]?.[0]||'À annoncer';
+    const dateLabel=date=>new Intl.DateTimeFormat('fr-FR',{weekday:'short',day:'numeric',month:'numeric',timeZone:PARIS_TZ}).format(new Date(date+'T12:00:00Z'));
+    const active=sessions.get(PLAY_CHANNEL_ID);
+    const inProgress=Boolean(active&&isScheduledPublic(active)&&active.phase!=='closed'&&active.scheduleDate===today);
+    return {
+        ready:playReady,channelId:PLAY_CHANNEL_ID,
+        route:['channel','dm'].includes(route)?route:'off',selected,
+        games:available.map(key=>({key,name:GUIDES[key][0],emoji:GUIDES[key][2],min:MIN_PLAYERS[key]})),
+        next:{...next,name:label(next),label:dateLabel(next.date),active:inProgress&&next.date===today},
+        week:LaunchQol.weekRows(today,scheduleState.weekKey===mondayOf(today)?scheduleState.order:[]).map(d=>{const plan=plannedGame315(d.date);return {...plan,name:label(plan),label:dateLabel(d.date),today:d.date===today};})
+    };
+}
+function setArcadeHubPreference315(uid,guildId,choice,values=[]){
+    if(!playReady||guildId!==REGAIA_GUILD_ID||!/^\d{17,20}$/.test(uid))throw Error('Réglages Arcade indisponibles.');
+    const prevPrefs=scheduleState.notificationPrefs,prevGames=scheduleState.notificationGames;
+    if(choice==='games'){
+        if(!Array.isArray(values)||values.some(v=>!Object.hasOwn(GUIDES,v)))throw Error('Jeu inconnu.');
+        scheduleState.notificationGames={...prevGames,[uid]:[...new Set(values)]};
+    }else if(['channel','dm','off'].includes(choice)){
+        const prefs={...prevPrefs};if(choice==='off')delete prefs[uid];else prefs[uid]=choice;
+        scheduleState.notificationPrefs=prefs;
+    }else throw Error('Réglage inconnu.');
+    try{saveScheduleState();}catch(error){scheduleState.notificationPrefs=prevPrefs;scheduleState.notificationGames=prevGames;throw error;}
+}
 function arcadeCalendarEmbed315(){
     const today=localDateKey(localParisParts());
     const days=LaunchQol.weekRows(today,scheduleState.weekKey===mondayOf(today)?scheduleState.order:[]);
@@ -925,12 +957,12 @@ function playNotificationPanel(userId) {
     const games=scheduleState.notificationGames?.[userId]||Object.keys(GUIDES);
     return {
         embeds: [embed('🔔 Notifications RegaDex Arcade', 0x5865f2)
-            .setDescription('Choisis comment recevoir une alerte quand un nouveau lobby public ouvre.\n\n**Réglage actuel :** ' + currentLabel + '\n\nTu peux modifier ces réglages à tout moment depuis !jeux → Notifications.')],
+            .setDescription('Choisis comment recevoir une alerte quand un nouveau lobby public ouvre.\n\n**Réglage actuel :** ' + currentLabel + '\n\nTu peux modifier ces réglages à tout moment depuis !jeux → Arcade.')],
         components: [row(
             button(idFor('notify', 'channel'), 'Dans le salon', ButtonStyle.Primary, '📣'),
             button(idFor('notify', 'dm'), 'Par message privé', ButtonStyle.Primary, '✉️'),
             button(idFor('notify', 'off'), 'Désactiver', ButtonStyle.Secondary, '🔕'),qolCloseButton(idFor('qolclose',userId))
-        ),row(new StringSelectMenuBuilder().setCustomId(idFor('notify','games')).setPlaceholder('Mini-jeux à suivre').setMinValues(0).setMaxValues(Object.keys(GUIDES).length).addOptions(Object.entries(GUIDES).map(([key,v])=>({label:v[0],value:key,default:games.includes(key)})))),row(button('dailygames:notifications:'+userId,'Jeux quotidiens',ButtonStyle.Secondary,'↩️'),button('dailygames:arcade-calendar:'+userId,'Calendrier',ButtonStyle.Secondary,'📅'))]
+        ),row(new StringSelectMenuBuilder().setCustomId(idFor('notify','games')).setPlaceholder('Mini-jeux à suivre').setMinValues(0).setMaxValues(Object.keys(GUIDES).length).addOptions(Object.entries(GUIDES).map(([key,v])=>({label:v[0],value:key,default:games.includes(key)})))),row(button('dailygames:notifications:'+userId,'Jeux quotidiens',ButtonStyle.Secondary,'↩️'),button('dailygames:arcade:'+userId,'Arcade',ButtonStyle.Secondary,'🎮'))]
     };
 }
 
@@ -976,7 +1008,7 @@ async function notifyPlaySubscribers(session, selection = false) {
                 await user.send({
                     embeds: [embed('🔔 Nouveau lobby RegaDex Arcade', gameColor(session.game))
                         .setDescription(selection ? (session.special315?'Le vote de la soirée exceptionnelle est ouvert ! ':'Le vote du dimanche est ouvert ! ')+'Choisis le prochain mini-jeu dans <#' + session.channel.id + '>.' : '**' + GUIDES[session.game][0] + '** ouvre ses inscriptions. Tu peux rejoindre le lobby dans <#' + session.channel.id + '>.')
-                        .setFooter({ text: 'Réglages : !jeux → Notifications' })],
+                        .setFooter({ text: 'Réglages : !jeux → Arcade' })],
                     allowedMentions: { parse: [] }
                 });
             } catch (error) {
@@ -8268,4 +8300,4 @@ async function playCanvasGallery315(channel,rawGame,rawView){
         components:[gameMenu,viewMenu,...originalRows],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}};
 }
 
-module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315 };
+module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315,arcadeHubData315,setArcadeHubPreference315 };

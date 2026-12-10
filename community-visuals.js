@@ -299,4 +299,42 @@ function arcadePresentation({spec,page,pages,games,rewards}){
         for(let i=0;i<pages;i++)circle(1225-(pages-1-i)*18,759,5,i===page?GOLD:'#355789',null);
     });
 }
-module.exports={profile,ranking,pomodoro,weather,ladder,arcadePresentation};
+function arcadeHub({data,name}){
+    return render('jeux-arcade.png',1200,850,({text,panel,line,circle,bg,header,icon})=>{
+        bg('#164CB4','#52268A');header('REGADEX ARCADE',name+' • LES MINI-JEUX DU REGADEX');
+        const next=data.next,route=data.route,enabled=route!=='off';
+        panel(46,164,1108,106,GOLD,'#102450',true);
+        icon('clock',97,217,46,GOLD);
+        text(next.active?'SESSION EN COURS':'PROCHAINE SESSION',151,189,19,GOLD,'left',680,true);
+        text(data.ready?next.name:'CHARGEMENT DU PROGRAMME',151,231,32,WHITE,'left',680);
+        text(next.label+' • 20 H – '+next.end,1128,200,20,CYAN,'right',335);
+        text(next.special?'SOIRÉE EXCEPTIONNELLE':'HEURE DE PARIS',1128,234,17,next.special?GOLD:MUTED,'right',335,next.special);
+        const colors=['#BC8CFF','#FFAC60','#AE94FF','#65CFFF','#57E4BF','#FF88BE'];
+        text('LES 6 MINI-JEUX',48,304,23,GOLD,'left',550,true);
+        text('PROGRAMME DE LA SEMAINE',672,304,23,GOLD,'left',480,true);
+        data.games.forEach((g,i)=>{
+            const x=46+(i%2)*302,y=334+Math.floor(i/2)*126,c=colors[i],follow=data.selected.includes(g.key),on=enabled&&follow;
+            panel(x,y,288,112,c,'#10234D',false,18);
+            text(g.name,x+15,y+25,20,WHITE,'left',258);
+            text(g.min+' JOUEUR.EUSES MIN.',x+15,y+55,15,MUTED,'left',258);
+            circle(x+23,y+85,6,on?GREEN:'#778AA9');
+            text(follow?(enabled?'ALERTES ACTIVÉES':'JEU SUIVI'):'NON SUIVI',x+38,y+85,15,on?GREEN:MUTED,'left',230);
+        });
+        panel(662,334,492,364,'#416BA9','#0B1D44',false,20);
+        data.week.forEach((d,i)=>{
+            const y=347+i*48,ink=d.today?GOLD:WHITE;
+            if(d.today)panel(672,y,472,45,'#FFD700','#192D56',false,10);
+            text(d.label,683,y+22,16,ink,'left',110);
+            text(d.name,802,y+15,17,ink,'left',325);
+            text('20 H – '+d.end+(d.special?' • EXCEPTIONNEL':''),802,y+33,12,d.special?GOLD:MUTED,'left',325);
+            if(i<6&&!d.today)line(680,y+46,1136,y+46,'#29436F',1);
+        });
+        panel(46,720,1108,84,enabled?GREEN:'#647D9F','#0C224A',enabled);
+        icon('chat',92,762,39,enabled?GREEN:MUTED);
+        text('MES NOTIFICATIONS',131,747,18,MUTED,'left',440);
+        text(route==='channel'?'DANS LE SALON':route==='dm'?'EN MESSAGE PRIVÉ':'DÉSACTIVÉES',131,775,25,enabled?GREEN:WHITE,'left',500);
+        text(data.selected.length+' / '+data.games.length+' JEUX SUIVIS',1127,762,24,WHITE,'right',470);
+        text('MODIFIEZ VOS ALERTES AVEC LES BOUTONS ET LE MENU SOUS LE CANVAS',600,826,14,MUTED,'center',1120);
+    });
+}
+module.exports={profile,ranking,pomodoro,weather,ladder,arcadePresentation,arcadeHub};
