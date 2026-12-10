@@ -4748,12 +4748,12 @@ async function arcadeRewardArt315(session,buffer,lobbyId=session.lobbyId){
             cavaleText(ctx,session.people.get(id)?.name||'Membre',x+cell/2,y,20,'#FFFFFF',cell-24);
             cavaleText(ctx,'+'+r.points+' PTS REGADEX  •  +'+r.gems+' GEMME'+(r.gems>1?'S':''),x+cell/2,y+26,18,'#FFD700',cell-24);
         });
-        return encodeJpeg(c,.94);
+        return buffer[0]===137?exportPng(c):encodeJpeg(c,.94);
     }catch(error){console.warn('[PLAY] Rendu récompenses :',error);return buffer;}
 }
 function arcadeRewardField315(session,page,lobbyId=session.lobbyId){
     const records=session.qolRewards?.get(lobbyId);
-    if(records?.size&&page.data.fields?.length<25)page.addFields({name:'🎁 Récompenses RegaDex créditées',value:cut([...records].map(([id,r])=>playerRef(session,id)+' : +'+r.points+' pts / +'+r.gems+' gemmes').join('\n'),1024)});
+    if(records?.size&&(page.data.fields?.length||0)<25)page.addFields({name:'🎁 Récompenses RegaDex créditées',value:cut([...records].map(([id,r])=>playerRef(session,id)+' : +'+r.points+' pts / +'+r.gems+' gemmes').join('\n'),1024)});
     return page;
 }
 async function finishGame(session, text, attachment = null, components = [], reuseBoard = false, extraAttachment = null, leadingEmbed = null) {
@@ -7979,7 +7979,7 @@ async function classementRecapPayload(session, lobbyId, pageIndex) {
     )] : [];
 
     if (safePage === 0) {
-        const img = await classementRecapPage1Canvas(session, recap).catch(error => { console.warn('[PLAY] Canvas stats classement :', error); return null; });
+        let img = await classementRecapPage1Canvas(session, recap).catch(error => { console.warn('[PLAY] Canvas stats classement :', error); return null; });
         const medals = ['🥇', '🥈', '🥉'];
         const podLines = recap.standings.slice(0, 6).map(item =>
             (medals[item.rank - 1] || '**#' + item.rank + '**') + ' ' + playerRef(session, item.user) + ' — `' + item.score + ' pts`'
@@ -7992,6 +7992,7 @@ async function classementRecapPayload(session, lobbyId, pageIndex) {
                 '*Utilise ➡️ Suivant pour consulter les classements individuels (4 par page, par ordre de passage).*'
             )
             .setFooter({ text: 'Page 1/' + totalPages + ' • Trié de la plus à la moins placée en Top 1' });
+        if(session.canvasPreview||session.state?.step==='finished'||session.lobbyId!==lobbyId){img=await arcadeRewardArt315(session,img,lobbyId);arcadeRewardField315(session,page,lobbyId);}
         if (img) page.setImage('attachment://recap-classement-stats.jpg');
         return {
             embeds: [page],
@@ -8473,6 +8474,22 @@ async function renderPlayCanvas315(channel,game,view){
     const [a,b,c,d]=ids;
     const rendered=()=>{const p=captures.slice().reverse().find(x=>x?.embeds?.length);if(!p)throw Error('Aucun embed généré.');return p;};
     const image=(title,desc,art,name,components)=>previewImage315(game,title,desc,art,name,components);
+    // Données fictives uniquement : même barème et même rendu que les gains publics.
+    const demoRewards=(entries,winners=[],mj=null,mjWon=false)=>{
+        const records=new Map();
+        for(const id of ids){
+            const rank=entries?.find(e=>(e.user??e.id)===id)?.rank;
+            const tier=id===mj?(mjWon?ARCADE_MJ_WIN315:ARCADE_MJ315):
+                ARCADE_PODIUM_GAMES.has(game)?ARCADE_PODIUM_REWARDS.find(t=>t.rank===rank)||ARCADE_PARTICIPATION_REWARD315:
+                winners.includes(id)?ARCADE_WIN_REWARD315:game==='undercover'?ARCADE_UNDER_PART315:ARCADE_PARTICIPATION_REWARD315;
+            records.set(id,tier);
+        }
+        s.qolRewards=new Map([[s.lobbyId,records]]);
+    };
+    const rewardImage=async(title,desc,art,name,components)=>{
+        const payload=image(title,desc,await arcadeRewardArt315(s,art),name,components);
+        arcadeRewardField315(s,payload.embeds[0]);return payload;
+    };
     if(view==='lobby')return lobbyVisual315(s,lobbyPayload(s));
     if(view==='rules')return {embeds:[arcadeRulesEmbed(game)]};
     if(view==='running'){s.phase='game';s.lobby={id:'canvas-preview'};await updateLobby(s);return rendered();}
@@ -8493,7 +8510,7 @@ async function renderPlayCanvas315(channel,game,view){
         if(view==='draft')return draftPayload(s,a,{cards:[],page:0,query:''});
         if(view==='rating'){await showRating(s);return rendered();}
         if(view==='round'){await sendBmcRoundResults(s,entries,'La prochaine manche commence bientôt.');return rendered();}
-        if(view==='podium'){await sendResult(s,'🏆 Blanc Manger Caca · Podium',entries.slice(0,3),{podium:true,best:s.best,standings:entries});return rendered();}
+        if(view==='podium'){demoRewards(entries);await sendResult(s,'🏆 Blanc Manger Caca · Podium',entries.slice(0,3),{podium:true,best:s.best,standings:entries});return rendered();}
         if(view==='standings'){s.results.set(1,{entries,best:s.best});return standingsPayload(s,1,0);}
     }
     if(game==='cavale'){
@@ -8511,8 +8528,8 @@ async function renderPlayCanvas315(channel,game,view){
             return image('🔍 Cartes Zoom · Carte révélée',record.winner?'🎉 '+playerRef(s,record.winner)+' **remporte la carte !**':'⌛ Personne n’a trouvé la carte.',await cavaleRevealCanvas(s,record,2,8),'zoom-reveal.jpg');
         }
         if(view==='podium'){
-            const entries=ranked([...s.scores].map(([user,score])=>({user,score}))).filter(e=>e.rank<=3);
-            return image('🔍 Cartes Zoom • Podium','7 cartes trouvées sur 8.',await cavaleFinalCanvas(s,entries,records),'zoom-podium.jpg');
+            const all=ranked([...s.scores].map(([user,score])=>({user,score})));demoRewards(all);const entries=all.filter(e=>e.rank<=3);
+            return rewardImage('🔍 Cartes Zoom • Podium','7 cartes trouvées sur 8.',await cavaleFinalCanvas(s,entries,records),'zoom-podium.jpg');
         }
     }
     if(game==='undercover'){
@@ -8534,7 +8551,7 @@ async function renderPlayCanvas315(channel,game,view){
             await undercoverBoard(s,view==='archive'?'Les propositions de cette manche sont terminées.':text,controls,[],'🕵️ Undercover · '+(voting?'Vote':'Manche 2'),fields,'','',null,{archive:view==='archive'});return rendered();
         }
         if(view==='elimination'){st.alive.delete(b);st.eliminated=[b];st.step='undercoverResult';await undercoverBoard(s,'**Pixel** est éliminé.e.',[],[],'🕵️ Undercover · Élimination',[],'','',await undercoverEliminationCanvas(s,b,3,4),{separateResult:true});return rendered();}
-        if(view==='civil'||view==='undercover'){st.alive=new Set(view==='civil'?[a,d]:[c]);st.eliminated=ids.filter(id=>!st.alive.has(id));return image('🏆 Undercover · Fin de la partie',view==='civil'?'Victoire des civil.e.s !':'Victoire des Undercover !',await undercoverFinalCanvas(s,view),'undercover-podium.jpg');}
+        if(view==='civil'||view==='undercover'){st.alive=new Set(view==='civil'?[a,d]:[c]);st.eliminated=ids.filter(id=>!st.alive.has(id));demoRewards(null,ids.filter(id=>st.roles.get(id)===view));return rewardImage('🏆 Undercover · Fin de la partie',view==='civil'?'Victoire des civil.e.s !':'Victoire des Undercover !',await undercoverFinalCanvas(s,view),'undercover-podium.jpg');}
     }
     if(game==='devine'){
         Object.assign(st,{step:'question',mj:a,card:picked[0],volunteers:new Set([a,b]),questionLimit:5,current:b,investigators:new Map([[b,{left:3}],[c,{left:4}],[d,{left:5}]]),
@@ -8548,23 +8565,24 @@ async function renderPlayCanvas315(channel,game,view){
             const controls=view==='answer'?publicControls(ctrl('answer','Oui',ButtonStyle.Success,'✅'),ctrl('answer','Non',ButtonStyle.Danger,'❌')):publicControls(ctrl('ask','Poser une question',ButtonStyle.Primary,'❓'),ctrl('guess','Proposer une carte',ButtonStyle.Success,'🎯'),ctrl('pass','Passer',ButtonStyle.Secondary,'⏩'));
             await devineBoard(s,status,controls);return rendered();
         }
-        if(view==='win'||view==='lose')return image('🎯 Devine-carte · '+(view==='win'?'Carte trouvée !':'Carte révélée'),view==='win'?'**Pixel** a deviné la carte secrète.':'Personne n’a trouvé la carte.',await devineVictoryCanvas(s,view==='win'?b:null),'devine-resultat.jpg');
+        if(view==='win'||view==='lose'){demoRewards(null,view==='win'?[b]:[],a,view==='lose');return rewardImage('🎯 Devine-carte · '+(view==='win'?'Carte trouvée !':'Carte révélée'),view==='win'?'**Pixel** a deviné la carte secrète.':'Personne n’a trouvé la carte.',await devineVictoryCanvas(s,view==='win'?b:null),'devine-resultat.jpg');}
     }
     if(game==='classement'||game==='fmk'){
         const fmk=game==='fmk',shared=picked.slice(0,fmk?3:4);
         const slots=new Map(ids.map((id,i)=>[id,{cards:shared,order:shared.map((_,j)=>shared[(j+(i===3?1:0))%shared.length].id),locked:true,reasons:['Un choix évident !','Très bon choix pour le groupe.','Il fallait bien choisir.']}]));
         Object.assign(st,{kind:game,step:'socialChoice',members:ids,slots,prompt:'Du plus au moins drôle.',rankingCategory:'Personnages',choiceDeadline:now+120_000,fmkRound:2});
         const slot=slots.get(a);
-        if(view==='choice'){slots.get(d).locked=false;slots.get(d).order=[];const png=await drawVoteCards(shared,{header:fmk?'TIRAGE COMMUN • FMK':'TIRAGE COMMUN',accent:fmk?'#ec4899':'#1abc9c',numbered:!fmk});await renderSocialBoard(s,new AttachmentBuilder(png,{name:'tirage-commun.png'}));return rendered();}
+        if(view==='choice'){slots.get(d).locked=false;slots.get(d).order=[];const png=await drawVoteCards(shared,{header:fmk?'FUCK • MARRY • KILL — 2/3':'TIRAGE · PERSONNAGES',subtitle:fmk?'':st.prompt,ranking315:!fmk,cardW:fmk?212:190,accent:fmk?'#ec4899':'#1abc9c',numbered:false});await renderSocialBoard(s,new AttachmentBuilder(png,{name:'tirage-commun.png'}));return rendered();}
         if(view==='private'){slot.locked=false;slot.order=slot.order.slice(0,1);return fmk?fmkSelectionPayload(s,slot):socialPanel(s,slot);}
         if(view==='locked'){slot.reasons=null;return fmkSelectionPayload(s,slot);}
         if(view==='present'){
-            const art=fmk?await fmkPresenterCanvas(s,a,slot,1,4):await drawVoteCards(slot.order.map(id=>shared.find(c=>c.id===id)),{header:'CLASSEMENT DE MOKA',numbered:true,accent:'#1abc9c'});
+            const art=fmk?await fmkPresenterCanvas(s,a,slot,1,4):await drawVoteCards(slot.order.map(id=>shared.find(c=>c.id===id)),{header:'TIRAGE · PERSONNAGES',subtitle:st.prompt,ranking315:true,player315:s.people.get(a),cardW:220,numbered:true,accent:'#1abc9c'});
             return image(fmk?'💌 FMK · Présentation':'📋 Classement impossible · Présentation','**Moka** présente ses choix.',art,'presentation.png',fmk?publicControls(ctrl('skip','Passer à la suite',ButtonStyle.Secondary,'⏩')):publicControls(ctrl('agree','D’accord (+50)',ButtonStyle.Success,'👍'),ctrl('disagree','Pas d’accord (-50)',ButtonStyle.Danger,'👎')));
         }
         if(!fmk){
             const recap={prompt:st.prompt,cards:shared,slots,presentationOrder:ids,standings};
-            if(view==='victory')return image('🏆 Classement impossible · Victoire','Moka remporte la partie !',await rankingVictoryCanvas(s,[a],new Map([[b,a],[c,a],[d,b]])),'classement-victoire.jpg');
+            demoRewards(standings);
+            if(view==='victory')return rewardImage('🏆 Classement impossible · Victoire','Moka remporte la partie !',await rankingVictoryCanvas(s,[a],new Map([[b,a],[c,a],[d,b]])),'classement-victoire.jpg');
             s.rankingRecaps=new Map([[1,recap]]);
             if(view==='recap'||view==='individual')return classementRecapPayload(s,1,view==='recap'?0:1);
         }else{
@@ -8573,7 +8591,7 @@ async function renderPlayCanvas315(channel,game,view){
             s.fmkScoreResults=new Map([[1,new Map([[0,final],...rounds.map(r=>[r.round,r])])]]);
             if(view==='round'||view==='scoreDetail')return fmkScorePayload(s,1,rounds[1],a,0,view==='scoreDetail');
             if(view==='final'||view==='personal')return fmkScorePayload(s,1,{...final,personal:view==='personal'},a,0,view==='personal');
-            if(view==='podium')return image('🏆 FMK · Podium final','Classement cumulé des trois manches.',await bmcFinalPodiumCanvas(s,final.entries.filter(e=>e.rank&&e.rank<=3).map(e=>({user:e.id,rank:e.rank,score:e.total})),{fmk:true}),'fmk-podium.jpg');
+            if(view==='podium'){demoRewards(final.entries);return rewardImage('🏆 FMK · Podium final','Classement cumulé des trois manches.',await bmcFinalPodiumCanvas(s,final.entries.filter(e=>e.rank&&e.rank<=3).map(e=>({user:e.id,rank:e.rank,score:e.total})),{fmk:true}),'fmk-podium.jpg');}
         }
     }
     throw Error('Aperçu non disponible.');
