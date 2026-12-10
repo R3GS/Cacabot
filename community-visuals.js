@@ -124,28 +124,72 @@ function weather({city,country,current,description,forecast,localTime}){
         text('DONNÉES OPEN-METEO',640,891,13,MUTED,'center');
     });
 }
+// Fit text inside its own vertical area, rather than centering a multiline
+// reward over the label. Major rewards have separate main and RegaDex zones.
+function ladderRewardParts(reward){
+    const value=String(reward??'');
+    const marker=value.match(/\s*•\s*RegaDex\s*:\s*/i);
+    if(!marker)return {main:value,bonus:''};
+    return {main:value.slice(0,marker.index).trim(),bonus:'RegaDex : '+value.slice(marker.index+marker[0].length).trim()};
+}
 function ladder({level,max,page,pages,tiers}){
-    return render('bp-paliers.png',1280,1000,({ctx,text,wrap,panel,line,circle,bg,header,icon})=>{
+    const positions=[...tiers].reverse().map(t=>({...t,...ladderRewardParts(t.reward)}));
+    const heights=positions.map(t=>t.bonus?186:t.major?164:114);
+    const startY=280,gap=19,footerY=startY+heights.reduce((n,h)=>n+h,0)+gap*Math.max(0,positions.length-1)+42;
+    return render('bp-paliers.png',1280,footerY+40,({ctx,text,panel,line,circle,bg,header,icon})=>{
         bg('#243C9C','#6E247F');header('BATTLE PASS','ÉCHELLE DES RÉCOMPENSES • PAGE '+(page+1)+'/'+pages);
         panel(48,164,1184,94,GOLD,'#101F48',true);
         text('NIVEAU '+level+' / '+max,72,187,23,GOLD,'left',550,true);
         text('PROGRESSION DE LA SAISON',1207,187,17,MUTED,'right',520);
         const start=75,step=1130/Math.max(1,max);
         for(let n=1;n<=max;n++){const x=start+(n-1)*step;panel(x,220,Math.max(3,step-5),13,null,n<=level?GOLD:'#2C4976',false,5);}
-        const positions=[...tiers].reverse();line(131,325,131,912,'#426C9D',5);
+        function rewardText(value,x,top,width,height,maxSize,color){
+            const words=clean(value).split(' ').filter(Boolean);
+            if(!words.length)return;
+            let size=maxSize,lines=[];
+            // Measure using the same actual font as text(), and reserve
+            // vertical room for every line, including descenders.
+            for(;size>=14;size--){
+                ctx.font='bold '+size+'px "LemonMilk", "Sans"';
+                lines=[];let current='';
+                for(const word of words){
+                    const candidate=current?current+' '+word:word;
+                    if(current&&ctx.measureText(candidate).width>width){lines.push(current);current=word;}else current=candidate;
+                }
+                if(current)lines.push(current);
+                if(lines.length*size*1.25<=height&&lines.every(l=>ctx.measureText(l).width<=width))break;
+            }
+            size=Math.max(14,size);
+            const spacing=size*1.25;
+            // Keep each line within the reserved area even for unexpected labels.
+            if(lines.length*spacing>height) {
+                text(clean(value),x,top+height/2,14,color,'left',width);
+                return;
+            }
+            const first=top+(height-lines.length*spacing)/2+spacing/2;
+            lines.forEach((v,i)=>text(v,x,first+i*spacing,size,color,'left',width));
+        }
+        let y=startY;
+        const centers=heights.map((height,i)=>startY+heights.slice(0,i).reduce((n,h)=>n+h+gap,0)+height/2);
+        if(centers.length>1)line(131,centers[0],131,centers.at(-1),'#426C9D',5);
         positions.forEach((t,i)=>{
-            const y=280+i*133,color=t.current?GOLD:t.claimed?GREEN:t.major?GOLD:t.reached?CYAN:'#91A8CE';
+            const height=heights[i],cy=y+height/2,color=t.current?GOLD:t.claimed?GREEN:t.major?GOLD:t.reached?CYAN:'#91A8CE';
             const fill=t.major?'#332345':t.claimed?'#0B353E':'#10254D';
-            circle(131,y+63,t.major?44:37,'#0B1935',color,t.major||t.current);text(String(t.n).padStart(2,'0'),131,y+63,t.major?37:30,color,'center',75,t.major||t.current);
-            panel(204,y+6,1028,114,color,fill,t.major||t.current);
-            if(t.major){icon('star',250,y+60,42,GOLD);}else icon(t.claimed?'check':t.reached?'gift':'lock',250,y+60,38,color);
-            text(t.major?'PALIER MAJEUR':'NIVEAU '+t.n,294,y+27,18,t.major?GOLD:MUTED,'left',620,t.major);
-            wrap(t.reward,294,y+73,625,t.major?26:24,WHITE,'left',3);
-            panel(951,y+36,250,51,color,'#0B1935',false,16);
-            text(t.current?'NIVEAU ACTUEL':t.claimed?'OBTENU':t.reached?'À RÉCUPÉRER':'VERROUILLÉ',1076,y+61,17,color,'center',230);
-            if(t.current&&t.claimed)text('RÉCOMPENSE OBTENUE',1076,y+103,12,GREEN,'center',230);
+            circle(131,cy,t.major?44:37,'#0B1935',color,t.major||t.current);text(String(t.n).padStart(2,'0'),131,cy,t.major?37:30,color,'center',75,t.major||t.current);
+            panel(204,y,1028,height,color,fill,t.major||t.current);
+            icon(t.major?'star':t.claimed?'check':t.reached?'gift':'lock',250,cy,t.major?42:38,t.major?GOLD:color);
+            text(t.major?'PALIER MAJEUR':'NIVEAU '+t.n,294,y+23,18,t.major?GOLD:MUTED,'left',620,t.major);
+            if(t.bonus){
+                rewardText(t.main,294,y+42,625,66,26,WHITE);
+                line(294,y+117,919,y+117,'rgba(255,215,0,.40)',1.5);
+                rewardText(t.bonus,294,y+127,625,46,19,GOLD);
+            }else rewardText(t.main,294,y+43,625,height-56,t.major?26:24,WHITE);
+            panel(951,cy-26,250,51,color,'#0B1935',false,16);
+            text(t.current?'NIVEAU ACTUEL':t.claimed?'OBTENU':t.reached?'À RÉCUPÉRER':'VERROUILLÉ',1076,cy,17,color,'center',230);
+            if(t.current&&t.claimed)text('RÉCOMPENSE OBTENUE',1076,cy+42,12,GREEN,'center',230);
+            y+=height+gap;
         });
-        text('PALIER MAJEUR TOUS LES 5 NIVEAUX',640,960,16,MUTED,'center');
+        text('PALIER MAJEUR TOUS LES 5 NIVEAUX',640,footerY,16,MUTED,'center');
     });
 }
 module.exports={profile,ranking,pomodoro,weather,ladder};
