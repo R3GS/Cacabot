@@ -192,4 +192,56 @@ function ladder({level,max,page,pages,tiers}){
         text('PALIER MAJEUR TOUS LES 5 NIVEAUX',640,footerY,16,MUTED,'center');
     });
 }
-module.exports={profile,ranking,pomodoro,weather,ladder};
+function arcadePresentation({spec,page,pages,games,rewards}){
+    return render('arcade-presentation-'+(page+1)+'.png',1280,800,({ctx,text,wrap,panel,line,circle,bg,icon})=>{
+        const color=spec.accent||GOLD;
+        bg('#143EAC',spec.type==='game'?color:'#6B2E98');
+        function controller(x,y,scale=1){
+            ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+            panel(-160,-68,320,136,color,'#142A60',true,50);
+            circle(-110,30,57,'#142A60',color,true);circle(110,30,57,'#142A60',color,true);
+            panel(-120,-40,240,92,null,'#142A60',false,32);
+            panel(-105,-17,66,23,null,'#D6E4FC',false,5);panel(-83,-39,23,66,null,'#D6E4FC',false,5);
+            for(const [a,b,c] of [[85,-29,'#FF88BE'],[109,-5,CYAN],[85,19,GREEN],[61,-5,GOLD]])circle(a,b,11,c,c,true);
+            line(-15,25,15,25,'#88A9DE',5);ctx.restore();
+        }
+        function art(kind,x,y){
+            if(kind==='cards'||kind==='ranking'||kind==='heart'){
+                for(let i=0;i<3;i++){ctx.save();ctx.translate(x+(i-1)*106,y+Math.abs(i-1)*20);ctx.rotate((i-1)*.13);panel(-77,-112,154,224,[CYAN,color,GOLD][i],'#132B61',true,16);panel(-62,-95,124,133,null,'#1B407D',false,12);icon(kind==='heart'?'star':kind==='ranking'?'trophy':'quote',0,-30,65,[CYAN,color,GOLD][i]);text(kind==='heart'?['F','M','K'][i]:kind==='ranking'?String(i+1):'?',0,68,31,WHITE,'center');ctx.restore();}
+            }else if(kind==='zoom'){
+                panel(x-132,y-130,238,260,color,'#132B61',true);for(let i=0;i<3;i++)panel(x-100+i*22,y-94+i*22,135-i*22,135-i*22,'#456FAD','rgba(25,70,133,.4)',false,12);circle(x+40,y+8,78,'rgba(8,24,61,.65)',color,true);line(x+95,y+64,x+160,y+129,color,24,true);
+            }else if(kind==='spy'){
+                for(const [a,c] of [[-90,CYAN],[90,color]]){panel(x+a-68,y-100,136,200,c,'#102A60',true,16);icon('lock',x+a,y-20,65,c);text('?',x+a,y+60,42,WHITE,'center');}
+            }else{circle(x,y,120,'#132B61',color,true);text('?',x,y-6,146,color,'center',220,true);for(const [a,b,c] of [[-120,90,GREEN],[125,90,'#FF879D']]){circle(x+a,y+b,36,'#10264F',c,true);text(a<0?'OUI':'NON',x+a,y+b,18,c,'center',65);}}
+        }
+        text('REGADEX ARCADE',54,49,20,GOLD,'left',1000,true);
+        text(String(page+1).padStart(2,'0')+' / '+String(pages).padStart(2,'0'),1225,49,18,MUTED,'right',180);
+        line(52,78,1228,78,'#426BA9',2);
+        if(spec.type==='cover'){
+            text('REGADEX',640,146,69,GOLD,'center',1160,true);text('ARCADE',640,232,99,WHITE,'center',1160,true);
+            controller(640,374,.76);
+            text('LES MINI-JEUX DU REGADEX',640,507,27,GOLD,'center',1120,true);
+            games.forEach((g,i)=>{const x=52+(i%3)*397,y=540+Math.floor(i/3)*53;panel(x,y,382,44,'#4975B4','#102655',false,12);text(g,x+191,y+22,19,WHITE,'center',360);});
+            text('TOUS LES JOURS À 20 H • POINTS ET GEMMES À GAGNER',640,689,22,CYAN,'center',1160);
+        }else if(spec.type==='game'){
+            text(spec.title,54,143,54,GOLD,'left',1172,true);text(spec.subtitle,56,203,21,color,'left',1150,true);
+            panel(52,251,430,409,color,'#0B1C46',true);art(spec.icon,267,437);
+            panel(105,574,324,52,color,'#132B61',false,15);text(spec.min+' JOUEUR.EUSES MINIMUM',267,600,18,WHITE,'center',300);
+            spec.lines.forEach((value,i)=>{const y=251+i*139;panel(508,y,720,126,i===2?GOLD:color,'#0C214B',i===2);circle(548,y+35,20,'#142C60',i===2?GOLD:color);text(i+1,548,y+35,19,i===2?GOLD:color,'center',36);text(['LE PRINCIPE','COMMENT JOUER','OBJECTIF'][i],584,y+34,18,i===2?GOLD:color);wrap(value,584,y+80,616,23,WHITE,'left',3);});
+        }else if(spec.type==='rewards'){
+            text(spec.title,640,150,55,GOLD,'center',1170,true);text(spec.subtitle,640,209,22,CYAN,'center',1150);
+            const cards=[...rewards.podium,{label:'PARTICIPATION ACTIVE',...rewards.participation}];
+            cards.forEach((t,i)=>{const x=52+i*298,c=[GOLD,'#DCE9FC','#ED9C63',CYAN][i];panel(x,271,282,260,c,'#102550',true);icon(i===3?'check':'trophy',x+141,329,56,c);text(['1RE PLACE','2E PLACE','3E PLACE','PARTICIPATION'][i],x+141,386,19,c,'center',260,true);text(t.points+' PTS',x+141,435,39,WHITE,'center',260);text(t.gems?t.gems+' GEMME'+(t.gems>1?'S':''):'REGADEX',x+141,490,24,c,'center',260);});
+            panel(52,558,1176,104,GOLD,'#142752',true);text('UNDERCOVER & DEVINE-CARTE',640,586,22,GOLD,'center',1120,true);text('VICTOIRE : '+rewards.win.points+' PTS + '+rewards.win.gems+' GEMMES • PARTICIPATION ACTIVE : '+rewards.participation.points+' PTS',640,628,22,WHITE,'center',1120);
+            text('LES PARTIES DE TEST NE RAPPORTENT RIEN',640,699,17,MUTED,'center',1130);
+        }else{
+            text(spec.title,640,150,55,GOLD,'center',1170,true);text(spec.subtitle,640,209,24,CYAN,'center',1150,true);
+            spec.lines.forEach((value,i)=>{const y=253+i*104;panel(70,y,1140,90,i===0?GOLD:color,'#102550',i===0);circle(123,y+45,27,'#18356B',i===0?GOLD:color,true);text(i+1,123,y+45,28,i===0?GOLD:color,'center',50);wrap(value,177,y+45,1000,25,WHITE,'left',2);});
+            text('HORAIRES HABITUELS : 20 H – 21 H • SOIRÉES EXCEPTIONNELLES POSSIBLES',640,699,18,MUTED,'center',1140);
+        }
+        line(52,731,1228,731,'#426BA9',2);
+        text('REGAÏA • COLLECTIONNEZ, JOUEZ, PARTAGEZ',54,759,15,MUTED,'left',1000);
+        for(let i=0;i<pages;i++)circle(1225-(pages-1-i)*18,759,5,i===page?GOLD:'#355789',null);
+    });
+}
+module.exports={profile,ranking,pomodoro,weather,ladder,arcadePresentation};
