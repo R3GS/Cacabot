@@ -854,6 +854,7 @@ function launchMenu(menu) {
 
 // Remontée des commandes publiques sans relancer la manche ni modifier ses délais.
 const arcadeBumpTraffic315=new WeakMap();
+const arcadeLastChat315=new WeakMap();
 function arcadeBumpRefs315(session){
     const st=session.state;
     if(session.phase==='ballot')return [[session.ballot,'message']];
@@ -870,6 +871,8 @@ function arcadeBumpRefs315(session){
     return refs;
 }
 function arcadeBumpTarget315(session){
+    if(session.phase==='lobby'&&session.lobby?.id)return session.lobby;
+    if(session.game==='cavale'&&session.phase==='game'&&session.state?.step==='guess'&&session.board?.id)return session.board;
     return arcadeBumpRefs315(session).map(([obj,key])=>obj?.[key]).filter(msg=>msg?.id&&msg.components?.some(row=>row.components?.some(c=>{
         const id=c.customId||c.custom_id||'';
         return !c.disabled&&id.startsWith('play:')&&!/^play:(arcadeRules|qolpanel|join|late|guide|rules|quit|cancel):/.test(id);
@@ -882,6 +885,7 @@ function undercoverChatRestricted315(session,uid){
 function arcadeTrackChat315(session,message,manual=false){
     if(!session||(!manual&&session.test)||session.canvasPreview||session.restoring315||session.phase==='closed'||(!manual&&message.content.trim().startsWith('!')))return;
     if(!manual&&undercoverChatRestricted315(session,message.author.id))return;
+    if(!manual)arcadeLastChat315.set(session,message.id);
     const quoted=manual&&message.reference?.messageId;
     const target=quoted?{id:quoted}:arcadeBumpTarget315(session);
     if(!target||(!manual&&BigInt(message.id)<=BigInt(target.id)))return;
@@ -906,11 +910,11 @@ function arcadeTrackChat315(session,message,manual=false){
                 if(old.author?.id!==session.channel.client.user.id||!old.embeds?.length||old.createdTimestamp<(session.lobbyOpenedAt||0))return;
                 const refs=arcadeBumpRefs315(session).map(([obj,key])=>obj?.[key]?.id);
                 if(old.components?.length&&!refs.includes(old.id))return;
-            }else if(!active||active.id!==old.id||!old.components?.length)return;
+            }else if(!active||active.id!==old.id||(!old.components?.length&&!(session.game==='cavale'&&session.phase==='game'&&session.state?.step==='guess')))return;
             const files=[...old.attachments.values()].map(a=>({attachment:a.url,name:a.name,description:a.description||undefined}));
             const rewrite=media=>{
                 if(!media?.url)return media;
-                const file=[...old.attachments.values()].find(a=>a.url.split('?')[0]===media.url.split('?')[0]||a.proxyURL?.split('?')[0]===media.url.split('?')[0]);
+                const file=[...old.attachments.values()].find(a=>media.url==='attachment://'+a.name||a.url.split('?')[0]===media.url.split('?')[0]||a.proxyURL?.split('?')[0]===media.url.split('?')[0]);
                 return file?{url:'attachment://'+file.name}: {url:media.url};
             };
             const embeds=old.embeds.map(e=>{
@@ -921,7 +925,10 @@ function arcadeTrackChat315(session,message,manual=false){
                 return data;
             });
             const components=old.components.map(c=>c.toJSON());
-            const moved=await session.channel.send({content:old.content||undefined,embeds,components,files,allowedMentions:{parse:[],repliedUser:false}});
+            let resend={content:old.content||undefined,embeds,components,files,allowedMentions:{parse:[],repliedUser:false}};
+            if(session.phase==='lobby'&&session.lobby?.id===old.id){resend=await lobbyVisual315(session,lobbyPayload(session));delete resend.attachments;resend.allowedMentions={parse:[],repliedUser:false};}
+            const moved=await session.channel.send(resend);
+            if(resend.files?.length&&(!moved.attachments?.size||moved.attachments.size<resend.files.length)){await moved.delete().catch(()=>{});return;}
             // Tous les alias doivent suivre le même message, y compris les références de présentation.
             const refs=[[session,'board'],[session,'lobby'],[session,'continueMessage'],[session.ballot,'message'],[session.pausedState?.ballot,'message'],[session.state,'turnPromptMsg'],[session.state,'statusMessage'],[session.state?.fmkPresentationView,'message'],...(session.state?.presentationMsgs||[]).map(x=>[x,'message'])];
             for(const [obj,key] of refs)if(obj?.[key]?.id===old.id)obj[key]=moved;
@@ -5199,7 +5206,7 @@ async function renderDevineVolunteers(session) {
             gameButton(session,'testmj','Tirage au sort',ButtonStyle.Success,'random','🎲')
         )];
         if(bots.length)controls.push(row(gameSelect(session,'testmjbot',bots.map(id=>({label:session.bots.get(id).name,value:id})), 'Choisir précisément le bot MJ')));
-        return gameBoard(session,'**Mode test :** choisis qui assurera le rôle de MJ. Sans choix, tirage au sort '+expiry(session.deadline)+'.',controls,null,[],'🎯 Devine-carte · Choix du MJ');
+        return gameBoard(session,'**Mode test :** choisis qui assurera le rôle de MJ. Sans choix, tirage au sort '+expiry(session.deadline)+'.',controls,null,[],'🎯 Devine-carte · Choix du MJ',[],{inPlace:true});
     }
     const list = [...state.volunteers].map(id => '• ' + playerRef(session, id)).join('\n') || '*Aucun.e volontaire pour le moment*';
     await gameBoard(
@@ -5210,7 +5217,7 @@ async function renderDevineVolunteers(session) {
             gameButton(session, 'drawmj', 'Lancer le tirage', ButtonStyle.Success, '', '🎲').setDisabled(state.volunteers.size === 0)
         )],
         null, [], '🎯 Devine-carte · Choix du MJ',
-        [{ name: 'Volontaires (' + state.volunteers.size + ')', value: list, inline: false }]
+        [{ name: 'Volontaires (' + state.volunteers.size + ')', value: list, inline: false }],{inPlace:true}
     );
 }
 
@@ -5251,7 +5258,7 @@ async function setupDevine(session, forcedMj = null) {
     state.log = [];
     state.idleActors = new Set();
     state.questionLimit=limit;
-    state.questionsAsked=0;state.proposals=0;state.wrongProposals=0;
+    state.questionsAsked=0;state.proposals=0;state.wrongProposals=0;state.attemptedCards315=[];
     state.startedAt=null;state.finishedAt=null;state.secretCanvasPromise=null;
     gameStep(session, 'mjReady');
     await gameBoard(
@@ -5279,12 +5286,12 @@ function clearTurnPrompt(state) {
 }
 
 function devineUtilities(session) {
-    return row(
+    return [row(
         button(controlId(session, 'binder'), 'Classeur', ButtonStyle.Secondary, '📖'),
-        gameButton(session, 'history', 'Historique', ButtonStyle.Secondary, '', '📜').setDisabled(!session.state.log?.length),
+        gameButton(session, 'history', 'Historique', ButtonStyle.Secondary, '', '📜').setDisabled(!session.state.log?.length)),row(
         gameButton(session, 'return', 'Reprendre ma place', ButtonStyle.Secondary, '', '🔄').setDisabled(![...session.state.investigators.values()].some(p => p.paused)),
         gameButton(session, 'secretView', 'Voir la carte secrète', ButtonStyle.Secondary, '', '🗝️')
-    );
+    )];
 }
 
 async function devineBoard(session,status,controls,mentions=[]){
@@ -5305,29 +5312,38 @@ async function devineBoard(session,status,controls,mentions=[]){
         {name:'👥 Questions restantes par joueur.euse',value:cut(quotas||'—',1024),inline:false},
         {name:'📜 Dernières questions ('+state.log.length+')',value:recent.join('\n\n')||'*Aucune question répondue pour le moment.*',inline:false}
     ];
+    const attempts=state.attemptedCards315||[];
+    fields.push({name:'Cartes tentées ('+attempts.length+')',value:cut(attempts.slice(-20).map(a=>'• '+escapeText(a.name)).join('\n')||'Aucune carte tentée.',1024),inline:false});
     let art=null;
     try{
-        const log=state.log||[],shown=log.slice(-40),W=1100,H=130+Math.max(1,shown.length)*92;
+        const log=[...(state.log||[]),...(state.pendingQuestion&&['waitingMJ','stopVote'].includes(state.step)?[{...state.pendingQuestion,answer:'En attente'}]:[])],shown=log.slice(-40),W=1100,H=130+Math.max(1,shown.length)*92;
         const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
         cavaleArcadeBackground(ctx,W,H,'#FFD700',{minimal:true});
         cavaleText(ctx,'HISTORIQUE DES QUESTIONS • '+log.length,W/2,48,32,'#FFD700',W-80,true);
         shown.forEach((q,i)=>{
-            const y=90+i*92,color=q.answer==='Oui'?'#56D99B':q.answer==='Non'?'#F07180':'#B29BFF';
+            const y=90+i*92,color=q.answer==='Oui'?'#56D99B':q.answer==='Non'?'#F07180':q.answer==='En attente'?'#777783':'#B29BFF';
             drawGlassCard(ctx,35,y,W-70,80,{radius:22,fill:'rgba(12,15,26,.95)',border:color,lineWidth:2});
-            drawWrappedLemonMilk(ctx,(log.length-shown.length+i+1)+'. '+q.question,445,y+39,770,67,23,14,'#FFFFFF');
+            drawWrappedLemonMilk(ctx,(log.length-shown.length+i+1)+'. '+q.question,445,y+39,770,67,23,14,q.answer==='En attente'?'#9B9BA8':'#FFFFFF');
             cavaleText(ctx,q.answer,925,y+40,20,color,230,true);
         });
         if(!shown.length)cavaleText(ctx,'AUCUNE QUESTION RÉPONDUE',W/2,132,22,'#C3BAD7',W-80);
         art=new AttachmentBuilder(exportPng(canvas),{name:'devine-historique.png'});
     }catch(error){console.warn('[PLAY] Historique Devine-carte :',error?.message||error);}
-    const old=session.board;
-    if(old){session.board=null;await old.delete().catch(()=>old.edit({components:[]}).catch(()=>{}));}
-    await gameBoard(session,status,[...controls,devineUtilities(session)],art,mentions,'🎯 Devine-carte',art?fields.slice(0,3):fields,{inPlace:false});
+    const old=session.board,chat=arcadeLastChat315.get(session),prompt=state.turnPromptMsg;
+    const latest=prompt?.id&&old?.id&&BigInt(prompt.id)>BigInt(old.id)?prompt.id:old?.id;
+    const move=Boolean(old&&latest&&chat&&BigInt(chat)>BigInt(latest));
+    if(move)session.board=null;
+    try{
+        await gameBoard(session,status,[...controls,...devineUtilities(session)],art,mentions,'🎯 Devine-carte',art?[...fields.slice(0,3),fields[fields.length-1]]:fields,{inPlace:!move});
+        if(move&&session.board&&session.board.id!==old.id){
+            await old.delete().catch(()=>old.edit({components:[]}).catch(()=>{}));
+            clearTurnPrompt(state);
+        }
+    }catch(error){if(move&&!session.board)session.board=old;throw error;}
 }
 
 async function devineTurn(session, samePlayer = null) {
     const state = session.state;
-    clearTurnPrompt(state);
     const withQuestions = [...state.investigators].filter(([, player]) => player.left > 0);
     const available = state.order.filter(id => !state.investigators.get(id).paused);
     if (!withQuestions.length) return devineLastChance(session);
@@ -5373,13 +5389,13 @@ async function devineTurn(session, samePlayer = null) {
         allowedMentions: { parse: [], users: realCurrent }
     };
     if (realCurrent.length) promptPayload.content = playerRef(session, current);
-    state.turnPromptMsg = await session.channel.send(realCurrent.length ? promptPayload : silent(promptPayload)).catch(() => null);
+    if(state.turnPromptMsg){promptPayload.content=realCurrent.length?playerRef(session,current):'';state.turnPromptMsg=await editPlayMessage(session,state.turnPromptMsg,promptPayload)||state.turnPromptMsg;}
+    else state.turnPromptMsg = await session.channel.send(realCurrent.length ? promptPayload : silent(promptPayload)).catch(() => null);
     phaseTimer(session, CONTINUE_MS, () => devinePass(session, true),'devinePass');
 }
 
 async function devinePass(session, expired) {
     const state = session.state;
-    clearTurnPrompt(state);
     const player = state.investigators.get(state.current);
     if (expired && ++player.misses >= 2) player.paused = true;
     if (!expired) player.misses = 0;
@@ -5435,7 +5451,6 @@ async function devineWaitingMJ(session) {
         gameButton(session, 'answer', 'Non', ButtonStyle.Danger, 'no', '❌'),
         gameButton(session, 'answer', 'À reformuler', ButtonStyle.Secondary, 'retry', '🔁')
     );
-    clearTurnPrompt(state);
     if (state.turnPromptMsg) {
         const updated = await editPlayMessage(session, state.turnPromptMsg, {
             content: session.bots.has(mj) ? '' : playerRef(session, mj),
@@ -5600,7 +5615,6 @@ async function devineAction(interaction, session, op, argument) {
         touchInteraction(session, interaction);
         await interaction.deferUpdate().catch(() => {});
         if (argument === 'retry') {
-            clearTurnPrompt(state);
             state.log.push({ ...question, answer: 'À reformuler' });
             return devineTurn(session, question.asker);
         }
@@ -5608,9 +5622,6 @@ async function devineAction(interaction, session, op, argument) {
         state.log.push({ ...question, answer: argument === 'yes' ? 'Oui' : 'Non' });
         markArcadeActivity315(session,user);
         state.idleActors.clear();
-        const promptToClear = state.turnPromptMsg;
-        state.turnPromptMsg = null;
-        if (promptToClear) await promptToClear.delete().catch(() => {});
         return devineTurn(session);
     }
     if (['ask', 'guess', 'pass'].includes(op) && state.step === 'turn' && user !== state.current) {
@@ -5655,12 +5666,12 @@ async function devineAction(interaction, session, op, argument) {
         const correct = matchesCard(guess, state.card, state.names);
         markArcadeActivity315(session,user);
         state.proposals=(state.proposals||0)+1;
-        if(!correct)state.wrongProposals=(state.wrongProposals||0)+1;
+        if(!correct){state.wrongProposals=(state.wrongProposals||0)+1;state.attemptedCards315 ||= [];state.attemptedCards315.push({name:guess,user});}
         await ack(correct ? '🎉 Bonne réponse !' : '❌ Ce n’est pas la bonne carte.');
         if (correct) return finishDevine(session, '', user);
         if (inFinal) {
             if([...state.investigators.keys()].every(id=>state.finalGuesses.has(id)))return finishDevine(session,'Personne n’a trouvé pendant la dernière chance.');
-            return;
+            return devineBoard(session,'Dernière chance : propose une carte avant '+expiry(session.deadline)+'.',[row(gameButton(session,'guess','Proposer ma dernière carte',ButtonStyle.Success,'','🎯'))]);
         }
         investigator.misses = 0;
         state.idleActors.clear();
