@@ -1779,8 +1779,19 @@ function bmcSeenSet(session, id) {
     return session.bmcSeen.get(id);
 }
 
+// Cartes FNAF du Set 2, variantes comprises (Bon de Walten Files exclu).
+const ARCADE_FNAF_IDS315=new Set(['1','2','3','4','5','44','45','55','56','95','111','135','154','155','175','176','183','184','Ø7','Ø8'].map(n=>'2-'+n));
+function arcadeFnaf315(card){return ARCADE_FNAF_IDS315.has(card?.id);}
+function arcadeWeightedFnaf315(items,isFnaf){
+    const total=items.reduce((sum,item)=>sum+(isFnaf(item)?1:4),0);
+    if(!total)return undefined;
+    let roll=randomInt(total);
+    for(const item of items){roll-=isFnaf(item)?1:4;if(roll<0)return item;}
+}
 async function drawBmcCard(session, id, category) {
-    const pool = playCatalog(session).filter(card => card.category === category && card.rarity !== 'Full Art' && card.rarity !== 'Négative');
+    const hand=session.bmcDecks.get(id);
+    const capReached=Object.values(hand||{}).flat().filter(arcadeFnaf315).length>=2;
+    const pool = playCatalog(session).filter(card => card.category === category && card.rarity !== 'Full Art' && card.rarity !== 'Négative' && (!capReached||!arcadeFnaf315(card)));
     const seen = bmcSeenSet(session, id);
     let available = pool.filter(card => !seen.has(card.id) && !session.bmcDealt.has(card.id));
     if (!available.length) {
@@ -4005,7 +4016,7 @@ async function pickInteraction(interaction, session, action, parts) {
         session.bmcRedrawn315 ||= new Set();
         if(session.answers.has(id)||session.bmcRedrawn315.has(id))return privateResponse(interaction,'Le changement de deck est indisponible.');
         const seen=bmcSeenSet(session,id),pool=playCatalog(session).filter(c=>c.rarity!=='Full Art'&&c.rarity!=='Négative');
-        if(BMC_CATEGORIES.some(cat=>pool.filter(c=>c.category===cat&&!seen.has(c.id)).length<BMC_DECK_SIZE))return privateResponse(interaction,'Il ne reste pas assez de nouvelles cartes pour renouveler ton deck.');
+        if(BMC_CATEGORIES.some(cat=>pool.filter(c=>c.category===cat&&!seen.has(c.id)&&!arcadeFnaf315(c)).length<BMC_DECK_SIZE))return privateResponse(interaction,'Il ne reste pas assez de nouvelles cartes pour renouveler ton deck.');
         if(isEphemeralMsg)await interaction.deferUpdate();else await interaction.deferReply({flags:MessageFlags.Ephemeral});
         session.bmcRedrawn315.add(id);session.bmcDecks.set(id,{Personnages:[],Items:[]});
         await ensureBmcDecks(session,[id]);session.bmcDraftDeckImages?.delete(id);draft.cards=[];draft.query='';draft.page=0;
@@ -4468,14 +4479,21 @@ function arcadeRemember315(session,scope,items,key=x=>x){
 }
 function sampleCards(count, excluded = new Set(), distinctNames = false, category = null, catalog = null, session=null, scope=null) {
     const cards = arcadeFresh315(session,scope,shuffled(catalog || getPlayCatalog()).filter(card => !excluded.has(card.id) && (!category || card.category === category)),card=>card.id);
-    if (!distinctNames) return cards.slice(0, count);
-    const seen = new Set();
-    return cards.filter(card => {
-        const name = answerKey(card.baseName || card.name);
-        if (seen.has(name)) return false;
-        seen.add(name);
-        return true;
-    }).slice(0, count);
+    const seen=new Set(),eligible=cards.filter(card=>{
+        if(!distinctNames)return true;
+        const name=answerKey(card.baseName||card.name);
+        if(seen.has(name))return false;
+        seen.add(name);return true;
+    });
+    if(scope==='devine:cards'&&count===1){const chosen=arcadeWeightedFnaf315(eligible,arcadeFnaf315);return chosen?[chosen]:[];}
+    const cap=({'cavale:cards':2,'classement:cards':1,'fmk:cards':1})[scope]??Infinity;
+    const result=[];let fnaf=0;
+    for(const card of eligible){
+        if(result.length>=count)break;
+        if(arcadeFnaf315(card)){if(fnaf>=cap)continue;fnaf++;}
+        result.push(card);
+    }
+    return result;
 }
 
 function gameTitle(session) {
@@ -5824,7 +5842,7 @@ async function startUndercover(session) {
     const ids=shuffled([...session.players.keys()]),pairs=undercoverPairCards(session);
     if(!pairs.length)return finishGame(session,'Aucune paire validée ne correspond aux cartes disponibles.');
     const pairKey=pair=>pair.map(c=>c.id).sort().join(':');
-    const pair=arcadeFresh315(session,'undercover:pairs',shuffled(pairs),pairKey)[0];
+    const pair=arcadeWeightedFnaf315(arcadeFresh315(session,'undercover:pairs',shuffled(pairs),pairKey),pair=>pair.some(arcadeFnaf315));
     arcadeRemember315(session,'undercover:pairs',[pair],pairKey);
     const [civilCard,undercoverCard]=shuffled(pair);
     state.undercoverCount=undercoverRoleCount(ids.length);
