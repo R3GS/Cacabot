@@ -1068,15 +1068,17 @@ function buildBPQuestsEmbed(membre) {
 function buildBPLadderPayload315(member,authorId,targetId,requested){
     const p=getOuCreerProfilBP(targetId),pages=Math.ceil(NIVEAU_MAX/5);
     const page=Math.min(pages-1,Math.max(0,Number.isInteger(requested)?requested:Math.floor((Math.max(1,p.niveau)-1)/5)));
-    const rows=[];
+    const rows=[],tiers=[];
     for(let n=page*5+1;n<=Math.min(NIVEAU_MAX,page*5+5);n++){
         const r=RECOMPENSES_PALIERS[n],claimed=(p.paliersReclames||[]).includes(n),reached=n<=p.niveau;
-        rows.push({label:'Niveau '+n+(r.majeur?' • Majeur':'')+(n===p.niveau?' • Actuel':''),value:(claimed?'Obtenu • ':reached?'Atteint • ':'À débloquer • ')+r.nom,accent:claimed?'#68d9a3':r.majeur?'#d4af37':'#807a9c'});
+        rows.push({label:'Niveau '+n+(r.majeur?' • Majeur':'')+(n===p.niveau?' • Actuel':''),value:(claimed?'Obtenu • ':reached?'Atteint • ':'À débloquer • ')+r.nom});
+        tiers.push({n,claimed,reached,major:!!r.majeur,current:n===p.niveau,reward:r.nom});
     }
     const embed=new EmbedBuilder().setColor(0x9b59b6).setTitle('Échelle du Battle Pass').setDescription(rows.map(r=>'**'+r.label+'** — '+r.value).join('\n')).setFooter({text:'Page '+(page+1)+'/'+pages+' • Niveau '+p.niveau+'/'+NIVEAU_MAX});
     const components=buildBPButtons(authorId,targetId);
+    for(const row of components)for(const button of row.components){const id=button.data?.custom_id;if(id?.startsWith('bp_quests_'))button.setStyle(ButtonStyle.Secondary);if(id?.startsWith('bp_ladder_'))button.setStyle(ButtonStyle.Primary);}
     components.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('bp_ladder_'+authorId+'_'+targetId+'_'+(page-1)).setLabel('Précédent').setStyle(ButtonStyle.Secondary).setDisabled(page===0),new ButtonBuilder().setCustomId('bp_ladder_'+authorId+'_'+targetId+'_'+(page+1)).setLabel('Suivant').setStyle(ButtonStyle.Secondary).setDisabled(page===pages-1)));
-    try{const file=require('./community-qol.js').board('ÉCHELLE DES PALIERS','Niveau '+p.niveau+'/'+NIVEAU_MAX+' • Page '+(page+1)+'/'+pages,rows,{name:'bp-paliers.png'});embed.setImage('attachment://'+file.name);return {embeds:[embed],components,files:[file],attachments:[]};}catch(error){console.warn('[BP] Canvas paliers :',error.message);return {embeds:[embed],components,attachments:[]};}
+    try{const file=require('./community-visuals.js').ladder({level:p.niveau,max:NIVEAU_MAX,page,pages,tiers});const visualEmbed=new EmbedBuilder().setColor(0x9b59b6).setTitle('Échelle du Battle Pass').setImage('attachment://'+file.name);return {embeds:[visualEmbed],components,files:[file],attachments:[]};}catch(error){console.warn('[BP] Canvas paliers :',error.message);return {embeds:[embed],components,attachments:[]};}
 }
 function buildBPLadderEmbed(membre) {
     const p = getOuCreerProfilBP(membre.id);

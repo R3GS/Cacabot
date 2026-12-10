@@ -176,7 +176,7 @@ async function remonterMessageUtile(cibleMsg, client) {
 // =========================
 const pendingRappels = new Map();
 const pomoStats315=new Map();
-const Community315=require('./community-qol.js');
+const Visuals315=require('./community-visuals.js');
 const rappelReports = new Map();
 const pomodoroSessions = new Map();
 const bugsList = [];
@@ -638,7 +638,7 @@ async function startPomodoro(channel,participantsMention,workMin,breakMin,cycle,
     const end=Date.now()+durationMin*60000;
     const embed=new EmbedBuilder().setColor(isWork?0xe74c3c:0x2ecc71).setTitle(isWork?'Pomodoro • Cycle '+cycle:'Pause • Cycle '+cycle).setDescription('**Objectif :** '+String(reason).slice(0,300)+'\nFin de la phase : <t:'+Math.floor(end/1000)+':R>').setFooter({text:'Cacabot Pomodoro • !pomodoro stats'});
     const payload={content:participants.map(id=>'<@'+id+'>').join(' '),embeds:[embed],components:[buildPomoControls(channel.id)],allowedMentions:{parse:[],users:participants}};
-    try{const file=Community315.board(isWork?'CONCENTRATION':'PAUSE','Cycle '+cycle,[{label:'Objectif',value:reason},{label:'Durée',value:durationMin+' min'},{label:'Fin de la phase',value:new Date(end).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'})}],{name:'pomodoro.png'});embed.setImage('attachment://'+file.name);payload.files=[file];}catch{}
+    try{const file=Visuals315.pomodoro({isWork,cycle,duration:durationMin,reason,end:new Date(end).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'}),participants:participants.length});embed.setDescription('Fin de la phase : <t:'+Math.floor(end/1000)+':R>').setImage('attachment://'+file.name);payload.files=[file];}catch(error){console.warn('[POMODORO] Canvas :',error.message);}
     try{session.message=await channel.send(payload);}catch(error){if(pomodoroSessions.get(channel.id)===session)pomodoroSessions.delete(channel.id);throw error;}
     if(pomodoroSessions.get(channel.id)!==session)return;
     const advance=async(completed)=>{
@@ -660,7 +660,7 @@ function serverDashboard315(guild,embed){
     for(let i=6;i>=0;i--){const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-i);const key=d.toISOString().slice(0,10);graph.push({label:key.slice(8)+'/'+key.slice(5,7),value:Object.values(daily[key]||{}).reduce((a,v)=>a+(Number(v)||0),0)});}
     const messages=Object.values(toolsState.getTopData().messages||{}).reduce((a,v)=>a+(Number(v)||0),0);
     embed.addFields({name:'Messages enregistrés',value:messages.toLocaleString('fr-FR'),inline:true},{name:'Activité des 7 derniers jours',value:graph.reduce((a,v)=>a+v.value,0).toLocaleString('fr-FR')+' messages',inline:true});
-    try{const file=Community315.board('REGAÏA',guild.name,[{label:'Membres',value:guild.memberCount},{label:'Salons / Rôles',value:guild.channels.cache.size+' / '+guild.roles.cache.size},{label:'Boosts',value:guild.premiumSubscriptionCount||0},{label:'Messages enregistrés',value:messages.toLocaleString('fr-FR')}],{graph,name:'serveur.png'});embed.setImage('attachment://'+file.name);return {embeds:[embed],files:[file]};}catch{return {embeds:[embed]};}
+    return {embeds:[embed]};
 }
 async function fetchMeteoEmbed(ville) {
     const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(ville)}&count=1&language=fr&format=json`,{signal:AbortSignal.timeout(8000)});if(!geoRes.ok)throw Error('Géocodage indisponible');
@@ -700,7 +700,12 @@ async function fetchMeteoEmbed(ville) {
         .setFooter({ text: 'Données via Open-Meteo' })
         .setTimestamp();
     if(forecast.length)embed.addFields({name:'Prévisions sur 4 jours',value:forecast.map(d=>d.label+' — '+d.value).join('\n')});
-    try{const file=Community315.board('MÉTÉO',name+(country?' • '+country:''),[{label:'Maintenant',value:current.temperature_2m+' °C • '+description},...forecast],{name:'meteo.png'});embed.setImage('attachment://'+file.name);return {embeds:[embed],files:[file]};}catch{return {embeds:[embed]};}
+    try{
+        const days=(meteoData.daily?.time||[]).map((date,i)=>({date:date.slice(8)+'/'+date.slice(5,7),day:new Intl.DateTimeFormat('fr-FR',{weekday:'long',timeZone:'UTC'}).format(new Date(date+'T12:00:00Z')),code:meteoData.daily.weather_code?.[i],description:weatherDesc[meteoData.daily.weather_code?.[i]]||'Conditions inconnues',min:meteoData.daily.temperature_2m_min?.[i],max:meteoData.daily.temperature_2m_max?.[i],rain:meteoData.daily.precipitation_probability_max?.[i]}));
+        const file=Visuals315.weather({city:name,country,current,description,forecast:days,localTime:h+'h'+m});
+        const visualEmbed=new EmbedBuilder().setColor(0x3498db).setTitle('Météo à '+name+(country?', '+country:'')).setImage('attachment://'+file.name).setFooter({text:'Données via Open-Meteo'}).setTimestamp();
+        return {embeds:[visualEmbed],files:[file]};
+    }catch(error){console.warn('[METEO] Canvas :',error.message);return {embeds:[embed]};}
 }
 
 // =========================

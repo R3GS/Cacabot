@@ -297,7 +297,6 @@ function buildHelpxButtons(authorId, currentCategory = 'home', originalMessageId
         );
     }
 
-    row.addComponents(new ButtonBuilder().setCustomId('helpx_search_'+authorId).setLabel('Rechercher').setEmoji('🔎').setStyle(ButtonStyle.Primary));
     row.addComponents(
         new ButtonBuilder()
             .setCustomId(`helpx_delete_${authorId}_${originalMessageId}`)
@@ -460,7 +459,6 @@ function buildHelpmButtons(authorId, currentCategory = 'home', originalMessageId
         );
     }
 
-    row.addComponents(new ButtonBuilder().setCustomId('helpm_search_'+authorId).setLabel('Rechercher').setEmoji('🔎').setStyle(ButtonStyle.Primary));
     row.addComponents(
         new ButtonBuilder()
             .setCustomId(`helpm_delete_${authorId}_${originalMessageId}`)
@@ -763,7 +761,6 @@ function buildHelpButtons(authorId, currentCategory = 'home', originalMessageId 
         );
     }
 
-    row.addComponents(new ButtonBuilder().setCustomId('help_search_'+authorId).setLabel('Rechercher').setEmoji('🔎').setStyle(ButtonStyle.Primary));
     row.addComponents(
         new ButtonBuilder()
             .setCustomId(`help_delete_${authorId}_${originalMessageId}`)
@@ -845,28 +842,8 @@ async function runHelpMessage(message, response) {
 async function runHelpInteraction(interaction) {
     const botAvatarUrl = serverAvatarURL(interaction.guild?.members.me||interaction.client?.user,{ dynamic: true });
 
-    const search=interaction.customId?.match(/^(help[xm]?)_search(?:modal)?_(\d+)$/);
-    if(search){
-        const [,scope,uid]=search;
-        const isModo=interaction.member?.roles?.cache?.has(MODO_ROLE_ID)||interaction.user.id===EPSYS_ID;
-        if(uid!==interaction.user.id||(scope==='helpx'&&uid!==EPSYS_ID)||(scope==='helpm'&&!isModo)){await interaction.reply({content:'Action non autorisée.',flags:64});return;}
-        const {ModalBuilder,TextInputBuilder,TextInputStyle}=require('discord.js');
-        if(interaction.isButton()){
-            const form=new ModalBuilder().setCustomId(scope+'_searchmodal_'+uid).setTitle('Rechercher une commande').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('query').setLabel('Commande ou mot-clé').setMaxLength(80).setStyle(TextInputStyle.Short).setRequired(true)));
-            await interaction.showModal(form);return;
-        }
-        const normalize=s=>String(s).normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
-        const q=normalize(interaction.fields.getTextInputValue('query').trim()).replace(/^!/,'');
-        const scopes={help:[buildHelpCategoryEmbed,['roulette','tcg','minijeux','serveur','social','fun','util']],helpm:[buildHelpmCategoryEmbed,['sanctions','moderation','gestion']],helpx:[buildHelpxCategoryEmbed,['cacabot','minijeux','roulette','battlepass','tcg','generateurs','autres']]};
-        const [build,cats]=scopes[scope],hits=[];
-        for(const cat of cats){
-            const candidate=build(cat,interaction.user,botAvatarUrl);
-            const page=candidate.data||candidate.toJSON();
-            const lines=[page.description||'',...(page.fields||[]).map(f=>f.name+'\n'+f.value)].join('\n').split('\n');
-            for(const line of lines)if(q&&normalize(line).includes(q)&&line.trim())hits.push(line.trim());
-        }
-        const body=[...new Set(hits)].join('\n').slice(0,3800);
-        await interaction.reply({embeds:[new EmbedBuilder().setColor(0xd4af37).setTitle('🔎 Recherche de commandes').setDescription(body||'Aucun résultat dans ce guide.')],flags:64,allowedMentions:{parse:[]}});return;
+    if(/^help[xm]?_search(?:modal)?_/.test(interaction.customId||'')){
+        await interaction.reply({content:'La recherche a été retirée. Rouvre le guide avec la commande correspondante.',flags:64});return;
     }
 
     // 1. Commande Slash /help

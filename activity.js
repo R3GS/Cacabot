@@ -1,5 +1,5 @@
 const {serverAvatarURL,fetchServerAvatarURL,canvasDisplayName}=require('./avatars.js');
-const Community315=require('./community-qol.js');
+const Visuals315=require('./community-visuals.js');
 /**
  * Module Activité & Profils pour Cacabot
  * Top, Actif (Jour/Semaine/Mois), Profils & Badges, Avatar, Setmessages
@@ -304,22 +304,24 @@ function buildProfilSubEmbed(cibleUser, guild, tab) {
     return buildProfilEmbed(cibleUser, guild);
 }
 
-function activityCanvasPayload315(embed,components,title,subtitle,rows,graph=null){
-    try{const file=Community315.board(title,subtitle,rows,{graph,name:'activite.png'});embed.setImage('attachment://'+file.name);return {embeds:[embed],components,files:[file]};}catch(error){console.warn('[PROFIL] Canvas :',error.message);return {embeds:[embed],components};}
-}
 function personalProfilePayload315(user,guild,author){
     const embed=buildProfilEmbed(user,guild),row=buildProfilRow(user.id,author,'profil'),member=guild?.members.cache.get(user.id),uid=user.id;
     const day=getTodayKey(),date=new Date(day+'T12:00:00Z'),graph=[];
     for(let i=6;i>=0;i--){const d=new Date(date);d.setUTCDate(d.getUTCDate()-i);const key=d.toISOString().slice(0,10);graph.push({label:key.slice(8)+'/'+key.slice(5,7),value:Math.max(0,Number(activityState.dailyData[key]?.[uid])||0)});}
-    const rows=[{label:'Messages cumulés',value:(Number(activityState.topData.messages[uid])||0).toLocaleString('fr-FR')},{label:'Membre depuis',value:member?.joinedAt?.toLocaleDateString('fr-FR')||'Inconnu'},{label:'Citations cultes',value:String(activityState.getQuotesData().filter(q=>q.authorId===uid).length)},{label:'Victoires Motus / Rébus / Pendu',value:[activityState.getMotusStats(),activityState.getRebusStats(),activityState.getPenduStats()].map(s=>s[uid]?.victoires||0).join(' / ')}];
-    return activityCanvasPayload315(embed,[row],'PROFIL REGAÏEN',canvasDisplayName(member||user,user.username,guild),rows,graph);
+    try{
+        const file=Visuals315.profile({name:canvasDisplayName(member||user,user.username,guild),messages:(Number(activityState.topData.messages[uid])||0).toLocaleString('fr-FR'),joined:member?.joinedAt?.toLocaleDateString('fr-FR')||'Inconnu',quotes:activityState.getQuotesData().filter(q=>q.authorId===uid).length,wins:[activityState.getMotusStats(),activityState.getRebusStats(),activityState.getPenduStats()].map(s=>s[uid]?.victoires||0),graph});
+        embed.setImage('attachment://'+file.name);return {embeds:[embed],components:[row],files:[file]};
+    }catch(error){console.warn('[PROFIL] Canvas :',error.message);return {embeds:[embed],components:[row]};}
 }
 function rankingPayload315(guild,author,mode,page=0,allSorted=getSortedTop()){
     const top=mode==='top',pages=Math.max(1,Math.ceil(allSorted.length/10));page=Math.max(0,Math.min(pages-1,page));
     const counts=top?allSorted.slice(page*10,page*10+10):Object.entries(mode==='jour'?activityState.dailyData[getTodayKey()]||{}:mode==='semaine'?activityState.weeklyData[getWeekKey()]||{}:activityState.monthlyData[getMonthKey()]||{}).filter(([uid])=>uid!=='1503495713097519355').sort((a,b)=>b[1]-a[1]).slice(0,10);
-    const rows=counts.map(([uid,n],i)=>{const rank=(top?page*10:0)+i+1,member=guild?.members.cache.get(uid);return {label:'#'+rank+' '+canvasDisplayName(member,'Ancien membre',guild),value:Number(n).toLocaleString('fr-FR')+' messages',accent:['#d4af37','#c9cedd','#c78c66'][rank-1]||'#807a9c'};});
-    const embed=top?buildTopEmbed(page,author,guild,allSorted):buildActifEmbed(mode,guild),components=top?(pages>1?[buildTopRow(page,author,allSorted)]:[]):[buildActifRow(mode,author)];
-    return activityCanvasPayload315(embed,components,top?'CLASSEMENT GÉNÉRAL':'MEMBRES LES PLUS ACTIFS',top?'Page '+(page+1)+'/'+pages:mode.toUpperCase(),rows.length?rows:[{label:'Aucune donnée',value:'Pas encore de messages'}]);
+    const entries=counts.map(([uid,n],i)=>({rank:(top?page*10:0)+i+1,name:canvasDisplayName(guild?.members.cache.get(uid),'Ancien membre',guild),count:Math.max(0,Number(n)||0),self:uid===author}));
+    const title=top?'Classement général':'Membres les plus actifs',subtitle=top?'PAGE '+(page+1)+' / '+pages:({jour:'AUJOURD’HUI',semaine:'CETTE SEMAINE',mois:'CE MOIS-CI'}[mode]||mode);
+    const rank=allSorted.findIndex(([uid])=>uid===author),personal=top?(rank>=0?'#'+(rank+1)+' • '+(Number(allSorted[rank][1])||0).toLocaleString('fr-FR')+' messages':'Pas encore classé.e'):null;
+    const components=top?(pages>1?[buildTopRow(page,author,allSorted)]:[]):[buildActifRow(mode,author)];
+    try{const file=Visuals315.ranking({title,subtitle,entries,personal});return {embeds:[new EmbedBuilder().setColor(0xFFD700).setTitle(title).setImage('attachment://'+file.name)],components,files:[file]};}
+    catch(error){console.warn('[CLASSEMENT] Canvas :',error.message);return {embeds:[top?buildTopEmbed(page,author,guild,allSorted):buildActifEmbed(mode,guild)],components};}
 }
 function buildProfilEmbed(cibleUser, guild) {
     const member = guild?.members.cache.get(cibleUser.id);
@@ -383,12 +385,8 @@ function buildProfilEmbed(cibleUser, guild) {
         .setThumbnail(serverAvatarURL(cibleUser,{ dynamic: true, size: 256 },guild))
         .addFields(
             { name: '👤 Pseudo', value: `@${cibleUser.username}`, inline: true },
-            { name: '💬 Messages envoyés', value: `${nbMessages.toLocaleString('fr-FR')}`, inline: true },
-            { name: '\u200b', value: '\u200b', inline: true },
-            { name: '📅 Arrivée sur le serveur', value: joinedAt+(member?.joinedTimestamp?' • <t:'+Math.floor(member.joinedTimestamp/1000)+':R>':''), inline: true },
             { name: '🎂 Anniversaire', value: birthdayStr, inline: true },
-            { name:'📜 Citations cultes',value:String(nbQuotes),inline:true },
-            { name: '\u200b', value: '\u200b', inline: true },
+            { name: '📅 Ancienneté', value: member?.joinedTimestamp?'<t:'+Math.floor(member.joinedTimestamp/1000)+':R>':joinedAt, inline: true },
             { name: '🏆 Succès du serveur', value: badges.length > 0 ? badges.join('\n') : '*Aucun succès débloqué pour l\'instant.*', inline: false },
             { name: '🏷️ Rôles', value: roles, inline: false }
         )
