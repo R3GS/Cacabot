@@ -873,7 +873,7 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
                 button('arcade-notifications','Arcade','▶️',ButtonStyle.Primary).setDisabled(true),
                 qolCloseButton('dailygames:close:'+uid)
             ));
-            for(let i=0;i<data.games.length;i+=5)components.push(new ActionRowBuilder().addComponents(...data.games.slice(i,i+5).map(g=>button('arcade-toggle-'+g.key,g.name,data.selected.includes(g.key)&&data.route!=='off'?'✅':'🔕',data.selected.includes(g.key)&&data.route!=='off'?ButtonStyle.Success:ButtonStyle.Secondary).setDisabled(!data.ready||data.route==='off'))));
+            for(let i=0;i<data.games.length;i+=3)components.push(new ActionRowBuilder().addComponents(...data.games.slice(i,i+3).map(g=>button('arcade-toggle-'+g.key,g.name,data.selected.includes(g.key)&&data.route!=='off'?'✅':'🔕',data.selected.includes(g.key)&&data.route!=='off'?ButtonStyle.Success:ButtonStyle.Secondary).setDisabled(!data.ready||data.route==='off'))));
             page.setFooter({text:'Choisis les jeux à suivre et le mode de notification.'});
         }else page.setFooter({text:'Heure de Paris • Nouveau programme chaque lundi'});
         const rows=notifications?data.games:data.week;
