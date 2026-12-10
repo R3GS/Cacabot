@@ -911,7 +911,7 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
     if(mode==='notifications'){
         page.setDescription(notificationChannels);
         components.push(new ActionRowBuilder().addComponents(
-            button('notifications','Mini-Jeux','◀️',ButtonStyle.Primary).setDisabled(true),
+            button('notifications-current','Mini-Jeux','◀️',ButtonStyle.Primary).setDisabled(true),
             button('arcade-notifications','Arcade','▶️')
         ));
         components.push(new ActionRowBuilder().addComponents(...DAILY_GAMES_QOL.map(([key,label])=>button('toggle-'+key,label.replace(/^\S+ /,''),prefs.includes(key)?'✅':'🔕',prefs.includes(key)?ButtonStyle.Success:ButtonStyle.Secondary))));
