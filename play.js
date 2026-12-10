@@ -2637,7 +2637,8 @@ async function drawVoteCards(cards, options = {}) {
     const gap = options.gap || 28;
     const padX = 44;
     const numbered = Boolean(options.numbered);
-    const headerH = options.ranking315 ? 220 : phrase ? (bmc ? 166 : 244) : options.subtitle ? 124 : (options.header ? (numbered ? 92 : 70) : (numbered ? 46 : 24));
+    const rankingPromptY=options.player315?145:80;
+    const headerH = options.ranking315 ? rankingPromptY+75 : phrase ? (bmc ? 166 : 244) : options.subtitle ? 124 : (options.header ? (numbered ? 92 : 70) : (numbered ? 46 : 24));
     const width = Math.max(540, padX * 2 + count * cardW + (count - 1) * gap);
     const height = headerH + cardH + (bmc ? 46 : 80);
     const canvas = createCanvas(width, height);
@@ -2653,21 +2654,26 @@ async function drawVoteCards(cards, options = {}) {
     }
 
     if (options.header) {
-        drawGlassCard(ctx, 26, 14, width - 52, 48, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(12, 15, 26, 0.86)', border: options.accent || '#a78bfa', lineWidth: 2 });
+        const headerText=cleanCanvasText(options.header);
+        const headerFont='bold '+(options.compactHeader?16:21)+'px "LemonMilk", "Sans"';
+        ctx.font=headerFont;
+        const headerWidth=options.ranking315?Math.min(width-52,Math.ceil(ctx.measureText(headerText).width)+132):width-52;
+        const headerX=(width-headerWidth)/2;
+        drawGlassCard(ctx, headerX, 14, headerWidth, 48, { radius: ARCADE_CORNER_RADIUS, fill: 'rgba(12, 15, 26, 0.86)', border: options.accent || '#a78bfa', lineWidth: 2 });
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#fff7e9';
-        ctx.font = 'bold ' + (options.compactHeader ? 16 : 21) + 'px "LemonMilk", "Sans"';
-        ctx.fillText(cleanCanvasText(options.header), width / 2, 38, width - 160);
+        ctx.font = headerFont;
+        ctx.fillText(headerText, width / 2, 38, headerWidth-108);
         const accent = options.accent || '#a78bfa';
-        drawFivePointStar(ctx, 56, 38, 11, 5, accent, accent);
-        drawFivePointStar(ctx, width - 56, 38, 11, 5, accent, accent);
+        drawFivePointStar(ctx, headerX+30, 38, 11, 5, accent, accent);
+        drawFivePointStar(ctx, headerX+headerWidth-30, 38, 11, 5, accent, accent);
     }
     if(options.ranking315){
         const person=options.player315;
         if(person){drawAvatar(ctx,await loadAvatar(person),person,65,112,29,'#FFD700');cavaleText(ctx,person.name,width/2,106,22,'#FFFFFF',width-190);}
-        drawGlassCard(ctx,30,145,width-60,62,{radius:22,fill:'rgba(12,15,26,.95)',border:'#FFD700',lineWidth:2});
-        drawWrappedLemonMilk(ctx,options.subtitle||'CLASSE LES QUATRE CARTES',width/2,176,width-100,48,29,17,'#FFD700');
+        drawGlassCard(ctx,30,rankingPromptY,width-60,62,{radius:22,fill:'rgba(12,15,26,.95)',border:'#FFD700',lineWidth:2});
+        drawWrappedLemonMilk(ctx,options.subtitle||'CLASSE LES QUATRE CARTES',width/2,rankingPromptY+31,width-100,48,29,17,'#FFD700');
     }else if (options.subtitle) {
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillStyle = '#e2e8f0'; ctx.font = '18px Sans';
