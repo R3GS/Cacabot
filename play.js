@@ -1035,7 +1035,7 @@ async function handlePlayMessage(message) {
         if(!session){await message.reply(silent({content:'Une ouverture est déjà en cours.'}));return true;}
         if(sunday){session.publicCutoffAt=Date.now()+60*60*1000;await openPublicGameVote(session,true);}
         else await openLobby(session);
-        await message.reply(silent({ content: '🧪 Session de test forcée : **' + (sunday?'Dimanche (vote communautaire)':GUIDES[game][0]) + '**.' }));
+        await message.reply(silent({ content: '🎮 Session publique forcée : **' + (sunday?'Dimanche (vote communautaire)':GUIDES[game][0]) + '**.' }));
         return true;
     }
 
@@ -1498,7 +1498,7 @@ function lobbyPayload(session, joined = []) {
         )
         .setFooter({ text: 'RegaDex Arcade • ' + name });
     if (!session.test) page.addFields({ name: '⏳ Départ', value: isPublic ? '5 min maximum après avoir atteint le minimum. Les inscriptions ferment à '+sessionEndLabel315(session)+'.' : '5 min maximum après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
-    page.addFields({name:'🎁 Récompenses RegaDex',value:session.test||session.forced?'🧪 Partie de test : aucune récompense.':arcadeRewardText315(session.game),inline:false});
+    page.addFields({name:'🎁 Récompenses RegaDex',value:session.test?'🧪 Partie de test : aucune récompense.':arcadeRewardText315(session.game),inline:false});
     const art = arcadeLobbyArt315(page,session.game);
     if(!art.files)page.addFields({name:'📘 Comment jouer',value:arcadeShortRules(session.game),inline:false});
     const realJoined = joined.filter(id => !session.bots.has(id));
@@ -2403,7 +2403,7 @@ async function finishContinue(session) {
         await closeSession(session, 'La session est terminée. Merci d’avoir joué !');
         return;
     }
-    if (session.forced) return closeSession(session, 'Session de test forcée terminée — aucune récompense ni quota officiel modifié.');
+    if (session.forced) return closeSession(session, 'Session forcée terminée — récompenses normales, quota officiel inchangé.');
     if (session.test || session.sunday) {
         if (session.sunday && Number(localParisParts().hour) >= SUNDAY_CUTOFF_HOUR) {
             return closeSession(session, 'Le rendez-vous du dimanche se termine à 21 h.');
@@ -4617,7 +4617,7 @@ function arcadeRewardText315(game) {
     return tiers.map(arcadeRewardLabel315).join('\n')+'\n'+arcadeRewardLabel315({...ARCADE_PARTICIPATION_REWARD315,label:'🎮 Autres participant.e.s actifs'});
 }
 function arcadeRewardsEnabled315(session) {
-    return Boolean(session && !session.test && !session.forced && !session.canvasPreview &&
+    return Boolean(session && !session.test && !session.canvasPreview &&
         session.channel?.id===PLAY_CHANNEL_ID && session.channel?.guildId===REGAIA_GUILD_ID);
 }
 function markArcadeActivity315(session,id) {
@@ -4743,7 +4743,7 @@ async function offerNextPublicRound(session) {
     if (!publicWindowOpen(session)) return closeSession(session, publicClosedReason315(session));
     if (publicDayLimitReached(session)) return closeSession(session, 'Vous avez atteint les trois parties du jour.');
     if (session.sunday) {
-        if(session.forced&&Date.now()>=publicCutoff(session))return closeSession(session,'Session du dimanche forcée terminée — aucune récompense ni quota officiel modifié.');
+        if(session.forced&&Date.now()>=publicCutoff(session))return closeSession(session,'Session du dimanche forcée terminée — récompenses normales, quota officiel inchangé.');
         return isScheduledPublic(session)||session.forced ? openPublicGameVote(session) : nextGamePoll(session, await sessionVoters(session, true));
     }
     session.phase = 'continue';
