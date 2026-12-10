@@ -875,9 +875,13 @@ function arcadeBumpTarget315(session){
         return !c.disabled&&id.startsWith('play:')&&!/^play:(arcadeRules|qolpanel|join|late|guide|rules|quit|cancel):/.test(id);
     }))).sort((a,b)=>a.id===b.id?0:BigInt(a.id)>BigInt(b.id)?-1:1)[0];
 }
+function undercoverChatRestricted315(session,uid){
+    const state=session?.state;
+    return session?.game==='undercover'&&session.phase==='game'&&!session.stopVoteActive&&!session.resultPublished315&&Boolean(state)&&!state.finishedAt&&state.step!=='finished'&&Boolean(state.eliminated?.includes(uid));
+}
 function arcadeTrackChat315(session,message,manual=false){
     if(!session||(!manual&&session.test)||session.canvasPreview||session.restoring315||session.phase==='closed'||(!manual&&message.content.trim().startsWith('!')))return;
-    if(session.game==='undercover'&&session.state?.eliminated?.includes(message.author.id))return;
+    if(!manual&&undercoverChatRestricted315(session,message.author.id))return;
     const target=arcadeBumpTarget315(session);
     if(!target||(!manual&&BigInt(message.id)<=BigInt(target.id)))return;
     let traffic=arcadeBumpTraffic315.get(session);
@@ -945,11 +949,11 @@ async function handlePlayMessage(message) {
         if(!active.players.has(message.author.id))return false;
         await enqueue(active,async()=>{const afk=toggleArcadeAfk315(active,message.author.id);await message.reply(silent({content:afk?'💤 Mode AFK activé. Tes tours individuels durent 10 secondes. Tape !afk pour revenir.':'✅ De retour dans la partie !'}));});return true;
     }
-    if (active?.game === 'undercover' && active.phase !== 'closed' && active.state?.eliminated?.includes(message.author.id)) {
+    if (undercoverChatRestricted315(active,message.author.id)) {
         await message.delete().catch(() => {});
         if (!active.state.lastEliminatedWarning || Date.now() - active.state.lastEliminatedWarning >= 30_000) {
             active.state.lastEliminatedWarning = Date.now();
-            await message.channel.send(silent({ content: '⚠️ Les personnes éliminées ne peuvent pas parler ici avant la fin de la session. ⚠️' })).catch(() => {});
+            await message.channel.send(silent({ content: '⚠️ Les personnes éliminées ne peuvent pas parler ici avant la fin de la partie d’Undercover. ⚠️' })).catch(() => {});
         }
         return true;
     }
