@@ -6055,6 +6055,28 @@ function migrateRegaDex315(){
     data.migration315=parisDateKey();
     return true;
 }
+function economicHistoryPayload315(uid,requestedPage=0){
+    const rows=require('./launch-qol.js').personalHistory(getStoreData(),uid);
+    const pages=Math.max(1,Math.ceil(rows.length/8)),page=Math.min(pages-1,Math.max(0,Number.isSafeInteger(requestedPage)?requestedPage:0));
+    const fmt=(n)=>Number.isFinite(n)?String(n):'—';
+    const details=e=>{
+        switch(e.action){
+            case 'market':return 'Carte '+e.card+' • −'+fmt(e.cost)+' gemmes';
+            case 'convert':return '−'+fmt(e.points)+' pts • +'+fmt(e.gems)+' gemmes';
+            case 'recycle':return '+'+fmt(e.gems)+' gemmes • '+(e.cards||[]).length+' type(s) de cartes';
+            case 'store':return String(e.item)+' • −'+fmt(e.cost)+' pts';
+            case 'trade':return 'Échange avec <@'+e.partner+'> • −'+fmt(e.pointsOut)+' / +'+fmt(e.pointsIn)+' pts';
+            case 'booster':return 'Set '+fmt(e.setNumber)+' • '+(e.cards||[]).length+' cartes'+(e.godPack?' • God Pack':'');
+            case 'transform':return String(e.from)+' → '+String(e.to);
+            case 'secondchance':return String(e.from)+' → '+String(e.to);
+            case 'minigame':return e.source+' • +'+fmt(e.points)+' pts • +'+fmt(e.gems||0)+' gemmes';
+            default:return 'Opération enregistrée';
+        }
+    };
+    const labels={market:'Achat au marché',convert:'Conversion',recycle:'Recyclage',store:'Shop',trade:'Échange',booster:'Booster',transform:'Transformation',secondchance:'Seconde chance',minigame:'Récompense'};
+    const desc=rows.slice(page*8,page*8+8).map(e=>'**'+(labels[e.action]||'Transaction')+'** • <t:'+Math.floor(e.at/1000)+':f>\n'+details(e).slice(0,260)).join('\n\n');
+    return {embeds:[new EmbedBuilder().setColor(0xD4AF37).setTitle('📜 Mon historique RegaDex').setDescription(desc||'Aucune transaction enregistrée.').setFooter({text:'Page '+(page+1)+'/'+pages+' • Historique disponible, pas un relevé exhaustif'})],components:[row315(menuButton315('tcg:history315:'+uid+':'+(page-1),'Précédent','◀️',ButtonStyle.Secondary,page===0),menuButton315('tcg:history315:'+uid+':'+(page+1),'Suivant','▶️',ButtonStyle.Secondary,page===pages-1),buildCloseButton(uid))],allowedMentions:{parse:[]}};
+}
 function auditEconomy315(action, uid, details = {}) {
     if (isSandboxId(uid)) return;
     const data = getStoreData();
@@ -6766,7 +6788,7 @@ async function build315Page(member,uid,page,arg='',context='',previewUser=null){
             menuButton315('tcg:top:total:'+uid+':1','Classements','🏆'),
             menuButton315('tcg:hubflex:'+uid,'Carte favorite','⭐',ButtonStyle.Secondary),
             btn315(uid,'wishlist','Wishlist ('+wishCount+'/'+MAX_WISHLIST+')','❤️',ButtonStyle.Secondary)
-        ]));
+        ]).map((r,i)=>i===1?r.addComponents(menuButton315('tcg:history315:'+uid+':0','Historique','📜',ButtonStyle.Secondary)):r));
     }
     case 'more':{
         const notif=getStoreData().notifs?.[uid];
@@ -14967,6 +14989,13 @@ async function handleTcgInteractionInner(interaction) {
 
     const parts = cid.split(':');
     const action = parts[1];
+    if(action==='history315'){
+        const uid=parts[2];
+        if(interaction.guildId!==GUILD_ID||interaction.user.id!==uid||isSandboxId(uid)||!interaction.isButton()){await interaction.reply({content:'Historique réservé à son propriétaire.',flags:64});return true;}
+        const payload=economicHistoryPayload315(uid,Number(parts[3]));
+        if(interaction.message?.flags?.has(64))await interaction.update(payload);else await interaction.reply({...payload,flags:64});
+        return true;
+    }
     if (boosterShutdown && ['open','open5','setpick','focuspick','halfcdpick','bstep','secondchance','brecap'].includes(action)) {
         await replySilent(interaction,{content:'🔄 Cacabot redémarre. Réessaie après son retour.',flags:64});
         return true;
@@ -19949,6 +19978,7 @@ const recompensesMinijeuxEnCours = new Set();
 
 async function attribuerPointsMinijeuInterne(client, userIds, points = 2, rewardKey = null, gems = 0) {
     if (!Number.isSafeInteger(gems) || gems < 0) throw new Error('Récompense gemmes mini-jeu invalide');
+    if (!Number.isSafeInteger(points) || points<0) throw new Error('Récompense points mini-jeu invalide');
     if (!Array.isArray(userIds) || userIds.length === 0) return [];
 
     const c = client || tcgBridge.client;
@@ -19986,10 +20016,12 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
     // des précédents, conserver leurs crédits et leurs
     // clés anti-doublons dans une sauvegarde immédiate.
     let erreurAttribution = null;
+    let creditDejaInscrit=false;
 
     try {
         for (const uid of [...new Set(userIds)]) {
         const operationId = rewardKey ? `${rewardKey}:${uid}` : null;
+        if(operationId&&data.minigameRewardLedger[operationId])creditDejaInscrit=true;
 
         if (
             operationId &&
@@ -20021,7 +20053,7 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
                 }
             }
 
-            if (!member || member.user?.bot || !hasTcgRole(member)) continue;
+            if (isSandboxId(uid) || !member || member.user?.bot || !hasTcgRole(member)) continue;
 
             const u = getOrCreateTcgUser(uid);
             P315.credit(u, points);
@@ -20059,7 +20091,7 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
         );
     }
 
-    if (rewarded.length > 0) {
+    if (rewarded.length > 0 || creditDejaInscrit) {
         tcgBridge.demanderSauvegarde();
 
         // Sauvegarder ensemble les soldes et le registre

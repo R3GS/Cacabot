@@ -11,6 +11,7 @@ const {
     TextInputStyle, UserSelectMenuBuilder
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
+const LaunchQol = require('./launch-qol.js');
 const BmcGrammar = require('./bmc-grammar.js');
 const DevineBots = require('./devine-bots.js');
 const UndercoverBots = require('./undercover-bots.js');
@@ -427,13 +428,14 @@ function ensureScheduleWeek(dateKey) {
             order: shuffled(Object.keys(GUIDES)),
             started: {},
             daily: {},
-            notificationPrefs: scheduleState.notificationPrefs || {},notificationGames:scheduleState.notificationGames||{},pendingRewards315:scheduleState.pendingRewards315||{}
+            notificationPrefs: scheduleState.notificationPrefs || {},notificationGames:scheduleState.notificationGames||{},pendingRewards315:scheduleState.pendingRewards315||{},recentContent315:scheduleState.recentContent315||{}
         };
         saveScheduleState();
     }
 }
 function weekdayGame(dateKey) {
-    ensureScheduleWeek(dateKey);
+    // Reading tomorrow must never rotate the current week early.
+    if(scheduleState.weekKey!==mondayOf(dateKey))return null;
     const weekday = new Date(dateKey + 'T00:00:00Z').getUTCDay();
     if (weekday === 0) return null;
     return scheduleState.order[(weekday + 6) % 7] || null;
@@ -451,13 +453,22 @@ function nextPlayInfo(now = new Date()) {
     if (date.getUTCDay() === 0) return { date: key, sunday: true, game: null };
     return { date: key, sunday: false, game: weekdayGame(key) };
 }
+function arcadeCalendarEmbed315(){
+    const today=localDateKey(localParisParts());
+    const days=LaunchQol.weekRows(today,scheduleState.weekKey===mondayOf(today)?scheduleState.order:[]);
+    return embed('📅 RegaDex Arcade • Programme de la semaine',0xD4AF37).setDescription(days.map(d=>{
+        const date=new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long',timeZone:PARIS_TZ}).format(new Date(d.date+'T12:00:00Z'));
+        const game=d.sunday?'🗳️ Vote de la communauté':(GUIDES[d.game]?.[2]||'🎮')+' '+(GUIDES[d.game]?.[0]||'À annoncer');
+        return (d.date===today?'**'+date+' — Aujourd’hui**':date)+' : '+game+' • 20 h';
+    }).join('\n')).setFooter({text:'Heure de Paris • Inscriptions jusqu’à 21 h • Nouveau programme chaque lundi'});
+}
 function playInfoEmbed(activeSession = null) {
     const next = nextPlayInfo();
     const date = new Date(next.date + 'T12:00:00Z');
     const dateLabel = new Intl.DateTimeFormat('fr-FR', { timeZone: PARIS_TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(date);
     const chosen = next.sunday ? '🗳️ **Vote de la communauté** pour choisir le jeu' :
         (GUIDES[next.game]?.[2] || '🎮') + ' **' + (GUIDES[next.game]?.[0] || 'Mini-jeu RegaDex') + '**';
-    const active = activeSession && activeSession.phase !== 'closed'
+    const active = activeSession && !activeSession.test && !activeSession.forced && activeSession.phase !== 'closed'
         ? '\n\n### 🟢 Session en cours\n' + (activeSession.sunday && activeSession.phase === 'ballot' ? '🗳️ **Vote du dimanche en cours**' :
             (GUIDES[activeSession.game]?.[2] || '🎮') + ' **' + (GUIDES[activeSession.game]?.[0] || 'Mini-jeu') + '**') +
             ' — rejoins-la dans <#' + PLAY_CHANNEL_ID + '>.'
@@ -483,7 +494,7 @@ async function announceTomorrow(channel) {
     const sunday = date.getUTCDay() === 0;
     const dateLabel = new Intl.DateTimeFormat('fr-FR', { timeZone: PARIS_TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(date);
     const game = sunday ? '🗳️ **Vote de la communauté** pour choisir le mini-jeu' :
-        '🎮 **' + GUIDES[weekdayGame(key)][0] + '**';
+        '🎮 **' + (GUIDES[weekdayGame(key)]?.[0]||'Jeu annoncé lundi à la rotation du calendrier') + '**';
     await channel.send(silent({ embeds: [embed('📅 Prochain rendez-vous RegaDex', 0x5865f2)
         .setDescription('La prochaine session aura lieu **' + dateLabel + ' à 20 h (heure de Paris)**.\n' + game)
         .setFooter({ text: 'Rendez-vous dans le salon des mini-jeux à 20 h • !play pour le programme' })] }))
@@ -568,12 +579,12 @@ async function startPlayScheduler(client, storageBridge = null) {
                 order: Array.isArray(persistent.order) ? persistent.order : [],
                 started: persistent.started && typeof persistent.started === 'object' ? persistent.started : {},
                 daily: persistent.daily && typeof persistent.daily === 'object' ? persistent.daily : {},
-                notificationPrefs: persistent.notificationPrefs && typeof persistent.notificationPrefs === 'object' ? persistent.notificationPrefs : {},notificationGames:persistent.notificationGames||{},pendingRewards315:persistent.pendingRewards315||{},updatedAt315:persistent.updatedAt315||0
+                notificationPrefs: persistent.notificationPrefs && typeof persistent.notificationPrefs === 'object' ? persistent.notificationPrefs : {},notificationGames:persistent.notificationGames||{},pendingRewards315:persistent.pendingRewards315||{},recentContent315:persistent.recentContent315||{},updatedAt315:persistent.updatedAt315||0
             };
         } else if (fs.existsSync(STATE_PATH)) {
             const saved = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
             if (saved && typeof saved === 'object' && !Array.isArray(saved))
-                scheduleState = { weekKey: saved.weekKey || '', order: saved.order || [], started: saved.started || {}, daily: saved.daily || {}, notificationPrefs: saved.notificationPrefs || {},notificationGames:saved.notificationGames||{},pendingRewards315:saved.pendingRewards315||{} };
+                scheduleState = { weekKey: saved.weekKey || '', order: saved.order || [], started: saved.started || {}, daily: saved.daily || {}, notificationPrefs: saved.notificationPrefs || {},notificationGames:saved.notificationGames||{},pendingRewards315:saved.pendingRewards315||{},recentContent315:saved.recentContent315||{},updatedAt315:saved.updatedAt315||0 };
         }
         ensureScheduleWeek(localDateKey(localParisParts()));
     } catch (error) {
@@ -880,7 +891,7 @@ async function handlePlayMessage(message) {
         await message.reply(silent({ content: '⏳ Le calendrier des mini-jeux se charge encore. Réessaie dans quelques secondes.' }));
         return true;
     }
-    const reply = await message.reply({ embeds: [playInfoEmbed(sessions.get(PLAY_CHANNEL_ID))], allowedMentions: { parse: [] } });
+    const reply = await message.reply({ embeds: [playInfoEmbed(sessions.get(PLAY_CHANNEL_ID)),arcadeCalendarEmbed315()], allowedMentions: { parse: [] } });
     return Boolean(reply);
 }
 
@@ -898,12 +909,12 @@ function playNotificationPanel(userId) {
     const games=scheduleState.notificationGames?.[userId]||Object.keys(GUIDES);
     return {
         embeds: [embed('🔔 Notifications RegaDex Arcade', 0x5865f2)
-            .setDescription('Choisis comment recevoir une alerte quand un nouveau lobby public ouvre.\n\n**Réglage actuel :** ' + currentLabel + '\n\nTu pourras modifier ce choix depuis le dernier message de fin de session.')],
+            .setDescription('Choisis comment recevoir une alerte quand un nouveau lobby public ouvre.\n\n**Réglage actuel :** ' + currentLabel + '\n\nTu peux modifier ces réglages à tout moment depuis !jeux → Notifications.')],
         components: [row(
             button(idFor('notify', 'channel'), 'Dans le salon', ButtonStyle.Primary, '📣'),
             button(idFor('notify', 'dm'), 'Par message privé', ButtonStyle.Primary, '✉️'),
             button(idFor('notify', 'off'), 'Désactiver', ButtonStyle.Secondary, '🔕'),qolCloseButton(idFor('qolclose',userId))
-        ),row(new StringSelectMenuBuilder().setCustomId(idFor('notify','games')).setPlaceholder('Mini-jeux à suivre').setMinValues(0).setMaxValues(Object.keys(GUIDES).length).addOptions(Object.entries(GUIDES).map(([key,v])=>({label:v[0],value:key,default:games.includes(key)}))))]
+        ),row(new StringSelectMenuBuilder().setCustomId(idFor('notify','games')).setPlaceholder('Mini-jeux à suivre').setMinValues(0).setMaxValues(Object.keys(GUIDES).length).addOptions(Object.entries(GUIDES).map(([key,v])=>({label:v[0],value:key,default:games.includes(key)})))),row(button('dailygames:notifications:'+userId,'Jeux quotidiens',ButtonStyle.Secondary,'↩️'),button('dailygames:arcade-calendar:'+userId,'Calendrier',ButtonStyle.Secondary,'📅'))]
     };
 }
 
@@ -921,7 +932,8 @@ async function handlePlayNotification(interaction, choice) {
     const confirmation = choice === 'off' ? '🔕 Notifications désactivées.' :
         choice === 'channel' ? '📣 Tu recevras une mention dans le salon des mini-jeux à l’ouverture des prochains lobbys publics.' :
             '✉️ Tu recevras un message privé à l’ouverture des prochains lobbys publics.';
-    return interaction.update({ content: confirmation, embeds: [], components: [] });
+    const panel=playNotificationPanel(userId);
+    return interaction.update({...panel,content:confirmation});
 }
 
 async function notifyPlaySubscribers(session, selection = false) {
@@ -948,7 +960,7 @@ async function notifyPlaySubscribers(session, selection = false) {
                 await user.send({
                     embeds: [embed('🔔 Nouveau lobby RegaDex Arcade', gameColor(session.game))
                         .setDescription(selection ? 'Le vote du dimanche est ouvert ! Choisis le prochain mini-jeu dans <#' + session.channel.id + '>.' : '**' + GUIDES[session.game][0] + '** ouvre ses inscriptions. Tu peux rejoindre le lobby dans <#' + session.channel.id + '>.')
-                        .setFooter({ text: 'Les notifications se règlent depuis le dernier message de fin de session.' })],
+                        .setFooter({ text: 'Réglages : !jeux → Notifications' })],
                     allowedMentions: { parse: [] }
                 });
             } catch (error) {
@@ -1345,7 +1357,7 @@ async function openLobby(session) {
     session.rewardActivity315=new Set();
     session.ratedAnswers315=new Set();
     session.scores = new Map(); session.loveUsed = new Set(); session.best = [];
-    session.prompts = shuffled(PROMPTS); session.usedPrompts = new Set();
+    session.prompts = arcadeFresh315(session,'vitrine:prompts',shuffled(PROMPTS)); session.usedPrompts = new Set();
     const openedAt = Date.now();
     session.lobbyOpenedAt = openedAt;
     session.lobbyHardDeadline = isScheduledPublic(session) ? publicCutoff(session) : openedAt + LOBBY_MAX_MS;
@@ -1823,6 +1835,7 @@ async function startRound(session) {
     session.prompt = selected.prompt;
     session.bmcRoundCategory = selected.category;
     session.usedPrompts.add(session.prompt);
+    arcadeRemember315(session,'vitrine:prompts',[session.prompt]);
     session.holes = session.prompt.split(PROMPT_BLANK).length - 1;
     session.roundPlayers = new Set([...session.players.keys()].filter(id => bmcCardsForPrompt(session, id).length >= session.holes));
     if (session.roundPlayers.size < 2) {
@@ -2328,6 +2341,7 @@ function drawFivePointStar(ctx, cx, cy, outerR, innerR, fillStyle, glow = null) 
 }
 
 const playAssetCache = new Map();
+const playAssetInflight315=new Map();
 const missingAssetLogged = new Set();
 
 function findSubdirCI(parentDir, name) {
@@ -2382,6 +2396,9 @@ async function getPlayAssetImage(filePath,prepare=false) {
 }
 
 async function getVitrineBg(isFinal,prepare=false) {
+    return LaunchQol.coalesce(playAssetInflight315,'vitrine:'+isFinal+':'+prepare,()=>getVitrineBgUncached315(isFinal,prepare));
+}
+async function getVitrineBgUncached315(isFinal,prepare=false) {
     const cacheKey = isFinal ? 'vitrine:top' : 'vitrine:classic';
     if (playAssetCache.has(cacheKey)) return playAssetCache.get(cacheKey);
     const roots = [...new Set([process.cwd(), __dirname])];
@@ -2413,8 +2430,10 @@ async function getVitrineBg(isFinal,prepare=false) {
 
 async function getPlayBgCanvas(prepare=false) {
     if (playBgCache) return playBgCache;
-    playBgCache = await getPlayAssetImage(TCG_BG_PATH,prepare);
-    return playBgCache;
+    return LaunchQol.coalesce(playAssetInflight315,'main:'+prepare,async()=>{
+        playBgCache = await getPlayAssetImage(TCG_BG_PATH,prepare);
+        return playBgCache;
+    });
 }
 
 function exportPng(canvas) {
@@ -4230,8 +4249,18 @@ function isFmkEligibleCard(card){
     return ![card.name,card.baseName].some(name=>FMK_EXCLUDED_NAMES.has(stripFrenchArticle(answerKey(name))));
 }
 
-function sampleCards(count, excluded = new Set(), distinctNames = false, category = null, catalog = null) {
-    const cards = shuffled(catalog || getPlayCatalog()).filter(card => !excluded.has(card.id) && (!category || card.category === category));
+function arcadeFresh315(session,scope,items,key=x=>x){
+    if(!arcadeRewardsEnabled315(session))return items;
+    return LaunchQol.preferFresh(items,scheduleState.recentContent315?.[scope]||[],key);
+}
+function arcadeRemember315(session,scope,items,key=x=>x){
+    if(!arcadeRewardsEnabled315(session))return;
+    scheduleState.recentContent315||={};
+    LaunchQol.remember(scheduleState.recentContent315,scope,items.map(key),scope==='vitrine:prompts'?60:100);
+    saveScheduleState();
+}
+function sampleCards(count, excluded = new Set(), distinctNames = false, category = null, catalog = null, session=null, scope=null) {
+    const cards = arcadeFresh315(session,scope,shuffled(catalog || getPlayCatalog()).filter(card => !excluded.has(card.id) && (!category || card.category === category)),card=>card.id);
     if (!distinctNames) return cards.slice(0, count);
     const seen = new Set();
     return cards.filter(card => {
@@ -4786,7 +4815,8 @@ function cavaleTestControls(session, reveal = false, last = false) {
 async function startCavale(session) {
     const state = session.state;
     const catalog = playCatalog(session, true);
-    state.cards = sampleCards(CAVALE_CARD_COUNT, new Set(), true, null, catalog);
+    state.cards = sampleCards(CAVALE_CARD_COUNT, new Set(), true, null, catalog,session,'cavale:cards');
+    arcadeRemember315(session,'cavale:cards',state.cards,c=>c.id);
     if (!state.cards.length) return finishGame(session, 'Aucune carte disponible dans le catalogue.');
     state.catalog = catalog;
     state.names = new Set(catalog.flatMap(card => [...nameKeys(card)]));
@@ -5008,7 +5038,8 @@ async function setupDevine(session, forcedMj = null) {
         if (!state.volunteers.size) return finishGame(session, 'Aucun.e volontaire pour être MJ. On passe au vote du prochain jeu.');
         state.mj = shuffled(state.volunteers)[0];
     }
-    state.card = sampleCards(1, new Set(), true)[0];
+    state.card = sampleCards(1, new Set(), true,null,null,session,'devine:cards')[0];
+    if(state.card)arcadeRemember315(session,'devine:cards',[state.card],c=>c.id);
     if (!state.card) return finishGame(session, 'Le catalogue ne contient aucune carte disponible.');
     state.names = new Set(getPlayCatalog().flatMap(card => [...nameKeys(card)]));
     if(session.test){
@@ -5554,7 +5585,10 @@ async function startUndercover(session) {
     session.allowLate=false;
     const ids=shuffled([...session.players.keys()]),pairs=undercoverPairCards(session);
     if(!pairs.length)return finishGame(session,'Aucune paire validée ne correspond aux cartes disponibles.');
-    const [civilCard,undercoverCard]=shuffled(shuffled(pairs)[0]);
+    const pairKey=pair=>pair.map(c=>c.id).sort().join(':');
+    const pair=arcadeFresh315(session,'undercover:pairs',shuffled(pairs),pairKey)[0];
+    arcadeRemember315(session,'undercover:pairs',[pair],pairKey);
+    const [civilCard,undercoverCard]=shuffled(pair);
     state.undercoverCount=undercoverRoleCount(ids.length);
     state.roles=new Map(ids.map((id,i)=>[id,i<state.undercoverCount?'undercover':'civil']));
     state.cards=new Map(ids.map(id=>[id,state.roles.get(id)==='undercover'?undercoverCard:civilCard]));
@@ -6401,13 +6435,14 @@ async function startSocialChoices(session, kind, mode = 'common') {
     const category = kind === 'fmk' ? 'Personnages' : kind === 'classement' ? state.rankingCategory : null;
     state.members = [...session.players.keys()];
     const catalog=kind==='fmk'?getPlayCatalog().filter(isFmkEligibleCard):null;
-    const common = sampleCards(size, kind==='fmk'?state.fmkUsed:new Set(), true, category,catalog);
+    const common = sampleCards(size, kind==='fmk'?state.fmkUsed:new Set(), true, category,catalog,session,kind+':cards');
     if (common.length < size) return finishGame(session, 'Le catalogue ne contient pas assez de cartes différentes pour ce jeu.');
     if(kind==='fmk')for(const card of common)state.fmkUsed.add(card.id);
     state.slots = new Map(state.members.map(id => [id, {
-        cards: state.common ? common : sampleCards(size, new Set(), true, category,catalog),
+        cards: state.common ? common : sampleCards(size, new Set(), true, category,catalog,session,kind+':cards'),
         order: [], locked: false, reasons: null
     }]));
+    arcadeRemember315(session,kind+':cards',[...state.slots.values()].flatMap(slot=>slot.cards),c=>c.id);
     gameStep(session, 'socialChoices');
     const ms = kind === 'fmk' ? 270_000 : 150_000;
     state.choiceDeadline = Date.now() + ms;
@@ -8216,4 +8251,4 @@ async function playCanvasGallery315(channel,rawGame,rawView){
         components:[gameMenu,viewMenu,...originalRows],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}};
 }
 
-module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler };
+module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315 };

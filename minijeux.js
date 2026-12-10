@@ -851,12 +851,14 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
         ),
         new ActionRowBuilder().addComponents(
             button('notifications','Notifications','🔔',tabStyle(mode==='notifications')),
+            button('arcade-calendar','Arcade','📅',ButtonStyle.Secondary),
             qolCloseButton('dailygames:close:'+uid)
         )
     ];
     // Seules les commandes propres à la page occupent une rangée supplémentaire.
     if(mode==='notifications'){
         components.push(new ActionRowBuilder().addComponents(...DAILY_GAMES_QOL.map(([key,label])=>button('toggle-'+key,label.replace(/^\S+ /,''),prefs.includes(key)?'✅':'🔕',prefs.includes(key)?ButtonStyle.Success:ButtonStyle.Secondary))));
+        components.push(new ActionRowBuilder().addComponents(button('arcade-notifications','Notifications Arcade','🎮',ButtonStyle.Secondary)));
     }else if(ranking){
         components.push(new ActionRowBuilder().addComponents(
             button('ranking-weekly','Hebdomadaire','🏆',tabStyle(weekly)).setDisabled(weekly),
@@ -942,7 +944,7 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
             round(46,H-79,W-92,44,19,'#17192F',gold,1.3);
             txt(personal,W/2,H-57,19,gold,W-120);fallback+='\n'+personal;
         }
-        const file=new AttachmentBuilder(canvas.toBuffer('image/png'),{name:'jeux-'+mode+'.png'});
+        const file=new AttachmentBuilder(canvas.toBuffer('image/png',{compressionLevel:1}),{name:'jeux-'+mode+'.png'});
         page.setImage('attachment://'+file.name);
         return {embeds:[page],components,files:[file],allowedMentions:{parse:[]}};
     }catch(error){
@@ -995,6 +997,11 @@ async function handleDailyGameHub(interaction){
     }
     if(uid!==interaction.user.id){await interaction.reply({content:'Ce menu ne t’appartient pas.',flags:64});return true;}
     if(action==='close')return closePersonalMenu(interaction);
+    if(action==='arcade-notifications'||action==='arcade-calendar'){
+        const arcade=require('./play.js');
+        const payload=action==='arcade-notifications'?arcade.playNotificationPanel(uid):{embeds:[arcade.arcadeCalendarEmbed315()],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('dailygames:arcade-notifications:'+uid).setLabel('Notifications Arcade').setEmoji('🔔').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('dailygames:home:'+uid).setLabel('Accueil !jeux').setStyle(ButtonStyle.Secondary),qolCloseButton('dailygames:close:'+uid))]};
+        if(interaction.message?.flags?.has(64))await interaction.update({...payload,attachments:[],content:null});else await interaction.reply({...payload,flags:64});return true;
+    }
     let mode=action==='ranking-weekly'?'ranking':action.startsWith('refresh-')?action.slice(8):action==='refresh'?'home':action;
     await interaction.deferUpdate();
     if(action.startsWith('toggle-')){
@@ -1004,7 +1011,7 @@ async function handleDailyGameHub(interaction){
         all[uid]=[...prefs];minijeuxBridge.demanderSauvegarde();mode='notifications';
     }
     const payload=await dailyGameHub(uid,interaction.guild,mode,interaction.member?.displayName||interaction.user.username);
-    await interaction.editReply({...payload,attachments:[]});return true;
+    await interaction.editReply({...payload,attachments:[],content:null});return true;
 }
 
 async function handleMotusMessage(message, response, client, helpers) {
@@ -1903,8 +1910,11 @@ async function lancerSessionRebus(guild, force = false) {
 async function executerLancementRebus(guild, channel, dateKey, force = false) {
     const theme = getRebusThemeDuJour(dateKey);
 
-    const shuffled = [...theme.pool];
+    let shuffled = [...theme.pool];
     for(let i=shuffled.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}
+    const historyStore=minijeuxBridge.getMotusData()||{};
+    const recent=historyStore.recentRebus315||{};
+    if(!force)shuffled=require('./launch-qol.js').preferFresh(shuffled,recent[theme.id]||[],item=>normaliserRebus(item[1]));
     const itemsSession = shuffled.slice(0, 7);
 
     // Injection du rébus forcé par Epsys si configuré
@@ -1915,6 +1925,7 @@ async function executerLancementRebus(guild, channel, dateKey, force = false) {
         itemsSession.splice(0, itemsSession.length, force, ...autres.slice(0, 6));
         delete motusDataRef.prochainRebusForce;
     }
+    if(!force){historyStore.recentRebus315||={};require('./launch-qol.js').remember(historyStore.recentRebus315,theme.id,itemsSession.map(item=>normaliserRebus(item[1])),Math.min(70,Math.max(7,theme.pool.length-7)));minijeuxBridge.demanderSauvegarde();}
 
     if (rebusSession.timer) clearTimeout(rebusSession.timer);
     if (rebusSession.limite16hTimer) clearTimeout(rebusSession.limite16hTimer);
