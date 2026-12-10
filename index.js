@@ -554,7 +554,7 @@ const { handleInteractionMessage, handleInteractionButton, handleInteractionSlas
 
 ///help.js
 const { getHelpResponse, handleHelpMessage, handleHelpInteraction } = require('./help.js');
-const { handlePlayMessage, handlePlayInteraction, startPlayScheduler } = require('./play.js');
+const { handlePlayMessage, handlePlayInteraction, startPlayScheduler, arcadeTextMalusSuspended315 } = require('./play.js');
 
 ///minijeux.js
 const {
@@ -825,6 +825,7 @@ const {
 } = require('./tcg.js');
 
 initRouletteBridge({
+    arcadeTextMalusSuspended315,
     topData,
     demanderSauvegarde,
     saveAll,
@@ -2979,7 +2980,8 @@ client.on('messageCreate', async (message) => {
         await handleRouletteCouronne(message, dernierAuteurParSalon);
 
         // Les malus textuels ne modifient pas les propositions
-        // pendant une session de Motus, Rébus ou Pendu.
+        // pendant une session de Motus, Rébus, Pendu ou Arcade.
+        // La Roulette vérifie aussi l'exemption Arcade à chaque envoi.
         if (estSessionMiniJeuActive(message.channelId)) return;
 
         await handleRouletteTransfoMessage(message, client);

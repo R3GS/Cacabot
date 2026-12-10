@@ -385,6 +385,16 @@ function localParisParts(date = new Date()) {
 }
 function localDateKey(parts) { return parts.year + '-' + parts.month + '-' + parts.day; }
 function isScheduledPublic(session) { return session.scheduled && !session.test; }
+// Scope the exemption to the actual public Arcade channel and session lifetime,
+// not the clock: ongoing games may continue past 21h / 21h30.
+function arcadeTextMalusSuspended315(channel) {
+    if(channel?.id!==PLAY_CHANNEL_ID||(channel.guildId||channel.guild?.id)!==REGAIA_GUILD_ID)return false;
+    const session=sessions.get(PLAY_CHANNEL_ID);
+    if(session)return Boolean(session.phase&&session.phase!=='closed'&&!session.test&&!session.canvasPreview);
+    // During startup, a persisted active game is protected while it is decoded.
+    const pending=activeSnapshots315?.[PLAY_CHANNEL_ID];
+    return !playReady&&pending?.version===1&&Boolean(pending.data?.phase&&pending.data.phase!=='closed');
+}
 function specialFor315(date){return ArcadeAdmin315.specialRecord(scheduleState.overrides315?.[date],GUIDES);}
 function endMinute315(date){return specialFor315(date)?.endMinute||PUBLIC_END_HOUR*60;}
 function endLabel315(date){return endMinute315(date)===1290?'21 h 30':'21 h';}
@@ -8300,4 +8310,4 @@ async function playCanvasGallery315(channel,rawGame,rawView){
         components:[gameMenu,viewMenu,...originalRows],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}};
 }
 
-module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315,arcadeHubData315,setArcadeHubPreference315 };
+module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315,arcadeHubData315,setArcadeHubPreference315,arcadeTextMalusSuspended315 };

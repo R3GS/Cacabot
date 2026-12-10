@@ -455,6 +455,7 @@ const ROULETTE_WEBHOOK_EXCLUS = new Set([
 
 function estSalonExcluMalusTexte(channel) {
     if (!channel) return false;
+    if (bridge.arcadeTextMalusSuspended315?.(channel)) return true;
     if (ROULETTE_WEBHOOK_EXCLUS.has(channel.id)) return true;
     if (channel.parentId && ROULETTE_WEBHOOK_EXCLUS.has(channel.parentId)) return true;
     if (channel.parent?.parentId && ROULETTE_WEBHOOK_EXCLUS.has(channel.parent.parentId)) return true;
@@ -10416,7 +10417,7 @@ async function handleRouletteTransfoMessage(message, client) {
     if (!modifie) {
         rouletteEpingleWebhookSync.get(message.id)?.resolve({ type: 'raw' });
         if (echoReplique) {
-            const echoTimer = setTimeout(() => { message.reply(echoReplique).catch(() => {}); }, 1200);
+            const echoTimer = setTimeout(() => { if(!estSalonExcluMalusTexte(message.channel))message.reply(echoReplique).catch(() => {}); }, 1200);
             echoTimer.unref?.();
         }
         return;
@@ -10427,7 +10428,7 @@ async function handleRouletteTransfoMessage(message, client) {
     if (!webhook) {
         rouletteEpingleWebhookSync.get(message.id)?.resolve({ type: 'raw' });
         if (echoReplique) {
-            const echoTimer = setTimeout(() => { message.reply(echoReplique).catch(() => {}); }, 1200);
+            const echoTimer = setTimeout(() => { if(!estSalonExcluMalusTexte(message.channel))message.reply(echoReplique).catch(() => {}); }, 1200);
             echoTimer.unref?.();
         }
         return;
@@ -10450,6 +10451,10 @@ async function handleRouletteTransfoMessage(message, client) {
         }
     }
 
+    // A session can open while the webhook or referenced message is fetched.
+    if(estSalonExcluMalusTexte(message.channel)){
+        rouletteEpingleWebhookSync.get(message.id)?.resolve({type:'raw'});return;
+    }
     try {
         const { MessageFlags } = require('discord.js');
         const msgWebhook = await webhook.send({
@@ -10462,6 +10467,11 @@ async function handleRouletteTransfoMessage(message, client) {
             flags: [MessageFlags.SuppressEmbeds],
             wait: true
         });
+        if(bridge.arcadeTextMalusSuspended315?.(message.channel)){
+            // If the session began during the HTTP request, keep the original.
+            if(msgWebhook?.delete)await msgWebhook.delete().catch(()=>{});
+            rouletteEpingleWebhookSync.get(message.id)?.resolve({type:'raw'});return;
+        }
         rouletteEpingleWebhookSync.get(message.id)?.resolve(
             msgWebhook ? { type: 'webhook', msgWebhook } : { type: 'raw' }
         );
@@ -10480,6 +10490,7 @@ async function handleRouletteTransfoMessage(message, client) {
         await message.delete().catch(() => {});
         if (echoReplique) {
             const echoTimer = setTimeout(() => {
+                if(estSalonExcluMalusTexte(message.channel))return;
                 if (msgWebhook?.reply) msgWebhook.reply(echoReplique).catch(() => {});
                 else message.channel.send(echoReplique).catch(() => {});
             }, 1200);
