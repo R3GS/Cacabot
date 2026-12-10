@@ -2671,7 +2671,14 @@ async function drawVoteCards(cards, options = {}) {
     }
     if(options.ranking315){
         const person=options.player315;
-        if(person){drawAvatar(ctx,await loadAvatar(person),person,65,112,29,'#FFD700');cavaleText(ctx,person.name,width/2,106,22,'#FFFFFF',width-190);}
+        if(person){
+            const name=cleanCanvasText(person.name||'Membre');
+            ctx.font='bold 22px "LemonMilk", "Sans"';
+            const nameW=Math.min(width-190,ctx.measureText(name).width);
+            const groupW=58+18+nameW,groupX=(width-groupW)/2;
+            drawAvatar(ctx,await loadAvatar(person),person,groupX+29,103,29,'#FFD700');
+            cavaleText(ctx,name,groupX+76+nameW/2,103,22,'#FFFFFF',nameW+2);
+        }
         drawGlassCard(ctx,30,rankingPromptY,width-60,62,{radius:22,fill:'rgba(12,15,26,.95)',border:'#FFD700',lineWidth:2});
         drawWrappedLemonMilk(ctx,options.subtitle||'CLASSE LES QUATRE CARTES',width/2,rankingPromptY+31,width-100,48,29,17,'#FFD700');
     }else if (options.subtitle) {
