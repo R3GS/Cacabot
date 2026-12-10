@@ -2373,9 +2373,12 @@ async function handleSecurityMessage(message) {
         }
     }
 
-    // 5. Anti-spam
+    // 5. Anti-spam (hors partie Arcade publique en cours)
+    let arcadeActive315=false;
+    try{arcadeActive315=require('./play.js').arcadeTextMalusSuspended315(message.channel);}catch{}
+    if(arcadeActive315)spamTracker.delete(message.author.id);
     if (
-        message.guild && message.member &&
+        !arcadeActive315 && message.guild && message.member &&
         !CHUT_AUTHORIZED.includes(message.author.id) &&
         !SPAM_EXEMPT_CHANNELS.includes(message.channel.id) &&
         !SPAM_EXEMPT_REGEX.test(message.content.trim())
