@@ -3,6 +3,21 @@ const {ActionRowBuilder,ButtonBuilder,ButtonStyle,ChannelSelectMenuBuilder,Chann
 const {randomUUID}=require('node:crypto');
 const DRAFT_TTL=15*60_000;
 const PAGE_COUNT=9;
+// Keep at most one encoded image per page. Never retain Discord builders:
+// each upload receives a new builder around the same immutable PNG bytes.
+function createPresentationCache(renderPage,pageCount){
+    const pages=new Map();
+    function get(page,key){
+        if(!Number.isInteger(page)||page<0||page>=pageCount)throw Error('Page inconnue');
+        const cached=pages.get(page);
+        if(cached?.key===key)return cached;
+        const file=renderPage(page);
+        if(!Buffer.isBuffer(file.attachment))throw Error('Canvas Arcade invalide');
+        const entry={key,name:file.name,bytes:file.attachment};
+        pages.set(page,entry);return entry;
+    }
+    return {get};
+}
 function validDate(key){
     if(typeof key!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(key))return false;
     const d=new Date(key+'T12:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===key;
@@ -39,13 +54,31 @@ function createArcadeAdmin(api){
     const btn=(id,label,style=ButtonStyle.Secondary,disabled=false)=>new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
     const specs=pageSpecs(guides,minPlayers);
     if(specs.length!==PAGE_COUNT)throw Error('Pages de présentation incohérentes');
+    const cache=createPresentationCache(page=>require('./community-visuals.js').arcadePresentation({spec:specs[page],page,pages:specs.length,games:Object.values(guides).map(g=>g[0]),rewards:api.rewards()}),specs.length);
+    // Only the reward page needs invalidating if the official barème changes.
+    const cacheKey=page=>specs[page].type==='rewards'?JSON.stringify(api.rewards()):'static';
+    const getImage=page=>cache.get(page,cacheKey(page));
+    let warming=false;
+    function warmPresentation(){
+        if(warming)return;
+        warming=true;
+        let page=0;
+        const step=()=>{
+            try{if(page<specs.length)getImage(page++);}
+            catch(error){console.warn('[ARCADE PREZ] Préchargement :',error?.message||error);}
+            if(page<specs.length)setImmediate(step);
+            else warming=false;
+        };
+        setImmediate(step);
+    }
     const quiet={allowedMentions:{parse:[]}};
     const priv=(i,content)=>i.deferred||i.replied?i.followUp({content,flags:MessageFlags.Ephemeral,...quiet}):i.reply({content,flags:MessageFlags.Ephemeral,...quiet});
     const dayLabel=d=>new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Paris'}).format(new Date(d+'T12:00:00Z'));
-    function pagePayload(page,preview=null){
+    function pagePayload(page,preview=null,withImage=true){
         if(!Number.isInteger(page)||page<0||page>=specs.length)throw Error('Page inconnue');
-        const spec=specs[page],file=require('./community-visuals.js').arcadePresentation({spec,page,pages:specs.length,games:Object.values(guides).map(g=>g[0]),rewards:api.rewards()});
-        const embed=new EmbedBuilder().setColor(0xFFD700).setTitle(spec.type==='cover'?'🎮 RegaDex Arcade':spec.title).setImage('attachment://'+file.name).setFooter({text:'RegaDex Arcade • '+(page+1)+'/'+specs.length});
+        const spec=specs[page],image=withImage?getImage(page):null;
+        const embed=new EmbedBuilder().setColor(0xFFD700).setTitle(spec.type==='cover'?'🎮 RegaDex Arcade':spec.title).setFooter({text:'RegaDex Arcade • '+(page+1)+'/'+specs.length+' • Visuel non généré par IA'});
+        if(image)embed.setImage('attachment://'+image.name);
         if(spec.type==='join'||spec.type==='cover')embed.setDescription('📍 <#'+arcadeChannel+'> • Rôle disponible dans <#'+roleChannel+'>');
         const prefix=preview?'play:prez:'+preview.id+':page:':'play:prezread:';
         const nav=row(btn(prefix+(page-1),'◀ Précédent',ButtonStyle.Secondary,page===0),btn(prefix+(page+1),'Suivant ▶',ButtonStyle.Primary,page===specs.length-1));
@@ -55,7 +88,7 @@ function createArcadeAdmin(api){
             components.push(row(new ChannelSelectMenuBuilder().setCustomId('play:prez:'+preview.id+':channel').setPlaceholder('Salon de publication').setChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)));
             components.push(row(btn('play:prez:'+preview.id+':publish','Publier',ButtonStyle.Success,!preview.target),btn('play:prez:'+preview.id+':cancel','Annuler',ButtonStyle.Danger)));
         }
-        return {embeds:[embed],files:[file],components,content:preview?'**Aperçu avant publication** • '+(preview.target?'Destination : <#'+preview.target+'>':'Choisissez le salon de destination.') :null,...quiet};
+        return {...(image?{embeds:[embed],files:[new (require('discord.js').AttachmentBuilder)(image.bytes,{name:image.name})]}:{}),components,content:preview?'**Aperçu avant publication** • '+(preview.target?'Destination : <#'+preview.target+'>':'Choisissez le salon de destination.') :null,...quiet};
     }
     function planPayload(d){
         const prev=getOverride(d.date);
@@ -73,7 +106,7 @@ function createArcadeAdmin(api){
         if(message.guildId!==guildId&&message.guild?.id!==guildId||message.author.id!==owner)return true;
         if(match[1].toLowerCase()==='arcadeprez'){
             const d=createDraft('prez',message,{page:0,target:null});
-            const sent=await message.reply(pagePayload(0,d));d.message=sent.id;return true;
+            const sent=await message.reply(pagePayload(0,d));d.message=sent.id;warmPresentation();return true;
         }
         if(!ready()){await message.reply('Le calendrier Arcade est en cours de chargement.');return true;}
         const arg=(match[2]||'').trim(),now=parts(),today=now.year+'-'+now.month+'-'+now.day;
@@ -101,7 +134,11 @@ function createArcadeAdmin(api){
             if(i.message?.author?.id!==i.client.user.id)return true;
             const page=Number(kind==='prezselect'?i.values?.[0]:id);
             if(!Number.isInteger(page)||page<0||page>=specs.length)return true;
-            if(i.message.flags?.has(MessageFlags.Ephemeral)){await i.deferUpdate();await i.editReply({attachments:[],...pagePayload(page)});}
+            if(i.message.flags?.has(MessageFlags.Ephemeral)){
+                await i.deferUpdate();
+                const current=i.message.embeds?.[0]?.footer?.text?.match(/RegaDex Arcade • (\d+)\//);
+                if(!current||Number(current[1])!==page+1)await i.editReply({attachments:[],...pagePayload(page)});
+            }
             else {await i.deferReply({flags:MessageFlags.Ephemeral});await i.editReply(pagePayload(page));}
             return true;
         }
@@ -123,9 +160,12 @@ function createArcadeAdmin(api){
                     await i.update({content:'✅ Soirée exceptionnelle programmée le '+dayLabel(d.date)+' de 20 h à 21 h 30.',embeds:[],components:[],...quiet});return true;
                 }
             }else{
-                if(op==='channel'&&i.isChannelSelectMenu()){d.target=i.values[0];}
+                if(op==='channel'&&i.isChannelSelectMenu()){
+                    d.target=i.values[0];await i.update(pagePayload(d.page,d,false));return true;
+                }
                 else if(op==='page'||op==='select'){
-                    const page=Number(op==='select'?i.values[0]:value);if(!Number.isInteger(page)||page<0||page>=specs.length)return true;d.page=page;
+                    const page=Number(op==='select'?i.values[0]:value);if(!Number.isInteger(page)||page<0||page>=specs.length)return true;
+                    if(page===d.page){await i.deferUpdate();return true;}d.page=page;
                 }else if(op==='publish'&&i.isButton()){
                     if(!d.target){await priv(i,'Choisissez un salon.');return true;}
                     await i.deferUpdate();
@@ -134,7 +174,7 @@ function createArcadeAdmin(api){
                     if(!channel||![ChannelType.GuildText,ChannelType.GuildAnnouncement].includes(channel.type)||!channel.permissionsFor(me)?.has(['ViewChannel','SendMessages','EmbedLinks','AttachFiles'])||!channel.permissionsFor(i.member)?.has(['ViewChannel','SendMessages'])){
                         await i.followUp({content:'Publication impossible : permissions insuffisantes dans ce salon.',flags:MessageFlags.Ephemeral});return true;
                     }
-                    const published=await channel.send(pagePayload(0));
+                    const published=await channel.send(pagePayload(0));warmPresentation();
                     drafts.delete(id);
                     await i.editReply({content:'✅ Présentation publiée : '+published.url,embeds:[],components:[],attachments:[],...quiet});return true;
                 }else return true;
@@ -146,4 +186,4 @@ function createArcadeAdmin(api){
     }
     return {message,interaction};
 }
-module.exports={createArcadeAdmin,validDate,addDays,cleanOverrides,specialRecord,parisCutoff,pageSpecs};
+module.exports={createArcadeAdmin,validDate,addDays,cleanOverrides,specialRecord,parisCutoff,pageSpecs,createPresentationCache};

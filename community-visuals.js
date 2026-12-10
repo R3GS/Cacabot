@@ -196,14 +196,60 @@ function arcadePresentation({spec,page,pages,games,rewards}){
     return render('arcade-presentation-'+(page+1)+'.png',1280,800,({ctx,text,wrap,panel,line,circle,bg,icon})=>{
         const color=spec.accent||GOLD;
         bg('#143EAC',spec.type==='game'?color:'#6B2E98');
+        // One continuous ergonomic silhouette, instead of three overlapping
+        // rounded shapes. The controls sit inside the body, not on its outline.
         function controller(x,y,scale=1){
             ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
-            panel(-160,-68,320,136,color,'#142A60',true,50);
-            circle(-110,30,57,'#142A60',color,true);circle(110,30,57,'#142A60',color,true);
-            panel(-120,-40,240,92,null,'#142A60',false,32);
-            panel(-105,-17,66,23,null,'#D6E4FC',false,5);panel(-83,-39,23,66,null,'#D6E4FC',false,5);
-            for(const [a,b,c] of [[85,-29,'#FF88BE'],[109,-5,CYAN],[85,19,GREEN],[61,-5,GOLD]])circle(a,b,11,c,c,true);
-            line(-15,25,15,25,'#88A9DE',5);ctx.restore();
+            panel(-131,-65,78,25,'#537AB5','#0B1935',false,8);
+            panel(53,-65,78,25,'#537AB5','#0B1935',false,8);
+            ctx.beginPath();
+            ctx.moveTo(-92,-48);
+            ctx.bezierCurveTo(-145,-65,-171,-36,-181,9);
+            ctx.bezierCurveTo(-192,50,-186,83,-166,89);
+            ctx.bezierCurveTo(-141,97,-116,71,-94,44);
+            ctx.quadraticCurveTo(-79,29,-58,30);
+            ctx.lineTo(58,30);
+            ctx.quadraticCurveTo(79,29,94,44);
+            ctx.bezierCurveTo(116,71,141,97,166,89);
+            ctx.bezierCurveTo(186,83,192,50,181,9);
+            ctx.bezierCurveTo(171,-36,145,-65,92,-48);
+            ctx.quadraticCurveTo(0,-29,-92,-48);
+            ctx.closePath();
+            const shell=ctx.createLinearGradient(0,-60,0,90);
+            shell.addColorStop(0,'#284984');shell.addColorStop(1,'#0B1939');
+            ctx.fillStyle=shell;ctx.fill();
+            ctx.strokeStyle=GOLD;ctx.lineWidth=2.8;ctx.shadowColor=GOLD;ctx.shadowBlur=10;ctx.stroke();ctx.shadowBlur=0;
+            line(-134,45,-155,70,'#355C90',3);line(134,45,155,70,'#355C90',3);
+            // D-pad, four face buttons, twin thumbsticks, centre buttons.
+            circle(-117,-7,31,'#0B1935','#5276AF');
+            panel(-139,-15,44,16,null,'#D6E4FC',false,3);panel(-125,-29,16,44,null,'#D6E4FC',false,3);
+            for(const [xx,yy,c] of [[117,-30,'#FF88BE'],[140,-7,CYAN],[117,16,GREEN],[94,-7,GOLD]])circle(xx,yy,9,'#122A50',c,true);
+            for(const xx of [-49,49]){circle(xx,18,24,'#0B1935','#5B83BF');circle(xx,18,16,'#294B80','#91B5E4');}
+            panel(-35,-29,22,8,null,'#8EACDB',false,4);panel(13,-29,22,8,null,'#8EACDB',false,4);
+            circle(0,-7,8,'#0B1935',GOLD,true);
+            ctx.restore();
+        }
+        // Reserve a fixed rectangle for body text. Measure with the exact
+        // LemonMilk font used by text(), and never centre over the heading.
+        function bodyText(value,x,top,width,height,maxSize){
+            const words=clean(value).split(' ').filter(Boolean);
+            if(!words.length)return;
+            let lines=[],size=maxSize;
+            for(;size>=14;size--){
+                ctx.font='bold '+size+'px "LemonMilk", "Sans"';
+                lines=[];let current='';
+                for(const word of words){
+                    const candidate=current?current+' '+word:word;
+                    if(current&&ctx.measureText(candidate).width>width){lines.push(current);current=word;}else current=candidate;
+                }
+                if(current)lines.push(current);
+                if(lines.length*size*1.35<=height&&lines.every(l=>ctx.measureText(l).width<=width))break;
+            }
+            size=Math.max(14,size);
+            const spacing=size*1.35;
+            if(lines.length*spacing>height){text(clean(value),x,top+height/2,14,WHITE,'left',width);return;}
+            const first=top+(height-lines.length*spacing)/2+spacing/2;
+            lines.forEach((value,i)=>text(value,x,first+i*spacing,size,WHITE,'left',width));
         }
         function art(kind,x,y){
             if(kind==='cards'||kind==='ranking'||kind==='heart'){
@@ -219,15 +265,15 @@ function arcadePresentation({spec,page,pages,games,rewards}){
         line(52,78,1228,78,'#426BA9',2);
         if(spec.type==='cover'){
             text('REGADEX',640,146,69,GOLD,'center',1160,true);text('ARCADE',640,232,99,WHITE,'center',1160,true);
-            controller(640,374,.76);
+            controller(640,380,1.08);
             text('LES MINI-JEUX DU REGADEX',640,507,27,GOLD,'center',1120,true);
             games.forEach((g,i)=>{const x=52+(i%3)*397,y=540+Math.floor(i/3)*53;panel(x,y,382,44,'#4975B4','#102655',false,12);text(g,x+191,y+22,19,WHITE,'center',360);});
             text('TOUS LES JOURS À 20 H • POINTS ET GEMMES À GAGNER',640,689,22,CYAN,'center',1160);
         }else if(spec.type==='game'){
             text(spec.title,54,143,54,GOLD,'left',1172,true);text(spec.subtitle,56,203,21,color,'left',1150,true);
-            panel(52,251,430,409,color,'#0B1C46',true);art(spec.icon,267,437);
+            panel(52,241,430,436,color,'#0B1C46',true);art(spec.icon,267,437);
             panel(105,574,324,52,color,'#132B61',false,15);text(spec.min+' JOUEUR.EUSES MINIMUM',267,600,18,WHITE,'center',300);
-            spec.lines.forEach((value,i)=>{const y=251+i*139;panel(508,y,720,126,i===2?GOLD:color,'#0C214B',i===2);circle(548,y+35,20,'#142C60',i===2?GOLD:color);text(i+1,548,y+35,19,i===2?GOLD:color,'center',36);text(['LE PRINCIPE','COMMENT JOUER','OBJECTIF'][i],584,y+34,18,i===2?GOLD:color);wrap(value,584,y+80,616,23,WHITE,'left',3);});
+            spec.lines.forEach((value,i)=>{const y=241+i*150,edge=i===2?GOLD:color;panel(508,y,720,136,edge,'#0C214B',i===2);circle(548,y+28,20,'#142C60',edge);text(i+1,548,y+28,19,edge,'center',36);text(['LE PRINCIPE','COMMENT JOUER','OBJECTIF'][i],584,y+26,18,edge);line(584,y+43,1198,y+43,'rgba(125,162,220,.25)',1);bodyText(value,584,y+54,614,70,23);});
         }else if(spec.type==='rewards'){
             text(spec.title,640,150,55,GOLD,'center',1170,true);text(spec.subtitle,640,209,22,CYAN,'center',1150);
             const cards=[...rewards.podium,{label:'PARTICIPATION ACTIVE',...rewards.participation}];
@@ -236,11 +282,12 @@ function arcadePresentation({spec,page,pages,games,rewards}){
             text('LES PARTIES DE TEST NE RAPPORTENT RIEN',640,699,17,MUTED,'center',1130);
         }else{
             text(spec.title,640,150,55,GOLD,'center',1170,true);text(spec.subtitle,640,209,24,CYAN,'center',1150,true);
-            spec.lines.forEach((value,i)=>{const y=253+i*104;panel(70,y,1140,90,i===0?GOLD:color,'#102550',i===0);circle(123,y+45,27,'#18356B',i===0?GOLD:color,true);text(i+1,123,y+45,28,i===0?GOLD:color,'center',50);wrap(value,177,y+45,1000,25,WHITE,'left',2);});
+            spec.lines.forEach((value,i)=>{const y=253+i*104;panel(70,y,1140,90,i===0?GOLD:color,'#102550',i===0);circle(123,y+45,27,'#18356B',i===0?GOLD:color,true);text(i+1,123,y+45,28,i===0?GOLD:color,'center',50);bodyText(value,177,y+13,1000,64,25);});
             text('HORAIRES HABITUELS : 20 H – 21 H • SOIRÉES EXCEPTIONNELLES POSSIBLES',640,699,18,MUTED,'center',1140);
         }
         line(52,731,1228,731,'#426BA9',2);
-        text('REGAÏA • COLLECTIONNEZ, JOUEZ, PARTAGEZ',54,759,15,MUTED,'left',1000);
+        text('REGAÏA • COLLECTIONNEZ, JOUEZ, PARTAGEZ',54,759,15,MUTED,'left',560);
+        text('VISUEL NON GÉNÉRÉ PAR IA',770,759,14,MUTED,'center',310);
         for(let i=0;i<pages;i++)circle(1225-(pages-1-i)*18,759,5,i===page?GOLD:'#355789',null);
     });
 }
