@@ -502,7 +502,7 @@ function buildDailyGameNotificationRow(){
     return new ActionRowBuilder().addComponents(buildDailyGameNotificationButton());
 }
 const DAILY_GAME_COLORS315=['#56D99B','#F5B65D','#FF777F','#B29BFF'];
-const DAILY_GAME_MODES315=new Set(['home','arcade','stats','notifications','ranking','global']);
+const DAILY_GAME_MODES315=new Set(['home','arcade','stats','notifications','arcade-notifications','ranking','global']);
 const dailyGameNumber315=v=>Number.isFinite(Number(v))&&Number(v)>=0?Number(v):0;
 const dailyGameFormat315=v=>dailyGameNumber315(v).toLocaleString('fr-FR');
 
@@ -837,7 +837,7 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
     const ranks=ranking?dailyGameRanking315(m,r,p,weekly,weekKey):[];
     const shown=ranks.slice(0,weekly?7:10);
     const myRank=ranks.findIndex(row=>row.uid===uid);
-    const title={home:'MINI-JEUX DE REGAÏA',arcade:'REGADEX ARCADE',stats:'MES STATISTIQUES',notifications:'MES NOTIFICATIONS',ranking:'CLASSEMENT HEBDOMADAIRE',global:'CLASSEMENT GLOBAL'}[mode];
+    const title={home:'MINI-JEUX DE REGAÏA',arcade:'REGADEX ARCADE',stats:'MES STATISTIQUES',notifications:'MES NOTIFICATIONS','arcade-notifications':'MES NOTIFICATIONS ARCADE',ranking:'CLASSEMENT HEBDOMADAIRE',global:'CLASSEMENT GLOBAL'}[mode];
     const subtitle=(weekly?weekKey+'  •  ':'')+name;
     const page=new EmbedBuilder().setColor(0xD4AF37);
     // Navigation permanente : mêmes deux rangées sur toutes les pages.
@@ -851,34 +851,69 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
             button('ranking','Classement','🏆',tabStyle(ranking))
         ),
         new ActionRowBuilder().addComponents(
-            button('notifications','Notif. quotidiennes','🔔',tabStyle(mode==='notifications')),
+            button('notifications','Notif. quotidiennes','🔔',tabStyle(mode==='notifications'||mode==='arcade-notifications')),
             qolCloseButton('dailygames:close:'+uid)
         )
     ];
-    if(mode==='arcade'){
+    if(mode==='arcade'||mode==='arcade-notifications'){
         const data=require('./play.js').arcadeHubData315(uid);
+        const notifications=mode==='arcade-notifications';
         const status=data.route==='channel'?'Mentions dans le salon':data.route==='dm'?'Messages privés':'Désactivées';
-        components.push(new ActionRowBuilder().addComponents(
-            button('arcade-channel','Dans le salon','📣',data.route==='channel'?ButtonStyle.Success:ButtonStyle.Secondary).setDisabled(!data.ready||data.route==='channel'),
-            button('arcade-dm','En MP','✉️',data.route==='dm'?ButtonStyle.Success:ButtonStyle.Secondary).setDisabled(!data.ready||data.route==='dm'),
-            button('arcade-off','Désactiver','🔕',data.route==='off'?ButtonStyle.Danger:ButtonStyle.Secondary).setDisabled(!data.ready||data.route==='off')
-        ),new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('dailygames:arcade-games:'+uid).setPlaceholder('Mini-jeux à suivre • '+data.selected.length+'/'+data.games.length).setMinValues(0).setMaxValues(data.games.length).setDisabled(!data.ready).addOptions(data.games.map(g=>({label:g.name,value:g.key,emoji:g.emoji,default:data.selected.includes(g.key)})))));
-        page.setColor(0xFFD700).setDescription('📍 <#'+data.channelId+'> • **Notifications : '+status+'**\nChoisissez le mode de notification et les jeux à suivre ci-dessous.').setFooter({text:'Les alertes sont envoyées à l’ouverture de la soirée • !play pour les règles'});
+        page.setDescription('📍 <#'+data.channelId+'>'+(notifications?' • **Notifications : '+status+'**':''));
         if(!data.ready)page.setDescription('📍 <#'+data.channelId+'>\nLe calendrier Arcade est en cours de chargement.');
+        if(notifications){
+            components.push(new ActionRowBuilder().addComponents(
+                button('arcade-channel','Dans le salon','📣',data.route==='channel'?ButtonStyle.Success:ButtonStyle.Secondary).setDisabled(!data.ready||data.route==='channel'),
+                button('arcade-dm','En MP','✉️',data.route==='dm'?ButtonStyle.Success:ButtonStyle.Secondary).setDisabled(!data.ready||data.route==='dm'),
+                button('arcade-off','Désactiver','🔕',data.route==='off'?ButtonStyle.Danger:ButtonStyle.Secondary).setDisabled(!data.ready||data.route==='off')
+            ));
+            // Pagination et fermeture partagent une rangée pour respecter la limite Discord de cinq rangées.
+            components.splice(1,1,new ActionRowBuilder().addComponents(
+                button('notifications','Mini-Jeux','◀️'),
+                button('arcade-notifications','Arcade','▶️',ButtonStyle.Primary).setDisabled(true),
+                qolCloseButton('dailygames:close:'+uid)
+            ));
+            for(let i=0;i<data.games.length;i+=5)components.push(new ActionRowBuilder().addComponents(...data.games.slice(i,i+5).map(g=>button('arcade-toggle-'+g.key,g.name,data.selected.includes(g.key)&&data.route!=='off'?'✅':'🔕',data.selected.includes(g.key)&&data.route!=='off'?ButtonStyle.Success:ButtonStyle.Secondary).setDisabled(!data.ready||data.route==='off'))));
+            page.setFooter({text:'Choisis les jeux à suivre et le mode de notification.'});
+        }else page.setFooter({text:'Heure de Paris • Nouveau programme chaque lundi'});
+        const rows=notifications?data.games:data.week;
+        let art;
         try{
-            const file=require('./community-visuals.js').arcadeHub({data,name});
+            const W=1100,H=215+rows.length*76;
+            art=dailyGameCanvasStyle315(W,H,notifications?'MES NOTIFICATIONS ARCADE':'PLANNING ARCADE',notifications?name:'PROGRAMME DE LA SEMAINE');
+            const {canvas,round,txt,gold,white,muted}=art;
+            rows.forEach((g,i)=>{
+                const y=151+i*76,enabled=notifications&&data.selected.includes(g.key)&&data.route!=='off';
+                const color=notifications?(enabled?'#56D99B':'#858591'):g.today?gold:'#B29BFF';
+                round(46,y,W-92,65,22,'rgba(17,21,45,.90)',color,1.5);
+                if(notifications){
+                    txt(g.name,72,y+32,23,white,650,'left');
+                    round(796,y+10,238,45,19,enabled?'#183D33':'#27272F',color,1.5);
+                    txt(enabled?'ACTIVÉES':'DÉSACTIVÉES',915,y+32,17,color,214);
+                }else{
+                    txt(g.label+(g.today?' • AUJOURD’HUI':''),72,y+20,17,color,340,'left');
+                    txt(g.name+(g.special?' • Exceptionnel':''),72,y+45,21,white,650,'left');
+                    txt('20H – '+g.end,908,y+32,19,color,250);
+                }
+            });
+            txt(notifications?'CHOISIS TES JEUX • AUCUNE ALERTE SANS ACTIVATION':'RENDEZ-VOUS CHAQUE SOIR À 20H',W/2,H-35,17,gold,W-100);
+            const file=new AttachmentBuilder(canvas.toBuffer('image/png',{compressionLevel:1}),{name:'jeux-'+mode+'.png'});
             page.setImage('attachment://'+file.name);
             return {embeds:[page],components,files:[file],allowedMentions:{parse:[]}};
         }catch(error){
             console.warn('[JEUX] Canvas Arcade :',error?.message||error);
-            page.setTitle('RegaDex Arcade').addFields({name:'Mini-jeux',value:data.games.map(g=>g.emoji+' '+g.name+' — '+(data.selected.includes(g.key)?'Suivi':'Non suivi')).join('\n')},{name:'Programme',value:data.week.map(d=>d.label+' — '+d.name+' • 20h – '+d.end+(d.special?' • Exceptionnel':'')).join('\n')});
+            page.setTitle(notifications?'Notifications Arcade':'Planning Arcade').addFields({name:notifications?'Mini-jeux suivis':'Programme',value:rows.map(g=>notifications?g.name+' — '+(data.selected.includes(g.key)&&data.route!=='off'?'Activées':'Désactivées'):g.label+' — '+g.name+' • 20h – '+g.end+(g.special?' • Exceptionnel':'')).join('\n')||'Indisponible'});
             return {embeds:[page],components,files:[],allowedMentions:{parse:[]}};
-        }
+        }finally{if(art)art.canvas.width=art.canvas.height=0;}
     }
     // Seules les commandes propres à la page occupent une rangée supplémentaire.
     const notificationChannels=mode==='notifications'?'📍 **Salons des mini-jeux :** '+DAILY_GAMES_QOL.filter(([key])=>key!=='motus-pm').map(([key,,,channelId])=>'<#'+channelId+'>').join(' • '):'';
     if(mode==='notifications'){
         page.setDescription(notificationChannels);
+        components.push(new ActionRowBuilder().addComponents(
+            button('notifications','Mini-Jeux','◀️',ButtonStyle.Primary).setDisabled(true),
+            button('arcade-notifications','Arcade','▶️')
+        ));
         components.push(new ActionRowBuilder().addComponents(...DAILY_GAMES_QOL.map(([key,label])=>button('toggle-'+key,label.replace(/^\S+ /,''),prefs.includes(key)?'✅':'🔕',prefs.includes(key)?ButtonStyle.Success:ButtonStyle.Secondary))));
 
     }else if(ranking){
@@ -1020,17 +1055,17 @@ async function handleDailyGameHub(interaction){
     if(uid!==interaction.user.id){await interaction.reply({content:'Ce menu ne t’appartient pas.',flags:64});return true;}
     if(action==='close')return closePersonalMenu(interaction);
     // Legacy calendar/notification buttons now open the same top-level tab.
-    if(['arcade','arcade-notifications','arcade-calendar','arcade-channel','arcade-dm','arcade-off','arcade-games'].includes(action)){
-        const choice=action.slice(7),changing=['channel','dm','off','games'].includes(choice);
-        if(changing&&(choice==='games'?!interaction.isStringSelectMenu():!interaction.isButton())){
+    if(['arcade','arcade-notifications','arcade-calendar','arcade-channel','arcade-dm','arcade-off','arcade-games'].includes(action)||action.startsWith('arcade-toggle-')){
+        const toggle=action.startsWith('arcade-toggle-'),choice=toggle?'games':action.slice(7),changing=['channel','dm','off','games'].includes(choice);
+        if(changing&&(choice==='games'&&!toggle?!interaction.isStringSelectMenu():!interaction.isButton())){
             await interaction.reply({content:'Ce réglage est invalide.',flags:64});return true;
         }
         await interaction.deferUpdate();
         if(changing){
-            try{require('./play.js').setArcadeHubPreference315(uid,interaction.guildId,choice,interaction.values||[]);}
+            try{const play=require('./play.js');let values=interaction.values||[];if(toggle){const key=action.slice('arcade-toggle-'.length),data=play.arcadeHubData315(uid);if(!data.games.some(g=>g.key===key))throw Error('Jeu inconnu.');values=data.selected.includes(key)?data.selected.filter(k=>k!==key):[...data.selected,key];}play.setArcadeHubPreference315(uid,interaction.guildId,choice,values);}
             catch(error){console.warn('[JEUX] Préférences Arcade :',error?.message||error);await interaction.followUp({content:'Impossible d’enregistrer ce réglage. Réessayez dans quelques instants.',flags:64});}
         }
-        const payload=await dailyGameHub(uid,interaction.guild,'arcade',interaction.member?.displayName||interaction.user.username);
+        const payload=await dailyGameHub(uid,interaction.guild,changing||action==='arcade-notifications'?'arcade-notifications':'arcade',interaction.member?.displayName||interaction.user.username);
         await interaction.editReply({...payload,attachments:[],content:null});return true;
     }
     let mode=action==='ranking-weekly'?'ranking':action.startsWith('refresh-')?action.slice(8):action==='refresh'?'home':action;
