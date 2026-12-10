@@ -6,7 +6,7 @@ const pool = [
     "paris"
   ],
   [
-    "🗼🗾🍣",
+    "🗼🍣🇯🇵",
     "tokyo"
   ],
   [
@@ -49,21 +49,6 @@ const pool = [
     "lisboa"
   ],
   [
-    "🎻🏰🇦🇹",
-    "vienne",
-    "vienna",
-    "wien"
-  ],
-  [
-    "🏰🕰️🇨🇿",
-    "prague",
-    "praha"
-  ],
-  [
-    "🌉♨️🇭🇺",
-    "budapest"
-  ],
-  [
     "🏛️🦉🇬🇷",
     "athenes",
     "athens"
@@ -90,28 +75,12 @@ const pool = [
     "dubaï"
   ],
   [
-    "🏯🐉🇨🇳",
+    "🧱🐉🇨🇳",
     "pekin",
     "beijing"
   ],
   [
-    "🏙️🗼🇨🇳",
-    "shanghai"
-  ],
-  [
-    "🏙️🚢🇭🇰",
-    "hong kong"
-  ],
-  [
-    "🏯🎎🇯🇵",
-    "kyoto"
-  ],
-  [
-    "🐙🏯🇯🇵",
-    "osaka"
-  ],
-  [
-    "🏙️🎤🇰🇷",
+    "🎤📱🇰🇷",
     "seoul"
   ],
   [
@@ -119,61 +88,9 @@ const pool = [
     "bangkok"
   ],
   [
-    "🗼🗼🇲🇾",
-    "kuala lumpur",
-    "kl"
-  ],
-  [
-    "🏯🍜🇻🇳",
-    "hanoi"
-  ],
-  [
-    "🏛️🛺🇮🇳",
-    "new delhi",
-    "delhi"
-  ],
-  [
-    "🎬🏙️🇮🇳",
-    "mumbai",
-    "bombay"
-  ],
-  [
     "🏰🟥🇷🇺",
     "moscou",
     "moscow"
-  ],
-  [
-    "🧜‍♀️🚲🇩🇰",
-    "copenhague",
-    "copenhagen"
-  ],
-  [
-    "🌋♨️🇮🇸",
-    "reykjavik"
-  ],
-  [
-    "⛷️🛥️🇳🇴",
-    "oslo"
-  ],
-  [
-    "🏝️👑🇸🇪",
-    "stockholm"
-  ],
-  [
-    "🧖❄️🇫🇮",
-    "helsinki"
-  ],
-  [
-    "🏰🍀🇮🇪",
-    "dublin"
-  ],
-  [
-    "🎸⚽🇬🇧",
-    "liverpool"
-  ],
-  [
-    "🐝⚽🇬🇧",
-    "manchester"
   ],
   [
     "⚛️🍟🇧🇪",
@@ -181,51 +98,9 @@ const pool = [
     "brussels"
   ],
   [
-    "🚤🍫🇧🇪",
-    "bruges"
-  ],
-  [
-    "⛲⌚🇨🇭",
-    "geneve",
-    "geneva"
-  ],
-  [
-    "🏦🚋🇨🇭",
-    "zurich"
-  ],
-  [
-    "🐻🏰🇨🇭",
-    "berne",
-    "bern"
-  ],
-  [
-    "🧜‍♀️🏰🇵🇱",
-    "varsovie",
-    "warsaw"
-  ],
-  [
-    "🏰🐉🇵🇱",
-    "cracovie",
-    "krakow"
-  ],
-  [
-    "🎨🏛️🇮🇹",
-    "florence",
-    "firenze"
-  ],
-  [
     "🚤🎭🇮🇹",
     "venise",
     "venice"
-  ],
-  [
-    "💃🏰🇪🇸",
-    "seville",
-    "sevilla"
-  ],
-  [
-    "🍷🌉🇵🇹",
-    "porto"
   ],
   [
     "🏖️☀️🇫🇷",
@@ -240,7 +115,7 @@ const pool = [
     "lyon"
   ],
   [
-    "🍷🌉🇫🇷",
+    "🍷🍇🇫🇷",
     "bordeaux"
   ],
   [
@@ -252,16 +127,8 @@ const pool = [
     "strasbourg"
   ],
   [
-    "🐘🏰🇫🇷",
-    "nantes"
-  ],
-  [
-    "🧱🍺🇫🇷",
+    "🍺🍟🇫🇷",
     "lille"
-  ],
-  [
-    "🏔️⛷️🇫🇷",
-    "chamonix"
   ],
   [
     "🌉🌁🇺🇸",
@@ -279,97 +146,26 @@ const pool = [
     "vegas"
   ],
   [
-    "🏙️💨🇺🇸",
-    "chicago"
-  ],
-  [
     "🏛️🏠🇺🇸",
     "washington dc",
     "washington"
-  ],
-  [
-    "🎷🎭🇺🇸",
-    "nouvelle orleans",
-    "new orleans"
   ],
   [
     "🏖️🌴🇺🇸",
     "miami"
   ],
   [
-    "☕🌧️🇺🇸",
-    "seattle"
-  ],
-  [
-    "🏫🫖🇺🇸",
-    "boston"
-  ],
-  [
-    "🍁🗼🇨🇦",
-    "toronto"
-  ],
-  [
     "🍁🥯🇨🇦",
     "montreal"
   ],
   [
-    "🍁🏰🇨🇦",
-    "quebec ville",
-    "quebec"
-  ],
-  [
-    "🏔️🌊🇨🇦",
-    "vancouver"
-  ],
-  [
-    "🌮🏙️🇲🇽",
-    "mexico",
-    "mexico city"
-  ],
-  [
-    "🚗🎵🇨🇺",
-    "la havane",
-    "havane",
-    "havana"
-  ],
-  [
-    "🗿🏖️🇧🇷",
+    "🗿🎉🇧🇷",
     "rio de janeiro",
     "rio"
   ],
   [
-    "🕺🥩🇦🇷",
-    "buenos aires"
-  ],
-  [
-    "🏔️🌆🇨🇱",
-    "santiago du chili",
-    "santiago"
-  ],
-  [
-    "⛰️🌊🇿🇦",
-    "le cap",
-    "cape town"
-  ],
-  [
-    "🏙️🦁🇰🇪",
-    "nairobi"
-  ],
-  [
-    "🏙️🌊🇸🇳",
-    "dakar"
-  ],
-  [
-    "🏠⚪🇲🇦",
-    "casablanca"
-  ],
-  [
     "🎭⛵🇦🇺",
     "sydney"
-  ],
-  [
-    "☕🎨🇦🇺",
-    "melbourne"
   ],
   [
     "🥐🧀🗼",
@@ -694,24 +490,8 @@ const pool = [
     "cannes"
   ],
   [
-    "🌭🍯🇫🇷",
+    "🌭🟡🇫🇷",
     "dijon"
-  ],
-  [
-    "🍾⛪🇫🇷",
-    "reims"
-  ],
-  [
-    "🌋🛞🇫🇷",
-    "clermont ferrand"
-  ],
-  [
-    "🏔️🚡🇫🇷",
-    "grenoble"
-  ],
-  [
-    "☀️🎓🇫🇷",
-    "montpellier"
   ],
   [
     "🗼↘️🇮🇹",
@@ -726,21 +506,6 @@ const pool = [
   [
     "🎧🪩🇪🇸",
     "ibiza"
-  ],
-  [
-    "🏰🎭🇬🇧",
-    "edinbourg",
-    "edimbourg",
-    "edinburgh"
-  ],
-  [
-    "🏰🎢🇺🇸",
-    "orlando"
-  ],
-  [
-    "🦁🌊🇸🇬",
-    "singapour",
-    "singapore"
   ],
   [
     "🏔️🧗🇳🇵",
@@ -807,6 +572,18 @@ const pool = [
     "eau",
     "uae",
     "emirats"
+  ],
+  [
+    "🦌🔴🇫🇷",
+    "rennes"
+  ],
+  [
+    "🍊☀️🇫🇷",
+    "orange"
+  ],
+  [
+    "🏰🏰🇫🇷",
+    "tours"
   ]
 ];
 const metadata = {
@@ -860,21 +637,6 @@ const metadata = {
     "region": "Portugal, Europe",
     "clue": "Son tramway jaune numéro 28 est emblématique."
   },
-  "vienne": {
-    "type": "Ville",
-    "region": "Autriche, Europe",
-    "clue": "Capitale associée aux valses et à la musique classique."
-  },
-  "prague": {
-    "type": "Ville",
-    "region": "Tchéquie, Europe",
-    "clue": "Une horloge astronomique orne sa vieille ville."
-  },
-  "budapest": {
-    "type": "Ville",
-    "region": "Hongrie, Europe",
-    "clue": "Elle est connue pour ses bains thermaux et le Danube."
-  },
   "athenes": {
     "type": "Ville",
     "region": "Grèce, Europe",
@@ -905,26 +667,6 @@ const metadata = {
     "region": "Chine, Asie",
     "clue": "La Cité interdite est au cœur de cette capitale."
   },
-  "shanghai": {
-    "type": "Ville",
-    "region": "Chine, Asie",
-    "clue": "La tour de la Perle de l'Orient domine le quartier de Pudong."
-  },
-  "hong kong": {
-    "type": "Ville",
-    "region": "Chine, Asie",
-    "clue": "Son port Victoria est bordé de gratte-ciel."
-  },
-  "kyoto": {
-    "type": "Ville",
-    "region": "Japon, Asie",
-    "clue": "Le quartier de Gion est connu pour ses geishas."
-  },
-  "osaka": {
-    "type": "Ville",
-    "region": "Japon, Asie",
-    "clue": "Les takoyaki y sont une spécialité."
-  },
   "seoul": {
     "type": "Ville",
     "region": "Corée du Sud, Asie",
@@ -935,125 +677,20 @@ const metadata = {
     "region": "Thaïlande, Asie",
     "clue": "Le Grand Palais et les tuk-tuks y sont emblématiques."
   },
-  "kuala lumpur": {
-    "type": "Ville",
-    "region": "Malaisie, Asie",
-    "clue": "Les tours jumelles Petronas s'y trouvent."
-  },
-  "hanoi": {
-    "type": "Ville",
-    "region": "Vietnam, Asie",
-    "clue": "Cette capitale se situe au nord du pays."
-  },
-  "new delhi": {
-    "type": "Ville",
-    "region": "Inde, Asie",
-    "clue": "La Porte de l'Inde est l'un de ses monuments."
-  },
-  "mumbai": {
-    "type": "Ville",
-    "region": "Inde, Asie",
-    "clue": "Bollywood y est installé."
-  },
   "moscou": {
     "type": "Ville",
     "region": "Russie, Europe",
     "clue": "Le Kremlin et la place Rouge s'y trouvent."
-  },
-  "copenhague": {
-    "type": "Ville",
-    "region": "Danemark, Europe",
-    "clue": "La statue de la Petite Sirène se trouve dans son port."
-  },
-  "reykjavik": {
-    "type": "Ville",
-    "region": "Islande, Europe",
-    "clue": "La capitale est proche de sources géothermales."
-  },
-  "oslo": {
-    "type": "Ville",
-    "region": "Norvège, Europe",
-    "clue": "Cette capitale se situe au fond d'un fjord."
-  },
-  "stockholm": {
-    "type": "Ville",
-    "region": "Suède, Europe",
-    "clue": "Cette capitale s'étend sur plusieurs îles."
-  },
-  "helsinki": {
-    "type": "Ville",
-    "region": "Finlande, Europe",
-    "clue": "La cathédrale blanche de la place du Sénat s'y trouve."
-  },
-  "dublin": {
-    "type": "Ville",
-    "region": "Irlande, Europe",
-    "clue": "Le quartier de Temple Bar est connu pour ses pubs."
-  },
-  "liverpool": {
-    "type": "Ville",
-    "region": "Royaume-Uni, Europe",
-    "clue": "Les Beatles sont originaires de cette ville."
-  },
-  "manchester": {
-    "type": "Ville",
-    "region": "Royaume-Uni, Europe",
-    "clue": "Les clubs United et City y sont rivaux."
   },
   "bruxelles": {
     "type": "Ville",
     "region": "Belgique, Europe",
     "clue": "L'Atomium et le Manneken-Pis s'y trouvent."
   },
-  "bruges": {
-    "type": "Ville",
-    "region": "Belgique, Europe",
-    "clue": "Ses canaux lui valent le surnom de Venise du Nord."
-  },
-  "geneve": {
-    "type": "Ville",
-    "region": "Suisse, Europe",
-    "clue": "Son grand jet d'eau se trouve sur le lac Léman."
-  },
-  "zurich": {
-    "type": "Ville",
-    "region": "Suisse, Europe",
-    "clue": "C'est la ville la plus peuplée du pays."
-  },
-  "berne": {
-    "type": "Ville",
-    "region": "Suisse, Europe",
-    "clue": "Le siège du gouvernement fédéral se trouve ici."
-  },
-  "varsovie": {
-    "type": "Ville",
-    "region": "Pologne, Europe",
-    "clue": "Une sirène armée d'un bouclier figure sur ses armoiries."
-  },
-  "cracovie": {
-    "type": "Ville",
-    "region": "Pologne, Europe",
-    "clue": "La légende du dragon du Wawel y est célèbre."
-  },
-  "florence": {
-    "type": "Ville",
-    "region": "Italie, Europe",
-    "clue": "La galerie des Offices expose des chefs-d'œuvre de la Renaissance."
-  },
   "venise": {
     "type": "Ville",
     "region": "Italie, Europe",
     "clue": "Ses gondoles circulent sur des canaux."
-  },
-  "seville": {
-    "type": "Ville",
-    "region": "Espagne, Europe",
-    "clue": "Capitale de l'Andalousie, connue pour le flamenco."
-  },
-  "porto": {
-    "type": "Ville",
-    "region": "Portugal, Europe",
-    "clue": "Un célèbre vin fortifié porte son nom."
   },
   "nice": {
     "type": "Ville",
@@ -1085,20 +722,10 @@ const metadata = {
     "region": "France, Europe",
     "clue": "Le Parlement européen et la Petite France s'y trouvent."
   },
-  "nantes": {
-    "type": "Ville",
-    "region": "France, Europe",
-    "clue": "Un éléphant mécanique géant se promène sur son île."
-  },
   "lille": {
     "type": "Ville",
     "region": "France, Europe",
     "clue": "Sa grande braderie a lieu chaque année."
-  },
-  "chamonix": {
-    "type": "Ville",
-    "region": "France, Europe",
-    "clue": "Cette station se trouve au pied du mont Blanc."
   },
   "san francisco": {
     "type": "Ville",
@@ -1115,110 +742,30 @@ const metadata = {
     "region": "États-Unis, Amérique du Nord",
     "clue": "Ses casinos se concentrent le long du Strip."
   },
-  "chicago": {
-    "type": "Ville",
-    "region": "États-Unis, Amérique du Nord",
-    "clue": "On la surnomme la Windy City."
-  },
   "washington dc": {
     "type": "Ville",
     "region": "États-Unis, Amérique du Nord",
     "clue": "La Maison-Blanche et le Capitole s'y trouvent."
-  },
-  "nouvelle orleans": {
-    "type": "Ville",
-    "region": "États-Unis, Amérique du Nord",
-    "clue": "Le quartier français et le jazz font sa renommée."
   },
   "miami": {
     "type": "Ville",
     "region": "États-Unis, Amérique du Nord",
     "clue": "Elle se trouve dans le sud de la Floride."
   },
-  "seattle": {
-    "type": "Ville",
-    "region": "États-Unis, Amérique du Nord",
-    "clue": "La Space Needle domine son horizon."
-  },
-  "boston": {
-    "type": "Ville",
-    "region": "États-Unis, Amérique du Nord",
-    "clue": "Une célèbre révolte liée au thé a eu lieu dans son port."
-  },
-  "toronto": {
-    "type": "Ville",
-    "region": "Canada, Amérique du Nord",
-    "clue": "La tour CN domine cette grande ville."
-  },
   "montreal": {
     "type": "Ville",
     "region": "Canada, Amérique du Nord",
     "clue": "Le mont Royal domine cette métropole francophone."
-  },
-  "quebec ville": {
-    "type": "Ville",
-    "region": "Canada, Amérique du Nord",
-    "clue": "Le château Frontenac domine le Saint-Laurent."
-  },
-  "vancouver": {
-    "type": "Ville",
-    "region": "Canada, Amérique du Nord",
-    "clue": "Cette ville se trouve en Colombie-Britannique, entre mer et montagnes."
-  },
-  "mexico": {
-    "type": "Ville",
-    "region": "Mexique, Amérique du Nord",
-    "clue": "Cette capitale a été construite sur l'ancienne Tenochtitlan."
-  },
-  "la havane": {
-    "type": "Ville",
-    "region": "Cuba, Caraïbes",
-    "clue": "Les vieilles voitures américaines circulent le long du Malecón."
   },
   "rio de janeiro": {
     "type": "Ville",
     "region": "Brésil, Amérique du Sud",
     "clue": "Le Christ Rédempteur domine la ville."
   },
-  "buenos aires": {
-    "type": "Ville",
-    "region": "Argentine, Amérique du Sud",
-    "clue": "Le quartier de La Boca est lié à l'histoire du tango."
-  },
-  "santiago du chili": {
-    "type": "Ville",
-    "region": "Chili, Amérique du Sud",
-    "clue": "Cette capitale est située près de la cordillère des Andes."
-  },
-  "le cap": {
-    "type": "Ville",
-    "region": "Afrique du Sud, Afrique",
-    "clue": "La montagne de la Table domine cette ville."
-  },
-  "nairobi": {
-    "type": "Ville",
-    "region": "Kenya, Afrique",
-    "clue": "Un parc national avec des lions est situé aux portes de la capitale."
-  },
-  "dakar": {
-    "type": "Ville",
-    "region": "Sénégal, Afrique",
-    "clue": "La capitale se trouve sur la presqu'île du Cap-Vert."
-  },
-  "casablanca": {
-    "type": "Ville",
-    "region": "Maroc, Afrique",
-    "clue": "Son nom signifie maison blanche en espagnol."
-  },
   "sydney": {
     "type": "Ville",
     "region": "Australie, Océanie",
     "clue": "Son opéra rappelle des voiles de bateau."
-  },
-  "melbourne": {
-    "type": "Ville",
-    "region": "Australie, Océanie",
-    "clue": "Le célèbre tournoi de tennis de l'Open d'Australie s'y déroule."
   },
   "france": {
     "type": "Pays",
@@ -1560,26 +1107,6 @@ const metadata = {
     "region": "France, Europe",
     "clue": "Cette ville est connue pour sa moutarde."
   },
-  "reims": {
-    "type": "Ville",
-    "region": "France, Europe",
-    "clue": "De nombreux rois de France ont été sacrés dans sa cathédrale."
-  },
-  "clermont ferrand": {
-    "type": "Ville",
-    "region": "France, Europe",
-    "clue": "Le siège historique de Michelin se trouve près des volcans d'Auvergne."
-  },
-  "grenoble": {
-    "type": "Ville",
-    "region": "France, Europe",
-    "clue": "Son téléphérique à bulles monte vers la Bastille."
-  },
-  "montpellier": {
-    "type": "Ville",
-    "region": "France, Europe",
-    "clue": "La place de la Comédie est au cœur de cette ville."
-  },
   "pise": {
     "type": "Ville",
     "region": "Italie, Europe",
@@ -1594,21 +1121,6 @@ const metadata = {
     "type": "Île",
     "region": "Espagne, Europe",
     "clue": "Ses clubs de musique électronique attirent les vacanciers."
-  },
-  "edinbourg": {
-    "type": "Ville",
-    "region": "Royaume-Uni, Europe",
-    "clue": "Cette capitale écossaise accueille un grand festival culturel."
-  },
-  "orlando": {
-    "type": "Ville",
-    "region": "États-Unis, Amérique du Nord",
-    "clue": "De grands parcs Disney et Universal se trouvent dans cette région."
-  },
-  "singapour": {
-    "type": "Ville-État",
-    "region": "Asie",
-    "clue": "Le Merlion et les jardins de la baie en sont les symboles."
   },
   "nepal": {
     "type": "Pays",
@@ -1674,6 +1186,21 @@ const metadata = {
     "type": "Pays",
     "region": "Asie",
     "clue": "Abou Dabi en est la capitale."
+  },
+  "rennes": {
+    "type": "Ville",
+    "region": "France, Europe",
+    "clue": "C'est la préfecture de la région Bretagne."
+  },
+  "orange": {
+    "type": "Ville",
+    "region": "France, Europe",
+    "clue": "Son nom est aussi celui d'un agrume et d'une couleur."
+  },
+  "tours": {
+    "type": "Ville",
+    "region": "France, Europe",
+    "clue": "Elle se trouve au cœur de la Touraine, près des châteaux de la Loire."
   }
 };
 module.exports={pool,metadata};
