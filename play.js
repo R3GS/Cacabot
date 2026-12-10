@@ -7633,14 +7633,23 @@ async function rankVoteInteraction(interaction, session, [rawLobby, presenterId,
     const presenterName = escapeText(session.people.get(presenterId)?.name || 'Membre');
     await privateResponse(interaction, (pts > 0 ? '👍 **D’accord (+50 pts)**' : '👎 **Pas d’accord (-50 pts)**') + ' enregistré pour **' + presenterName + '** !');
     const eligible = Math.max(0, session.players.size + session.pending.size - 1);
-    const original = interaction.message.embeds?.[0];
-    if (original) {
-        const description = String(original.description || '').split('\n\n🗳️ Votes enregistrés')[0];
-        await editPlayMessage(session, interaction.message, {
-            embeds: [new EmbedBuilder(original.toJSON()).setDescription(description + '\n\n🗳️ Votes enregistrés : ' + votesMap.size + '/' + eligible)],
-            components: rankVoteButtons(session, presenterId)
-        }).catch(() => {});
-    } else await editPlayMessage(session, interaction.message, { components: rankVoteButtons(session, presenterId) }).catch(() => {});
+    // Les bots de test n'ont pas de interaction.message. Utiliser le panneau
+    // officiel de la présentation (également actualisé par !up).
+    const presentation=state.presentationMsgs?.find(item=>item.presenter===presenterId);
+    if(!presentation?.message)return;
+    try{
+        const message=await session.channel.messages.fetch({message:presentation.message.id,force:true});
+        const original=message.embeds?.[0];
+        if(!original)return;
+        const description=String(original.description||'').split('\n\n🗳️ Votes enregistrés')[0];
+        const page=new EmbedBuilder(original.toJSON()).setDescription(description+'\n\n🗳️ Votes enregistrés : '+votesMap.size+'/'+eligible);
+        const payload={embeds:[page],components:rankVoteButtons(session,presenterId)};
+        const image=message.attachments?.find(a=>a.name==='presentation.png');
+        if(image){page.setImage('attachment://presentation.png');payload.attachments=[];payload.files=[new AttachmentBuilder(image.url,{name:'presentation.png'})];}
+        const updated=await session.channel.messages.edit(message.id,payload);
+        if(updated)presentation.message=updated;
+    }catch(error){console.warn('[PLAY] Actualisation du vote Classement :',error?.message||error);}
+
 }
 
 async function presentRankingNext(session) {
