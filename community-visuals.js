@@ -200,33 +200,41 @@ function arcadePresentation({spec,page,pages,games,rewards}){
         // rounded shapes. The controls sit inside the body, not on its outline.
         function controller(x,y,scale=1){
             ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
-            panel(-131,-65,78,25,'#537AB5','#0B1935',false,8);
-            panel(53,-65,78,25,'#537AB5','#0B1935',false,8);
+            // Compact, asymmetric controller inspired by the reference silhouette.
+            panel(-106,-112,62,28,'#537AB5','#0B1935',false,8);
+            panel(44,-112,62,28,'#537AB5','#0B1935',false,8);
             ctx.beginPath();
-            ctx.moveTo(-92,-48);
-            ctx.bezierCurveTo(-145,-65,-171,-36,-181,9);
-            ctx.bezierCurveTo(-192,50,-186,83,-166,89);
-            ctx.bezierCurveTo(-141,97,-116,71,-94,44);
-            ctx.quadraticCurveTo(-79,29,-58,30);
-            ctx.lineTo(58,30);
-            ctx.quadraticCurveTo(79,29,94,44);
-            ctx.bezierCurveTo(116,71,141,97,166,89);
-            ctx.bezierCurveTo(186,83,192,50,181,9);
-            ctx.bezierCurveTo(171,-36,145,-65,92,-48);
-            ctx.quadraticCurveTo(0,-29,-92,-48);
+            ctx.moveTo(-92,-94);
+            ctx.quadraticCurveTo(-119,-94,-128,-69);
+            ctx.bezierCurveTo(-145,-29,-151,15,-149,63);
+            ctx.bezierCurveTo(-148,101,-137,115,-119,113);
+            ctx.bezierCurveTo(-99,111,-87,82,-73,56);
+            ctx.quadraticCurveTo(-66,43,-55,43);
+            ctx.lineTo(55,43);
+            ctx.quadraticCurveTo(66,43,73,56);
+            ctx.bezierCurveTo(87,82,99,111,119,113);
+            ctx.bezierCurveTo(137,115,148,101,149,63);
+            ctx.bezierCurveTo(151,15,145,-29,128,-69);
+            ctx.quadraticCurveTo(119,-94,92,-94);
+            ctx.lineTo(-92,-94);
             ctx.closePath();
-            const shell=ctx.createLinearGradient(0,-60,0,90);
+            const shell=ctx.createLinearGradient(0,-94,0,113);
             shell.addColorStop(0,'#284984');shell.addColorStop(1,'#0B1939');
             ctx.fillStyle=shell;ctx.fill();
             ctx.strokeStyle=GOLD;ctx.lineWidth=2.8;ctx.shadowColor=GOLD;ctx.shadowBlur=10;ctx.stroke();ctx.shadowBlur=0;
-            line(-134,45,-155,70,'#355C90',3);line(134,45,155,70,'#355C90',3);
-            // D-pad, four face buttons, twin thumbsticks, centre buttons.
-            circle(-117,-7,31,'#0B1935','#5276AF');
-            panel(-139,-15,44,16,null,'#D6E4FC',false,3);panel(-125,-29,16,44,null,'#D6E4FC',false,3);
-            for(const [xx,yy,c] of [[117,-30,'#FF88BE'],[140,-7,CYAN],[117,16,GREEN],[94,-7,GOLD]])circle(xx,yy,9,'#122A50',c,true);
-            for(const xx of [-49,49]){circle(xx,18,24,'#0B1935','#5B83BF');circle(xx,18,16,'#294B80','#91B5E4');}
-            panel(-35,-29,22,8,null,'#8EACDB',false,4);panel(13,-29,22,8,null,'#8EACDB',false,4);
-            circle(0,-7,8,'#0B1935',GOLD,true);
+            line(-126,65,-119,91,'#355C90',3);line(126,65,119,91,'#355C90',3);
+            // Offset sticks: top left and lower right; D-pad below the left stick.
+            for(const [xx,yy] of [[-89,-36],[35,4]]){
+                circle(xx,yy,27,'#0B1935','#5B83BF');
+                circle(xx,yy,18,'#294B80','#91B5E4');
+            }
+            circle(-34,4,25,'#0B1935','#5276AF');
+            panel(-53,-3,38,14,null,'#D6E4FC',false,3);
+            panel(-41,-15,14,38,null,'#D6E4FC',false,3);
+            for(const [xx,yy,c] of [[88,-56,'#FF88BE'],[109,-35,CYAN],[88,-14,GREEN],[67,-35,GOLD]])circle(xx,yy,9,'#122A50',c,true);
+            panel(-38,-60,22,8,null,'#8EACDB',false,4);
+            panel(16,-60,22,8,null,'#8EACDB',false,4);
+            circle(0,-35,8,'#0B1935',GOLD,true);
             ctx.restore();
         }
         // Reserve a fixed rectangle for body text. Measure with the exact
@@ -265,7 +273,7 @@ function arcadePresentation({spec,page,pages,games,rewards}){
         line(52,78,1228,78,'#426BA9',2);
         if(spec.type==='cover'){
             text('REGADEX',640,146,69,GOLD,'center',1160,true);text('ARCADE',640,232,99,WHITE,'center',1160,true);
-            controller(640,380,1.08);
+            controller(640,382,.82);
             text('LES MINI-JEUX DU REGADEX',640,507,27,GOLD,'center',1120,true);
             games.forEach((g,i)=>{const x=52+(i%3)*397,y=540+Math.floor(i/3)*53;panel(x,y,382,44,'#4975B4','#102655',false,12);text(g,x+191,y+22,19,WHITE,'center',360);});
             text('TOUS LES JOURS À 20 H • POINTS ET GEMMES À GAGNER',640,689,22,CYAN,'center',1160);
