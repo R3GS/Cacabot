@@ -2637,10 +2637,10 @@ async function drawVoteCards(cards, options = {}) {
     const gap = options.gap || 28;
     const padX = 44;
     const numbered = Boolean(options.numbered);
-    const rankingPromptY=options.player315?145:80;
-    const headerH = options.ranking315 ? rankingPromptY+75 : phrase ? (bmc ? 166 : 244) : options.subtitle ? 124 : (options.header ? (numbered ? 92 : 70) : (numbered ? 46 : 24));
+    const rankingPromptY=options.player315?160:82;
+    const headerH = options.ranking315 ? rankingPromptY+76+(numbered?48:18) : phrase ? (bmc ? 166 : 244) : options.subtitle ? 124 : (options.header ? (numbered ? 92 : 70) : (numbered ? 46 : 24));
     const width = Math.max(540, padX * 2 + count * cardW + (count - 1) * gap);
-    const height = headerH + cardH + (bmc ? 46 : 80);
+    const height = headerH + cardH + (options.ranking315?94:bmc ? 46 : 80);
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
     const bg = await getPlayBgCanvas();
@@ -2676,11 +2676,11 @@ async function drawVoteCards(cards, options = {}) {
             ctx.font='bold 22px "LemonMilk", "Sans"';
             const nameW=Math.min(width-190,ctx.measureText(name).width);
             const groupW=58+18+nameW,groupX=(width-groupW)/2;
-            drawAvatar(ctx,await loadAvatar(person),person,groupX+29,103,29,'#FFD700');
-            cavaleText(ctx,name,groupX+76+nameW/2,103,22,'#FFFFFF',nameW+2);
+            drawAvatar(ctx,await loadAvatar(person),person,groupX+29,110,29,'#FFD700');
+            cavaleText(ctx,name,groupX+76+nameW/2,110,22,'#FFFFFF',nameW+2);
         }
-        drawGlassCard(ctx,30,rankingPromptY,width-60,62,{radius:22,fill:'rgba(12,15,26,.95)',border:'#FFD700',lineWidth:2});
-        drawWrappedLemonMilk(ctx,options.subtitle||'CLASSE LES QUATRE CARTES',width/2,rankingPromptY+31,width-100,48,29,17,'#FFD700');
+        drawGlassCard(ctx,30,rankingPromptY,width-60,76,{radius:22,fill:'rgba(12,15,26,.95)',border:'#FFD700',lineWidth:2});
+        drawWrappedLemonMilk(ctx,options.subtitle||'CLASSE LES QUATRE CARTES',width/2,rankingPromptY+38,width-110,58,29,17,'#FFD700');
     }else if (options.subtitle) {
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillStyle = '#e2e8f0'; ctx.font = '18px Sans';
@@ -2706,7 +2706,7 @@ async function drawVoteCards(cards, options = {}) {
             const badgeW = 68;
             const badgeH = 30;
             const bx = x + cardW / 2 - badgeW / 2;
-            const by = startY - 18;
+            const by = startY - (options.ranking315?40:18);
             drawGlassCard(ctx, bx, by, badgeW, badgeH, {
                 radius: ARCADE_CORNER_RADIUS,
                 fill: index === 0 ? 'rgba(42, 32, 8, 0.96)' : 'rgba(13, 16, 28, 0.94)',
@@ -2725,11 +2725,11 @@ async function drawVoteCards(cards, options = {}) {
         if (!bmc) {
             ctx.fillStyle = theme.hex;
             ctx.font = 'bold 17px "LemonMilk", "Sans"';
-            ctx.fillText(cleanCanvasText(card.name), x + cardW / 2, startY + cardH + 10, cardW + 16);
+            ctx.fillText(cleanCanvasText(card.name), x + cardW / 2, startY + cardH + (options.ranking315?15:10), cardW + 16);
         }
         ctx.fillStyle = theme.hex;
         ctx.font = 'bold 13px "LemonMilk", "Sans"';
-        ctx.fillText(cleanCanvasText((bmc ? bmcCardNumberLabel(card) : cardNumberLabel(card)) + ' • ' + card.rarity), x + cardW / 2, startY + cardH + (bmc ? 13 : 34), cardW + 16);
+        ctx.fillText(cleanCanvasText((bmc ? bmcCardNumberLabel(card) : cardNumberLabel(card)) + ' • ' + card.rarity), x + cardW / 2, startY + cardH + (options.ranking315?42:bmc ? 13 : 34), cardW + 16);
     }));
 
     return exportPng(canvas);
@@ -6610,15 +6610,15 @@ async function renderSocialBoard(session, attachment = undefined) {
                 progressBar(readyCount, state.members.length) + '\n' + people + '\n\n' +
                 '⏱️ Fin des choix ' + expiry(state.choiceDeadline))
             .setFooter({ text: 'Clique sur « Faire mon classement » pour choisir l’ordre en privé.' });
-        const existingImage = session.board?.attachments?.first();
+        const existingImage = session.board?.attachments?.find(a=>a.name==='tirage-commun.png');
         if (attachment || existingImage) page.setImage('attachment://tirage-commun.png');
         const payload = {
             embeds: [page],
             components: withLateJoin(session, [row(gameButton(session, 'socialPanel', 'Faire mon classement', ButtonStyle.Primary, '', '📋'))]),
             allowedMentions: { parse: [] }
         };
-        if (attachment) payload.files = [attachment];
-        else if (existingImage) {payload.attachments=[];payload.files=[new AttachmentBuilder(existingImage.url,{name:'tirage-commun.png'})];}
+        if (attachment) {payload.attachments=[];payload.files=[attachment];}
+        else if (existingImage) {page.setImage(existingImage.url);payload.attachments=[{id:existingImage.id}];}
         if (session.board) {
             const updated = await editPlayMessage(session, session.board, payload);
             if (updated) session.board = updated;
@@ -6832,7 +6832,13 @@ async function socialAction(interaction, session, op) {
         if (art) payload.files = [new AttachmentBuilder(art, { name: 'mes-cartes.png' })];
         return interaction.editReply(payload);
     }
-    const panelUpdate = () => slot.artAvailable ? socialPanel(session, slot) : { ...socialPanel(session, slot), attachments: [] };
+    const panelUpdate = () => {
+        const payload=socialPanel(session,slot);
+        const image=interaction.message?.attachments?.find(a=>a.name==='mes-cartes.png');
+        if(slot.artAvailable&&image){payload.embeds[0].setImage(image.url);payload.attachments=[{id:image.id}];}
+        else if(!slot.artAvailable)payload.attachments=[];
+        return payload;
+    };
     const refreshPanel = async () => {
         if(state.kind!=='fmk'||session.bots.has(user))return interaction.update(panelUpdate());
         if (!interaction.deferred && !interaction.replied) await interaction.deferUpdate();
@@ -7652,7 +7658,7 @@ async function rankVoteInteraction(interaction, session, [rawLobby, presenterId,
         const page=new EmbedBuilder(original.toJSON()).setDescription(description+'\n\n🗳️ Votes enregistrés : '+votesMap.size+'/'+eligible);
         const payload={embeds:[page],components:rankVoteButtons(session,presenterId)};
         const image=message.attachments?.find(a=>a.name==='presentation.png');
-        if(image){page.setImage('attachment://presentation.png');payload.attachments=[];payload.files=[new AttachmentBuilder(image.url,{name:'presentation.png'})];}
+        if(image){page.setImage(image.url);payload.attachments=[{id:image.id}];}
         const updated=await session.channel.messages.edit(message.id,payload);
         if(updated)presentation.message=updated;
     }catch(error){console.warn('[PLAY] Actualisation du vote Classement :',error?.message||error);}
