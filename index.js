@@ -2694,7 +2694,7 @@ client.once('clientReady', async () => {
         void verifierQueteCommunautaireSansChevauchement();
     }, 60 * 1000);
 
-    void startPlayScheduler(client, { getData: () => tcgData, save: () => demanderSauvegarde() });
+    void startPlayScheduler(client, { getData: () => tcgData, save: () => demanderSauvegarde(), flush: () => saveAll() });
 
     // Réarmement des alertes roulette, votes publics et des rappels
     restaurerNotifsRoulette(client);

@@ -47,6 +47,26 @@ function pageSpecs(guides,minPlayers){
         {type:'rewards',title:'LES RÉCOMPENSES',subtitle:'JOUEZ • GAGNEZ • COLLECTIONNEZ',accent:'#FFD700'},
         {type:'join',title:'COMMENT PARTICIPER ?',subtitle:'RENDEZ-VOUS À 20 H',accent:'#62DFFF',lines:['Consultez !play ou le calendrier dans !jeux.','Dans le salon Arcade, cliquez sur Rejoindre à l’ouverture des inscriptions.','Minimum de participant.e.s atteint : départ dans 5 minutes maximum.','Les notifications sont personnalisables dans !jeux.']}];
 }
+// Choose one complete snapshot so an old backup cannot resurrect a cancellation.
+function chooseScheduleSnapshot(local,remote){
+    const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+    const valid=x=>object(x)&&typeof x.weekKey==='string'&&Array.isArray(x.order)&&object(x.started)&&object(x.daily)&&(!Object.hasOwn(x,'overrides315')||object(x.overrides315));
+    const stamp=x=>Number.isSafeInteger(x?.updatedAt315)?x.updatedAt315:0;
+    if(valid(local)&&(!valid(remote)||stamp(local)>=stamp(remote)))return local;
+    return valid(remote)?remote:null;
+}
+async function confirmScheduleBackup(bridge,mirrored){
+    if(!mirrored||typeof bridge?.flush!=='function')return false;
+    try{await bridge.flush();return true;}
+    catch(error){console.warn('[PLAY] Sauvegarde immédiate du calendrier :',error?.message||error);return false;}
+}
+function welcomeEmbed315(arcadeChannel,roleChannel){
+    return new EmbedBuilder().setColor(0xFFD700).setTitle('🎮 Bienvenue dans le RegaDex Arcade !').setDescription([
+        'Le RegaDex ne se résume plus à ouvrir des boosters ! Retrouvez ici **6 mini-jeux** autour des cartes de Regaïa, pour jouer ensemble et gagner des points et des gemmes.',
+        '**🕗 Rendez-vous tous les jours à 20h** (heure de Paris) dans <#'+arcadeChannel+'> ! Consultez le programme avec \x60!play\x60 et gérez vos notifications dans \x60!jeux\x60. Le rôle Arcade est disponible dans <#'+roleChannel+'>.',
+        '**📖 Comment lire la présentation ?**\nUtilisez les boutons Précédent / Suivant ou le menu « Accéder à une page » sous le canvas pour découvrir les jeux, leurs règles et les récompenses. Une fois la présentation publiée, chaque membre peut la parcourir sans changer la page des autres.'
+    ].join('\n\n'));
+}
 function createArcadeAdmin(api){
     const {guides,minPlayers,owner,guildId,arcadeChannel,roleChannel,ready,parts,getOverride,saveOverride,allOverrides,canChange}=api;
     const drafts=new Map();
@@ -79,7 +99,7 @@ function createArcadeAdmin(api){
         const spec=specs[page],image=withImage?getImage(page):null;
         const embed=new EmbedBuilder().setColor(0xFFD700).setTitle(spec.type==='cover'?'🎮 RegaDex Arcade':spec.title).setFooter({text:'RegaDex Arcade • '+(page+1)+'/'+specs.length+' • Visuel non généré par IA'});
         if(image)embed.setImage('attachment://'+image.name);
-        if(spec.type==='join'||spec.type==='cover')embed.setDescription('📍 <#'+arcadeChannel+'> • Rôle disponible dans <#'+roleChannel+'>');
+        if(spec.type==='join')embed.setDescription('📍 <#'+arcadeChannel+'> • Rôle disponible dans <#'+roleChannel+'>');
         const prefix=preview?'play:prez:'+preview.id+':page:':'play:prezread:';
         const nav=row(btn(prefix+(page-1),'◀ Précédent',ButtonStyle.Secondary,page===0),btn(prefix+(page+1),'Suivant ▶',ButtonStyle.Primary,page===specs.length-1));
         const select=new StringSelectMenuBuilder().setCustomId(preview?'play:prez:'+preview.id+':select':'play:prezselect:0').setPlaceholder('Accéder à une page').addOptions(specs.map((s,i)=>({label:s.title,value:String(i),default:i===page})));
@@ -88,7 +108,7 @@ function createArcadeAdmin(api){
             components.push(row(new ChannelSelectMenuBuilder().setCustomId('play:prez:'+preview.id+':channel').setPlaceholder('Salon de publication').setChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)));
             components.push(row(btn('play:prez:'+preview.id+':publish','Publier',ButtonStyle.Success,!preview.target),btn('play:prez:'+preview.id+':cancel','Annuler',ButtonStyle.Danger)));
         }
-        return {...(image?{embeds:[embed],files:[new (require('discord.js').AttachmentBuilder)(image.bytes,{name:image.name})]}:{}),components,content:preview?'**Aperçu avant publication** • '+(preview.target?'Destination : <#'+preview.target+'>':'Choisissez le salon de destination.') :null,...quiet};
+        return {...(image?{embeds:page===0?[welcomeEmbed315(arcadeChannel,roleChannel),embed]:[embed],files:[new (require('discord.js').AttachmentBuilder)(image.bytes,{name:image.name})]}:{}),components,content:preview?'**Aperçu avant publication** • '+(preview.target?'Destination : <#'+preview.target+'>':'Choisissez le salon de destination.')+(page===0?'\n\n**C’est parti pour le RegaDex Arcade !**':''):page===0?'**C’est parti pour le RegaDex Arcade !**':null,...quiet};
     }
     function planPayload(d){
         const prev=getOverride(d.date);
@@ -117,7 +137,7 @@ function createArcadeAdmin(api){
         const cancel=arg.match(/^annuler\s+(\S+)$/i);
         if(cancel){
             if(!validDate(cancel[1])||!canChange(cancel[1])||!getOverride(cancel[1])){await message.reply('Aucune programmation annulable à cette date.');return true;}
-            saveOverride(cancel[1],null);await message.reply('Programmation exceptionnelle annulée pour le '+dayLabel(cancel[1])+'. Le programme normal est rétabli.');return true;
+            try{const confirmed=await saveOverride(cancel[1],null);await message.reply('Programmation exceptionnelle annulée pour le '+dayLabel(cancel[1])+'. Le programme normal est rétabli.'+(confirmed?'\n✅ Sauvegarde Discord confirmée.':'\n⚠️ Annulation sauvegardée localement. Sauvegarde Discord en attente de confirmation.'));}catch(error){console.error('[ARCADE ADMIN] Annulation :',error);await message.reply('Annulation impossible : la sauvegarde locale a échoué.');}return true;
         }
         const date=arg||(Number(now.hour)<20?today:addDays(today,1));
         if(!validDate(date)||date<today||date>addDays(today,90)||!canChange(date)){
@@ -136,7 +156,7 @@ function createArcadeAdmin(api){
             if(!Number.isInteger(page)||page<0||page>=specs.length)return true;
             if(i.message.flags?.has(MessageFlags.Ephemeral)){
                 await i.deferUpdate();
-                const current=i.message.embeds?.[0]?.footer?.text?.match(/RegaDex Arcade • (\d+)\//);
+                const current=i.message.embeds?.map(e=>e.footer?.text?.match(/RegaDex Arcade • (\d+)\//)).find(Boolean);
                 if(!current||Number(current[1])!==page+1)await i.editReply({attachments:[],...pagePayload(page)});
             }
             else {await i.deferReply({flags:MessageFlags.Ephemeral});await i.editReply(pagePayload(page));}
@@ -156,8 +176,10 @@ function createArcadeAdmin(api){
                 if(op==='save'&&i.isButton()){
                     if(!d.game||!canChange(d.date)){await priv(i,'Cette date n’est plus modifiable.');return true;}
                     if((getOverride(d.date)?.game||null)!==d.originalGame){await priv(i,'La programmation a changé depuis cet aperçu. Rouvrez !arcadenew.');return true;}
-                    saveOverride(d.date,{game:d.game,endMinute:1290});drafts.delete(id);
-                    await i.update({content:'✅ Soirée exceptionnelle programmée le '+dayLabel(d.date)+' de 20 h à 21 h 30.',embeds:[],components:[],...quiet});return true;
+                    await i.deferUpdate();
+                    if(!canChange(d.date)||(getOverride(d.date)?.game||null)!==d.originalGame){await priv(i,'La programmation a changé. Rouvrez !arcadenew.');return true;}
+                    const confirmed=await saveOverride(d.date,{game:d.game,endMinute:1290});drafts.delete(id);
+                    await i.editReply({content:'✅ Soirée exceptionnelle programmée le '+dayLabel(d.date)+' de 20 h à 21 h 30.'+(confirmed?'\n💾 Sauvegardée localement et dans le salon de backup Discord.':'\n⚠️ Sauvegardée localement. La sauvegarde Discord n’est pas encore confirmée ; une nouvelle tentative est prévue.'),embeds:[],components:[],...quiet});return true;
                 }
             }else{
                 if(op==='channel'&&i.isChannelSelectMenu()){
@@ -186,4 +208,4 @@ function createArcadeAdmin(api){
     }
     return {message,interaction};
 }
-module.exports={createArcadeAdmin,validDate,addDays,cleanOverrides,specialRecord,parisCutoff,pageSpecs,createPresentationCache};
+module.exports={createArcadeAdmin,validDate,addDays,cleanOverrides,specialRecord,parisCutoff,pageSpecs,createPresentationCache,chooseScheduleSnapshot,confirmScheduleBackup};

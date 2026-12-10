@@ -390,7 +390,17 @@ function endMinute315(date){return specialFor315(date)?.endMinute||PUBLIC_END_HO
 function endLabel315(date){return endMinute315(date)===1290?'21 h 30':'21 h';}
 function sessionEndLabel315(session){return session.special315?'21 h 30':'21 h';}
 function canChangeSpecial315(date){const now=localParisParts(),today=localDateKey(now);return playReady&&ArcadeAdmin315.validDate(date)&&date>=today&&date<=ArcadeAdmin315.addDays(today,90)&&(date>today||Number(now.hour)<PUBLIC_START_HOUR)&&!scheduleState.started[date];}
-function saveSpecial315(date,record){if(!canChangeSpecial315(date)||record&&!ArcadeAdmin315.specialRecord(record,GUIDES))throw Error('Programmation invalide');const previous=scheduleState.overrides315;const next={...previous};if(record)next[date]=record;else delete next[date];scheduleState.overrides315=next;try{saveScheduleState();}catch(e){scheduleState.overrides315=previous;throw e;}}
+async function saveSpecial315(date,record){
+    if(!canChangeSpecial315(date)||record&&!ArcadeAdmin315.specialRecord(record,GUIDES))throw Error('Programmation invalide');
+    const previous=scheduleState.overrides315,next={...previous};
+    if(record)next[date]=record;else delete next[date];
+    scheduleState.overrides315=next;
+    let mirrored;
+    try{mirrored=saveScheduleState();}catch(error){scheduleState.overrides315=previous;throw error;}
+    // Keep the locally committed plan even if Discord is temporarily unavailable.
+    // The usual deferred backup already retries failures.
+    return ArcadeAdmin315.confirmScheduleBackup(scheduleDataBridge,mirrored);
+}
 const arcadeAdmin315=ArcadeAdmin315.createArcadeAdmin({guides:GUIDES,minPlayers:MIN_PLAYERS,owner:PLAY_TEST_OWNER_ID,guildId:REGAIA_GUILD_ID,arcadeChannel:PLAY_CHANNEL_ID,roleChannel:PLAY_ROLE_CHANNEL_ID,ready:()=>playReady,parts:localParisParts,getOverride:specialFor315,saveOverride:saveSpecial315,allOverrides:()=>ArcadeAdmin315.cleanOverrides(scheduleState.overrides315,GUIDES),canChange:canChangeSpecial315,rewards:()=>({podium:ARCADE_PODIUM_REWARDS,win:ARCADE_WIN_REWARD315,participation:ARCADE_PARTICIPATION_REWARD315})});
 function publicCutoff(session, now = Date.now()) {
     if (session.publicCutoffAt != null) return session.publicCutoffAt;
@@ -412,20 +422,25 @@ function mondayOf(dateKey) {
     return date.toISOString().slice(0, 10);
 }
 function saveScheduleState() {
-    scheduleState.updatedAt315=Date.now();
-    fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
+    const previousStamp=scheduleState.updatedAt315;
+    scheduleState.updatedAt315=Math.max(Date.now(),(Number.isSafeInteger(previousStamp)?previousStamp:0)+1);
     const temp = STATE_PATH + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(scheduleState), { mode: 0o600 });
-    fs.renameSync(temp, STATE_PATH);
+    try{
+        fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
+        fs.writeFileSync(temp, JSON.stringify(scheduleState), { mode: 0o600 });
+        fs.renameSync(temp, STATE_PATH);
+    }catch(error){scheduleState.updatedAt315=previousStamp;throw error;}
     try {
         const data = scheduleDataBridge?.getData?.();
         if (data && typeof data === 'object') {
             data.playScheduleState = JSON.parse(JSON.stringify(scheduleState));
             scheduleDataBridge.save?.();
+            return true;
         }
     } catch (error) {
         console.warn('[PLAY] Sauvegarde persistante du calendrier :', error.message);
     }
+    return false;
 }
 function ensureScheduleWeek(dateKey) {
     const monday = mondayOf(dateKey);
@@ -435,7 +450,7 @@ function ensureScheduleWeek(dateKey) {
             order: shuffled(Object.keys(GUIDES)),
             started: {},
             daily: {},
-            notificationPrefs: scheduleState.notificationPrefs || {},notificationGames:scheduleState.notificationGames||{},pendingRewards315:scheduleState.pendingRewards315||{},recentContent315:scheduleState.recentContent315||{},overrides315:ArcadeAdmin315.cleanOverrides(scheduleState.overrides315,GUIDES,monday)
+            notificationPrefs: scheduleState.notificationPrefs || {},notificationGames:scheduleState.notificationGames||{},pendingRewards315:scheduleState.pendingRewards315||{},recentContent315:scheduleState.recentContent315||{},overrides315:ArcadeAdmin315.cleanOverrides(scheduleState.overrides315,GUIDES,monday),updatedAt315:scheduleState.updatedAt315||0
         };
         saveScheduleState();
     }
@@ -562,27 +577,35 @@ async function tickPlaySchedule315(client) {
 }
 async function startPlayScheduler(client, storageBridge = null) {
     scheduleDataBridge = storageBridge;
-    try {
-        let persistent = scheduleDataBridge?.getData?.()?.playScheduleState;
-        if(fs.existsSync(STATE_PATH))try{const local=JSON.parse(fs.readFileSync(STATE_PATH,'utf8'));if(local&&typeof local==='object'&&!Array.isArray(local)&&(!persistent||Number(local.updatedAt315||0)>Number(persistent.updatedAt315||0)))persistent=local;}catch(error){console.warn('[PLAY] Lecture de la sauvegarde locale :',error?.message||error);}
-        if (persistent && typeof persistent === 'object' && !Array.isArray(persistent)) {
-            scheduleState = {
-                weekKey: persistent.weekKey || '',
-                order: Array.isArray(persistent.order) ? persistent.order : [],
-                started: persistent.started && typeof persistent.started === 'object' ? persistent.started : {},
-                daily: persistent.daily && typeof persistent.daily === 'object' ? persistent.daily : {},
-                notificationPrefs: persistent.notificationPrefs && typeof persistent.notificationPrefs === 'object' ? persistent.notificationPrefs : {},notificationGames:persistent.notificationGames||{},pendingRewards315:persistent.pendingRewards315||{},recentContent315:persistent.recentContent315||{},overrides315:ArcadeAdmin315.cleanOverrides(persistent.overrides315,GUIDES),updatedAt315:persistent.updatedAt315||0
-            };
-        } else if (fs.existsSync(STATE_PATH)) {
-            const saved = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
-            if (saved && typeof saved === 'object' && !Array.isArray(saved))
-                scheduleState = { weekKey: saved.weekKey || '', order: saved.order || [], started: saved.started || {}, daily: saved.daily || {}, notificationPrefs: saved.notificationPrefs || {},notificationGames:saved.notificationGames||{},pendingRewards315:saved.pendingRewards315||{},recentContent315:saved.recentContent315||{},overrides315:ArcadeAdmin315.cleanOverrides(saved.overrides315,GUIDES),updatedAt315:saved.updatedAt315||0 };
-        }
+    let local=null,remote=null;
+    try{remote=scheduleDataBridge?.getData?.()?.playScheduleState;}catch(error){console.warn('[PLAY] Lecture du calendrier distant :',error?.message||error);}
+    try{if(fs.existsSync(STATE_PATH))local=JSON.parse(fs.readFileSync(STATE_PATH,'utf8'));}catch(error){console.warn('[PLAY] Lecture du calendrier local :',error?.message||error);}
+    const persistent=ArcadeAdmin315.chooseScheduleSnapshot(local,remote);
+    if(persistent){
+        scheduleState={
+            weekKey:persistent.weekKey,order:persistent.order,
+            started:persistent.started,daily:persistent.daily,
+            notificationPrefs:persistent.notificationPrefs&&typeof persistent.notificationPrefs==='object'?persistent.notificationPrefs:{},
+            notificationGames:persistent.notificationGames||{},
+            pendingRewards315:persistent.pendingRewards315||{},
+            recentContent315:persistent.recentContent315||{},
+            overrides315:ArcadeAdmin315.cleanOverrides(persistent.overrides315,GUIDES),
+            updatedAt315:persistent.updatedAt315||0
+        };
+    }else{
+        scheduleState={weekKey:'',order:[],started:{},daily:{},notificationPrefs:{},overrides315:{}};
+    }
+    // Even in the same week, resync the restored calendar into the main backup.
+    // Do not discard recovered plans if a new local write fails.
+    try{
         ensureScheduleWeek(localDateKey(localParisParts()));
-    } catch (error) {
-        console.error('[PLAY] Lecture du calendrier :', error);
-        scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
-        ensureScheduleWeek(localDateKey(localParisParts()));
+        saveScheduleState();
+    }catch(error){
+        console.error('[PLAY] Calendrier restauré mais sauvegarde locale impossible :',error);
+        try{
+            const data=scheduleDataBridge?.getData?.();
+            if(data){data.playScheduleState=JSON.parse(JSON.stringify(scheduleState));scheduleDataBridge.save?.();}
+        }catch(backupError){console.error('[PLAY] Resynchronisation calendrier :',backupError);}
     }
     await restoreArcade315(client);
     playReady = true;
