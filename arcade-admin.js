@@ -1,5 +1,4 @@
 'use strict';
-const {ActionRowBuilder,ButtonBuilder,ButtonStyle,ChannelSelectMenuBuilder,ChannelType,EmbedBuilder,StringSelectMenuBuilder,MessageFlags}=require('discord.js');
 const {randomUUID}=require('node:crypto');
 const DRAFT_TTL=15*60_000;
 const PAGE_COUNT=9;
@@ -60,7 +59,7 @@ async function confirmScheduleBackup(bridge,mirrored){
     try{await bridge.flush();return true;}
     catch(error){console.warn('[PLAY] Sauvegarde immédiate du calendrier :',error?.message||error);return false;}
 }
-function welcomeEmbed315(arcadeChannel,roleChannel){
+function welcomeEmbed315(EmbedBuilder,arcadeChannel,roleChannel){
     return new EmbedBuilder().setColor(0xFFD700).setTitle('🎮 Bienvenue dans le RegaDex Arcade !').setDescription([
         'Le RegaDex ne se résume plus à ouvrir des boosters ! Retrouvez ici **6 mini-jeux** autour des cartes de Regaïa, pour jouer ensemble et gagner des points et des gemmes.',
         '**🕗 Rendez-vous tous les jours à 20h** (heure de Paris) dans <#'+arcadeChannel+'> ! Consultez le programme avec \x60!play\x60 et gérez vos notifications dans \x60!jeux\x60. Le rôle Arcade est disponible dans <#'+roleChannel+'>.',
@@ -68,6 +67,8 @@ function welcomeEmbed315(arcadeChannel,roleChannel){
     ].join('\n\n'));
 }
 function createArcadeAdmin(api){
+    // Discord builders are needed only by the live UI, not offline calendar/cache tests.
+    const {ActionRowBuilder,ButtonBuilder,ButtonStyle,ChannelSelectMenuBuilder,ChannelType,EmbedBuilder,StringSelectMenuBuilder,MessageFlags}=require('discord.js');
     const {guides,minPlayers,owner,guildId,arcadeChannel,roleChannel,ready,parts,getOverride,saveOverride,allOverrides,canChange}=api;
     const drafts=new Map();
     const row=(...components)=>new ActionRowBuilder().addComponents(...components);
@@ -108,7 +109,7 @@ function createArcadeAdmin(api){
             components.push(row(new ChannelSelectMenuBuilder().setCustomId('play:prez:'+preview.id+':channel').setPlaceholder('Salon de publication').setChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)));
             components.push(row(btn('play:prez:'+preview.id+':publish','Publier',ButtonStyle.Success,!preview.target),btn('play:prez:'+preview.id+':cancel','Annuler',ButtonStyle.Danger)));
         }
-        return {...(image?{embeds:page===0?[welcomeEmbed315(arcadeChannel,roleChannel),embed]:[embed],files:[new (require('discord.js').AttachmentBuilder)(image.bytes,{name:image.name})]}:{}),components,content:preview?'**Aperçu avant publication** • '+(preview.target?'Destination : <#'+preview.target+'>':'Choisissez le salon de destination.')+(page===0?'\n\n**C’est parti pour le RegaDex Arcade !**':''):page===0?'**C’est parti pour le RegaDex Arcade !**':null,...quiet};
+        return {...(image?{embeds:page===0?[welcomeEmbed315(EmbedBuilder,arcadeChannel,roleChannel),embed]:[embed],files:[new (require('discord.js').AttachmentBuilder)(image.bytes,{name:image.name})]}:{}),components,content:preview?'**Aperçu avant publication** • '+(preview.target?'Destination : <#'+preview.target+'>':'Choisissez le salon de destination.')+(page===0?'\n\n**C’est parti pour le RegaDex Arcade !**':''):page===0?'**C’est parti pour le RegaDex Arcade !**':null,...quiet};
     }
     function planPayload(d){
         const prev=getOverride(d.date);

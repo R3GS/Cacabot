@@ -12,7 +12,12 @@ function loadReplies(random = .5) {
     math.random = () => random;
     vm.runInNewContext(source, {
         module, Math: math,
-        require: () => ({ getDestinReponse: () => 'destin', getHelpResponse: () => ({ data: [] }) })
+        require: name => {
+            if (name === './community-qol.js') return require('../community-qol.js');
+            if (name === './destin.js') return { getDestinReponse: () => 'destin' };
+            if (name === './help.js') return { getHelpResponse: () => ({ data: [] }) };
+            throw new Error('Dépendance inattendue : ' + name);
+        }
     });
     return module.exports;
 }
@@ -44,4 +49,17 @@ test('Anti-Feur : GIFs, vidéos, audios, réactions et commandes non bloqués', 
 test('Anti-Feur : le bouclier et le compteur exigent une réplique marquée', () => {
     const index = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
     assert.match(index, /if \(!isExplicitCommand && estRepliqueAntiFeur && finAntiFeur && Date\.now\(\) < finAntiFeur\) \{\s*const d = \(rouletteAntiFeurDodges/);
+});
+
+test('Anti-Feur : les GIFs aléatoires ne se répètent pas immédiatement', async () => {
+    const { getResponseDetails } = loadReplies();
+    for (const raw of ['!epsys', 'bac blanc']) {
+        const first = await getResponseDetails(raw);
+        const second = await getResponseDetails(raw);
+        assert.ok(first.response, raw);
+        assert.ok(second.response, raw);
+        assert.notEqual(first.response, second.response, raw);
+        assert.equal(first.antiFeur, false, raw);
+        assert.equal(second.antiFeur, false, raw);
+    }
 });

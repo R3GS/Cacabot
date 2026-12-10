@@ -180,10 +180,12 @@ test('sauvegardes : une alteration de solde ou de carte est refusee', () => {
 
 test('demarrage : echec de restauration provoque un arret explicite', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
-    assert.match(source, /try\s*\{\s*await loadAll\(\);\s*\}\s*catch\s*\(error\)/);
-    assert.match(source, /ARRÊT DE SÉCURITÉ : restauration impossible/);
-    assert.match(source, /donneesChargees = false;\s*console\.error\('🚨 ARRÊT DE SÉCURITÉ/);
-    assert.match(source, /process\.exit\(1\)/);
+    // The restoration now also synchronizes persisted tribunal locks. Both
+    // operations must be inside the SAME fail-closed block, before migration.
+    const block=source.match(/try\s*\{\s*await loadAll\(\);\s*await require\('\.\/security\.js'\)\.synchroniserTribunauxExistants\(\);\s*\}\s*catch\s*\(error\)\s*\{([^}]+)\}/);
+    assert.ok(block, 'restauration et synchronisation protégées');
+    assert.match(block[1], /donneesChargees = false;\s*console\.error\('🚨 ARRÊT DE SÉCURITÉ : restauration impossible\.', error\);/);
+    assert.match(block[1], /process\.exit\(1\);\s*return;/);
 });
 
 test('migration 3.15 : sauvegarde avant et après, arrêt en cas d’échec', () => {
