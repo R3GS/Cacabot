@@ -852,6 +852,79 @@ function launchMenu(menu) {
     };
 }
 
+// Remontée des commandes publiques sans relancer la manche ni modifier ses délais.
+const arcadeBumpTraffic315=new WeakMap();
+function arcadeBumpRefs315(session){
+    const st=session.state;
+    if(session.phase==='ballot')return [[session.ballot,'message']];
+    if(session.phase==='lobby')return [[session,'lobby']];
+    if(session.phase==='continue')return [[session,'continueMessage']];
+    if(!['game','pick','rating'].includes(session.phase))return [];
+    const refs=[[session,'board']];
+    if(st)refs.push([st,'turnPromptMsg'],[st,'statusMessage']);
+    if(st?.fmkPresentationView)refs.push([st.fmkPresentationView,'message']);
+    if(st?.step==='presenting'&&session.game==='classement'){
+        const current=(st.presentationMsgs||[]).find(x=>x.presenter===st.presenter);
+        if(current)refs.push([current,'message']);
+    }
+    return refs;
+}
+function arcadeBumpTarget315(session){
+    return arcadeBumpRefs315(session).map(([obj,key])=>obj?.[key]).filter(msg=>msg?.id&&msg.components?.some(row=>row.components?.some(c=>{
+        const id=c.customId||c.custom_id||'';
+        return !c.disabled&&id.startsWith('play:')&&!/^play:(arcadeRules|qolpanel|join|late|guide|rules|quit|cancel):/.test(id);
+    }))).sort((a,b)=>a.id===b.id?0:BigInt(a.id)>BigInt(b.id)?-1:1)[0];
+}
+function arcadeTrackChat315(session,message){
+    if(!session||session.test||session.canvasPreview||session.restoring315||session.phase==='closed'||message.content.trim().startsWith('!'))return;
+    if(session.game==='undercover'&&session.state?.eliminated?.includes(message.author.id))return;
+    const target=arcadeBumpTarget315(session);
+    if(!target||BigInt(message.id)<=BigInt(target.id))return;
+    let traffic=arcadeBumpTraffic315.get(session);
+    if(!traffic||traffic.id!==target.id){
+        traffic={id:target.id,count:0,pending:false,last:traffic?.last||0};
+        arcadeBumpTraffic315.set(session,traffic);
+    }
+    traffic.count++;
+    if(traffic.count<8||traffic.pending||Date.now()-traffic.last<12000)return;
+    traffic.pending=true;
+    void enqueue(session,async()=>{
+        try{
+            if(sessions.get(session.channel.id)!==session||session.restoring315||session.phase==='closed')return;
+            if(session.deadline&&session.deadline-Date.now()<5000)return;
+            const current=arcadeBumpTarget315(session);
+            if(!current||current.id!==traffic.id)return;
+            // Relire le message Discord, pas un ancien objet mis en cache.
+            const old=await session.channel.messages.fetch({message:current.id,force:true});
+            const active=arcadeBumpTarget315(session);
+            if(!active||active.id!==old.id||!old.components?.length)return;
+            const files=[...old.attachments.values()].map(a=>({attachment:a.url,name:a.name,description:a.description||undefined}));
+            const rewrite=media=>{
+                if(!media?.url)return media;
+                const file=[...old.attachments.values()].find(a=>a.url.split('?')[0]===media.url.split('?')[0]||a.proxyURL?.split('?')[0]===media.url.split('?')[0]);
+                return file?{url:'attachment://'+file.name}: {url:media.url};
+            };
+            const embeds=old.embeds.map(e=>{
+                const data=e.toJSON();
+                if(data.image)data.image=rewrite(data.image);
+                if(data.thumbnail)data.thumbnail=rewrite(data.thumbnail);
+                delete data.provider;delete data.video;delete data.type;
+                return data;
+            });
+            const components=old.components.map(c=>c.toJSON());
+            const moved=await session.channel.send({content:old.content||undefined,embeds,components,files,allowedMentions:{parse:[],repliedUser:false}});
+            // Tous les alias doivent suivre le même message, y compris les références de présentation.
+            const refs=[[session,'board'],[session,'lobby'],[session,'continueMessage'],[session.ballot,'message'],[session.pausedState?.ballot,'message'],[session.state,'turnPromptMsg'],[session.state,'statusMessage'],[session.state?.fmkPresentationView,'message'],...(session.state?.presentationMsgs||[]).map(x=>[x,'message'])];
+            for(const [obj,key] of refs)if(obj?.[key]?.id===old.id)obj[key]=moved;
+            traffic.id=moved.id;traffic.count=0;traffic.last=Date.now();
+            checkpointArcade315(session);
+            // Si la suppression échoue, neutraliser l'ancien panneau pour éviter les doublons.
+            try{await old.delete();}catch(error){try{await old.edit({components:[]});}catch{console.warn('[PLAY] Ancien panneau non supprimé :',error?.message||error);}}
+        }catch(error){console.warn('[PLAY] Remontée du panneau :',error?.message||error);}
+        finally{traffic.pending=false;}
+    }).catch(error=>console.warn('[PLAY] Remontée du panneau :',error?.message||error));
+}
+
 async function handlePlayMessage(message) {
     if (message.author.bot) return false;
     const trimmed = message.content.trim();
@@ -863,6 +936,7 @@ async function handlePlayMessage(message) {
     }
     const active = sessions.get(message.channelId);
     if(active?.restoring315)return false;
+    arcadeTrackChat315(active,message);
     if(active&&active.phase!=='closed'&&/^!afk$/i.test(trimmed)){
         if(!active.players.has(message.author.id))return false;
         await enqueue(active,async()=>{const afk=toggleArcadeAfk315(active,message.author.id);await message.reply(silent({content:afk?'💤 Mode AFK activé. Tes tours individuels durent 10 secondes. Tape !afk pour revenir.':'✅ De retour dans la partie !'}));});return true;
