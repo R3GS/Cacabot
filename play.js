@@ -1801,8 +1801,9 @@ async function drawBmcCard(session, id, category) {
         }
         available = pool.filter(card => !seen.has(card.id));
     }
-    const card = shuffled(available)[0];
+    const card = arcadeFresh315(session,'vitrine:cards',shuffled(available),c=>c.id)[0];
     if (!card) return null;
+    arcadeRemember315(session,'vitrine:cards',[card],c=>c.id);
     seen.add(card.id);
     session.bmcDealt.add(card.id);
     return card;
@@ -3811,10 +3812,11 @@ async function sendResult(session, title, entries, options = {}) {
     const description = [lines.join('\n'), options.description].filter(Boolean).join('\n' + SEP + '\n');
     if (description) result.setDescription(cut(description, 4096));
     if (options.footer) result.setFooter({ text: options.footer });
-    const image = await resultsCanvas(session, title, entries, options).catch(error => {
+    let image = await resultsCanvas(session, title, entries, options).catch(error => {
         console.warn('[PLAY] Canvas des résultats :', error);
         return null;
     });
+    if(options.podium){image=await arcadeRewardArt315(session,image);arcadeRewardField315(session,result);}
     if (image) result.setImage('attachment://resultats.jpg');
     const components = [...(options.components || [])];
     await session.channel.send({
@@ -4471,10 +4473,16 @@ function arcadeFresh315(session,scope,items,key=x=>x){
     if(!arcadeRewardsEnabled315(session))return items;
     return LaunchQol.preferFresh(items,scheduleState.recentContent315?.[scope]||[],key);
 }
+function arcadeUnseen315(session,scope,items,key=x=>x){
+    if(!arcadeRewardsEnabled315(session))return items;
+    const history=scheduleState.recentContent315?.[scope]||[];
+    const fresh=items.filter(item=>!history.includes(key(item)));
+    return fresh.length?fresh:items.slice(0,Math.max(1,Math.ceil(items.length/4)));
+}
 function arcadeRemember315(session,scope,items,key=x=>x){
     if(!arcadeRewardsEnabled315(session))return;
     scheduleState.recentContent315||={};
-    LaunchQol.remember(scheduleState.recentContent315,scope,items.map(key),scope==='vitrine:prompts'?60:100);
+    LaunchQol.remember(scheduleState.recentContent315,scope,items.map(key),scope.endsWith(':prompts')?80:150);
     saveScheduleState();
 }
 function sampleCards(count, excluded = new Set(), distinctNames = false, category = null, catalog = null, session=null, scope=null) {
@@ -4485,7 +4493,7 @@ function sampleCards(count, excluded = new Set(), distinctNames = false, categor
         if(seen.has(name))return false;
         seen.add(name);return true;
     });
-    if(scope==='devine:cards'&&count===1){const chosen=arcadeWeightedFnaf315(eligible,arcadeFnaf315);return chosen?[chosen]:[];}
+    if(scope==='devine:cards'&&count===1){const fresh=arcadeUnseen315(session,scope,eligible,c=>c.id);const chosen=arcadeWeightedFnaf315(fresh,arcadeFnaf315);return chosen?[chosen]:[];}
     const cap=({'cavale:cards':2,'classement:cards':1,'fmk:cards':1})[scope]??Infinity;
     const result=[];let fnaf=0;
     for(const card of eligible){
@@ -4600,21 +4608,26 @@ async function startSelectedGame(session) {
 
 const ARCADE_PODIUM_GAMES = new Set(['vitrine','cavale','classement','fmk']);
 const ARCADE_PODIUM_REWARDS = [
-    {rank:1,points:15,gems:3,label:'🥇 1ère place'},
-    {rank:2,points:10,gems:2,label:'🥈 2ème place'},
-    {rank:3,points:7,gems:1,label:'🥉 3ème place'}
+    {rank:1,points:25,gems:5,label:'🥇 1ère place'},
+    {rank:2,points:15,gems:3,label:'🥈 2ème place'},
+    {rank:3,points:10,gems:2,label:'🥉 3ème place'}
 ];
-const ARCADE_WIN_REWARD315 = {rank:1,points:15,gems:3,label:'🏆 Victoire'};
+const ARCADE_WIN_REWARD315 = {rank:1,points:25,gems:5,label:'🏆 Victoire'};
 const ARCADE_PARTICIPATION_REWARD315 = {rank:null,points:5,gems:0,label:'🎮 Participation'};
-const ARCADE_REWARD_VERSION315=2;
+const ARCADE_REWARD_VERSION315=3;
+const ARCADE_UNDER_PART315={rank:null,points:10,gems:2,label:'🎮 Équipe adverse'};
+const ARCADE_MJ315={rank:4,points:10,gems:2,label:'🎙️ MJ'};
+const ARCADE_MJ_WIN315={rank:4,points:20,gems:4,label:'🎙️ MJ · carte non trouvée'};
+function arcadeTiers315(game){
+    return [...(ARCADE_PODIUM_GAMES.has(game)?ARCADE_PODIUM_REWARDS:[ARCADE_WIN_REWARD315]),game==='undercover'?ARCADE_UNDER_PART315:ARCADE_PARTICIPATION_REWARD315,...(game==='devine'?[ARCADE_MJ315,ARCADE_MJ_WIN315]:[])];
+}
 
 function arcadeRewardLabel315(t){
     return t.label+' : **'+t.points+' pts'+(t.gems?' + '+t.gems+' gemme'+(t.gems>1?'s':''):'')+'**';
 }
 
 function arcadeRewardText315(game) {
-    const tiers=ARCADE_PODIUM_GAMES.has(game)?ARCADE_PODIUM_REWARDS:[ARCADE_WIN_REWARD315];
-    return tiers.map(arcadeRewardLabel315).join('\n')+'\n'+arcadeRewardLabel315({...ARCADE_PARTICIPATION_REWARD315,label:'🎮 Autres participant.e.s actifs'});
+    return arcadeTiers315(game).map(t=>arcadeRewardLabel315(t.rank===null&&game!=='undercover'?{...t,label:'🎮 Autres participant.e.s actifs'}:t)).join('\n')+'\n*Points RegaDex distincts du score. Rôle Collectionneur.euse requis.*';
 }
 function arcadeRewardsEnabled315(session) {
     return Boolean(session && !session.test && !session.canvasPreview &&
@@ -4626,8 +4639,9 @@ function markArcadeActivity315(session,id) {
     session.rewardActivity315.add(id);
 }
 function arcadeRewardGroups(session, userIds, standings = null) {
-    const human = id => Boolean(/^\d{17,20}$/.test(String(id)) && !session.bots.has(id) && session.rewardActivity315?.has(id) && !session.optedOut?.has(id));
-    const winners = [...new Set((userIds || []).filter(human))];
+    const real=id=>Boolean(/^\d{17,20}$/.test(String(id))&&!session.bots.has(id)&&!session.optedOut?.has(id));
+    const human=id=>real(id)&&session.rewardActivity315?.has(id);
+    const winners = [...new Set((userIds || []).filter(session.game==='undercover'?real:human))];
     const participants = [...new Set([...(session.rewardActivity315 || [])].filter(human))];
     const podium = ARCADE_PODIUM_GAMES.has(session.game);
     const assigned = new Set();
@@ -4643,7 +4657,12 @@ function arcadeRewardGroups(session, userIds, standings = null) {
         winners.forEach(id => assigned.add(id));
         groups.push({...ARCADE_WIN_REWARD315,ids:winners});
     }
-    groups.push({...ARCADE_PARTICIPATION_REWARD315,ids:participants.filter(id=>!assigned.has(id))});
+    if(session.game==='devine'&&session.state?.mj&&real(session.state.mj)){
+        const mj=session.state.mj;
+        if(session.state.mjCompleted315&&!assigned.has(mj)){groups.push({...(!winners.length?ARCADE_MJ_WIN315:ARCADE_MJ315),ids:[mj]});}
+        assigned.add(mj);
+    }
+    groups.push({... (session.game==='undercover'?ARCADE_UNDER_PART315:ARCADE_PARTICIPATION_REWARD315),ids:participants.filter(id=>!assigned.has(id))});
     return groups;
 }
 
@@ -4661,7 +4680,9 @@ function validArcadeRewardRecord315(key,record){
     // Les anciens plans publics vérifiés ne doivent être ni bloqués ni recalculés.
     const podium=ARCADE_PODIUM_GAMES.has(key.split('-').pop());
     const tiers=record.rewardVersion315===ARCADE_REWARD_VERSION315
-        ? [...(podium?ARCADE_PODIUM_REWARDS:[ARCADE_WIN_REWARD315]),ARCADE_PARTICIPATION_REWARD315]
+        ? arcadeTiers315(key.split('-').pop())
+        : record.rewardVersion315===2
+            ? [...(podium?[{rank:1,points:15,gems:3},{rank:2,points:10,gems:2},{rank:3,points:7,gems:1}]:[{rank:1,points:15,gems:3}]),{rank:null,points:5,gems:0}]
         : record.rewardVersion315===undefined
             ? [...(podium?[{rank:1,points:10,gems:3},{rank:2,points:8,gems:1},{rank:3,points:5,gems:0}]:[{rank:1,points:10,gems:3}]),{rank:null,points:3,gems:0}]
             : [];
@@ -4706,10 +4727,35 @@ async function rewardArcadeOnce315(session,userIds,standings,key){
         console.error('[PLAY] Récompenses RegaDex :', error);
         lines.push('⚠️ Certaines récompenses sont en attente de confirmation. Une nouvelle attribution sera tentée automatiquement.');
     }finally{liveRewardKeys315.delete(key);}
-    if (lines.length) await session.channel.send(silent({content:lines.join('\n'),components:[row(button(controlId(session,'qolrecap',session.lobbyId),'Mon bilan',ButtonStyle.Secondary,'📊'))],allowedMentions:{parse:[],users:[...new Set(recipients)]}})).catch(error=>console.error('[PLAY] Annonce des récompenses :',error));
+    if(lines.some(l=>l.startsWith('⚠️')))await session.channel.send(silent({content:lines.filter(l=>l.startsWith('⚠️')).join('\n')})).catch(()=>{});
     return winnersRewarded;
 }
 
+// Prolonge le canvas existant, sans ajouter de second message ni pièce jointe.
+async function arcadeRewardArt315(session,buffer,lobbyId=session.lobbyId){
+    const records=session.qolRewards?.get(lobbyId);
+    if(!buffer||!records?.size)return buffer;
+    try{
+        const art=await loadImage(buffer),w=art.width,cols=w>=1000?2:1,rows=Math.ceil(records.size/cols);
+        const rowH=64,h=art.height+102+rows*rowH+30;
+        const c=createCanvas(w,h),ctx=c.getContext('2d');
+        ctx.fillStyle='#111126';ctx.fillRect(0,0,w,h);ctx.drawImage(art,0,0);
+        drawGlassCard(ctx,24,art.height+18,w-48,h-art.height-36,{radius:22,fill:'#131629',border:'#FFD700',lineWidth:2});
+        cavaleText(ctx,'RÉCOMPENSES REGADEX CRÉDITÉES',w/2,art.height+49,25,'#FFD700',w-90);
+        const cell=(w-96)/cols;
+        [...records].forEach(([id,r],i)=>{
+            const x=48+(i%cols)*cell,y=art.height+87+Math.floor(i/cols)*rowH;
+            cavaleText(ctx,session.people.get(id)?.name||'Membre',x+cell/2,y,20,'#FFFFFF',cell-24);
+            cavaleText(ctx,'+'+r.points+' PTS REGADEX  •  +'+r.gems+' GEMME'+(r.gems>1?'S':''),x+cell/2,y+26,18,'#FFD700',cell-24);
+        });
+        return encodeJpeg(c,.94);
+    }catch(error){console.warn('[PLAY] Rendu récompenses :',error);return buffer;}
+}
+function arcadeRewardField315(session,page,lobbyId=session.lobbyId){
+    const records=session.qolRewards?.get(lobbyId);
+    if(records?.size&&page.data.fields?.length<25)page.addFields({name:'🎁 Récompenses RegaDex créditées',value:cut([...records].map(([id,r])=>playerRef(session,id)+' : +'+r.points+' pts / +'+r.gems+' gemmes').join('\n'),1024)});
+    return page;
+}
 async function finishGame(session, text, attachment = null, components = [], reuseBoard = false, extraAttachment = null, leadingEmbed = null) {
     if(session.phase==='closed'||session.resultPublished315)return;session.resultPublished315=true;
     if (session.game === 'undercover' && typeof text === 'string' && /^\*\*Les (civils|Undercover) gagnent !\*\*/.test(text) && session.state?.roles) {
@@ -4719,6 +4765,11 @@ async function finishGame(session, text, attachment = null, components = [], reu
     }
     gameStep(session, 'finished');
     if (text instanceof EmbedBuilder) {
+        if(session.qolRewards?.get(session.lobbyId)?.size){
+            const target=extraAttachment||attachment;
+            if(Buffer.isBuffer(target?.attachment)){target.attachment=await arcadeRewardArt315(session,target.attachment);}
+            arcadeRewardField315(session,text);
+        }
         const payload = { embeds: [leadingEmbed,text].filter(Boolean), components, files: [attachment, extraAttachment].filter(Boolean), attachments: [], allowedMentions: { parse: [] } };
         if (reuseBoard && session.board) {
             const updated = await editPlayMessage(session, session.board, payload);
@@ -5270,11 +5321,23 @@ async function setupDevine(session, forcedMj = null) {
         state.mj=forcedMj||shuffled(session.players.keys())[0];
     }else{
         if (!state.volunteers.size) return finishGame(session, 'Aucun.e volontaire pour être MJ. On passe au vote du prochain jeu.');
-        state.mj = shuffled(state.volunteers)[0];
+        const volunteers=shuffled([...state.volunteers].filter(id=>session.players.has(id)));
+        if(!volunteers.length)return finishGame(session,'Aucun.e volontaire disponible.');
+        const recent=scheduleState.recentContent315?.['devine:mj']||[];
+        const fresh=volunteers.filter(id=>!recent.includes(id));
+        if(fresh.length)state.mj=fresh[0];
+        else if(volunteers.length===1)state.mj=volunteers[0];
+        else return finishGame(session,'Aucun.e volontaire éligible : les MJ des deux dernières parties ne peuvent pas être désigné.e.s à nouveau.');
     }
     state.card = sampleCards(1, new Set(), true,null,null,session,'devine:cards')[0];
     if(state.card)arcadeRemember315(session,'devine:cards',[state.card],c=>c.id);
     if (!state.card) return finishGame(session, 'Le catalogue ne contient aucune carte disponible.');
+    if(arcadeRewardsEnabled315(session)){
+        scheduleState.recentContent315||={};
+        const recent=scheduleState.recentContent315['devine:mj']||[];
+        scheduleState.recentContent315['devine:mj']=[...recent,state.mj].slice(-2);
+        saveScheduleState();
+    }
     state.names = new Set(getPlayCatalog().flatMap(card => [...nameKeys(card)]));
     if(session.test){
         state.botCatalog=getPlayCatalog();
@@ -5529,6 +5592,8 @@ async function finishDevine(session,reason,winner=null){
     // Invalider les anciens contrôles avant le rendu et figer les statistiques.
     if(state.finishedAt!=null)return;
     state.finishedAt=Date.now();
+    state.mjCompleted315=Boolean(state.startedAt&&(winner||reason==='Personne n’a trouvé pendant la dernière chance.'));
+    if(winner)markArcadeActivity315(session,winner);
     clearTurnPrompt(state);
     gameStep(session,'finished');
     const theme=cardTheme(state.card),stats=devineStats(state);
@@ -5842,7 +5907,7 @@ async function startUndercover(session) {
     const ids=shuffled([...session.players.keys()]),pairs=undercoverPairCards(session);
     if(!pairs.length)return finishGame(session,'Aucune paire validée ne correspond aux cartes disponibles.');
     const pairKey=pair=>pair.map(c=>c.id).sort().join(':');
-    const pair=arcadeWeightedFnaf315(arcadeFresh315(session,'undercover:pairs',shuffled(pairs),pairKey),pair=>pair.some(arcadeFnaf315));
+    const pair=arcadeWeightedFnaf315(arcadeUnseen315(session,'undercover:pairs',arcadeFresh315(session,'undercover:pairs',shuffled(pairs),pairKey),pairKey),pair=>pair.some(arcadeFnaf315));
     arcadeRemember315(session,'undercover:pairs',[pair],pairKey);
     const [civilCard,undercoverCard]=shuffled(pair);
     state.undercoverCount=undercoverRoleCount(ids.length);
@@ -6585,7 +6650,8 @@ async function undercoverAction(interaction,session,op,argument){
 
 async function startRanking(session) {
     const state = session.state;
-    const selectedPrompt = shuffled(RANKING_PROMPTS)[0];
+    const selectedPrompt = arcadeFresh315(session,'classement:prompts',shuffled(RANKING_PROMPTS),p=>p.text)[0];
+    arcadeRemember315(session,'classement:prompts',[selectedPrompt],p=>p.text);
     state.prompt = selectedPrompt.text;
     state.rankingCategory = selectedPrompt.category;
     return startSocialChoices(session, 'classement', 'common');

@@ -11,9 +11,9 @@ const COLLECTIONS = Object.freeze([
     {id:'litterature',name:'Club de littérature',emoji:'📚',reward:50,cards:['2-22','2-21','2-25','2-23']},
     {id:'gosio',name:"Tout dans l'gosio !",emoji:'🍔',reward:175,cards:['1-17','1-30','1-40','1-53','1-13','2-49','2-100','2-115','2-142','1-1']},
     {id:'scp',name:'Secure, Contain, Protect',emoji:'🔒',reward:50,cards:['2-89','2-125','2-120','2-166']},
-    {id:'choupi',name:'Trop choupi !',emoji:'🐈',reward:100,cards:['1-34','2-40','2-146','2-51','2-163','2-75','2-107']},
+    {id:'choupi',name:'Trop choupi !',emoji:'🐈',reward:100,cards:['1-34','2-40','2-146','2-51','2-163','2-75','2-107','2-171']},
     {id:'cirque',name:'Cirque numérique',emoji:'🎪',reward:75,cards:['2-39','2-36','2-37','2-58','2-38']}
-]);
+].sort((a,b)=>a.cards.length-b.cards.length||a.name.localeCompare(b.name,'fr')));
 const QUESTS = Object.freeze([
     ['open_boosters','Ouvrir des boosters',2,10,15,40],
     ['pull_rare','Obtenir des Rares',3,10,20,30],
