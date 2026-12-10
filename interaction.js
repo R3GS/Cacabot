@@ -1,3 +1,4 @@
+const {fresh:freshCommunity315,dailyIndex:dailyCommunity315}=require('./community-qol.js');
 // =========================
 //   INTERACTIONS (commandes + boutons)
 //   kiss, hug, run, danse, insult, rire, rizz,
@@ -66,7 +67,7 @@ const kissGifs = [
 ];
 
 function buildKissEmbed(auteurNom, cibleNom) {
-    const gif = kissGifs[Math.floor(Math.random() * kissGifs.length)];
+    const gif = freshCommunity315(kissGifs,"interaction.js:kissGifs");
     return new EmbedBuilder()
         .setColor(0xff69b4)
         .setDescription(`\ud83d\udc8b **${auteurNom}** embrasse **${cibleNom}** !`)
@@ -96,7 +97,7 @@ const hugGifs = [
 ];
 
 function buildHugEmbed(auteurNom, cibleNom) {
-    const gif = hugGifs[Math.floor(Math.random() * hugGifs.length)];
+    const gif = freshCommunity315(hugGifs,"interaction.js:hugGifs");
     return new EmbedBuilder()
         .setColor(0x69d2ff)
         .setDescription(`\ud83e\udef2 **${auteurNom}** fait un c\u00e2lin \u00e0 **${cibleNom}** !`)
@@ -123,7 +124,7 @@ const runGifs = [
 ];
 
 function buildRunEmbed(description) {
-    const gif = runGifs[Math.floor(Math.random() * runGifs.length)];
+    const gif = freshCommunity315(runGifs,"interaction.js:runGifs");
     return new EmbedBuilder()
         .setColor(0x66668a)
         .setDescription(description)
@@ -182,7 +183,7 @@ const danceGifsDuo = [
 
 function buildDanceEmbed(description, solo) {
     const gifs = solo ? danceGifsSolo : danceGifsDuo;
-    const gif = gifs[Math.floor(Math.random() * gifs.length)];
+    const gif = freshCommunity315(gifs,"interaction.js:gifs");
     return new EmbedBuilder()
         .setColor(0xba2222)
         .setDescription(description)
@@ -214,7 +215,7 @@ const insultGifs = [
 ];
 
 function buildInsultEmbed(description) {
-    const gif = insultGifs[Math.floor(Math.random() * insultGifs.length)];
+    const gif = freshCommunity315(insultGifs,"interaction.js:insultGifs");
     return new EmbedBuilder()
         .setColor(0x21fca8)
         .setDescription(description)
@@ -247,7 +248,7 @@ const laughGifs = [
 ];
 
 function buildLaughEmbed(description) {
-    const gif = laughGifs[Math.floor(Math.random() * laughGifs.length)];
+    const gif = freshCommunity315(laughGifs,"interaction.js:laughGifs");
     return new EmbedBuilder()
         .setColor(0xffd900)
         .setDescription(description)
@@ -273,7 +274,7 @@ const rizzGifs = [
 ];
 
 function buildRizzEmbed(description) {
-    const gif = rizzGifs[Math.floor(Math.random() * rizzGifs.length)];
+    const gif = freshCommunity315(rizzGifs,"interaction.js:rizzGifs");
     return new EmbedBuilder()
         .setColor(0xff00bb)
         .setDescription(description)
@@ -303,7 +304,7 @@ const bangGifs = [
 ];
 
 function buildBangEmbed(description) {
-    const gif = bangGifs[Math.floor(Math.random() * bangGifs.length)];
+    const gif = freshCommunity315(bangGifs,"interaction.js:bangGifs");
     return new EmbedBuilder()
         .setColor(0xc2461d)
         .setDescription(description)
@@ -327,7 +328,7 @@ const punchGifs = [
 ];
 
 function buildPunchEmbed(description) {
-    const gif = punchGifs[Math.floor(Math.random() * punchGifs.length)];
+    const gif = freshCommunity315(punchGifs,"interaction.js:punchGifs");
     return new EmbedBuilder()
         .setColor(0x8b0000)
         .setDescription(description)
@@ -356,7 +357,7 @@ const dieGifs = [
 ];
 
 function buildDieEmbed(description) {
-    const gif = dieGifs[Math.floor(Math.random() * dieGifs.length)];
+    const gif = freshCommunity315(dieGifs,"interaction.js:dieGifs");
     return new EmbedBuilder()
         .setColor(0x700000)
         .setDescription(description)
@@ -378,7 +379,7 @@ const cryGifs = [
 ];
 
 function buildCryEmbed(description) {
-    const gif = cryGifs[Math.floor(Math.random() * cryGifs.length)];
+    const gif = freshCommunity315(cryGifs,"interaction.js:cryGifs");
     return new EmbedBuilder()
         .setColor(0x597eff)
         .setDescription(description)
@@ -411,7 +412,7 @@ async function buildSpinPayload(description) {
         }
 
         if (gifs.length > 0) {
-            const selected = gifs[Math.floor(Math.random() * gifs.length)];
+            const selected = freshCommunity315(gifs,"interaction.js:gifs");
 
             files = [
                 new AttachmentBuilder(
@@ -820,7 +821,7 @@ async function runInteractionMessage(message, response, client, { findMemberByNa
     // !palaref
     if (response?.needsPalaref) {
         const palarefGifs = ["https://cdn.discordapp.com/attachments/1128032964924670053/1505882858311647262/tyson.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882865492164608/viktor.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866192617624/zidane.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866549260338/kaamelott.gif", "https://cdn.discordapp.com/attachments/1480756332373213275/1548362733408362578/michel-palareff-v0-r9ywzo3614u31.png?ex=6aa6c8aa&is=6aa5772a&hm=20f2c75585bd442371e0095f00b4f1ffbf94e00b2e5ed5b1e56c5b3fd2c0b313&", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866867765278/palaref.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866867765278/ants.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882867262296094/ants.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882867576606720/simpsons.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882867903758428/speed.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882868205752430/kinger.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882868520456332/pomni.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882872769151027/stare.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882873109020853/erivo.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882873427923024/hidethepain.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882873746686022/chieng.gif"];
-        const gif = palarefGifs[Math.floor(Math.random() * palarefGifs.length)];
+        const gif = freshCommunity315(palarefGifs,"interaction.js:palarefGifs");
         const auteurNom = message.member?.displayName ?? message.author.username;
         let cible = message.mentions.users.first() || replyCible;
 
@@ -879,7 +880,7 @@ async function runInteractionMessage(message, response, client, { findMemberByNa
     // !jailaref
     if (response?.needsJailaref) {
         const jailarefGifs = ["https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/f1/7d/7y2QyYzWIYksGnnK.gif", "https://cdn.discordapp.com/attachments/720079691041472572/1548362421079646481/caf5c232438734937f6e1cf4c7bc5411.png", "https://media1.tenor.com/m/13XpzbwtVnYAAAAC/dway-the-roc.gif", "https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/14/44/oqcpwYRAEpXGYqfyw.gif", "https://static2.klipy.com/ii/50d7c955398dfd7e3c8ba5281154280f/79/6d/eoUS3shzyQLpKm.gif", "https://static2.klipy.com/ii/d7aec6f6f171607374b2065c836f92f4/3d/31/08K8MgEk.gif", "https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/64/b0/SdnOajVDadHUy.gif", "https://cdn.discordapp.com/attachments/720079691041472572/1548366731666268250/image2.gif", "https://static2.klipy.com/ii/9294a2e836d178ddc22430dd7765727e/44/86/6QBidjUuV1oBpAnHIw7o.gif"];
-        const gif = jailarefGifs[Math.floor(Math.random() * jailarefGifs.length)];
+        const gif = freshCommunity315(jailarefGifs,"interaction.js:jailarefGifs");
         const auteurNom = message.member?.displayName ?? message.author.username;
         let cible = message.mentions.users.first() || replyCible;
 
@@ -954,7 +955,7 @@ async function runInteractionMessage(message, response, client, { findMemberByNa
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505564413795635311/exploding-car-explode.gif",
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505564414147825774/cat-explosion.gif"
         ];
-        const gif = explodeGifs[Math.floor(Math.random() * explodeGifs.length)];
+        const gif = freshCommunity315(explodeGifs,"interaction.js:explodeGifs");
         const auteurNom = message.member?.displayName ?? message.author.username;
         let cible = message.mentions.users.first() || replyCible;
 
@@ -1024,7 +1025,7 @@ async function runInteractionMessage(message, response, client, { findMemberByNa
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505570796981194822/flight.gif",
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505570797979172964/catreacts-ragebait.gif"
         ];
-        const gif = baitGifs[Math.floor(Math.random() * baitGifs.length)];
+        const gif = freshCommunity315(baitGifs,"interaction.js:baitGifs");
         const auteurNom = message.member?.displayName ?? message.author.username;
         let cible = message.mentions.users.first() || replyCible;
 
@@ -1238,7 +1239,7 @@ async function runInteractionMessage(message, response, client, { findMemberByNa
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505557426881958020/nikocado-avocado-nikocado.gif",
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505557427209109544/moist-moist-critical.gif"
         ];
-        const gif = banGifs[Math.floor(Math.random() * banGifs.length)];
+        const gif = freshCommunity315(banGifs,"interaction.js:banGifs");
 
         let titre;
         if (cible.id === client.user.id) {
@@ -1682,7 +1683,7 @@ async function runInteractionButton(interaction) {
         }
 
         const palarefGifs = ["https://cdn.discordapp.com/attachments/1128032964924670053/1505882858311647262/tyson.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882865492164608/viktor.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866192617624/zidane.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866549260338/kaamelott.gif", "https://cdn.discordapp.com/attachments/1480756332373213275/1548362733408362578/michel-palareff-v0-r9ywzo3614u31.png?ex=6aa6c8aa&is=6aa5772a&hm=20f2c75585bd442371e0095f00b4f1ffbf94e00b2e5ed5b1e56c5b3fd2c0b313&", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866867765278/palaref.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866867765278/ants.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882867262296094/ants.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882867576606720/simpsons.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882867903758428/speed.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882868205752430/kinger.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882868520456332/pomni.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882872769151027/stare.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882873109020853/erivo.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882873427923024/hidethepain.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882873746686022/chieng.gif"];
-        const gif = palarefGifs[Math.floor(Math.random() * palarefGifs.length)];
+        const gif = freshCommunity315(palarefGifs,"interaction.js:palarefGifs");
         const clickerNom = interaction.member?.displayName ?? interaction.user.username;
 
         const embed = new EmbedBuilder()
@@ -1710,7 +1711,7 @@ async function runInteractionButton(interaction) {
         }
 
         const jailarefGifs = ["https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/f1/7d/7y2QyYzWIYksGnnK.gif", "https://cdn.discordapp.com/attachments/720079691041472572/1548362421079646481/caf5c232438734937f6e1cf4c7bc5411.png", "https://media1.tenor.com/m/13XpzbwtVnYAAAAC/dway-the-roc.gif", "https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/14/44/oqcpwYRAEpXGYqfyw.gif", "https://static2.klipy.com/ii/50d7c955398dfd7e3c8ba5281154280f/79/6d/eoUS3shzyQLpKm.gif", "https://static2.klipy.com/ii/d7aec6f6f171607374b2065c836f92f4/3d/31/08K8MgEk.gif", "https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/64/b0/SdnOajVDadHUy.gif", "https://cdn.discordapp.com/attachments/720079691041472572/1548366731666268250/image2.gif", "https://static2.klipy.com/ii/9294a2e836d178ddc22430dd7765727e/44/86/6QBidjUuV1oBpAnHIw7o.gif"];
-        const gif = jailarefGifs[Math.floor(Math.random() * jailarefGifs.length)];
+        const gif = freshCommunity315(jailarefGifs,"interaction.js:jailarefGifs");
         const clickerNom = interaction.member?.displayName ?? interaction.user.username;
 
         const embed = new EmbedBuilder()
@@ -1752,7 +1753,7 @@ async function runInteractionButton(interaction) {
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505564413795635311/exploding-car-explode.gif",
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505564414147825774/cat-explosion.gif"
         ];
-        const gif = explodeGifs[Math.floor(Math.random() * explodeGifs.length)];
+        const gif = freshCommunity315(explodeGifs,"interaction.js:explodeGifs");
         const clickerNom = interaction.member?.displayName ?? interaction.user.username;
 
         const embed = new EmbedBuilder()
@@ -1987,7 +1988,7 @@ async function handleInteractionSlash(interaction, client) {
     }
     if (cmd === 'palaref') {
         const palarefGifs = ["https://cdn.discordapp.com/attachments/1128032964924670053/1505882858311647262/tyson.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882865492164608/viktor.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866192617624/zidane.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866549260338/kaamelott.gif", "https://cdn.discordapp.com/attachments/1480756332373213275/1548362733408362578/michel-palareff-v0-r9ywzo3614u31.png?ex=6aa6c8aa&is=6aa5772a&hm=20f2c75585bd442371e0095f00b4f1ffbf94e00b2e5ed5b1e56c5b3fd2c0b313&", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866867765278/palaref.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882866867765278/ants.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882867262296094/ants.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882867576606720/simpsons.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882867903758428/speed.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882868205752430/kinger.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882868520456332/pomni.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882872769151027/stare.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882873109020853/erivo.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882873427923024/hidethepain.gif", "https://cdn.discordapp.com/attachments/1128032964924670053/1505882873746686022/chieng.gif"];
-        const gif = palarefGifs[Math.floor(Math.random() * palarefGifs.length)];
+        const gif = freshCommunity315(palarefGifs,"interaction.js:palarefGifs");
 
         let description;
         if (!cibleUser) {
@@ -2013,7 +2014,7 @@ async function handleInteractionSlash(interaction, client) {
     }
     if (cmd === 'jailaref') {
         const jailarefGifs = ["https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/f1/7d/7y2QyYzWIYksGnnK.gif", "https://cdn.discordapp.com/attachments/720079691041472572/1548362421079646481/caf5c232438734937f6e1cf4c7bc5411.png", "https://media1.tenor.com/m/13XpzbwtVnYAAAAC/dway-the-roc.gif", "https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/14/44/oqcpwYRAEpXGYqfyw.gif", "https://static2.klipy.com/ii/50d7c955398dfd7e3c8ba5281154280f/79/6d/eoUS3shzyQLpKm.gif", "https://static2.klipy.com/ii/d7aec6f6f171607374b2065c836f92f4/3d/31/08K8MgEk.gif", "https://static2.klipy.com/ii/4493325008d34b7bf8cd6813cd5c1619/64/b0/SdnOajVDadHUy.gif", "https://cdn.discordapp.com/attachments/720079691041472572/1548366731666268250/image2.gif", "https://static2.klipy.com/ii/9294a2e836d178ddc22430dd7765727e/44/86/6QBidjUuV1oBpAnHIw7o.gif"];
-        const gif = jailarefGifs[Math.floor(Math.random() * jailarefGifs.length)];
+        const gif = freshCommunity315(jailarefGifs,"interaction.js:jailarefGifs");
 
         let description;
         if (!cibleUser) {
@@ -2055,7 +2056,7 @@ async function handleInteractionSlash(interaction, client) {
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505564413795635311/exploding-car-explode.gif",
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505564414147825774/cat-explosion.gif"
         ];
-        const gif = explodeGifs[Math.floor(Math.random() * explodeGifs.length)];
+        const gif = freshCommunity315(explodeGifs,"interaction.js:explodeGifs");
 
         let titre;
         if (cibleUser && cibleUser.id === client.user.id) {
@@ -2093,7 +2094,7 @@ async function handleInteractionSlash(interaction, client) {
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505570796981194822/flight.gif",
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505570797979172964/catreacts-ragebait.gif"
         ];
-        const gif = baitGifs[Math.floor(Math.random() * baitGifs.length)];
+        const gif = freshCommunity315(baitGifs,"interaction.js:baitGifs");
 
         if (cibleUser.id === client.user.id) {
             const embed = new EmbedBuilder()
@@ -2131,7 +2132,7 @@ async function handleInteractionSlash(interaction, client) {
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505557426881958020/nikocado-avocado-nikocado.gif",
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505557427209109544/moist-moist-critical.gif"
         ];
-        const gif = banGifs[Math.floor(Math.random() * banGifs.length)];
+        const gif = freshCommunity315(banGifs,"interaction.js:banGifs");
 
         const titre = cibleUser.id === client.user.id
             ? `**${auteurNom}** me bannit... Pas cool.`

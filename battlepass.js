@@ -1065,6 +1065,19 @@ function buildBPQuestsEmbed(membre) {
         .setFooter({ text: 'L\'XP est crédité automatiquement dès la validation d\'une quête !' });
 }
 
+function buildBPLadderPayload315(member,authorId,targetId,requested){
+    const p=getOuCreerProfilBP(targetId),pages=Math.ceil(NIVEAU_MAX/5);
+    const page=Math.min(pages-1,Math.max(0,Number.isInteger(requested)?requested:Math.floor((Math.max(1,p.niveau)-1)/5)));
+    const rows=[];
+    for(let n=page*5+1;n<=Math.min(NIVEAU_MAX,page*5+5);n++){
+        const r=RECOMPENSES_PALIERS[n],claimed=(p.paliersReclames||[]).includes(n),reached=n<=p.niveau;
+        rows.push({label:'Niveau '+n+(r.majeur?' • Majeur':'')+(n===p.niveau?' • Actuel':''),value:(claimed?'Obtenu • ':reached?'Atteint • ':'À débloquer • ')+r.nom,accent:claimed?'#68d9a3':r.majeur?'#d4af37':'#807a9c'});
+    }
+    const embed=new EmbedBuilder().setColor(0x9b59b6).setTitle('Échelle du Battle Pass').setDescription(rows.map(r=>'**'+r.label+'** — '+r.value).join('\n')).setFooter({text:'Page '+(page+1)+'/'+pages+' • Niveau '+p.niveau+'/'+NIVEAU_MAX});
+    const components=buildBPButtons(authorId,targetId);
+    components.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('bp_ladder_'+authorId+'_'+targetId+'_'+(page-1)).setLabel('Précédent').setStyle(ButtonStyle.Secondary).setDisabled(page===0),new ButtonBuilder().setCustomId('bp_ladder_'+authorId+'_'+targetId+'_'+(page+1)).setLabel('Suivant').setStyle(ButtonStyle.Secondary).setDisabled(page===pages-1)));
+    try{const file=require('./community-qol.js').board('ÉCHELLE DES PALIERS','Niveau '+p.niveau+'/'+NIVEAU_MAX+' • Page '+(page+1)+'/'+pages,rows,{name:'bp-paliers.png'});embed.setImage('attachment://'+file.name);return {embeds:[embed],components,files:[file],attachments:[]};}catch(error){console.warn('[BP] Canvas paliers :',error.message);return {embeds:[embed],components,attachments:[]};}
+}
 function buildBPLadderEmbed(membre) {
     const p = getOuCreerProfilBP(membre.id);
     const lignes = [];
@@ -1828,27 +1841,28 @@ async function handleBattlePassInteraction(interaction) {
     const cibleMembre = interaction.guild?.members.cache.get(targetId) || interaction.member;
 
     if (action === 'home') {
-        await interaction.update({ embeds: [buildBPHomeEmbed(cibleMembre)], components: buildBPButtons(authorId, targetId) });
+        await interaction.update({ attachments:[], embeds: [buildBPHomeEmbed(cibleMembre)], components: buildBPButtons(authorId, targetId) });
         return true;
     }
 
     if (action === 'quests') {
-        await interaction.update({ embeds: [buildBPQuestsEmbed(cibleMembre)], components: buildBPButtons(authorId, targetId) });
+        await interaction.update({ attachments:[], embeds: [buildBPQuestsEmbed(cibleMembre)], components: buildBPButtons(authorId, targetId) });
         return true;
     }
 
     if (action === 'ladder') {
-        await interaction.update({ embeds: [buildBPLadderEmbed(cibleMembre)], components: buildBPButtons(authorId, targetId) });
+        if(targetId!==authorId&&authorId!==bpBridge.EPSYS_ID){await interaction.reply({content:'Accès réservé.',flags:64});return true;}
+        await interaction.update(buildBPLadderPayload315(cibleMembre,authorId,targetId,parts[4]===undefined?undefined:Number(parts[4])));
         return true;
     }
 
     if (action === 'leaderboard') {
-        await interaction.update({ embeds: [buildBPLeaderboardEmbed(interaction.guild, authorId)], components: buildBPButtons(authorId, targetId) });
+        await interaction.update({ attachments:[], embeds: [buildBPLeaderboardEmbed(interaction.guild, authorId)], components: buildBPButtons(authorId, targetId) });
         return true;
     }
 
     if (action === 'rules') {
-        await interaction.update({ embeds: [buildBPRulesEmbed()], components: buildBPButtons(authorId, targetId) });
+        await interaction.update({ attachments:[], embeds: [buildBPRulesEmbed()], components: buildBPButtons(authorId, targetId) });
         return true;
     }
 

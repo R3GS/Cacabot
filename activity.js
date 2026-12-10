@@ -1,4 +1,5 @@
-const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
+const {serverAvatarURL,fetchServerAvatarURL,canvasDisplayName}=require('./avatars.js');
+const Community315=require('./community-qol.js');
 /**
  * Module Activité & Profils pour Cacabot
  * Top, Actif (Jour/Semaine/Mois), Profils & Badges, Avatar, Setmessages
@@ -22,6 +23,8 @@ let activityState = {
     rouletteBouclierActif: new Map(),
     getMotusStats: () => ({}),
     getRebusStats: () => ({}),
+    getPenduStats: () => ({}),
+    getArcadeRewards: () => ({}),
     getQuotesData: () => [],
     getBattlePassData: () => ({}),
     demanderSauvegarde: () => {},
@@ -244,7 +247,7 @@ function buildProfilSubEmbed(cibleUser, guild, tab) {
                 `😶 **Résultats « Rien » :** \`${stats.rien}\`\n\n` +
                 `🏆 **Plus gros gain :** ${gain}\n` +
                 `📉 **Pire série de malchance :** \`${stats.pireSerie}\`\n` +
-                `🎖️ **Succès débloqués :** \`${Object.keys(userAchs).length}/30\``
+                `🎖️ **Succès débloqués :** \`${Object.keys(userAchs).length}\``
             )
             .setFooter({ text: 'Tape !rlt go pour tenter ta chance !' });
     }
@@ -272,7 +275,9 @@ function buildProfilSubEmbed(cibleUser, guild, tab) {
     if (tab === 'minijeux') {
         const motus = activityState.getMotusStats()[cibleUser.id] ?? { victoires: 0, parties: 0 };
         const rebus = activityState.getRebusStats()[cibleUser.id] ?? { victoires: 0, points: 0, parties: 0 };
-        const scoreCombiné = (motus.victoires * 3) + rebus.points;
+        const pendu=activityState.getPenduStats()[cibleUser.id]||{};
+        const arcade=Object.entries(activityState.getArcadeRewards()||{}).filter(([k,v])=>k.startsWith('play-')&&v?.userId===cibleUser.id);
+        const scoreCombiné = (Number(motus.victoires)||0)*3+(Number(rebus.points)||0)+(Number(pendu.points)||0);
 
         return new EmbedBuilder()
             .setColor(0x00b0f4)
@@ -281,9 +286,11 @@ function buildProfilSubEmbed(cibleUser, guild, tab) {
             .addFields(
                 { name: '🟩 MOTUS (10h & 19h)', value: `• **Victoires :** \`${motus.victoires}\`\n• **Parties :** \`${motus.parties}\``, inline: true },
                 { name: '🧩 RÉBUS (15h00)', value: `• **Points :** \`${rebus.points}\`\n• **Victoires :** \`${rebus.victoires}\``, inline: true },
-                { name: '🌟 SCORE GLOBAL COMBINÉ', value: `🏆 **${scoreCombiné} points cumulés**\n-# *(3 pts / vic. Motus • 1 pt / manche Rébus)*`, inline: false }
+                {name:'☠️ PENDU',value:'• Victoires : '+(pendu.victoires||0)+'\n• Points : '+(pendu.points||0),inline:true},
+                {name:'🎮 ARCADE',value:'• Parties récompensées : '+arcade.length+'\n• Points RegaDex : '+arcade.reduce((n,[,v])=>n+(Number(v.points)||0),0),inline:true},
+                { name: '🌟 SCORE GLOBAL COMBINÉ', value: `🏆 **${scoreCombiné} points cumulés**\n-# *(Classement des jeux quotidiens)*`, inline: false }
             )
-            .setFooter({ text: 'Sessions quotidiennes à 10h, 15h et 19h' });
+            .setFooter({ text: 'Motus 10h/19h • Rébus 15h • Pendu 21h • Arcade 20h' });
     }
 
     if (tab === 'avatar') {
@@ -297,6 +304,23 @@ function buildProfilSubEmbed(cibleUser, guild, tab) {
     return buildProfilEmbed(cibleUser, guild);
 }
 
+function activityCanvasPayload315(embed,components,title,subtitle,rows,graph=null){
+    try{const file=Community315.board(title,subtitle,rows,{graph,name:'activite.png'});embed.setImage('attachment://'+file.name);return {embeds:[embed],components,files:[file]};}catch(error){console.warn('[PROFIL] Canvas :',error.message);return {embeds:[embed],components};}
+}
+function personalProfilePayload315(user,guild,author){
+    const embed=buildProfilEmbed(user,guild),row=buildProfilRow(user.id,author,'profil'),member=guild?.members.cache.get(user.id),uid=user.id;
+    const day=getTodayKey(),date=new Date(day+'T12:00:00Z'),graph=[];
+    for(let i=6;i>=0;i--){const d=new Date(date);d.setUTCDate(d.getUTCDate()-i);const key=d.toISOString().slice(0,10);graph.push({label:key.slice(8)+'/'+key.slice(5,7),value:Math.max(0,Number(activityState.dailyData[key]?.[uid])||0)});}
+    const rows=[{label:'Messages cumulés',value:(Number(activityState.topData.messages[uid])||0).toLocaleString('fr-FR')},{label:'Membre depuis',value:member?.joinedAt?.toLocaleDateString('fr-FR')||'Inconnu'},{label:'Citations cultes',value:String(activityState.getQuotesData().filter(q=>q.authorId===uid).length)},{label:'Victoires Motus / Rébus / Pendu',value:[activityState.getMotusStats(),activityState.getRebusStats(),activityState.getPenduStats()].map(s=>s[uid]?.victoires||0).join(' / ')}];
+    return activityCanvasPayload315(embed,[row],'PROFIL REGAÏEN',canvasDisplayName(member||user,user.username,guild),rows,graph);
+}
+function rankingPayload315(guild,author,mode,page=0,allSorted=getSortedTop()){
+    const top=mode==='top',pages=Math.max(1,Math.ceil(allSorted.length/10));page=Math.max(0,Math.min(pages-1,page));
+    const counts=top?allSorted.slice(page*10,page*10+10):Object.entries(mode==='jour'?activityState.dailyData[getTodayKey()]||{}:mode==='semaine'?activityState.weeklyData[getWeekKey()]||{}:activityState.monthlyData[getMonthKey()]||{}).filter(([uid])=>uid!=='1503495713097519355').sort((a,b)=>b[1]-a[1]).slice(0,10);
+    const rows=counts.map(([uid,n],i)=>{const rank=(top?page*10:0)+i+1,member=guild?.members.cache.get(uid);return {label:'#'+rank+' '+canvasDisplayName(member,'Ancien membre',guild),value:Number(n).toLocaleString('fr-FR')+' messages',accent:['#d4af37','#c9cedd','#c78c66'][rank-1]||'#807a9c'};});
+    const embed=top?buildTopEmbed(page,author,guild,allSorted):buildActifEmbed(mode,guild),components=top?(pages>1?[buildTopRow(page,author,allSorted)]:[]):[buildActifRow(mode,author)];
+    return activityCanvasPayload315(embed,components,top?'CLASSEMENT GÉNÉRAL':'MEMBRES LES PLUS ACTIFS',top?'Page '+(page+1)+'/'+pages:mode.toUpperCase(),rows.length?rows:[{label:'Aucune donnée',value:'Pas encore de messages'}]);
+}
 function buildProfilEmbed(cibleUser, guild) {
     const member = guild?.members.cache.get(cibleUser.id);
     const joinedAt = member?.joinedAt
@@ -321,19 +345,8 @@ function buildProfilEmbed(cibleUser, guild) {
         birthdayStr = `${j} ${moisNoms[m - 1]}`;
     }
 
-    // Vérification rétroactive des succès roulette
-    let userAchs = activityState.rouletteAchievements.get(cibleUser.id);
-    if (!userAchs) {
-        userAchs = {};
-        activityState.rouletteAchievements.set(cibleUser.id, userAchs);
-    }
-    const rStats = activityState.rouletteStats.get(cibleUser.id);
-    const nbTirages = rStats?.tirages ?? 0;
-    if (nbTirages >= 250 && !userAchs['veteran-250']) userAchs['veteran-250'] = Date.now();
-    if (nbTirages >= 500 && !userAchs['centurion-500']) userAchs['centurion-500'] = Date.now();
-    const nbBoucliersRes = activityState.rouletteBouclierActif.get(cibleUser.id) || 0;
-    if (nbBoucliersRes >= 10 && !userAchs['forteresse']) userAchs['forteresse'] = Date.now();
-
+    const userAchs=activityState.rouletteAchievements.get(cibleUser.id)||{};
+    const nbTirages=activityState.rouletteStats.get(cibleUser.id)?.tirages||0;
     // Calcul des Succès du serveur
     const badges = [];
     if (cibleUser.id === activityState.EPSYS_ID) badges.push('• 👑 Créatrice du serveur et de Cacabot');
@@ -341,8 +354,8 @@ function buildProfilEmbed(cibleUser, guild) {
     else if (nbTirages >= 100) badges.push('• 🎰 Habitué.e de la Roulette (100+ tirages)');
 
     const nbAchs = Object.keys(userAchs).length;
-    if (nbAchs >= 15) badges.push(`• 🏆 Trophy Hunter (${nbAchs}/30 succès)`);
-    else if (nbAchs >= 5) badges.push(`• 🤠 Aventurier.e de la Roulette (${nbAchs}/30 succès)`);
+    if (nbAchs >= 15) badges.push(`• 🏆 Trophy Hunter (${nbAchs} succès)`);
+    else if (nbAchs >= 5) badges.push(`• 🤠 Aventurier.e de la Roulette (${nbAchs} succès)`);
 
     const mStats = activityState.getMotusStats()[cibleUser.id];
     const nbVictoires = mStats?.victoires ?? 0;
@@ -357,6 +370,8 @@ function buildProfilEmbed(cibleUser, guild) {
 
     const nbQuotes = activityState.getQuotesData().filter(q => q.authorId === cibleUser.id).length;
     if (nbQuotes >= 5) badges.push(`• 📜 Légende (${nbQuotes} citations)`);
+    const penduWins=activityState.getPenduStats()[cibleUser.id]?.victoires||0;
+    if(penduWins>=10)badges.push('• ☠️ Maître du Pendu ('+penduWins+' victoires)');else if(penduWins>=3)badges.push('• ☠️ Habitué.e du Pendu ('+penduWins+' victoires)');
 
     if (nbMessages >= 5000) badges.push('• 🗣️ Monument de Regaïa (5 000+ messages)');
     else if (nbMessages >= 1000) badges.push('• 💬 Membre Bavard.e (1 000+ messages)');
@@ -370,8 +385,9 @@ function buildProfilEmbed(cibleUser, guild) {
             { name: '👤 Pseudo', value: `@${cibleUser.username}`, inline: true },
             { name: '💬 Messages envoyés', value: `${nbMessages.toLocaleString('fr-FR')}`, inline: true },
             { name: '\u200b', value: '\u200b', inline: true },
-            { name: '📅 Arrivée sur le serveur', value: joinedAt, inline: true },
+            { name: '📅 Arrivée sur le serveur', value: joinedAt+(member?.joinedTimestamp?' • <t:'+Math.floor(member.joinedTimestamp/1000)+':R>':''), inline: true },
             { name: '🎂 Anniversaire', value: birthdayStr, inline: true },
+            { name:'📜 Citations cultes',value:String(nbQuotes),inline:true },
             { name: '\u200b', value: '\u200b', inline: true },
             { name: '🏆 Succès du serveur', value: badges.length > 0 ? badges.join('\n') : '*Aucun succès débloqué pour l\'instant.*', inline: false },
             { name: '🏷️ Rôles', value: roles, inline: false }
@@ -394,9 +410,7 @@ async function handleActivityMessage(message, response) {
                 if (result.multiple && activityState.askDisambiguation) {
                     activityState.askDisambiguation(message, message.guild, result.candidates, async (user) => {
                         await fetchServerAvatarURL(user,{},message.guild);
-                        const embed = buildProfilEmbed(user, message.guild);
-                        const row = buildProfilRow(user.id, message.author.id, 'profil');
-                        message.reply({ embeds: [embed], components: [row] });
+                        await message.reply(personalProfilePayload315(user,message.guild,message.author.id));
                     });
                     return true;
                 }
@@ -405,9 +419,7 @@ async function handleActivityMessage(message, response) {
         }
         if (!cible) cible = message.author;
         await fetchServerAvatarURL(cible,{},message.guild);
-        const embed = buildProfilEmbed(cible, message.guild);
-        const row = buildProfilRow(cible.id, message.author.id, 'profil');
-        await message.reply({ embeds: [embed], components: [row] });
+        await message.reply(personalProfilePayload315(cible,message.guild,message.author.id));
         return true;
     }
 
@@ -438,10 +450,7 @@ async function handleActivityMessage(message, response) {
     if (response?.needsActif) {
         cleanOldData();
         const authorId = message.author.id;
-        await message.reply({
-            embeds: [buildActifEmbed('jour', message.guild)],
-            components: [buildActifRow('jour', authorId)]
-        });
+        await message.reply(rankingPayload315(message.guild,authorId,'jour'));
         return true;
     }
 
@@ -453,10 +462,7 @@ async function handleActivityMessage(message, response) {
             return true;
         }
         const totalPages = Math.ceil(allSorted.length / 10);
-        await message.reply({
-            embeds: [buildTopEmbed(0, message.author.id, message.guild, allSorted)],
-            components: totalPages > 1 ? [buildTopRow(0, message.author.id, allSorted)] : []
-        });
+        await message.reply(rankingPayload315(message.guild,message.author.id,'top',0,allSorted));
         return true;
     }
 
@@ -499,27 +505,19 @@ async function handleActivitySlash(interaction) {
     if (commandName === 'profil' || commandName === 'profile') {
         const cibleUser = interaction.options.getUser('membre') ?? interaction.user;
         await fetchServerAvatarURL(cibleUser,{},interaction.guild);
-        const embed = buildProfilEmbed(cibleUser, interaction.guild);
-        const row = buildProfilRow(cibleUser.id, interaction.user.id, 'profil');
-        return interaction.reply({ embeds: [embed], components: [row] });
+        return interaction.reply(personalProfilePayload315(cibleUser,interaction.guild,interaction.user.id));
     }
 
     if (commandName === 'top') {
         const allSorted = getSortedTop();
         if (allSorted.length === 0) return interaction.reply({ content: "Pas encore de données !", flags: 64 });
         const totalPages = Math.ceil(allSorted.length / 10);
-        return interaction.reply({
-            embeds: [buildTopEmbed(0, interaction.user.id, interaction.guild, allSorted)],
-            components: totalPages > 1 ? [buildTopRow(0, interaction.user.id, allSorted)] : []
-        });
+        return interaction.reply(rankingPayload315(interaction.guild,interaction.user.id,'top',0,allSorted));
     }
 
     if (commandName === 'actif') {
         cleanOldData();
-        return interaction.reply({
-            embeds: [buildActifEmbed('jour', interaction.guild)],
-            components: [buildActifRow('jour', interaction.user.id)]
-        });
+        return interaction.reply(rankingPayload315(interaction.guild,interaction.user.id,'jour'));
     }
 
     if (commandName === 'avatar') {
@@ -561,7 +559,8 @@ async function handleActivityButton(interaction) {
             : buildProfilSubEmbed(cibleUser, interaction.guild, tab);
 
         const row = buildProfilRow(cibleId, authorId, tab === 'back' ? 'profil' : tab);
-        await interaction.update({ embeds: [embed], components: [row] });
+        if(tab==='back')await interaction.update({...personalProfilePayload315(cibleUser,interaction.guild,authorId),attachments:[]});
+        else await interaction.update({embeds:[embed],components:[row],attachments:[]});
         return true;
     }
 
@@ -575,10 +574,7 @@ async function handleActivityButton(interaction) {
             return interaction.reply({ content: "Ce bouton ne t'est pas destiné !", flags: 64 });
         }
 
-        return interaction.update({
-            embeds: [buildActifEmbed(periode, interaction.guild)],
-            components: [buildActifRow(periode, authorId)]
-        });
+        return interaction.update({...rankingPayload315(interaction.guild,authorId,periode),attachments:[]});
     }
 
     // Boutons Top (Navigation & Téléportation "Mon rang")
@@ -598,10 +594,7 @@ async function handleActivityButton(interaction) {
         else if (action === 'myrank') targetPage = pageArg;
 
         const allSorted = getSortedTop();
-        return interaction.update({
-            embeds: [buildTopEmbed(targetPage, authorId, interaction.guild, allSorted)],
-            components: [buildTopRow(targetPage, authorId, allSorted)]
-        });
+        return interaction.update({...rankingPayload315(interaction.guild,authorId,'top',targetPage,allSorted),attachments:[]});
     }
 
     return false;

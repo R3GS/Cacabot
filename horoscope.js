@@ -1,3 +1,4 @@
+const {fresh:freshCommunity315,dailyIndex:dailyCommunity315}=require('./community-qol.js');
 const { EmbedBuilder } = require('discord.js');
 
 function seedRandom(seed) {
@@ -309,7 +310,7 @@ function getHoroscopeForSign(signIndex, dateKey) {
         "<@511929490964742144> a lu ton horoscope et a répondu \"gg ez\". Les étoiles sont d'accord.", "Les planètes révèlent que <@511929490964742144> a une opinion sur toi. Elle tient en 4 mots anglais mal orthographiés. Elle est juste."
     ];
     const seed = dateKey * 100 + signIndex;
-    const idx = Math.floor(seedRandom(seed) * horoscopes.length);
+    const idx = dailyCommunity315(dateKey,signIndex,horoscopes.length);
     return horoscopes[idx];
 }
 
@@ -370,7 +371,7 @@ async function execute(message, client, response) {
             '# LES ÉTOILES ONT PARLÉ 🔮',
             "# L'UNIVERS NOUS ENVOIE SES SIGNES 🔮",
         ];
-        const titre = titres[Math.floor(Math.random() * titres.length)];
+        const titre = freshCommunity315(titres,"horoscope.js:titres");
         await targetChannel.send({ content: titre, embeds: [embed] });
     } else {
         await targetChannel.send({ embeds: [embed] });

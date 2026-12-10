@@ -40,6 +40,7 @@ let toolsState = {
 function initToolsState(bridge) {
     toolsState.client = bridge.client;
     if (bridge.getTopData) toolsState.getTopData = bridge.getTopData;
+    if (bridge.getDailyData)toolsState.getDailyData=bridge.getDailyData;
     if (bridge.getVersionString) toolsState.getVersionString = bridge.getVersionString;
     if (bridge.demanderSauvegarde) toolsState.demanderSauvegarde = bridge.demanderSauvegarde;
     if (bridge.estModo) toolsState.estModo = bridge.estModo;
@@ -174,11 +175,20 @@ async function remonterMessageUtile(cibleMsg, client) {
 //     ÉTATS EN MÉMOIRE
 // =========================
 const pendingRappels = new Map();
+const pomoStats315=new Map();
+const Community315=require('./community-qol.js');
 const rappelReports = new Map();
 const pomodoroSessions = new Map();
 const bugsList = [];
 const checklistsMap = new Map(); // userId -> [{ id, title, createdAt, tasks: [{ id, text, done, author, url, hasImage, createdAt }] }]
 
+function parseChecklistTask315(raw){
+    let text=String(raw).trim(),priority='normale',due=null;
+    const p=text.match(/^\[(haute|normale|basse)\]\s*/i);if(p){priority=p[1].toLowerCase();text=text.slice(p[0].length);}
+    const d=text.match(/^\[(\d{4}-\d{2}-\d{2})\]\s*/);
+    if(d){const date=new Date(d[1]+'T12:00:00Z');if(Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===d[1]){due=d[1];text=text.slice(d[0].length);}}
+    return {text:(text||raw).slice(0,300),priority,due};
+}
 function generateChecklistId(prefix = 'cl') {
     return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -352,7 +362,7 @@ function buildChecklistDetailPayload(userId, checklistId, user = null) {
         let desc = `Progression : **${done}/${total}** tâche${total > 1 ? 's' : ''} terminée${done > 1 ? 's' : ''} ${buildChecklistProgressBar(done, total)}\n\n`;
 
         cl.tasks.forEach((t, idx) => {
-            const rawText = (t.text || '').replace(/\n/g, ' ').replace(/~~/g, '').trim();
+            const rawText = ((t.priority==='haute'?'[Priorité haute] ':t.priority==='basse'?'[Priorité basse] ':'')+(t.due?'[Échéance '+t.due.split('-').reverse().join('/')+'] ':'')+(t.text||'')).replace(/\n/g,' ').replace(/~~/g,'').trim();
             const truncated = rawText.length > 200 ? rawText.slice(0, 197) + '...' : rawText;
 
             if (t.done) {
@@ -493,15 +503,19 @@ function getCommitCount() {
 // =========================
 //        RAPPELS
 // =========================
-function scheduleRappel(channelId, targetId, texte, ms, imageUrl = null) {
-    const id = `${targetId}_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
-    const triggerAt = Date.now() + ms;
+function scheduleRappel(channelId,targetId,texte,ms,imageUrl=null,options={}){
+    const id=options.id||`${targetId}_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
+    const triggerAt=options.triggerAt||Date.now()+ms,repeatMs=options.repeatMs||0;
+    texte=String(texte||'Rappel').slice(0,1000);
+    const record={id,targetId,texte,channelId,triggerAt,imageUrl,repeatMs,timeout:null};
+    const previous=pendingRappels.get(id);if(previous?.timeout)clearTimeout(previous.timeout);
 
     const timeout = setTimeout(async () => {
-        pendingRappels.delete(id);
+        if(pendingRappels.get(id)!==record)return;
         const channel = toolsState.client?.channels.cache.get(channelId) 
             || await toolsState.client?.channels.fetch(channelId).catch(() => null);
-        if (!channel) return;
+        if(pendingRappels.get(id)!==record)return;
+        if(!channel){scheduleRappel(channelId,targetId,texte,60_000,imageUrl,{id,triggerAt,repeatMs,retry:true});return;}
 
         const row = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
@@ -520,7 +534,7 @@ function scheduleRappel(channelId, targetId, texte, ms, imageUrl = null) {
 
         const payload = {
             content: `⏰ <@${targetId}> ! **Rappel :** ${texte}`,
-            components: [row]
+            components: [row],allowedMentions:{parse:[],users:[targetId]},nonce:require('node:crypto').createHash('sha256').update(id+':'+triggerAt).digest('hex').slice(0,24),enforceNonce:true
         };
 
         if (imageUrl) {
@@ -536,13 +550,18 @@ function scheduleRappel(channelId, targetId, texte, ms, imageUrl = null) {
 
         const sent = await channel.send(payload).catch(() => null);
 
+        if(pendingRappels.get(id)!==record)return;
+        if(!sent){scheduleRappel(channelId,targetId,texte,60_000,imageUrl,{id,triggerAt,repeatMs,retry:true});return;}
         if (sent) {
             rappelReports.set(sent.id, { channelId, targetId, texte, imageUrl, sentAt: Date.now() });
             setTimeout(() => rappelReports.delete(sent.id), 24 * 60 * 60 * 1000);
         }
-    }, ms);
-
-    pendingRappels.set(id, { id, targetId, texte, channelId, triggerAt, timeout, imageUrl });
+        if(repeatMs){const next=triggerAt+(Math.floor(Math.max(0,Date.now()-triggerAt)/repeatMs)+1)*repeatMs;scheduleRappel(channelId,targetId,texte,Math.max(0,next-Date.now()),imageUrl,{id,triggerAt:next,repeatMs});}
+        else{pendingRappels.delete(id);toolsState.demanderSauvegarde?.();}
+    }, Math.max(0,Math.min(ms,2147483647)));
+    record.timeout=timeout;timeout.unref?.();pendingRappels.set(id,record);
+    if(!options.restore&&!options.retry)toolsState.demanderSauvegarde?.();
+    return id;
 }
 
 function buildRappelsListPayload(userId) {
@@ -562,8 +581,8 @@ function buildRappelsListPayload(userId) {
         const nomRappel = (r.texte || 'Image').slice(0, 250);
         const imgIcon = r.imageUrl ? ' 🖼️' : '';
         return { 
-            name: `${nomRappel}${imgIcon}`, 
-            value: mins > 0 ? `dans **${mins}min ${secs}s** (<t:${Math.floor(r.triggerAt / 1000)}:R>)` : `dans **${secs}s**`, 
+            name: `${nomRappel.slice(0,230)}${imgIcon}`, 
+            value: `<t:${Math.floor(r.triggerAt/1000)}:f> • <t:${Math.floor(r.triggerAt/1000)}:R>`+(r.repeatMs?' • '+(r.repeatMs===86400000?'Quotidien':'Hebdomadaire'):''), 
             inline: false 
         };
     });
@@ -608,63 +627,48 @@ function buildPomoControls(channelId) {
     );
 }
 
-async function startPomodoro(channel, participantsMention, workMin, breakMin, cycle, phase, reason) {
-    const isWork = phase === 'work';
-    const durationMin = isWork ? workMin : breakMin;
-    const durationMs = durationMin * 60 * 1000;
-    const endTimestamp = Math.floor((Date.now() + durationMs) / 1000);
-
-    const embed = new EmbedBuilder()
-        .setColor(isWork ? 0xe74c3c : 0x2ecc71)
-        .setTitle(isWork ? `🍅 Pomodoro — Session #${cycle}` : `☕ Pause — Session #${cycle}`)
-        .setDescription(
-            `🎯 **Objectif :** ${reason}\n\n` +
-            (isWork ? `C'est parti pour **${workMin} minutes** de concentration !` : `Prends une pause de **${breakMin} minutes** !`) +
-            `\n\nFin de la phase : <t:${endTimestamp}:R>`
-        )
-        .setFooter({ text: `Cycle ${cycle} • Cacabot Pomodoro` });
-
-    const msg = await channel.send({
-        content: `🔔 ${participantsMention}`,
-        embeds: [embed],
-        components: [buildPomoControls(channel.id)]
-    });
-
-    const timeout = setTimeout(async () => {
-        const nextPhase = isWork ? 'break' : 'work';
-        const nextCycle = isWork ? cycle : cycle + 1;
-        await startPomodoro(channel, participantsMention, workMin, breakMin, nextCycle, nextPhase, reason);
-    }, durationMs);
-
-    const ownerId = participantsMention.match(/\d{17,20}/)?.[0] ?? null;
-    const participantsList = [ownerId].filter(Boolean);
-
-    pomodoroSessions.set(channel.id, {
-        ownerId,
-        participants: participantsList,
-        message: msg,
-        timeout,
-        skip: async () => {
-            clearTimeout(timeout);
-            const nextPhase = isWork ? 'break' : 'work';
-            const nextCycle = isWork ? cycle : cycle + 1;
-            const currentSession = pomodoroSessions.get(channel.id);
-            const allMentions = (currentSession?.participants || participantsList).map(id => `<@${id}>`).join(' ');
-            await startPomodoro(channel, allMentions, workMin, breakMin, nextCycle, nextPhase, reason);
-        }
-    });
+async function startPomodoro(channel,participantsMention,workMin,breakMin,cycle,phase,reason,prior=null){
+    if(prior?pomodoroSessions.get(channel.id)!==prior:pomodoroSessions.has(channel.id))return;
+    if(!Number.isFinite(workMin)||!Number.isFinite(breakMin)||workMin<=0||breakMin<=0||workMin>120||breakMin>60)throw Error('Durée Pomodoro invalide.');
+    const participants=[...new Set((participantsMention.match(/\d{17,20}/g)||[]))];
+    const ownerId=prior?.ownerId||participants[0];if(!ownerId)return;
+    const isWork=phase==='work',durationMin=isWork?workMin:breakMin;
+    const session={ownerId,participants,joinedAt:new Map(participants.map(id=>[id,Date.now()])),message:null,timeout:null,phase,cycle,transitioning:false};
+    pomodoroSessions.set(channel.id,session);
+    const end=Date.now()+durationMin*60000;
+    const embed=new EmbedBuilder().setColor(isWork?0xe74c3c:0x2ecc71).setTitle(isWork?'Pomodoro • Cycle '+cycle:'Pause • Cycle '+cycle).setDescription('**Objectif :** '+String(reason).slice(0,300)+'\nFin de la phase : <t:'+Math.floor(end/1000)+':R>').setFooter({text:'Cacabot Pomodoro • !pomodoro stats'});
+    const payload={content:participants.map(id=>'<@'+id+'>').join(' '),embeds:[embed],components:[buildPomoControls(channel.id)],allowedMentions:{parse:[],users:participants}};
+    try{const file=Community315.board(isWork?'CONCENTRATION':'PAUSE','Cycle '+cycle,[{label:'Objectif',value:reason},{label:'Durée',value:durationMin+' min'},{label:'Fin de la phase',value:new Date(end).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'})}],{name:'pomodoro.png'});embed.setImage('attachment://'+file.name);payload.files=[file];}catch{}
+    try{session.message=await channel.send(payload);}catch(error){if(pomodoroSessions.get(channel.id)===session)pomodoroSessions.delete(channel.id);throw error;}
+    if(pomodoroSessions.get(channel.id)!==session)return;
+    const advance=async(completed)=>{
+        if(session.transitioning||pomodoroSessions.get(channel.id)!==session)return;
+        session.transitioning=true;clearTimeout(session.timeout);
+        if(completed&&isWork){for(const uid of session.participants){const stats=pomoStats315.get(uid)||{minutes:0,sessions:0};const minutes=Math.max(0,Math.min(workMin,Math.floor((end-(session.joinedAt.get(uid)||end))/60000)));if(minutes){stats.minutes+=minutes;stats.sessions++;pomoStats315.set(uid,stats);}}toolsState.demanderSauvegarde?.();}
+        await session.message.edit({components:[]}).catch(()=>{});
+        try{await startPomodoro(channel,session.participants.map(id=>'<@'+id+'>').join(' '),workMin,breakMin,isWork?cycle:cycle+1,isWork?'break':'work',reason,session);}catch(error){console.error('[POMODORO]',error);}
+    };
+    session.timeout=setTimeout(()=>void advance(true),Math.max(0,end-Date.now()));session.timeout.unref?.();
+    session.skip=()=>advance(false);
 }
 
 // =========================
 //         MÉTÉO
 // =========================
+function serverDashboard315(guild,embed){
+    const daily=toolsState.getDailyData?.()||{},today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),graph=[];
+    for(let i=6;i>=0;i--){const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-i);const key=d.toISOString().slice(0,10);graph.push({label:key.slice(8)+'/'+key.slice(5,7),value:Object.values(daily[key]||{}).reduce((a,v)=>a+(Number(v)||0),0)});}
+    const messages=Object.values(toolsState.getTopData().messages||{}).reduce((a,v)=>a+(Number(v)||0),0);
+    embed.addFields({name:'Messages enregistrés',value:messages.toLocaleString('fr-FR'),inline:true},{name:'Activité des 7 derniers jours',value:graph.reduce((a,v)=>a+v.value,0).toLocaleString('fr-FR')+' messages',inline:true});
+    try{const file=Community315.board('REGAÏA',guild.name,[{label:'Membres',value:guild.memberCount},{label:'Salons / Rôles',value:guild.channels.cache.size+' / '+guild.roles.cache.size},{label:'Boosts',value:guild.premiumSubscriptionCount||0},{label:'Messages enregistrés',value:messages.toLocaleString('fr-FR')}],{graph,name:'serveur.png'});embed.setImage('attachment://'+file.name);return {embeds:[embed],files:[file]};}catch{return {embeds:[embed]};}
+}
 async function fetchMeteoEmbed(ville) {
-    const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(ville)}&count=1&language=fr&format=json`);
+    const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(ville)}&count=1&language=fr&format=json`,{signal:AbortSignal.timeout(8000)});if(!geoRes.ok)throw Error('Géocodage indisponible');
     const geoData = await geoRes.json();
     if (!geoData.results || geoData.results.length === 0) return null;
 
     const { latitude, longitude, name, country } = geoData.results[0];
-    const meteoRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto`);
+    const meteoRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=4&timezone=auto`,{signal:AbortSignal.timeout(8000)});if(!meteoRes.ok)throw Error('Météo indisponible');
     const meteoData = await meteoRes.json();
     const current = meteoData.current;
 
@@ -682,7 +686,8 @@ async function fetchMeteoEmbed(ville) {
     const localTime = current.time.split('T')[1];
     const [h, m] = localTime.split(':');
 
-    return new EmbedBuilder()
+    const forecast=(meteoData.daily?.time||[]).map((day,i)=>({label:day.slice(8)+'/'+day.slice(5,7),value:(weatherDesc[meteoData.daily.weather_code[i]]||'Conditions inconnues')+' • '+meteoData.daily.temperature_2m_min[i]+' à '+meteoData.daily.temperature_2m_max[i]+' °C • Pluie '+(meteoData.daily.precipitation_probability_max[i]??'—')+' %'}));
+    const embed=new EmbedBuilder()
         .setColor(0x3498db)
         .setTitle(`🌍 Météo à ${name}${country ? ', ' + country : ''}`)
         .setDescription(description)
@@ -694,6 +699,8 @@ async function fetchMeteoEmbed(ville) {
         )
         .setFooter({ text: 'Données via Open-Meteo' })
         .setTimestamp();
+    if(forecast.length)embed.addFields({name:'Prévisions sur 4 jours',value:forecast.map(d=>d.label+' — '+d.value).join('\n')});
+    try{const file=Community315.board('MÉTÉO',name+(country?' • '+country:''),[{label:'Maintenant',value:current.temperature_2m+' °C • '+description},...forecast],{name:'meteo.png'});embed.setImage('attachment://'+file.name);return {embeds:[embed],files:[file]};}catch{return {embeds:[embed]};}
 }
 
 // =========================
@@ -734,9 +741,9 @@ async function handleToolsMessage(message, response, client) {
             return true;
         }
         try {
-            const embed = await fetchMeteoEmbed(ville);
-            if (!embed) return message.reply(`Ville introuvable : **${ville}**`);
-            await message.reply({ embeds: [embed] });
+            const payload = await fetchMeteoEmbed(ville);
+            if (!payload) return message.reply(`Ville introuvable : **${ville}**`);
+            await message.reply(payload);
         } catch (e) {
             await message.reply("Erreur lors de la récupération de la météo.");
         }
@@ -769,7 +776,7 @@ async function handleToolsMessage(message, response, client) {
             )
             .addFields({ name: '\u200b', value: '[🔗 Lien d\'invitation du serveur](https://discord.com/invite/maAbUYb)', inline: false });
 
-        await message.reply({ embeds: [embed] });
+        await message.reply(serverDashboard315(guild,embed));
         return true;
     }
 
@@ -843,10 +850,12 @@ async function handleToolsMessage(message, response, client) {
             const match = [...pendingRappels.entries()].find(([, r]) => r.targetId === message.author.id && r.texte.toLowerCase().includes(query));
             if (!match) return message.reply("Aucun rappel correspondant trouvé !");
             clearTimeout(match[1].timeout);
-            pendingRappels.delete(match[0]);
+            pendingRappels.delete(match[0]);toolsState.demanderSauvegarde?.();
             return message.reply(`🗑️ Rappel supprimé : **${match[1].texte}**`);
         }
 
+        const repeatMs=sub==='quotidien'?86400000:sub==='hebdomadaire'?7*86400000:0;
+        if(repeatMs)args.splice(1,1);
         // Récupération de l'image (soit jointe, soit issue du message cité)
         let imageUrl = message.attachments.first()?.url || null;
         let texteCible = null;
@@ -910,12 +919,13 @@ async function handleToolsMessage(message, response, client) {
             content: `⏰ Rappel enregistré ! Je ping <@${targetId}> dans **${timeStr}**.${imageUrl ? ' 🖼️' : ''}`,
             components: [row]
         });
-        scheduleRappel(message.channel.id, targetId, texte, ms, imageUrl);
+        scheduleRappel(message.channel.id,targetId,texte,ms,imageUrl,{repeatMs});
         return true;
     }
 
     // !pomodoro
     if (command === '!pomodoro' || response?.needsPomodoro) {
+        if(raw.split(/\s+/)[1]?.toLowerCase()==='stats'){const p=pomoStats315.get(message.author.id)||{minutes:0,sessions:0};return message.reply({embeds:[new EmbedBuilder().setColor(0xD4AF37).setTitle('🍅 Mes statistiques Pomodoro').setDescription('**'+p.sessions+' phases de travail terminées**\n**'+p.minutes+' minutes de concentration**\nObjectif conseillé : 25 min par session.')]});}
         if (pomodoroSessions.has(message.channel.id)) {
             return message.reply("Un pomodoro est déjà en cours dans ce salon !");
         }
@@ -1266,6 +1276,12 @@ async function handleToolsMessage(message, response, client) {
             return true;
         }
 
+        if(sub==='modele'||sub==='modèle'||sub==='template'){
+            const models={courses:['Vérifier les placards','Faire la liste des courses','Passer au magasin'],menage:['Ranger','Dépoussiérer','Aspirer','Nettoyer les surfaces'],projet:['Définir l’objectif','Lister les tâches','Préparer les ressources','Vérifier le résultat']};
+            const key=String(args[1]||'').toLowerCase();if(!models[key])return message.reply('Modèles : `!checklist modele courses`, `menage` ou `projet`.');
+            const cl={id:generateChecklistId('cl'),title:'Modèle '+key,createdAt:Date.now(),tasks:models[key].map(text=>({id:generateChecklistId('t'),text,done:false,createdAt:Date.now()}))};
+            userChecklists.push(cl);toolsState.demanderSauvegarde?.();return message.reply(buildChecklistDetailPayload(userId,cl.id,message.member||message.author));
+        }
         if (sub === 'new' || sub === 'create' || sub === 'creer' || sub === 'créer') {
             const nom = args.slice(1).join(' ').trim();
             if (!nom) {
@@ -1439,16 +1455,16 @@ async function handleToolsSlash(interaction, client) {
             )
             .addFields({ name: '\u200b', value: '[🔗 Invitation](https://discord.com/invite/maAbUYb)', inline: false });
 
-        return interaction.reply({ embeds: [embed] });
+        return interaction.reply(serverDashboard315(guild,embed));
     }
 
     if (commandName === 'meteo') {
         const ville = interaction.options.getString('ville');
         await interaction.deferReply();
         try {
-            const embed = await fetchMeteoEmbed(ville);
-            if (!embed) return interaction.editReply(`Ville introuvable : **${ville}**`);
-            return interaction.editReply({ embeds: [embed] });
+            const payload = await fetchMeteoEmbed(ville);
+            if (!payload) return interaction.editReply(`Ville introuvable : **${ville}**`);
+            return interaction.editReply(payload);
         } catch (e) {
             return interaction.editReply("Erreur météo.");
         }
@@ -1474,9 +1490,8 @@ async function handleToolsSlash(interaction, client) {
             if (s.ownerId !== interaction.user.id && interaction.user.id !== EPSYS_ID) {
                 return interaction.reply({ content: "Seule la personne qui a lancé ce pomodoro peut l'arrêter.", flags: 64 });
             }
-            clearTimeout(s.timeout);
-            await s.message.delete().catch(() => {});
-            pomodoroSessions.delete(interaction.channel.id);
+            clearTimeout(s.timeout);pomodoroSessions.delete(interaction.channel.id);
+            await s.message?.delete().catch(()=>{});
             return interaction.reply("⏹️ Pomodoro arrêté !");
         }
         if (sub === 'lancer') {
@@ -1534,7 +1549,7 @@ async function handleToolsSlash(interaction, client) {
             const match = [...pendingRappels.entries()].find(([, r]) => r.targetId === interaction.user.id && r.texte.toLowerCase().includes(query));
             if (!match) return interaction.reply({ content: "Rappel introuvable !", flags: 64 });
             clearTimeout(match[1].timeout);
-            pendingRappels.delete(match[0]);
+            pendingRappels.delete(match[0]);toolsState.demanderSauvegarde?.();
             return interaction.reply(`🗑️ Rappel supprimé : **${match[1].texte}**`);
         }
         if (sub === 'ajouter') {
@@ -1554,7 +1569,8 @@ async function handleToolsSlash(interaction, client) {
                 return interaction.reply({ content: "Ajoute le texte du rappel.", flags: 64 });
             }
 
-            scheduleRappel(interaction.channel.id, interaction.user.id, texte.trim(), ms);
+            const repeat=interaction.options.getString('recurrence');
+            scheduleRappel(interaction.channel.id,interaction.user.id,texte.trim(),ms,null,{repeatMs:repeat==='daily'?86400000:repeat==='weekly'?7*86400000:0});
             return interaction.reply(`⏰ Rappel enregistré dans **${timeStr}** pour : **${texte}**.`);
         }
     }
@@ -1855,7 +1871,7 @@ async function handleToolsInteraction(interaction, client) {
             .setCustomId('cl_tasks')
             .setLabel('Tâche(s) à ajouter (1 par ligne)')
             .setStyle(TextInputStyle.Paragraph)
-            .setPlaceholder('Écrire une ou plusieurs tâches...')
+            .setPlaceholder('Ex : [haute] [2026-12-31] Acheter le cadeau')
             .setRequired(true);
 
         modal.addComponents(new ActionRowBuilder().addComponents(tasksInput));
@@ -1877,9 +1893,9 @@ async function handleToolsInteraction(interaction, client) {
             id: generateChecklistId('cl'),
             title: title.slice(0, 80),
             createdAt: Date.now(),
-            tasks: lines.map(text => ({
+            tasks: lines.slice(0,100).map(text => ({
                 id: generateChecklistId('t'),
-                text: text.slice(0, 300),
+                ...parseChecklistTask315(text),
                 done: false,
                 author: null,
                 url: null,
@@ -1917,10 +1933,11 @@ async function handleToolsInteraction(interaction, client) {
         const rawTasks = interaction.fields.getTextInputValue('cl_tasks') || '';
         const lines = rawTasks.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
 
-        for (const text of lines) {
+        for (const text of lines.slice(0,Math.max(0,100-cl.tasks.length))) {
+            const parsed=parseChecklistTask315(text);
             cl.tasks.push({
                 id: generateChecklistId('t'),
-                text: text.slice(0, 300),
+                ...parsed,
                 done: false,
                 author: null,
                 url: null,
@@ -2025,7 +2042,7 @@ async function handleToolsInteraction(interaction, client) {
         const match = pendingRappels.get(idToDelete);
         if (match) {
             clearTimeout(match.timeout);
-            pendingRappels.delete(idToDelete);
+            pendingRappels.delete(idToDelete);toolsState.demanderSauvegarde?.();
         }
 
         const payload = buildRappelsListPayload(targetId);
@@ -2109,7 +2126,8 @@ async function handleToolsInteraction(interaction, client) {
             if (interaction.user.id !== authorId) return interaction.reply({ content: "Ce n'est pas ton pomodoro !", flags: 64 });
             if (pomodoroSessions.has(channelId)) return interaction.reply({ content: "Un pomodoro est déjà en cours ici !", flags: 64 });
 
-            await interaction.message.delete().catch(() => {});
+            if(channelId!==interaction.channelId)return interaction.reply({content:'Ce panneau est invalide.',flags:64});
+            await interaction.deferUpdate();await interaction.message.delete().catch(() => {});
             const channel = interaction.guild.channels.cache.get(channelId);
             if (channel) await startPomodoro(channel, `<@${authorId}>`, workMin, breakMin, 1, 'work', reason);
             return true;
@@ -2118,7 +2136,8 @@ async function handleToolsInteraction(interaction, client) {
         const channelId = parts[2];
         const session = pomodoroSessions.get(channelId);
         if (!session) return interaction.reply({ content: "Ce pomodoro n'existe plus !", flags: 64 });
-        if (session.ownerId !== interaction.user.id && interaction.user.id !== EPSYS_ID) {
+        if(interaction.channelId!==channelId||interaction.message?.id!==session.message?.id||session.transitioning)return interaction.reply({content:'Cette phase est terminée.',flags:64});
+        if (action!=='join'&&session.ownerId !== interaction.user.id && interaction.user.id !== EPSYS_ID) {
             return interaction.reply({ content: "Seule la personne qui a lancé ce pomodoro peut le contrôler.", flags: 64 });
         }
 
@@ -2128,7 +2147,7 @@ async function handleToolsInteraction(interaction, client) {
                 return interaction.reply({ content: "Tu fais déjà partie de cette session de travail !", flags: 64 });
             }
 
-            session.participants.push(interaction.user.id);
+            session.participants.push(interaction.user.id);session.joinedAt.set(interaction.user.id,Date.now());
             const nomRejoint = interaction.member?.displayName ?? interaction.user.username;
             return interaction.reply(`🤝 **${nomRejoint}** rejoint la session de Pomodoro ! Tu seras pingé.e aux prochains changements de phase !`);
         }
@@ -2141,24 +2160,30 @@ async function handleToolsInteraction(interaction, client) {
         }
 
         if (action === 'skip') {
-            session.skip();
-            return interaction.reply({ content: "⏭️ Phase passée !", flags: 64 });
+            await interaction.reply({content:'⏭️ Phase passée !',flags:64});await session.skip?.();return true;
         }
     }
 
     return false;
 }
 
-function restaurerRappels() {
-    const now = Date.now();
-    for (const [id, r] of pendingRappels.entries()) {
-        const restant = r.triggerAt - now;
-        if (restant <= 0) {
-            pendingRappels.delete(id);
-        } else {
-            scheduleRappel(r.channelId, r.targetId, r.texte, restant, r.imageUrl);
-        }
+function restaurerRappels(){
+    for(const [id,r] of [...pendingRappels]){
+        if(r.timeout)continue;
+        scheduleRappel(r.channelId,r.targetId,r.texte,Math.max(0,r.triggerAt-Date.now()),r.imageUrl,{id,triggerAt:r.triggerAt,repeatMs:r.repeatMs,restore:true});
     }
+}
+function serializeTools315(){
+    return {reminders:[...pendingRappels.values()].map(({id,channelId,targetId,texte,triggerAt,imageUrl,repeatMs})=>({id,channelId,targetId,texte,triggerAt,imageUrl,repeatMs})),pomoStats:Object.fromEntries(pomoStats315)};
+}
+function loadTools315(data){
+    for(const r of pendingRappels.values())clearTimeout(r.timeout);
+    pendingRappels.clear();pomoStats315.clear();
+    for(const r of Array.isArray(data?.reminders)?data.reminders:[]){
+        if(!r||!/^\d{17,20}$/.test(r.channelId)||!/^\d{17,20}$/.test(r.targetId)||typeof r.id!=='string'||typeof r.texte!=='string'||!Number.isSafeInteger(r.triggerAt)||![0,86400000,604800000].includes(r.repeatMs||0))continue;
+        pendingRappels.set(r.id,{...r,timeout:null});
+    }
+    for(const [uid,v] of Object.entries(data?.pomoStats||{}))if(/^\d{17,20}$/.test(uid)&&Number.isSafeInteger(v?.minutes)&&v.minutes>=0&&Number.isSafeInteger(v?.sessions)&&v.sessions>=0)pomoStats315.set(uid,v);
 }
 
 module.exports = {
@@ -2168,16 +2193,16 @@ module.exports = {
     handleToolsInteraction,
     getBugsList: () => {
         const serialized = serializeChecklistsMap();
-        if (Object.keys(serialized).length === 0) return bugsList;
-        return [...bugsList, { __type: 'checklists_store', data: serialized }];
+        return [...bugsList,{__type:'checklists_store',data:serialized},{__type:'tools_store315',data:serializeTools315()}];
     },
     setBugsList: (l) => {
         bugsList.length = 0;
-        checklistsMap.clear();
+        checklistsMap.clear();loadTools315(null);
         if (!Array.isArray(l)) return;
         for (const item of l) {
             if (item && item.__type === 'checklists_store' && item.data) {
                 loadChecklistsFromObject(item.data);
+            } else if(item?.__type==='tools_store315'){loadTools315(item.data);
             } else if (item) {
                 bugsList.push(item);
             }

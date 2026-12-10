@@ -1,3 +1,4 @@
+const {fresh:freshCommunity315,dailyIndex:dailyCommunity315}=require('./community-qol.js');
 /**
  * Module Répliques Réflexes & Détection de Commandes pour Cacabot
  * Feur, Stiti, Bril, répliques cultes, mèmes de Regaïa
@@ -87,7 +88,7 @@ async function getResponse(raw, markAntiFeur = () => {}) {
             "https://cdn.discordapp.com/attachments/720079691041472572/1513683934490132611/spin2_1.gif",
             "https://cdn.discordapp.com/attachments/720057528867618910/1486127551771447486/eps.gif"
         ];
-        return gifs[Math.floor(Math.random() * gifs.length)];
+        return freshCommunity315(gifs,"repliques.js:gifs");
     }
 
     // =========================
@@ -267,7 +268,7 @@ async function getResponse(raw, markAntiFeur = () => {}) {
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505378500075585696/gustavo.gif",
             "https://cdn.discordapp.com/attachments/1128032964924670053/1505378501266510026/vietnam_cat.gif"
         ];
-        return bacBlanc[Math.floor(Math.random() * bacBlanc.length)];
+        return freshCommunity315(bacBlanc,"repliques.js:bacBlanc");
     }
     if (cleaned.includes("lexys")) return "https://cdn.discordapp.com/attachments/720057528867618909/1498102442200404120/bac_blanc.gif";
     if (cleaned.includes("pas le prouver")) return "https://tenor.com/rkdM8FYGZO4.gif";

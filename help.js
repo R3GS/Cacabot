@@ -94,7 +94,7 @@ function buildHelpxCategoryEmbed(category, user, botAvatarUrl = null) {
                 `Contrôle des sessions quotidiennes, trucages, indices et tests isolés.\n\n` +
                 `### ♻️ Relances d'urgence\n` +
                 `\`!motusforce\` *(ou \`!motus restart\`)* • Ferme le Motus en cours et en relance un neuf\n` +
-                `\`!rebusforce\` *(ou \`!rebus restart\`)* • Ferme le Rébus et relance 5 nouvelles manches\n` +
+                `\`!rebusforce\` *(ou \`!rebus restart\`)* • Ferme le Rébus et relance 7 nouvelles manches\n` +
                 `\`!penduforce\` *(ou \`!pendu restart\`)* • Ferme le Pendu et relance une partie officielle\n\n` +
                 `### 🎯 Contenu forcé, Indices & Scores\n` +
                 `\`!motus set [mot]\` • Impose le mot secret du prochain Motus\n` +
@@ -102,13 +102,13 @@ function buildHelpxCategoryEmbed(category, user, botAvatarUrl = null) {
                 `\`!rebus indice\` • \`!pendu indice\` • Révèle un indice immédiat sur la partie en cours\n` +
                 `\`!jeupts [@membre]\` *(ou \`!points\`)* • Panneau interactif des points Motus, Rébus & Pendu\n\n` +
                 `### 🃏 Mini-jeux RegaDex\n` +
-                `\`!play\` dans <#1575601558458994758> • Calendrier des mini-jeux publics de 17 h, lobbys plus longs et notifications depuis la fin de session.\n` +
+                `\`!play\` dans <#1575601558458994758> • Calendrier des mini-jeux publics à 20 h, calendrier hebdomadaire et notifications dans !jeux.\n` +
                 `\`!playx\` dans <#1480756332373213275> • Choisir un jeu et 1 à 3 bots (Epsys uniquement). Le bouton **Tester le dimanche** simule les votes aléatoires.\n\`!playx next\` avance le chrono, \`!playx stop\` arrête le test.\n` +
                 `\`!tcgforce [undercover|blanc|zoom|devine|classement|fmk]\` • Forcer un jeu public dans le salon dédié (Epsys uniquement, lobby jusqu’à 20 min).\n\n` +
                 `\`!motustest [6/7]\` • \`!rebustest\` • \`!pendutest\` • Parties de test dans le salon actuel\n\n` +
                 `### 🔐 Solutions privées\n` +
                 `\`!motussolve\` • \`!pendusolve\` • Mot secret en cours, envoyé en MP.\n` +
-                `\`!rebussolve\` • Les 5 réponses de la session, y compris les manches à venir, en MP.\n` +
+                `\`!rebussolve\` • Les 7 réponses de la session, y compris les manches à venir, en MP.\n` +
                 `Ajoute \`test\` à ces commandes pour consulter un test actif dans le salon.`
             );
     }
@@ -297,6 +297,7 @@ function buildHelpxButtons(authorId, currentCategory = 'home', originalMessageId
         );
     }
 
+    row.addComponents(new ButtonBuilder().setCustomId('helpx_search_'+authorId).setLabel('Rechercher').setEmoji('🔎').setStyle(ButtonStyle.Primary));
     row.addComponents(
         new ButtonBuilder()
             .setCustomId(`helpx_delete_${authorId}_${originalMessageId}`)
@@ -459,6 +460,7 @@ function buildHelpmButtons(authorId, currentCategory = 'home', originalMessageId
         );
     }
 
+    row.addComponents(new ButtonBuilder().setCustomId('helpm_search_'+authorId).setLabel('Rechercher').setEmoji('🔎').setStyle(ButtonStyle.Primary));
     row.addComponents(
         new ButtonBuilder()
             .setCustomId(`helpm_delete_${authorId}_${originalMessageId}`)
@@ -581,13 +583,13 @@ function buildHelpCategoryEmbed(category, user, botAvatarUrl = null) {
                 `*Pas besoin de commande pour jouer : écris directement ta proposition dans le salon !*\n\n` +
                 `-# 🔒 Accès : Récupère tes rôles de jeux dans <#1559082682313474059> ou <#1559324422165373008> pour voir les salons et participer !\n\n` +
                 `### 🃏 Mini-jeux RegaDex\n` +
-                `\`!play\` dans <#1575601558458994758> • Horaires et guides. Jeux publics à 17 h (Paris), votes le dimanche jusqu’à 18 h.\n\n` +
+                `\`!play\` dans <#1575601558458994758> • Horaires et guides. Jeux publics à 20 h (Paris), inscriptions et votes jusqu’à 21 h.\n\n` +
                 `### 🟩 Le Motus\n` +
                 `📅 Tous les jours à **10h00** (6 lettres) et **19h00** (7 lettres).\n` +
                 `Écris simplement ton mot dans le chat pendant la session.\n` +
                 `📊 **\`!motustats [@membre]\`** • 🏆 **\`!motustop\`**\n\n` +
                 `### 🧩 Le Rébus Regaïen\n` +
-                `📅 Tous les jours à **15h00** (5 manches de 5 minutes).\n` +
+                `📅 Tous les jours à **15h00** (7 manches de 5 minutes).\n` +
                 `Déchiffre l'image et écris la réponse exacte dans le salon pour marquer des points.\n` +
                 `📊 **\`!rebusstats [@membre]\`** • 🏆 **\`!rebustop\`**\n\n` +
                 `### 🪢 Le Pendu\n` +
@@ -668,8 +670,8 @@ function buildHelpCategoryEmbed(category, user, botAvatarUrl = null) {
             .setDescription(
                 `Des outils pratiques pour ton quotidien, tes sessions de travail et la gestion du bot.\n\n` +
                 `### ⏰ Organisation & Focus\n` +
-                `\`!rappel [durée] [motif]\` • Programme un rappel personnel *(ex: \`!rappel 20min four\`)*\n` +
-                `\`!checklist\` • Gère tes checklists interactives *(créer, cocher et rayer les tâches)*\n` +
+                `\`!rappel [durée] [motif]\` • Programme un rappel personnel *(ex: \`!rappel 20min four\`)*. \`!rappel quotidien\` / \`hebdomadaire\` pour répéter.\n` +
+                `\`!checklist\` • Gère tes checklists interactives, dates et priorités. \`!checklist modele courses\`, \`menage\`, \`projet\`.\n` +
                 `\`!pomodoro [travail] [pause]\` • Minuteur Pomodoro de concentration *(ex: \`!pomodoro 25 5\`)*\n` +
                 `\`!meteo [ville]\` • Bulletin météo, température et conditions en direct\n\n` +
                 `### 📺 Médias & Minecraft\n` +
@@ -705,7 +707,7 @@ function buildHelpMenu(authorId, currentCategory = 'home', originalMessageId = '
             },
             {
                 label: 'RegaDex (TCG)',
-                description: 'Set 1 - Vestiges Regaïens, classeur, Store, flex & échanges',
+                description: 'Deux Sets, classeur, marché, shop, flex & échanges',
                 emoji: '🃏',
                 value: 'tcg',
                 default: currentCategory === 'tcg'
@@ -740,7 +742,7 @@ function buildHelpMenu(authorId, currentCategory = 'home', originalMessageId = '
             },
             {
                 label: 'Utilitaires du Quotidien',
-                description: 'Rappels avec snooze, pomodoro, météo, youtube',
+                description: 'Rappels, Pomodoro, checklists, météo, YouTube',
                 emoji: '🛠️',
                 value: 'util',
                 default: currentCategory === 'util'
@@ -761,6 +763,7 @@ function buildHelpButtons(authorId, currentCategory = 'home', originalMessageId 
         );
     }
 
+    row.addComponents(new ButtonBuilder().setCustomId('help_search_'+authorId).setLabel('Rechercher').setEmoji('🔎').setStyle(ButtonStyle.Primary));
     row.addComponents(
         new ButtonBuilder()
             .setCustomId(`help_delete_${authorId}_${originalMessageId}`)
@@ -841,6 +844,30 @@ async function runHelpMessage(message, response) {
 
 async function runHelpInteraction(interaction) {
     const botAvatarUrl = serverAvatarURL(interaction.guild?.members.me||interaction.client?.user,{ dynamic: true });
+
+    const search=interaction.customId?.match(/^(help[xm]?)_search(?:modal)?_(\d+)$/);
+    if(search){
+        const [,scope,uid]=search;
+        const isModo=interaction.member?.roles?.cache?.has(MODO_ROLE_ID)||interaction.user.id===EPSYS_ID;
+        if(uid!==interaction.user.id||(scope==='helpx'&&uid!==EPSYS_ID)||(scope==='helpm'&&!isModo)){await interaction.reply({content:'Action non autorisée.',flags:64});return;}
+        const {ModalBuilder,TextInputBuilder,TextInputStyle}=require('discord.js');
+        if(interaction.isButton()){
+            const form=new ModalBuilder().setCustomId(scope+'_searchmodal_'+uid).setTitle('Rechercher une commande').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('query').setLabel('Commande ou mot-clé').setMaxLength(80).setStyle(TextInputStyle.Short).setRequired(true)));
+            await interaction.showModal(form);return;
+        }
+        const normalize=s=>String(s).normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
+        const q=normalize(interaction.fields.getTextInputValue('query').trim()).replace(/^!/,'');
+        const scopes={help:[buildHelpCategoryEmbed,['roulette','tcg','minijeux','serveur','social','fun','util']],helpm:[buildHelpmCategoryEmbed,['sanctions','moderation','gestion']],helpx:[buildHelpxCategoryEmbed,['cacabot','minijeux','roulette','battlepass','tcg','generateurs','autres']]};
+        const [build,cats]=scopes[scope],hits=[];
+        for(const cat of cats){
+            const candidate=build(cat,interaction.user,botAvatarUrl);
+            const page=candidate.data||candidate.toJSON();
+            const lines=[page.description||'',...(page.fields||[]).map(f=>f.name+'\n'+f.value)].join('\n').split('\n');
+            for(const line of lines)if(q&&normalize(line).includes(q)&&line.trim())hits.push(line.trim());
+        }
+        const body=[...new Set(hits)].join('\n').slice(0,3800);
+        await interaction.reply({embeds:[new EmbedBuilder().setColor(0xd4af37).setTitle('🔎 Recherche de commandes').setDescription(body||'Aucun résultat dans ce guide.')],flags:64,allowedMentions:{parse:[]}});return;
+    }
 
     // 1. Commande Slash /help
     if (interaction.isChatInputCommand && interaction.isChatInputCommand()) {
@@ -1001,7 +1028,7 @@ async function handleHelpMessage(message, response) {
 
 async function handleHelpInteraction(interaction) {
     const isSlashHelp = interaction.isChatInputCommand && interaction.isChatInputCommand() && interaction.commandName === 'help';
-    const isHelpComponent = (interaction.isButton() || interaction.isStringSelectMenu()) && /^help[xm]?_/.test(interaction.customId);
+    const isHelpComponent = (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) && /^help[xm]?_/.test(interaction.customId);
 
     if (!isSlashHelp && !isHelpComponent) return false;
     await runHelpInteraction(interaction);

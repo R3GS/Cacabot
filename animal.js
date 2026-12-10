@@ -1,3 +1,4 @@
+const {fresh:freshCommunity315,dailyIndex:dailyCommunity315}=require('./community-qol.js');
 // =========================
 //     LOGIQUE !ANIMAL
 // =========================
@@ -58,8 +59,8 @@ function getAnimalResponse(message, cibleUser, botUserId) {
     const animalList = isFem ? animauxFem : animauxMasc;
     const etatList = isFem ? [...etatsFem, ...etatsNeutres] : [...etatsMasc, ...etatsNeutres];
 
-    const animal = animalList[Math.floor(Math.random() * animalList.length)];
-    const etat = etatList[Math.floor(Math.random() * etatList.length)];
+    const animal = freshCommunity315(animalList,"animal.js:animalList");
+    const etat = freshCommunity315(etatList,"animal.js:etatList");
 
     return `${base}\n**${animal} ${etat}**`;
 }

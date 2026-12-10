@@ -1,3 +1,4 @@
+const {fresh:freshCommunity315,dailyIndex:dailyCommunity315}=require('./community-qol.js');
 const {serverAvatarURL,fetchServerAvatarURL}=require('./avatars.js');
 const {
     EmbedBuilder,
@@ -127,7 +128,7 @@ function resoudreChoix(raw) {
                 (c) => `Bah, **${c}** ? Genre, c'est évident ?`
             ];
             const toutesIntros = [...introsDebut, ...introsMilieu];
-            const introChoisie = toutesIntros[Math.floor(Math.random() * toutesIntros.length)];
+            const introChoisie = freshCommunity315(toutesIntros,"social.js:toutesIntros");
             return introChoisie(choisi);
         }
     }
@@ -147,7 +148,7 @@ function resoudreChoix(raw) {
         "https://cdn.discordapp.com/attachments/1128032964924670053/1504924989781053581/vous-pensez-moi-je-pense-pas.gif"
     ];
 
-    return reponses[Math.floor(Math.random() * reponses.length)];
+    return freshCommunity315(reponses,"social.js:reponses");
 }
 
 // =========================
@@ -211,7 +212,7 @@ const flipParis = new Map();
 let flipEnCours = false;
 
 async function doFlipSequence(channel, firstMessage, isPari, pileNom, faceNom, authorId) {
-    const gif = FLIP_GIFS[Math.floor(Math.random() * FLIP_GIFS.length)];
+    const gif = freshCommunity315(FLIP_GIFS,"social.js:FLIP_GIFS");
     const isFace = Math.random() < 0.5;
     const resultatTexte = isFace ? "C'est **face** !" : "C'est **pile** !";
     const resultatImg = isFace ? FACE_IMG : PILE_IMG;
@@ -440,7 +441,7 @@ async function sendBlague(interaction, cat, authorId) {
     };
 
     const c = categories[cat];
-    const blague = c.blagues[Math.floor(Math.random() * c.blagues.length)];
+    const blague = freshCommunity315(c.blagues,"social.js:c.blagues");
 
     const embed = new EmbedBuilder()
         .setColor(c.color)
@@ -612,14 +613,14 @@ async function handleSocialMessage(message, response, client, helpers) {
 
     // 1. !bougetoi
     if (response?.needsBougetoi) {
-        const phrase = BOUGETOI_PHRASES[Math.floor(Math.random() * BOUGETOI_PHRASES.length)];
+        const phrase = freshCommunity315(BOUGETOI_PHRASES,"social.js:BOUGETOI_PHRASES");
         await message.channel.send({ content: phrase });
         return true;
     }
 
     // 2. !sylvain
     if (response?.needsSylvain) {
-        const gif = SYLVAIN_GIFS[Math.floor(Math.random() * SYLVAIN_GIFS.length)];
+        const gif = freshCommunity315(SYLVAIN_GIFS,"social.js:SYLVAIN_GIFS");
         const row = new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId('sylvain_again').setLabel('🐒 Singe fort ensemble').setStyle(ButtonStyle.Secondary)
         );
@@ -638,7 +639,7 @@ async function handleSocialMessage(message, response, client, helpers) {
         }
 
         const nom = cibleMembre?.displayName ?? message.author.username;
-        const phrase = TOPCHEF_CRITIQUES[Math.floor(Math.random() * TOPCHEF_CRITIQUES.length)];
+        const phrase = freshCommunity315(TOPCHEF_CRITIQUES,"social.js:TOPCHEF_CRITIQUES");
         const embed = new EmbedBuilder()
             .setColor(0xe67e22)
             .setTitle(`👨‍🍳 Le Verdict Top Chef pour ${nom}`)
@@ -772,7 +773,7 @@ async function handleSocialSlash(interaction) {
         const cibleUser = interaction.options.getUser('membre') ?? interaction.user;
         const cibleMember = interaction.guild?.members.cache.get(cibleUser.id);
         const nom = cibleMember?.displayName ?? cibleUser.username;
-        const phrase = TOPCHEF_CRITIQUES[Math.floor(Math.random() * TOPCHEF_CRITIQUES.length)];
+        const phrase = freshCommunity315(TOPCHEF_CRITIQUES,"social.js:TOPCHEF_CRITIQUES");
         const embed = new EmbedBuilder()
             .setColor(0xe67e22)
             .setTitle(`👨‍🍳 Le Verdict Top Chef pour ${nom}`)
@@ -851,17 +852,17 @@ async function handleSocialSlash(interaction) {
     }
 
     if (commandName === 'epsys') {
-        const gif = EPSYS_GIFS[Math.floor(Math.random() * EPSYS_GIFS.length)];
+        const gif = freshCommunity315(EPSYS_GIFS,"social.js:EPSYS_GIFS");
         return interaction.reply({ content: gif });
     }
 
     if (commandName === 'bougetoi') {
-        const phrase = BOUGETOI_PHRASES[Math.floor(Math.random() * BOUGETOI_PHRASES.length)];
+        const phrase = freshCommunity315(BOUGETOI_PHRASES,"social.js:BOUGETOI_PHRASES");
         return interaction.reply({ content: phrase });
     }
 
     if (commandName === 'sylvain') {
-        const gif = SYLVAIN_GIFS[Math.floor(Math.random() * SYLVAIN_GIFS.length)];
+        const gif = freshCommunity315(SYLVAIN_GIFS,"social.js:SYLVAIN_GIFS");
         const row = new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId('sylvain_again').setLabel('🐒 Singe fort ensemble').setStyle(ButtonStyle.Secondary)
         );
@@ -885,7 +886,7 @@ async function handleSocialInteraction(interaction) {
 
         // Bouton Sylvain
         if (id === 'sylvain_again') {
-            const gif = SYLVAIN_GIFS[Math.floor(Math.random() * SYLVAIN_GIFS.length)];
+            const gif = freshCommunity315(SYLVAIN_GIFS,"social.js:SYLVAIN_GIFS");
             const row = new ActionRowBuilder().addComponents(
                 new ButtonBuilder().setCustomId('sylvain_again').setLabel('🐒 Singe fort ensemble').setStyle(ButtonStyle.Secondary)
             );
@@ -944,7 +945,7 @@ async function handleSocialInteraction(interaction) {
                 return true;
             }
             const campTexte = choix === 'pile' ? 'Pile' : 'Face';
-            const gif = FLIP_GIFS[Math.floor(Math.random() * FLIP_GIFS.length)];
+            const gif = freshCommunity315(FLIP_GIFS,"social.js:FLIP_GIFS");
             const lancerEmbed = new EmbedBuilder()
                 .setColor(0xffd700)
                 .setTitle("🪙 Pile ou face")
@@ -1014,7 +1015,7 @@ async function handleSocialInteraction(interaction) {
                 await new Promise(r => setTimeout(r, 1000));
                 await interaction.message.edit({ embeds: [countEmbed.setDescription("Lancer dans 1")] }).catch(() => {});
                 await new Promise(r => setTimeout(r, 1000));
-                const flipGif = FLIP_GIFS[Math.floor(Math.random() * FLIP_GIFS.length)];
+                const flipGif = freshCommunity315(FLIP_GIFS,"social.js:FLIP_GIFS");
                 const finalEmbed = new EmbedBuilder().setColor(0xffd700).setTitle("🪙 C'est parti !").setImage(flipGif).addFields({ name: `${pileIcon} Pile`, value: pileVal, inline: true }, { name: `${faceIcon} Face`, value: faceVal, inline: true });
                 await interaction.message.edit({ embeds: [finalEmbed], components: [] }).catch(() => {});
                 await doFlipSequence(interaction.channel, null, true, pari.pile, pari.face, null);
@@ -1079,7 +1080,7 @@ async function handleSocialInteraction(interaction) {
                 aleatoires: { questions: QUESTIONS_ALEATOIRES, label: '🎲 Aléatoires / Chaos', color: 0x1abc9c }
             };
             const cat = categories[interaction.values[0]];
-            const question = cat.questions[Math.floor(Math.random() * cat.questions.length)];
+            const question = freshCommunity315(cat.questions,"social.js:cat.questions");
             const embed = new EmbedBuilder().setColor(cat.color).setTitle(cat.label).setDescription(`❓ ${question}`);
             const btnRow = new ActionRowBuilder().addComponents(
                 new ButtonBuilder().setCustomId(`question_new_${interaction.user.id}`).setLabel("❓ Nouvelle question").setStyle(ButtonStyle.Secondary)

@@ -559,7 +559,7 @@ if (!isDate) {
             }
         };
 
-        const sorted = sortEntries('classique');
+        const sorted = sortEntries('chrono');
         const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
         const slice = sorted.slice(0, PAGE_SIZE);
         const lines = slice.map(([uid, date]) => `<@${uid}> — **${date}**`).join('\n');
@@ -568,12 +568,12 @@ if (!isDate) {
             .setColor(0xff69b4)
             .setTitle('🎂 Anniversaires du serveur')
             .setDescription(lines)
-            .setFooter({ text: `Page 1/${totalPages} • 📅 Ordre classique` });
+            .setFooter({ text: `Page 1/${totalPages} • 🕒 Prochains anniversaires` });
 
-        const prev = new ButtonBuilder().setCustomId(`anniv_list_classique_${authorId}_0_prev`).setLabel('⬅️ Arrière').setStyle(ButtonStyle.Secondary).setDisabled(true);
-        const next = new ButtonBuilder().setCustomId(`anniv_list_classique_${authorId}_0_next`).setLabel('Suivant ➡️').setStyle(ButtonStyle.Secondary).setDisabled(totalPages <= 1);
-        const chronoBtn = new ButtonBuilder().setCustomId(`anniv_list_chrono_${authorId}_0_switch`).setLabel('🕒 Ordre chronologique').setStyle(ButtonStyle.Secondary);
-        const classiqueBtn = new ButtonBuilder().setCustomId(`anniv_list_classique_${authorId}_0_switch`).setLabel('📅 Ordre classique').setStyle(ButtonStyle.Primary);
+        const prev = new ButtonBuilder().setCustomId(`anniv_list_chrono_${authorId}_0_prev`).setLabel('⬅️ Arrière').setStyle(ButtonStyle.Secondary).setDisabled(true);
+        const next = new ButtonBuilder().setCustomId(`anniv_list_chrono_${authorId}_0_next`).setLabel('Suivant ➡️').setStyle(ButtonStyle.Secondary).setDisabled(totalPages <= 1);
+        const chronoBtn = new ButtonBuilder().setCustomId(`anniv_list_chrono_${authorId}_0_switch`).setLabel('🕒 Prochains anniversaires').setStyle(ButtonStyle.Primary);
+        const classiqueBtn = new ButtonBuilder().setCustomId(`anniv_list_classique_${authorId}_0_switch`).setLabel('📅 Ordre classique').setStyle(ButtonStyle.Secondary);
 
         const row1 = new ActionRowBuilder().addComponents(prev, next);
         const row2 = new ActionRowBuilder().addComponents(chronoBtn, classiqueBtn);
@@ -685,11 +685,7 @@ async function handleAnniversaireSlash(interaction) {
         const authorId = interaction.user.id;
         const PAGE_SIZE = 10;
 
-        const sorted = [...entries].sort((a, b) => {
-            const [da, ma] = a[1].split('/').map(Number);
-            const [db, mb] = b[1].split('/').map(Number);
-            return ma !== mb ? ma - mb : da - db;
-        });
+        const sorted = require('./community-qol.js').nextBirthdayOrder(entries);
         const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
         const slice = sorted.slice(0, PAGE_SIZE);
         const lines = slice.map(([uid, date]) => `<@${uid}> — **${date}**`).join('\n');
@@ -697,12 +693,12 @@ async function handleAnniversaireSlash(interaction) {
             .setColor(0xff69b4)
             .setTitle('🎂 Anniversaires du serveur')
             .setDescription(lines)
-            .setFooter({ text: `Page 1/${totalPages} • 📅 Ordre classique` });
+            .setFooter({ text: `Page 1/${totalPages} • 🕒 Prochains anniversaires` });
 
-        const prev = new ButtonBuilder().setCustomId(`anniv_list_classique_${authorId}_0_prev`).setLabel('⬅️ Arrière').setStyle(ButtonStyle.Secondary).setDisabled(true);
-        const next = new ButtonBuilder().setCustomId(`anniv_list_classique_${authorId}_0_next`).setLabel('Suivant ➡️').setStyle(ButtonStyle.Secondary).setDisabled(totalPages <= 1);
-        const chronoBtn = new ButtonBuilder().setCustomId(`anniv_list_chrono_${authorId}_0_switch`).setLabel('🕒 Ordre chronologique').setStyle(ButtonStyle.Secondary);
-        const classiqueBtn = new ButtonBuilder().setCustomId(`anniv_list_classique_${authorId}_0_switch`).setLabel('📅 Ordre classique').setStyle(ButtonStyle.Primary);
+        const prev = new ButtonBuilder().setCustomId(`anniv_list_chrono_${authorId}_0_prev`).setLabel('⬅️ Arrière').setStyle(ButtonStyle.Secondary).setDisabled(true);
+        const next = new ButtonBuilder().setCustomId(`anniv_list_chrono_${authorId}_0_next`).setLabel('Suivant ➡️').setStyle(ButtonStyle.Secondary).setDisabled(totalPages <= 1);
+        const chronoBtn = new ButtonBuilder().setCustomId(`anniv_list_chrono_${authorId}_0_switch`).setLabel('🕒 Prochains anniversaires').setStyle(ButtonStyle.Primary);
+        const classiqueBtn = new ButtonBuilder().setCustomId(`anniv_list_classique_${authorId}_0_switch`).setLabel('📅 Ordre classique').setStyle(ButtonStyle.Secondary);
         const row1 = new ActionRowBuilder().addComponents(prev, next);
         const row2 = new ActionRowBuilder().addComponents(chronoBtn, classiqueBtn);
         return interaction.reply({ embeds: [embed], components: [row1, row2] });

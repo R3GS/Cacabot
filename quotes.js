@@ -23,6 +23,7 @@ function initQuotesState(bridge) {
     quotesState = { ...quotesState, ...bridge };
 }
 
+const {fresh:chooseQuote315}=require('./community-qol.js');
 async function buildQuoteEmbedAndRow(quote, totalQuotes, filterId, guild) {
     const auteurMembre = !quote.isWebhook ? (guild?.members.cache.get(quote.authorId) || await guild?.members.fetch(quote.authorId).catch(()=>null)) : null;
     const avatarUrl = serverAvatarURL(auteurMembre,{ dynamic: true, size: 256 }) ?? quote.avatarUrl;
@@ -48,6 +49,7 @@ async function buildQuoteEmbedAndRow(quote, totalQuotes, filterId, guild) {
             .setCustomId(`quote_random_${filterId}`)
             .setLabel('🎲 Une autre citation')
             .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`quote_author_${quote.authorId}_0`).setLabel('Toutes ses citations').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
             .setCustomId(`quote_delete_${quote.id}`)
             .setLabel('🗑️ Supprimer')
@@ -217,7 +219,7 @@ async function handleQuotesMessage(message, response) {
         }
     }
 
-    const quoteChoisie = pool[Math.floor(Math.random() * pool.length)];
+    const quoteChoisie = chooseQuote315(pool,'quote:'+customFilterId,q=>String(q.id));
     const { embed, row } = await buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, customFilterId, message.guild);
     await message.reply({ embeds: [embed], components: [row] });
     return true;
@@ -255,7 +257,7 @@ async function handleQuotesSlash(interaction) {
         }
     }
 
-    const quoteChoisie = pool[Math.floor(Math.random() * pool.length)];
+    const quoteChoisie = chooseQuote315(pool,'quote:'+customFilterId,q=>String(q.id));
     const { embed, row } = await buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, customFilterId, interaction.guild);
     await interaction.reply({ embeds: [embed], components: [row] });
     return true;
@@ -267,6 +269,17 @@ async function handleQuotesSlash(interaction) {
 async function handleQuotesButton(interaction) {
     if (!interaction.isButton()) return false;
 
+    if(interaction.customId.startsWith('quote_author_')){
+        const [, ,uid,rawPage]=interaction.customId.split('_');
+        const list=quotesState.getQuotesData().filter(q=>q.authorId===uid);
+        const pages=Math.max(1,Math.ceil(list.length/8)),page=Math.min(pages-1,Math.max(0,Number(rawPage)||0));
+        const lines=list.slice(page*8,page*8+8).map(q=>'**#'+q.id+'** — '+String(q.texte||'Image').slice(0,300)+(q.messageUrl?' · [Source]('+q.messageUrl+')':''));
+        const embed=new EmbedBuilder().setColor(0xf1c40f).setTitle('📜 Toutes ses citations ('+list.length+')').setDescription('<@'+uid+'>\n\n'+(lines.join('\n\n')||'Aucune citation.')).setFooter({text:'Page '+(page+1)+'/'+pages+' • !quote [numéro] pour voir une citation'});
+        const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('quote_author_'+uid+'_'+(page-1)).setLabel('Précédent').setStyle(ButtonStyle.Secondary).setDisabled(page===0),new ButtonBuilder().setCustomId('quote_author_'+uid+'_'+(page+1)).setLabel('Suivant').setStyle(ButtonStyle.Secondary).setDisabled(page===pages-1));
+        const payload={embeds:[embed],components:[row],allowedMentions:{parse:[]}};
+        if(interaction.message.flags?.has(64))await interaction.update(payload);else await interaction.reply({...payload,flags:64});
+        return true;
+    }
     // Bouton de suppression en 1 clic
     if (interaction.customId.startsWith('quote_delete_')) {
         const quoteId = parseInt(interaction.customId.replace('quote_delete_', ''), 10);
@@ -316,7 +329,7 @@ async function handleQuotesButton(interaction) {
         return true;
     }
 
-    const quoteChoisie = pool[Math.floor(Math.random() * pool.length)];
+    const quoteChoisie = chooseQuote315(pool,'quote:'+filterId,q=>String(q.id));
     const { embed, row } = await buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, filterId, interaction.guild);
     await interaction.update({ embeds: [embed], components: [row] });
     return true;

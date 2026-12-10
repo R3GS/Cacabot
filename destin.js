@@ -1,3 +1,4 @@
+const {fresh:freshCommunity315,dailyIndex:dailyCommunity315}=require('./community-qol.js');
 const destin = [
     "Tu multiplieras ton nombre de neurones par 2 le vendredi 28 Juillet 2034.",
     "Tu deviendras une l\u00e9gende locale dans un Intermarchi\u00e9 paum\u00e9.",
@@ -78,7 +79,7 @@ const destin = [
 ];
 
 function getDestinReponse() {
-    return destin[Math.floor(Math.random() * destin.length)];
+    return freshCommunity315(destin,"destin.js:destin");
 }
 
 async function handleDestinSlash(interaction) {

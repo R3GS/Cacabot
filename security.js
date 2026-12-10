@@ -357,6 +357,20 @@ const RAID_THRESHOLD = 3;
 const RAID_TIMEOUT_MS = 5 * 60 * 1000;
 const RAID_ESCALATION_WINDOW_MS = 15 * 60 * 1000;
 
+function serializeSecurity315(){return {tribunalRoles:Object.fromEntries(tribunalSavedRoles),tribunals:Object.fromEntries(tribunalActiveCases),locks:Object.fromEntries(channelLocks)};}
+function loadSecurity315(data){
+    const id=x=>/^\d{17,20}$/.test(x);
+    tribunalSavedRoles.clear();tribunalActiveCases.clear();channelLocks.clear();
+    for(const [uid,roles] of Object.entries(data?.tribunalRoles||{}))if(id(uid)&&Array.isArray(roles)&&roles.every(id))tribunalSavedRoles.set(uid,roles);
+    for(const [uid,c] of Object.entries(data?.tribunals||{}))if(id(uid)&&id(c?.channelId))tribunalActiveCases.set(uid,c);
+    for(const [cid,v] of Object.entries(data?.locks||{}))if(id(cid)&&([true,false,null].includes(v)||v&&[true,false,null].includes(v.everyone)&&[true,false,null].includes(v.staff)))channelLocks.set(cid,v);
+}
+function sendPermission315(channel,roleId){const o=channel.permissionOverwrites.cache.get(roleId);return o?.allow.has(PermissionFlagsBits.SendMessages)?true:o?.deny.has(PermissionFlagsBits.SendMessages)?false:null;}
+async function restoreChannelLock315(channel,snapshot,reason){
+    const value=snapshot&&typeof snapshot==='object'?snapshot.everyone:snapshot;
+    await channel.permissionOverwrites.edit(channel.guild.roles.everyone,{SendMessages:value},{reason});
+    if(snapshot&&typeof snapshot==='object')await channel.permissionOverwrites.edit(MODO_ROLE_ID,{SendMessages:snapshot.staff},{reason});
+}
 let securityState = {
     getReactionRolesData: () => ({}),
     getWarnsData: () => ({}),
@@ -423,17 +437,14 @@ async function synchroniserTribunauxExistants() {
             const overwriteMembre = channel.permissionOverwrites?.cache?.find(po =>
                 po.id !== securityState.client.user.id &&
                 po.id !== guild.id &&
-                po.id !== MODO_ROLE_ID
+                po.id !== MODO_ROLE_ID && po.type===1
             );
 
             if (overwriteMembre) {
                 const targetId = overwriteMembre.id;
                 const member = guild.members.cache.get(targetId) ?? await guild.members.fetch(targetId).catch(() => null);
                 const tag = member?.user?.tag || member?.displayName || 'Membre';
-                tribunalActiveCases.set(targetId, {
-                    channelId: channel.id,
-                    targetTag: tag
-                });
+                tribunalActiveCases.set(targetId, {...tribunalActiveCases.get(targetId),channelId:channel.id,targetTag:tag});
                 console.log(`[Tribunal] Salon reconnecté : ${channel.name} pour ${tag} (${targetId})`);
             }
         }
@@ -1952,16 +1963,15 @@ async function handleSecurityMessage(message) {
         if (command === '!lock') {
             const raison = raw.split(/\s+/).slice(1).join(' ').trim() || 'Verrouillage d\'urgence par la modération';
             const everyoneRole = message.guild.roles.everyone;
-            const currentOverwrite = message.channel.permissionOverwrites.cache.get(everyoneRole.id);
             if (!channelLocks.has(channelId)) {
-                const prevSend = currentOverwrite
-                    ? (currentOverwrite.allow.has(PermissionFlagsBits.SendMessages) ? true : currentOverwrite.deny.has(PermissionFlagsBits.SendMessages) ? false : null)
-                    : null;
-                channelLocks.set(channelId, prevSend);
+                channelLocks.set(channelId,{everyone:sendPermission315(message.channel,everyoneRole.id),staff:sendPermission315(message.channel,MODO_ROLE_ID)});
+                try{await securityState.saveAll();}catch(error){channelLocks.delete(channelId);await message.reply('Sauvegarde des permissions impossible : salon non verrouillé.');return true;}
             }
 
-            await message.channel.permissionOverwrites.edit(everyoneRole, { SendMessages: false }, { reason: `Verrouillé par ${message.author.tag} : ${raison}` }).catch(() => {});
-            await message.channel.permissionOverwrites.edit(MODO_ROLE_ID, { SendMessages: true }, { reason: 'Maintien accès modération' }).catch(() => {});
+            try{
+                await message.channel.permissionOverwrites.edit(everyoneRole,{SendMessages:false},{reason:'Verrouillé par '+message.author.tag+' : '+raison});
+                await message.channel.permissionOverwrites.edit(MODO_ROLE_ID,{SendMessages:true},{reason:'Maintien accès modération'});
+            }catch(error){await message.reply('Le verrouillage a échoué ou est partiel. L’état d’origine est sauvegardé : utilise !unlock pour le rétablir.');return true;}
 
             const lockEmbed = new EmbedBuilder()
                 .setColor(0xe74c3c)
@@ -1991,9 +2001,9 @@ async function handleSecurityMessage(message) {
         if (command === '!unlock') {
             const everyoneRole = message.guild.roles.everyone;
             const prevSend = channelLocks.has(channelId) ? channelLocks.get(channelId) : null;
-            channelLocks.delete(channelId);
-
-            await message.channel.permissionOverwrites.edit(everyoneRole, { SendMessages: prevSend }, { reason: `Déverrouillé par ${message.author.tag}` }).catch(() => {});
+            if(!channelLocks.has(channelId)){await message.reply('Aucun état de verrouillage sauvegardé. Vérifie les permissions manuellement.');return true;}
+            try{await restoreChannelLock315(message.channel,prevSend,'Déverrouillé par '+message.author.tag);}catch(error){await message.reply('Restauration des permissions incomplète. Réessaie après vérification des permissions de Cacabot.');return true;}
+            channelLocks.delete(channelId);securityState.demanderSauvegarde();
 
             const unlockEmbed = new EmbedBuilder()
                 .setColor(0x2ecc71)
@@ -2834,15 +2844,20 @@ async function handleSecurityInteraction(interaction) {
             .filter(r => r.id !== interaction.guild.id && !r.managed && r.id !== ROLE_TRIBUNAL_ID)
             .map(r => r.id);
 
+        if(!targetMember.manageable||rolesSauvegardes.some(id=>!interaction.guild.roles.cache.get(id)?.editable)){await interaction.editReply({content:'La hiérarchie des rôles empêche un isolement sûr. Aucun rôle modifié.'});return true;}
+        if(tribunalSavedRoles.has(session.targetId)){await interaction.editReply({content:'Un état de tribunal existe déjà pour ce membre. Clôture-le avant de continuer.'});return true;}
         tribunalSavedRoles.set(session.targetId, rolesSauvegardes);
+        try{await securityState.saveAll();}catch(error){tribunalSavedRoles.delete(session.targetId);await interaction.editReply({content:'Sauvegarde des rôles impossible : aucune modification appliquée.'});return true;}
 
         try {
             if (rolesSauvegardes.length > 0) {
-                await targetMember.roles.remove(rolesSauvegardes, 'Isolement Tribunal de modération').catch(() => {});
+                await targetMember.roles.remove(rolesSauvegardes, 'Isolement Tribunal de modération');
             }
-            await targetMember.roles.add(ROLE_TRIBUNAL_ID, 'Attribution rôle Tribunal').catch(() => {});
+            await targetMember.roles.add(ROLE_TRIBUNAL_ID, 'Attribution rôle Tribunal');
         } catch (e) {
             console.error('[Tribunal] Erreur rôles:', e);
+            try{if(rolesSauvegardes.length)await targetMember.roles.add(rolesSauvegardes,'Annulation isolement incomplet');await targetMember.roles.remove(ROLE_TRIBUNAL_ID,'Annulation isolement incomplet');tribunalSavedRoles.delete(session.targetId);securityState.demanderSauvegarde();}catch(rollback){console.error('[Tribunal] Restauration manuelle nécessaire :',rollback);}
+            await interaction.editReply({content:'Isolement interrompu. Vérifie les rôles du membre ; la sauvegarde est conservée si la restauration a échoué.'});return true;
         }
 
         // 2. Création du salon spécial dans la catégorie Modération
@@ -2945,6 +2960,7 @@ async function handleSecurityInteraction(interaction) {
                     modoTag: interaction.user.tag,
                     openedAt: Date.now()
                 });
+                securityState.demanderSauvegarde();
             } catch (err) {
                 console.error('[Tribunal] Erreur création salon:', err);
             }
@@ -2990,6 +3006,13 @@ async function handleSecurityInteraction(interaction) {
 
         if (action === 'innocent') {
             await interaction.deferReply();
+            if(targetMember&&!tribunalSavedRoles.has(targetId)&&targetMember.roles.cache.has(ROLE_TRIBUNAL_ID)){await interaction.editReply('Les anciens rôles ne sont pas sauvegardés. Rétablis-les manuellement, retire le rôle Tribunal, puis clique à nouveau pour clôturer.');return true;}
+            if(targetMember&&tribunalSavedRoles.has(targetId)){try{
+                const roles=tribunalSavedRoles.get(targetId).filter(id=>interaction.guild.roles.cache.has(id));
+                if(roles.some(id=>!interaction.guild.roles.cache.get(id).editable&&!targetMember.roles.cache.has(id)))throw Error('Rôle inaccessible');
+                const missing=roles.filter(id=>!targetMember.roles.cache.has(id));if(missing.length)await targetMember.roles.add(missing,'Rétablissement suite au Tribunal');
+                await targetMember.roles.remove(ROLE_TRIBUNAL_ID,'Innocenté.e par le Tribunal');
+            }catch(error){await interaction.editReply('Restauration impossible : le tribunal reste ouvert. Vérifie la hiérarchie des rôles.');return true;}}
             const caseInfo = tribunalActiveCases.get(targetId);
             await genererEtSauvegarderTranscript({
                 channel: interaction.channel,
@@ -3000,16 +3023,9 @@ async function handleSecurityInteraction(interaction) {
                 modoUser: interaction.user,
                 guild: interaction.guild
             });
-            tribunalActiveCases.delete(targetId);
+            tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
             if (targetMember) {
-                // Retrait du rôle tribunal
-                await targetMember.roles.remove(ROLE_TRIBUNAL_ID, 'Innocenté.e par le Tribunal').catch(() => {});
-                // Restauration des anciens rôles
-                const savedRoles = tribunalSavedRoles.get(targetId) || [];
-                if (savedRoles.length > 0) {
-                    await targetMember.roles.add(savedRoles, 'Rétablissement suite au Tribunal').catch(() => {});
-                }
-                tribunalSavedRoles.delete(targetId);
+                tribunalSavedRoles.delete(targetId);securityState.demanderSauvegarde();
 
                 await targetMember.send("✅ La procédure de modération à ton encontre sur Regaïa est terminée : tu as été innocenté.e et tes accès ont été rétablis. Bon retour parmi nous !").catch(() => {});
             }
@@ -3033,12 +3049,12 @@ async function handleSecurityInteraction(interaction) {
                 modoUser: interaction.user,
                 guild: interaction.guild
             });
-            tribunalActiveCases.delete(targetId);
+            tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
             try {
                 await interaction.guild.members.ban(targetId, {
                     reason: `Décision du Tribunal de modération par ${interaction.user.tag}`
                 });
-                tribunalSavedRoles.delete(targetId);
+                tribunalSavedRoles.delete(targetId);securityState.demanderSauvegarde();
                 await interaction.editReply(`🔨 **<@${targetId}> a été banni.e définitivement.**\nAudition archivée en \`.txt\` dans les logs staff.\nCe salon sera supprimé automatiquement dans **5 secondes**...`);
             } catch (err) {
                 await interaction.editReply(`❌ Impossible de bannir ce.tte membre (${err.message}).`);
@@ -3062,11 +3078,11 @@ async function handleSecurityInteraction(interaction) {
                 modoUser: interaction.user,
                 guild: interaction.guild
             });
-            tribunalActiveCases.delete(targetId);
+            tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
             if (targetMember) {
                 try {
                     await targetMember.kick(`Décision du Tribunal de modération par ${interaction.user.tag}`);
-                    tribunalSavedRoles.delete(targetId);
+                    tribunalSavedRoles.delete(targetId);securityState.demanderSauvegarde();
                     await interaction.editReply(`👢 **<@${targetId}> a été expulsé.e du serveur.**\nAudition archivée en \`.txt\` dans les logs staff.\nCe salon sera supprimé automatiquement dans **5 secondes**...`);
                 } catch (err) {
                     await interaction.editReply(`❌ Impossible d'expulser ce.tte membre (${err.message}).`);
@@ -3106,8 +3122,8 @@ async function handleSecurityInteraction(interaction) {
                 modoUser: interaction.user,
                 guild: interaction.guild
             });
-            tribunalActiveCases.delete(targetId);
-            tribunalSavedRoles.delete(targetId);
+            tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
+            tribunalSavedRoles.delete(targetId);securityState.demanderSauvegarde();
             setTimeout(() => {
                 interaction.channel.delete(`Fermé manuellement par ${interaction.user.tag}`).catch(() => {});
             }, 2000);
@@ -3132,8 +3148,8 @@ async function handleSecurityInteraction(interaction) {
             modoUser: interaction.user,
             guild: interaction.guild
         });
-        tribunalActiveCases.delete(targetId);
-        tribunalSavedRoles.delete(targetId);
+        tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
+        tribunalSavedRoles.delete(targetId);securityState.demanderSauvegarde();
         setTimeout(() => {
             interaction.channel.delete(`Fermeture automatique après départ par ${interaction.user.tag}`).catch(() => {});
         }, 2000);
@@ -3870,9 +3886,9 @@ async function handleSecurityInteraction(interaction) {
         const targetChanId = interaction.customId.replace('channel_unlock_', '');
         const everyoneRole = interaction.guild.roles.everyone;
         const prevSend = channelLocks.has(targetChanId) ? channelLocks.get(targetChanId) : null;
-        channelLocks.delete(targetChanId);
-
-        await interaction.channel.permissionOverwrites.edit(everyoneRole, { SendMessages: prevSend }, { reason: `Déverrouillé par ${interaction.user.tag}` }).catch(() => {});
+        if(targetChanId!==interaction.channelId||!channelLocks.has(targetChanId)){await interaction.reply({content:'Aucun verrouillage sauvegardé pour ce salon.',flags:64});return true;}
+        try{await restoreChannelLock315(interaction.channel,prevSend,'Déverrouillé par '+interaction.user.tag);}catch(error){await interaction.reply({content:'Restauration incomplète : vérifie les permissions de Cacabot puis réessaie.',flags:64});return true;}
+        channelLocks.delete(targetChanId);securityState.demanderSauvegarde();
         const unlockEmbed = new EmbedBuilder()
             .setColor(0x2ecc71)
             .setTitle('🔓 Salon déverrouillé')
@@ -4170,6 +4186,7 @@ async function handleSecurityReactionRemove(reaction, user) {
 }
 
 module.exports = {
+    serializeSecurity315,loadSecurity315,synchroniserTribunauxExistants,
     initSecurityState,
     estModo,
     isChannelMuted,

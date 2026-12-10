@@ -213,6 +213,7 @@ async function loadAll() {
         if (jsonRecord.battlePassData) battlePassData = jsonRecord.battlePassData;
         if (jsonRecord.tcgData) tcgData = jsonRecord.tcgData;
         if (jsonRecord.bugs && typeof setBugsList === 'function') setBugsList(jsonRecord.bugs);
+        require('./security.js').loadSecurity315(jsonRecord.security315);
 
         suggestionsData.clear();
         for (const [k, v] of Object.entries(jsonRecord.suggestions ?? {})) {
@@ -304,6 +305,7 @@ function saveAll() {
             battlePassData: battlePassData,
             tcgData: tcgData,
             bugs: typeof getBugsList === 'function' ? getBugsList() : [],
+            security315:require('./security.js').serializeSecurity315(),
             suggestions: Object.fromEntries(suggestionsData),
             roulette: Object.fromEntries(
                 Object.entries(ROULETTE_ETATS).map(([nom, map]) => [nom, Object.fromEntries(map)])
@@ -1009,6 +1011,7 @@ client.on('shardError', err => console.error('[DISCORD] Erreur de connexion :', 
 initToolsState({
     client,
     getTopData: () => topData,
+    getDailyData:()=>dailyData,
     getVersionString,
     demanderSauvegarde,
     estModo,
@@ -1069,6 +1072,8 @@ initActivityState({
     rouletteBouclierActif,
     getMotusStats: () => motusStats,
     getRebusStats: () => rebusStats,
+    getPenduStats:()=>penduStats,
+    getArcadeRewards:()=>tcgData.minigameRewardLedger||{},
     getQuotesData: () => quotesData,
     getBattlePassData: () => battlePassData,
     demanderSauvegarde,
@@ -1080,6 +1085,7 @@ initActivityState({
 });
 
 initSecurityState({
+    saveAll:()=>saveAll(),
     getReactionRolesData: () => reactionRolesData,
     getWarnsData: () => warnsData,
     getDestitutionVotesData: () => destitutionVotesData,
@@ -2487,7 +2493,8 @@ client.once('clientReady', async () => {
         new SlashCommandBuilder().setName('rappel').setDescription('Gérer tes rappels')
             .addSubcommand(sub => sub.setName('ajouter').setDescription('Programmer un rappel')
                 .addStringOption(opt => opt.setName('temps').setDescription('Ex : 10min, 1h').setRequired(true))
-                .addStringOption(opt => opt.setName('message').setDescription('Texte du rappel').setRequired(true)))
+                .addStringOption(opt => opt.setName('message').setDescription('Texte du rappel').setRequired(true))
+                .addStringOption(opt=>opt.setName('recurrence').setDescription('Répéter le rappel').addChoices({name:'Tous les jours',value:'daily'},{name:'Toutes les semaines',value:'weekly'})))
             .addSubcommand(sub => sub.setName('list').setDescription('Voir tes rappels en attente'))
             .addSubcommand(sub => sub.setName('remove').setDescription('Supprimer un rappel')
                 .addStringOption(opt => opt.setName('nom').setDescription('Nom du rappel').setRequired(true))),
@@ -2545,6 +2552,7 @@ client.once('clientReady', async () => {
     // tout fonctionnement sans données validées.
     try {
         await loadAll();
+        await require('./security.js').synchroniserTribunauxExistants();
     } catch (error) {
         donneesChargees = false;
         console.error('🚨 ARRÊT DE SÉCURITÉ : restauration impossible.', error);
