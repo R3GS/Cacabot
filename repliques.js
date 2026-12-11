@@ -302,7 +302,7 @@ async function getResponse(raw, markAntiFeur = () => {}) {
         return reply(texteBril.charAt(0).toUpperCase() + texteBril.slice(1));
     }
     if (endsWithWord("non")) return reply("Bril");
-    if (endsWithWord("bite")) return reply("Quoicoubite");
+    if (reflexText.endsWith("bite")) return reply("Quoicoubite");
     if (finitParExpression(/(?:^|\s)cest quoi$/)) return reply("C'est feur");
     if (finitParExpression(/(?:^|\s)de quoi$/)) return reply("De feur");
     if (reflexText === "de qui") return reply("De quette");

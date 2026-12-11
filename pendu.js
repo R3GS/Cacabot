@@ -1,3 +1,4 @@
+const {parisEnd,marker,markPayload,hasMarker}=require('./daily-game-safety');
 const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 /**
  * Module Pendu Quotidien pour Cacabot (Regaïa)
@@ -324,14 +325,18 @@ function refreshPendu315(channel,guild,session,test=false){
             if(q.dirty||id!==session.messageId){q.dirty=true;continue;}
             if(!test&&penduBridge.getPenduData()!==session)return;
             const content=won?'🎉 **Mot découvert !**':snap.erreursCollectives>=6?'💀 **Défaite collective !**':'⏰ **Temps écoulé !**';
-            const token='pendu-podium:'+String(snap.sessionId||id);
+            const podiumKey=String(snap.sessionId||id);
+            const token='pendu-podium:'+podiumKey;
             // Retrouver un podium déjà publié si le processus a été interrompu avant la sauvegarde.
             if(!test){
                 const recent=await channel.messages.fetch({limit:50}).catch(()=>null);
-                const existing=recent?.find(m=>m.author?.id===channel.client?.user?.id&&m.content?.includes(token));
+                const existing=recent?.find(m=>m.author?.id===channel.client?.user?.id&&(m.content?.includes(token)||hasMarker(m,'pendu-podium',podiumKey)));
                 if(existing){session.podiumMessageId315=existing.id;await penduBridge.saveAll();continue;}
             }
-            const result=await channel.send({content:content+'\n-# '+token,embeds:payload.embeds.length>1?[payload.embeds[1]]:payload.embeds,files:payload.embeds.length>1?payload.files.slice(1):[],components:penduPodiumRows315(),allowedMentions:{parse:[]}});
+            const resultPayload={embeds:payload.embeds.length>1?[payload.embeds[1]]:payload.embeds,files:payload.embeds.length>1?payload.files.slice(1):[]};
+            const winners=won?(snap.recompensesVainqueurs||[]):[];
+            resultPayload.embeds[0].setTitle('Pendu — '+(won?'Victoire collective':snap.erreursCollectives>=6?'Défaite collective':'Temps écoulé')).setDescription('**Mot mystère :** '+snap.mot+'\n**Participant.es :** '+Object.keys(snap.tentativesJoueurs||{}).length+'\n**Erreurs :** '+(snap.erreursCollectives||0)+'/6'+(winners.length?'\n**Gagnant.es :** '+winners.slice(0,20).map(id=>'<@'+id+'>').join(', '):'')+'\n**Récompenses RegaDex :** '+((snap.gainsVictoire315?.points||0)+(snap.gainsParticipation315||0))+' points et '+(snap.gainsVictoire315?.gems||0)+' gemmes distribués.\n'+(snap.manche===1&&snap.totalManches===2&&Date.now()+15000<snap.expireAt?'Prochaine manche dans 15 secondes.':'Prochain Pendu demain à 21h00.'));
+            const result=await channel.send({content,...markPayload(resultPayload,'pendu-podium',podiumKey),nonce:marker('podium',podiumKey).slice(-24),enforceNonce:true,components:penduPodiumRows315(),allowedMentions:{parse:[]}});
             session.podiumMessageId315=result.id;
             if(!test)await penduBridge.saveAll();
         }
@@ -477,7 +482,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
             y=panelY+panelH+12;if(others.length>visibleOthers.length){plain('ET '+(others.length-visibleOthers.length)+' AUTRES MEMBRES',W/2,y+10,15,muted);y+=24;}
         }
         plain(s.termine?'RÉCOMPENSES REGADEX - RÔLE COLLECTIONNEUR.EUSE REQUIS':'* GAINS INDICATIFS SI VICTOIRE - RÔLE COLLECTIONNEUR.EUSE REQUIS',W/2,podiumH-65,14,muted);
-        const footer=s.termine?(s.manche===1&&s.totalManches===2?'PROCHAINE MANCHE DANS 15 SECONDES':'PROCHAIN PENDU : DEMAIN À 21H00'):'FIN DE MANCHE : '+new Date(s.expireAt).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'});
+        const footer=s.termine?(s.manche===1&&s.totalManches===2&&Date.now()+15000<s.expireAt?'PROCHAINE MANCHE DANS 15 SECONDES':'PROCHAIN PENDU : DEMAIN À 21H00'):'FIN DE MANCHE : '+new Date(s.expireAt).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'});
         glowingClockFooter(footer,podiumH-40);
         const file=new AttachmentBuilder(await penduPng315(canvas),{name:'pendu-podium.png'});
         const color=parseInt((won?green:s.termine?red:accent).slice(1),16);
@@ -528,6 +533,8 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
 
     const dateKey = getPenduDateKey();
     const sessionActuelle = penduBridge.getPenduData();
+    const cutoff=parisEnd(dateKey,22);
+    if(!force&&Date.now()>=cutoff)return false;
 
     // Cette protection s'applique également à !penduforce.
     // Une publication incertaine ne doit jamais être rejouée
@@ -631,10 +638,12 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
 
         const manche = mancheSuivante ? 2 : 1;
         const mot = pickSeven(dateKey,'pendu',manche,mancheSuivante?[sessionActuelle.mot]:[]);
-        const expireAt = Date.now() + 60 * 60 * 1000;
+        const expireAt = force?Date.now()+3600000:cutoff;
+        if(Date.now()>=expireAt)return false;
 
         const nouvelleSession = {
             dateKey,
+            forceSession315:force,
             manche,
             totalManches: 2,
             bilanManches: mancheSuivante ? [...(sessionActuelle.bilanManches||[])] : [],
@@ -702,8 +711,9 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
         const ping=dailyGameLaunchPing(guild,'pendu',channel,manche===1&&!force&&!mancheSuivante);
         const sent = await channel.send({
             allowedMentions: ping.allowedMentions,
-            content: ping.prefix+penduLaunchContent315(manche)+`\n-# Référence Pendu : ${publicationToken}`,
-            ...embed,
+            content: ping.prefix+penduLaunchContent315(manche),
+            ...markPayload(embed,'pendu-launch',publicationToken),
+            nonce:marker('launch',publicationToken).slice(-24),enforceNonce:true,
             components: buildPenduRow(nouvelleSession)
         });
 
@@ -1373,6 +1383,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
     // 1. Détection des propositions dans le salon officiel #pendu
     if (message.channel.id === PENDU_CHANNEL_ID && !message.content.startsWith('!')) {
+        const cutoff=parisEnd(session.dateKey,22);if(cutoff&&!session.forceSession315)session.expireAt=Math.min(session.expireAt||cutoff,cutoff);
 
         // Fermer une session officielle expirée dès le prochain message.
         if (
@@ -2773,9 +2784,7 @@ async function reconcilierPublicationPendu(client) {
         trouve = lot.find(message =>
             message.author?.id === client.user?.id &&
             typeof message.content === 'string' &&
-            message.content.includes(
-                `Référence Pendu : ${pending.token}`
-            )
+            (message.content.includes(`Référence Pendu : ${pending.token}`)||hasMarker(message,'pendu-launch',pending.token))
         );
 
         before = lot[lot.length - 1].id;
@@ -2929,7 +2938,9 @@ async function reprendreRecompensesPendu() {
 async function verifierManchesPendu(guild) {
     if (!guild) return false;
     const session = penduBridge.getPenduData();
-    if (!session?.mot || session.dateKey !== getPenduDateKey()) return false;
+    if (!session?.mot || !session.dateKey) return false;
+    const cutoff=parisEnd(session.dateKey,22);
+    if(cutoff&&!session.forceSession315)session.expireAt=Math.min(session.expireAt||cutoff,cutoff);
     const channel = guild.channels.cache.get(PENDU_CHANNEL_ID);
     if (!channel) return false;
     if (!session.termine && session.expireAt && Date.now() >= session.expireAt) {
@@ -2952,9 +2963,9 @@ async function verifierManchesPendu(guild) {
             session.bilanManches.push({manche:session.manche,mot:session.mot,winners:revele?(session.recompensesVainqueurs||[]):[],points:(session.gainsVictoire315?.points||0)+(session.gainsParticipation315||0),gems:session.gainsVictoire315?.gems||0});
             await penduBridge.saveAll();
         }
-        if(session.manche===1){
+        if(session.manche===1&&Date.now()+15000<session.expireAt&&session.dateKey===getPenduDateKey()){
             if(!session.nextRoundAt){session.nextRoundAt=Date.now()+15000;await penduBridge.saveAll();}
-            if(Date.now()>=session.nextRoundAt)return lancerPenduQuotidien(guild,false,true);
+            if(Date.now()>=session.nextRoundAt&&Date.now()<session.expireAt)return lancerPenduQuotidien(guild,false,true);
         }else if(!session.bilanAnnonce315){
             await channel.send({embeds:[new EmbedBuilder().setColor(0xf1c40f).setTitle('🏁 Bilan du Pendu quotidien').setDescription(session.bilanManches.map(x=>'**Manche '+x.manche+'** — '+x.mot+' • '+(x.winners.length?x.winners.map(id=>'<@'+id+'>').join(', '):'aucun.e gagnant.e')+'\n'+x.points+' pts / '+x.gems+' 💎 distribués').join('\n\n')).setFooter({text:'!jeux pour les horaires, stats et notifications'})],components:[buildDailyGameNotificationRow()]});
             session.bilanAnnonce315=true;await penduBridge.saveAll();

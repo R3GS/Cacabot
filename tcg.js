@@ -8935,7 +8935,7 @@ async function findPantheonReceiptMessage(salon, key, legacyMatch, since, receip
             oldest = Math.min(oldest, message.createdTimestamp);
             if (message.author?.id !== salon.client.user?.id || message.createdTimestamp < since) continue;
             const embed = message.embeds?.[0];
-            if (embed?.footer?.text?.endsWith(marker)) return message;
+            if (embed?.footer?.text?.endsWith(marker)||require('./daily-game-safety').hasMarker(message,'pantheon',key)) return message;
             if (legacyMatch && !claimed.has(message.id) && embed?.footer?.text === 'Panthéon RegaDex • Regaïa' && legacyMatch(embed)) legacy = message;
         }
         if (batch.size < 100 || oldest < since) return legacy;
@@ -8964,10 +8964,10 @@ async function sendPantheonOnce(salon, key, payload, options = {}) {
         }
         if (!sent) {
             for (const embed of payload.embeds || []) {
-                embed.setFooter({ text: 'Panthéon RegaDex • Regaïa • Réf. ' + key });
+                embed.setFooter({ text: 'Panthéon RegaDex • Regaïa' });
             }
             const nonce = require('node:crypto').createHash('sha256').update(key).digest('hex').slice(0, 25);
-            sent = await sendSilent(salon, { ...payload, nonce, enforceNonce: true });
+            sent = await sendSilent(salon, { ...require('./daily-game-safety').markPayload(payload,'pantheon',key), nonce, enforceNonce: true });
         }
         if (!sent?.id) throw new Error('Annonce Panthéon non confirmée');
         receipts[key] = { messageId: sent.id, at: Date.now() };

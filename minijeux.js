@@ -668,10 +668,10 @@ async function dailyResultPayload315(guild,opts){
     let rank=0,last=null;for(let i=0;i<sorted.length;i++){if(sorted[i].score!==last)rank=i+1;sorted[i].rank=rank;last=sorted[i].score;}
     const podium=sorted.filter(p=>p.score>0&&p.rank<=3);
     const others=sorted.filter(p=>!podium.includes(p));
-    const next=dailyResultNext315(game,opts.hour,opts.round,opts.total);
+    const next=dailyResultNext315(game,opts.hour,opts.final?null:opts.round,opts.total);
     const embed=new EmbedBuilder().setColor(parseInt(accent.slice(1),16))
         .setTitle(title+' — '+(winners.size?'Résultats':'Manche terminée'))
-        .setDescription([winners.size?'Félicitations à '+[...winners].slice(0,12).map(id=>'<@'+id+'>').join(', ')+(winners.size>12?' et les autres ex æquo':'')+' !':'Aucun.e gagnant.e pour cette session.',opts.solution?'Mot : **'+opts.solution+'**':null].filter(Boolean).join('\n'))
+        .setDescription([winners.size?'Félicitations à '+[...winners].slice(0,12).map(id=>'<@'+id+'>').join(', ')+(winners.size>12?' et les autres ex æquo':'')+' !':'Aucun.e gagnant.e pour cette session.',opts.solution?'Mot : **'+opts.solution+'**':null,'**Participant.es :** '+ids.length,sorted.length?'**Meilleur score :** '+sorted[0].score+' '+(opts.unit||'pts'):null,'**Récompenses RegaDex :** '+ids.reduce((n,id)=>n+(credits[id]?.points??(rewarded.has(id)?10:participation.has(id)?3:0)),0)+' points et '+ids.reduce((n,id)=>n+(credits[id]?.gems??(rewarded.has(id)?3:0)),0)+' gemmes distribués.',...(opts.rounds||[]).map(r=>'**Manche '+r.manche+' :** '+r.mot+' — '+(r.winner?'<@'+r.winner+'>':'aucun.e gagnant.e')),next].filter(Boolean).join('\n').slice(0,3900))
         .setFooter({text:'!jeux • Horaires, statistiques et notifications'});
     const fallback=()=>embed.setDescription([embed.data.description,...sorted.map(p=>'<@'+p.id+'> — '+p.score+' '+(opts.unit||'pts')), ...ids.filter(id=>rewarded.has(id)||participation.has(id)||credits[id]).map(id=>{const c=credits[id]||{points:rewarded.has(id)?10:3,gems:rewarded.has(id)?3:0};return '<@'+id+'> : +'+c.points+' pts RegaDex / +'+c.gems+' gemmes';}),next].join('\n').slice(0,3900));
     try{
@@ -792,7 +792,7 @@ function motusResultOptions315(s,roundOnly=false){
         for(const [id,p,g] of [...(row.rewarded||[]).map(id=>[id,10,3]),...(row.participation||[]).map(id=>[id,3,0])]){const c=credits[id]||={points:0,gems:0};c.points+=p;c.gems+=g;}
     }
     const max=Math.max(0,...Object.values(scores));
-    return {game:'motus',hour:s.heureSession,round:s.manche,total:s.totalManches,subtitle:roundOnly?'MANCHE '+s.manche+'/'+s.totalManches:'PODIUM FINAL',scores,winners:[...winners].filter(id=>scores[id]===max),participants:[...participants],credits,unit:'VICT.',solution:roundOnly?s.mot:null};
+    return {game:'motus',hour:s.heureSession,round:s.manche,total:s.totalManches,final:!roundOnly,rounds:rows,subtitle:roundOnly?'MANCHE '+s.manche+'/'+s.totalManches:'PODIUM FINAL',scores,winners:[...winners].filter(id=>scores[id]===max),participants:[...participants],credits,unit:'VICT.',solution:roundOnly?s.mot:null};
 }
 async function dailyCanvasPreview315(guild,uid,key='rebus',variant='podium'){
     const members=[uid,...(guild?.members?.cache?.filter(m=>!m.user.bot&&m.id!==uid).keys()||[])].slice(0,7);
@@ -2014,7 +2014,7 @@ async function executerLancementRebus(guild, channel, dateKey, force = false) {
     const cible16h = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
     cible16h.setHours(16, 0, 0, 0);
     let msAvant16h = cible16h.getTime() - parisNow.getTime();
-    if (msAvant16h <= 0) msAvant16h = 60 * 60 * 1000;
+    if (msAvant16h <= 0) { if(!force)return; msAvant16h = 60 * 60 * 1000; }
 
     rebusSession = {
         dateKey,
@@ -2168,7 +2168,7 @@ async function passerMancheSuivanteRebus(guild) {
 
     const item = rebusSession.items[rebusSession.manche - 1];
     rebusSession.currentItem = item;
-    rebusSession.expireAt = Date.now() + 5 * 60 * 1000;
+    rebusSession.expireAt = Math.min(Date.now() + 5 * 60 * 1000,rebusSession.limite16hTimestamp);
     rebusSession.compteurMessages = 0;
     rebusSession.aEuActiviteManche = false;
     rebusSession.indiceAffiche = false;

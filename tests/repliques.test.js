@@ -66,10 +66,10 @@ test('Anti-Feur : les GIFs aléatoires ne se répètent pas immédiatement', asy
 
 test('Anti-Feur : mots entiers, ponctuation et aucun suffixe lexical', async () => {
     const {getResponseDetails}=loadReplies();
-    for(const raw of ['mignon','canon','prénom','non nonchalant','riquiqui','acquis','épanoui','réjoui','débit','débite','biscuit','n.o.n','q.u.i','o.u.i','f-e-u-r','ahurie','avec riquiqui','pourquoique','non_','non2','noné']){
+    for(const raw of ['mignon','canon','prénom','non nonchalant','riquiqui','acquis','épanoui','réjoui','débit','biscuit','n.o.n','q.u.i','o.u.i','f-e-u-r','ahurie','avec riquiqui','pourquoique','non_','non2','noné']){
         const result=await getResponseDetails(raw);assert.equal(result.antiFeur,false,raw);assert.equal(result.response,null,raw);
     }
-    for(const [raw,expected] of [['mais non !','Bril'],['non, non !','Bril bril'],['oui !','Stiti'],['mais oui ?','Stiti'],['qui ?','Quette'],['avec qui ?','Avec quette'],['quoi !','Feur'],['c’est à quoi ?',"C'est à feur"]]){
+    for(const [raw,expected] of [['mais non !','Bril'],['non, non !','Bril bril'],['oui !','Stiti'],['mais oui ?','Stiti'],['qui ?','Quette'],['avec qui ?','Avec quette'],['quoi !','Feur'],['il débite !','Quoicoubite'],['c’est à quoi ?',"C'est à feur"]]){
         const result=await getResponseDetails(raw);assert.equal(result.antiFeur,true,raw);assert.equal(result.response,expected,raw);
     }
 });
