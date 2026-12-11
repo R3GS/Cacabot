@@ -4,7 +4,8 @@ const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendP
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomInt } = require('node:crypto');
+const { randomInt,createHash } = require('node:crypto');
+const { gzipSync,gunzipSync }=require('node:zlib');
 const {
     ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder,
     MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder,
@@ -189,9 +190,9 @@ let schedulerBusy315=false;
 const launchingChannels315=new Set();
 let playBgCache = null;
 const ACTIVE_PLAY_PATH315=STATE_PATH+'.active.json';
-const runtimeKeys315=new Set(['channel','queue','timer','botTimer','curfewTimer','lobbyReminderTimer','qolReminder315','advancePhase','choose','canFinishEarly','rewardJobs315','bmcInteractions','bmcDraftDeckImages','privateCanvases','secretCanvasPromise','fmkPresentationCache','image']);
+const runtimeKeys315=new Set(['channel','queue','timer','botTimer','curfewTimer','lobbyReminderTimer','qolReminder315','advancePhase','choose','canFinishEarly','rewardJobs315','bmcInteractions','bmcDraftDeckImages','privateCanvases','secretCanvasPromise','fmkPresentationCache']);
 function encodeArcade315(value,key='',ancestors=new Set()){
-    if(runtimeKeys315.has(key)||value===undefined||typeof value==='function')return undefined;
+    if(runtimeKeys315.has(key)||value===undefined||typeof value==='function'||(key==='image'&&value&&typeof value==='object'&&!value.url&&!value.proxy_url&&!value.proxyURL))return undefined;
     if(value===null||typeof value!=='object')return value;
     if(Buffer.isBuffer(value))return {__arcade315:'buffer',data:value.toString('base64')};
     if(value instanceof EmbedBuilder)return {__arcade315:'embed',data:value.toJSON()};
@@ -219,22 +220,51 @@ async function decodeArcade315(value,channel,messages){
     if(Array.isArray(value))return Promise.all(value.map(v=>decodeArcade315(v,channel,messages)));
     return Object.fromEntries(await Promise.all(Object.entries(value).map(async([k,v])=>[k,await decodeArcade315(v,channel,messages)])));
 }
-let activeSnapshots315={};
+let activeSnapshots315={},snapshotStamp315=0,noticeCleanup315={};
+let restoreBusy315=false,restoreRetryAt315=0;
+const retryRestoreChannels315=new Set();
+function snapshotEnvelope315(){
+    const body=JSON.stringify({records:activeSnapshots315,notices:noticeCleanup315});
+    return {version:2,stamp:snapshotStamp315,sha:createHash('sha256').update(body).digest('hex'),body};
+}
+function unpackSnapshots315(value){
+    if(!value||typeof value!=='object')throw Error('Sauvegarde Arcade invalide');
+    if(value.version!==2)return {stamp:0,records:value,notices:{}};
+    if(createHash('sha256').update(value.body).digest('hex')!==value.sha)throw Error('Empreinte Arcade invalide');
+    const data=JSON.parse(value.body);
+    if(!data.records||typeof data.records!=='object'||!Number.isSafeInteger(value.stamp))throw Error('Structure Arcade invalide');
+    return {...data,stamp:value.stamp};
+}
+function loadSnapshots315(){
+    const candidates=[];
+    for(const file of [ACTIVE_PLAY_PATH315,ACTIVE_PLAY_PATH315+'.bak']){
+        try{if(fs.existsSync(file))candidates.push(unpackSnapshots315(JSON.parse(fs.readFileSync(file,'utf8'))));}catch(error){console.warn('[PLAY] Copie locale illisible :',error.message);}
+    }
+    try{const packed=scheduleDataBridge?.getData?.()?.playActiveBackup315;if(packed)candidates.push(unpackSnapshots315(JSON.parse(gunzipSync(Buffer.from(packed,'base64'),{maxOutputLength:64*1024*1024}).toString('utf8'))));}catch(error){console.warn('[PLAY] Copie distante illisible :',error.message);}
+    const best=candidates.sort((a,b)=>b.stamp-a.stamp)[0];
+    if(best){activeSnapshots315=best.records;noticeCleanup315=best.notices||{};snapshotStamp315=best.stamp;}
+}
 function writeArcadeSnapshots315(){
+    snapshotStamp315=Math.max(Date.now(),snapshotStamp315+1);
     // Les snapshots sont atomiques et indépendants de la disponibilité de Discord.
     fs.mkdirSync(path.dirname(ACTIVE_PLAY_PATH315),{recursive:true});
     const tmp=ACTIVE_PLAY_PATH315+'.tmp';
-    fs.writeFileSync(tmp,JSON.stringify(activeSnapshots315),{mode:0o600});fs.renameSync(tmp,ACTIVE_PLAY_PATH315);
+    const envelope=snapshotEnvelope315(),raw=JSON.stringify(envelope);
+    fs.writeFileSync(tmp,raw,{mode:0o600});
+    if(fs.existsSync(ACTIVE_PLAY_PATH315)){try{unpackSnapshots315(JSON.parse(fs.readFileSync(ACTIVE_PLAY_PATH315,'utf8')));fs.copyFileSync(ACTIVE_PLAY_PATH315,ACTIVE_PLAY_PATH315+'.bak');}catch(error){console.warn('[PLAY] Ancienne copie non répliquée :',error.message);}}
+    fs.renameSync(tmp,ACTIVE_PLAY_PATH315);
+    const data=scheduleDataBridge?.getData?.();
+    if(data){data.playActiveBackup315=gzipSync(raw).toString('base64');scheduleDataBridge.save?.();}
 }
 function checkpointArcade315(session,strict=false){
     if(!session||session.canvasPreview||sessions.get(session.channel.id)!==session||session.restoring315)return;
     try{
         if(session.phase==='closed'){delete activeSnapshots315[session.channel.id];writeArcadeSnapshots315();return;}
         if(!session.resumeTimer315&&!['stopVote'].includes(session.state?.step)){if(strict)throw Error('Transition Arcade non stabilisée');return;}
-        if(!['lobby','pick','rating','intermission','continue','ballot','game','idle'].includes(session.phase))return;
-        if(session.phase==='game'&&!session.resumeTimer315&&session.state?.step!=='stopVote')return;
-        if(session.phase==='continue'&&(!session.continuing||!session.leaving))return;
-        if(session.phase==='ballot'&&!session.ballot?.resumeKind315)return;
+        if(!['lobby','pick','rating','intermission','continue','ballot','game','idle'].includes(session.phase)){if(strict)throw Error('Phase Arcade non sauvegardable');return;}
+        if(session.phase==='game'&&!session.resumeTimer315&&session.state?.step!=='stopVote'){if(strict)throw Error('Minuteur Arcade manquant');return;}
+        if(session.phase==='continue'&&(!session.continuing||!session.leaving)){if(strict)throw Error('Vote de continuation incomplet');return;}
+        if(session.phase==='ballot'&&!session.ballot?.resumeKind315){if(strict)throw Error('Scrutin Arcade incomplet');return;}
         activeSnapshots315[session.channel.id]={version:1,savedAt:Date.now(),data:encodeArcade315(session)};
         writeArcadeSnapshots315();
     }catch(error){console.error('[PLAY] Sauvegarde de la partie :',error);if(strict)throw error;}
@@ -301,7 +331,7 @@ async function prepareArcadeShutdown315(){
     // Attendre les actions déjà acceptées, sans laisser de nouveaux tours entrer.
     await Promise.allSettled([...arcadeInFlight315,...active.map(s=>s.queue)]);
     for(const session of active){
-        if(session.phase==='closed')continue;
+        if(session.phase==='closed'||session.restoring315)continue;
         clearTimeout(session.timer);clearTimeout(session.botTimer);clearTimeout(session.lobbyReminderTimer);clearTimeout(session.qolReminder315);
         try{
             const remaining=session.deadline?Math.max(1000,session.deadline-Date.now()):0;
@@ -317,6 +347,8 @@ async function prepareArcadeShutdown315(){
             }
             // Ne supprimer aucun panneau tant que son contenu complet n'est pas durablement enregistré.
             checkpointArcade315(session,true);
+            if(!scheduleDataBridge?.flush)continue;
+            await scheduleDataBridge.flush();
             for(const panel of session.restart315.panels){
                 try{await session.channel.messages.delete(panel.id);}catch(error){if(error?.code!==10008)console.warn('[PLAY] Retrait du panneau :',error?.message||error);}
             }
@@ -329,12 +361,13 @@ async function restoreRestartPanels315(session,oldDeadline){
     const channel=session.channel;
     for(const panel of restart.panels||[]){
         // Après un second arrêt pendant la restauration, réutiliser le panneau déjà recréé.
-        let msg=await channel.messages.fetch(panel.restoredId||panel.id).catch(()=>null);
+        let msg=await fetchRestartMessage315(channel,panel.restoredId||panel.id);
         const adjust=v=>typeof v==='string'&&oldDeadline&&session.deadline?v.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):v;
         const embeds=panel.embeds.map(e=>({...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{}),...(e.footer?{footer:{...e.footer,text:adjust(e.footer.text)}}:{})}));
         if(!msg){
-            msg=await channel.send(silent({content:panel.content||undefined,embeds,components:panel.components,files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description})),allowedMentions:{parse:[]}}));
-        }else await msg.edit({embeds,components:panel.components,allowedMentions:{parse:[]}}).catch(()=>{});
+            msg=await channel.send(silent({nonce:createHash('sha256').update(session.runId+':'+restart.pausedAt+':'+panel.id).digest('hex').slice(0,24),enforceNonce:true,content:panel.content||undefined,embeds,components:panel.components,files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description})),allowedMentions:{parse:[]}}));
+        }else msg=await msg.edit({embeds,components:panel.components,allowedMentions:{parse:[]}});
+        if(panel.files.length&&msg.attachments.size<panel.files.length)throw Error('Panneau restauré incomplet');
         replaceRestartRef315(session,panel.id,msg);
         if(panel.restoredId)replaceRestartRef315(session,panel.restoredId,msg);
         panel.restoredId=msg.id;
@@ -343,16 +376,20 @@ async function restoreRestartPanels315(session,oldDeadline){
         writeArcadeSnapshots315();
     }
 }
+async function fetchRestartMessage315(channel,id){try{return await channel.messages.fetch({message:id,force:true});}catch(error){if(error?.code===10008)return null;throw error;}}
 async function restoreArcade315(client){
-    try{if(fs.existsSync(ACTIVE_PLAY_PATH315))activeSnapshots315=JSON.parse(fs.readFileSync(ACTIVE_PLAY_PATH315,'utf8'));}catch(error){console.error('[PLAY] Lecture des parties :',error);return;}
+    if(restoreBusy315||arcadeShuttingDown315)return;
+    restoreBusy315=true;try{
     for(const [id,record] of Object.entries(activeSnapshots315)){
         if(![PLAY_CHANNEL_ID,PLAY_TEST_CHANNEL_ID].includes(id)||record.version!==1)continue;
-        if(sessions.get(id)&&sessions.get(id).phase!=='closed')continue;
+        if(sessions.get(id)&&sessions.get(id).phase!=='closed'&&!retryRestoreChannels315.has(id))continue;
+        retryRestoreChannels315.add(id);
         let session;
         try{
             const channel=await client.channels.fetch(id);
             if(!channel?.isTextBased()||channel.guildId!==REGAIA_GUILD_ID)throw Error('Salon Arcade introuvable.');
             session=await decodeArcade315(record.data,channel,new Map());session.channel=channel;
+            if(!GUIDES[session.game]||!(session.players instanceof Map)||!(session.people instanceof Map)||!(session.pending instanceof Map)||!session.runId)throw Error('Données de partie Arcade incomplètes');
             if(Boolean(session.test)!==(id===PLAY_TEST_CHANNEL_ID) || (session.test&&session.host!==PLAY_TEST_OWNER_ID) || (session.forced&&session.scheduled))throw Error('Contexte de sauvegarde Arcade invalide.');
             session.queue=Promise.resolve();session.timer=null;session.botTimer=null;session.rewardJobs315=new Map();
             session.bmcInteractions=new Map();session.bmcDraftDeckImages=new Map();
@@ -379,34 +416,46 @@ async function restoreArcade315(client){
             if(session.scheduled&&session.scheduleDate){scheduleState.started[session.scheduleDate]=true;saveScheduleState();}
             const plannedRestart=session.restart315;
             if(plannedRestart)await restoreRestartPanels315(session,oldDeadline);
+            if(cutoff&&!publicWindowOpen(session)){session.restoring315=false;session.restarting315=false;delete session.restart315;retryRestoreChannels315.delete(id);await closeSession(session,publicClosedReason315(session));continue;}
             if(session.phase==='idle'){session.idleMessage315=await editPlayMessage(session,session.idleMessage315,idlePayload315(session))||await channel.send(idlePayload315(session));}
             else if(session.phase==='lobby'){if(session.lobby)session.lobby=await editPlayMessage(session,session.lobby,await lobbyVisual315(session,lobbyPayload(session)))||session.lobby;else {const payload=await lobbyVisual315(session,lobbyPayload(session));delete payload.attachments;session.lobby=await channel.send(payload);}}
             else if(session.phase==='ballot'&&session.ballot){session.ballot.message=await editPlayMessage(session,session.ballot.message,ballotPayload(session,session.ballot))||session.ballot.message;}
             else if(session.phase==='continue'&&session.continueMessage)session.continueMessage=await editPlayMessage(session,session.continueMessage,continuePayload(session))||session.continueMessage;
             else if(session.phase==='rating'&&session.ratingPage&&session.board){session.ratingPage.setDescription(bmcRatingDescription(session,session.entries[session.voteIndex]));await editPlayMessage(session,session.board,{embeds:[session.ratingPage]});}
-            if(session.phase==='game'&&session.state?.step==='guess'&&session.game==='cavale'&&session.board?.missing315){session.board=null;session.restoring315=false;await cavaleZoom(session,ms);continue;}
+            if(session.phase==='game'&&session.state?.step==='guess'&&session.game==='cavale'&&session.board?.missing315){session.board=null;await cavaleZoom(session,ms);}
             if(session.phase==='pick'&&session.board?.missing315){session.board=await channel.send(await pickPayload(session));}
             if(session.phase==='game'&&session.state?.step==='socialChoices'&&session.board?.missing315){session.board=null;await renderSocialBoard(session);}
             const refs=[session.board,session.state?.turnPromptMsg,session.state?.statusMessage,session.state?.fmkPresentationView?.message,...(session.state?.presentationMsgs||[]).map(x=>x.message)].filter(Boolean);
             const replacements=new Map();
             for(const msg of refs){if(replacements.has(msg.id))continue;const embeds=(msg.embeds||[]).map(e=>typeof e.toJSON==='function'?e.toJSON():e);const components=(msg.components||[]).map(c=>typeof c.toJSON==='function'?c.toJSON():c);const revised=embeds.map(e=>{const adjust=t=>typeof t==='string'&&oldDeadline&&session.deadline?t.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):t;return {...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{})};});if(msg.missing315){if(!components.length)continue;const safe=revised.map(e=>{const copy={...e};if(copy.image?.url?.startsWith('attachment://'))delete copy.image;if(copy.thumbnail?.url?.startsWith('attachment://'))delete copy.thumbnail;return copy;});const sent=await channel.send(silent({content:msg.content||undefined,embeds:safe,components}));replacements.set(msg.id,sent);}else if(oldDeadline&&session.deadline&&JSON.stringify(embeds)!==JSON.stringify(revised)){await editPlayMessage(session,msg,{embeds:revised});}}
             const replace=m=>m&&replacements.get(m.id)||m;session.board=replace(session.board);if(session.state){session.state.turnPromptMsg=replace(session.state.turnPromptMsg);session.state.statusMessage=replace(session.state.statusMessage);if(session.state.fmkPresentationView)session.state.fmkPresentationView.message=replace(session.state.fmkPresentationView.message);for(const item of session.state.presentationMsgs||[])item.message=replace(item.message);}
+            for(const [obj,key] of restartRefs315(session)){if(obj[key]?.missing315)throw Error('Panneau actif introuvable');}
             let notice=null;
             if(plannedRestart){
-                notice=plannedRestart.noticeId?await channel.messages.fetch(plannedRestart.noticeId).catch(()=>null):null;
+                notice=plannedRestart.noticeId?await fetchRestartMessage315(channel,plannedRestart.noticeId):null;
                 if(!session.test){
                     const content='✅ **Mise à jour terminée !** La partie reprend <t:'+Math.ceil((Date.now()+5000)/1000)+':R> (5 secondes).';
-                    if(notice)await notice.edit({content,allowedMentions:{parse:[]}}).catch(()=>{});
-                    else notice=await channel.send(silent({content})).catch(()=>null);
+                    if(notice)await notice.edit({content,allowedMentions:{parse:[]}});
+                    else {notice=await channel.send(silent({content,nonce:createHash('sha256').update(session.runId+':'+plannedRestart.pausedAt+':notice').digest('hex').slice(0,24),enforceNonce:true}));plannedRestart.noticeId=notice.id;activeSnapshots315[id]={version:1,savedAt:record.savedAt,data:encodeArcade315(session)};writeArcadeSnapshots315();}
                     await new Promise(resolve=>setTimeout(resolve,5000));
                 }
             }
-            session.restoring315=false;session.restarting315=false;delete session.restart315;
+            if(arcadeShuttingDown315)return;
             const resumeMs=cutoff?Math.min(ms,Math.max(1,publicCutoff(session)-Date.now())):ms;
+            const finalDeadline=Date.now()+resumeMs;
+            const displayed=session.deadline;
+            for(const [obj,key] of restartRefs315(session)){const msg=obj[key];if(!msg?.embeds?.length)continue;const adjust=v=>typeof v==='string'?v.replaceAll('<t:'+Math.ceil(displayed/1000)+':R>','<t:'+Math.ceil(finalDeadline/1000)+':R>'):v;const embeds=msg.embeds.map(e=>{const d=e.toJSON();if(d.description)d.description=adjust(d.description);if(d.fields)d.fields=d.fields.map(f=>({...f,value:adjust(f.value)}));if(d.footer)d.footer={...d.footer,text:adjust(d.footer.text)};return d;});await msg.edit({embeds});}
+            if(session.state?.choiceDeadline&&session.state.step==='socialChoices')session.state.choiceDeadline=finalDeadline;
+            if(notice)noticeCleanup315[id]={id:notice.id,at:Date.now()+10000};
+            session.restoring315=false;session.restarting315=false;delete session.restart315;retryRestoreChannels315.delete(id);
             if(action)phaseTimer(session,resumeMs,action,session.resumeTimer315);else checkpointArcade315(session);
-            if(notice){await notice.edit({content:'✅ **La partie a repris !** Merci pour votre patience.',allowedMentions:{parse:[]}}).catch(()=>{});const timer=setTimeout(()=>notice.delete().catch(()=>{}),10000);timer.unref?.();}
-        }catch(error){console.error('[PLAY] Reprise de partie '+id+' :',error);if(session){session.restoring315=false;sessions.set(id,session);await closeSession(session,'La restauration de la partie a échoué. Les récompenses déjà enregistrées sont conservées.').catch(console.error);}}
+            if(notice){await notice.edit({content:'✅ **La partie a repris !** Merci pour votre patience.',allowedMentions:{parse:[]}}).catch(()=>{});const timer=setTimeout(()=>cleanupRestartNotices315(client).catch(console.error),10000);timer.unref?.();}
+        }catch(error){console.error('[PLAY] Reprise de partie '+id+' :',error);retryRestoreChannels315.add(id);if(session){clearTimeout(session.timer);clearTimeout(session.botTimer);clearTimeout(session.qolReminder315);session.restoring315=true;sessions.set(id,session);}restoreRetryAt315=Date.now()+30000;}
     }
+    }finally{restoreBusy315=false;}
+}
+async function cleanupRestartNotices315(client){
+    for(const [id,n] of Object.entries(noticeCleanup315)){if(Date.now()<n.at)continue;try{const channel=await client.channels.fetch(id);const msg=await fetchRestartMessage315(channel,n.id);if(msg&&msg.author?.id===client.user.id)await msg.delete();delete noticeCleanup315[id];writeArcadeSnapshots315();}catch(error){console.warn('[PLAY] Nettoyage annonce :',error.message);}}
 }
 
 const escapeText = text => String(text).replace(/[\\`*_~|<>]/g, '\\$&');
@@ -703,6 +752,7 @@ async function tickPlaySchedule315(client) {
     ensureScheduleWeek(dateKey);
     if(minute<PUBLIC_START_HOUR*60)return;
     const active=sessions.get(PLAY_CHANNEL_ID);
+    if(retryRestoreChannels315.has(PLAY_CHANNEL_ID)||active?.restoring315)return;
     if(active&&active.phase!=='closed'){
         if(active.scheduled&&minute>=endMinute315(dateKey)&&!active.lastSessionNotice315&&!['lobby','ballot','continue','idle'].includes(active.phase)){
             active.lastSessionNotice315=true;
@@ -750,11 +800,13 @@ async function startPlayScheduler(client, storageBridge = null) {
             if(data){data.playScheduleState=JSON.parse(JSON.stringify(scheduleState));scheduleDataBridge.save?.();}
         }catch(backupError){console.error('[PLAY] Resynchronisation calendrier :',backupError);}
     }
+    loadSnapshots315();
     await restoreArcade315(client);
+    await cleanupRestartNotices315(client);
     playReady = true;
     void Promise.all([getPlayBgCanvas(true),getVitrineBg(false,true),getVitrineBg(true,true)]).catch(error=>console.warn('[PLAY] Préparation des fonds :',error));
     if (schedulerTimer) clearInterval(schedulerTimer);
-    schedulerTimer = setInterval(() => { void tickPlaySchedule(client).catch(error => console.error('[PLAY] Planification :', error));void retryArcadeRewards315(client).catch(console.error); }, 10_000);
+    schedulerTimer = setInterval(() => { void tickPlaySchedule(client).catch(error => console.error('[PLAY] Planification :', error));void retryArcadeRewards315(client).catch(console.error);if(retryRestoreChannels315.size&&Date.now()>=restoreRetryAt315)void restoreArcade315(client).catch(console.error);void cleanupRestartNotices315(client).catch(console.error); }, 10_000);
     schedulerTimer.unref?.();
     await retryArcadeRewards315(client);
     await tickPlaySchedule(client);
@@ -1056,7 +1108,7 @@ async function handlePlayMessage(message) {
         return true;
     }
     const active = sessions.get(message.channelId);
-    if(active?.restoring315||active?.restarting315||arcadeShuttingDown315)return Boolean(active&&active.phase!=='closed');
+    if(retryRestoreChannels315.has(message.channelId)||active?.restoring315||active?.restarting315||arcadeShuttingDown315)return Boolean(retryRestoreChannels315.has(message.channelId)||active&&active.phase!=='closed');
     if(/^!up$/i.test(trimmed)&&active&&active.phase!=='closed'){
         if(!active.test||message.author.id===PLAY_TEST_OWNER_ID){arcadeTrackChat315(active,message,true);await message.delete().catch(()=>{});}
         return true;
@@ -1705,6 +1757,7 @@ async function maybeStartLobbyCountdown(session) {
 
 async function checkLobbyDeadline(session) {
     if (session.phase !== 'lobby') return;
+    if(isScheduledPublic(session)&&!publicWindowOpen(session))return closeSession(session,publicClosedReason315(session));
     if (session.players.size >= MIN_PLAYERS[session.game]) {
         if (Date.now() >= session.lobbyHardDeadline || session.lobbyCountdownStarted) return prepareGameStart(session);
         return maybeStartLobbyCountdown(session);
@@ -4401,7 +4454,7 @@ async function sessionInteraction(interaction, session, action, parts) {
 
 async function handlePlayInteraction(interaction) {
     if(!interaction.customId?.startsWith('play:'))return false;
-    if(arcadeShuttingDown315){await privateResponse(interaction,'🔧 Mise à jour en cours. La partie reprendra automatiquement.').catch(()=>{});return true;}
+    if(arcadeShuttingDown315||retryRestoreChannels315.has(interaction.channelId)){await privateResponse(interaction,'🔧 Mise à jour en cours. La partie reprendra automatiquement.').catch(()=>{});return true;}
     const task=handlePlayInteraction315(interaction);arcadeInFlight315.add(task);try{return await task;}finally{arcadeInFlight315.delete(task);}
 }
 async function handlePlayInteraction315(interaction) {
@@ -4437,7 +4490,7 @@ async function handlePlayInteraction315(interaction) {
         if (menu && interaction.channelId === menu.channelId && interaction.message?.id === menu.messageId && menu.expires > Date.now())
             await menuInteraction(interaction, action, menu);
         else if (session && interaction.channelId === id) {
-            if(session.restoring315){await privateResponse(interaction,'La partie est en cours de restauration.');return true;}
+            if(session.restoring315||session.restarting315){await privateResponse(interaction,'La partie est en cours de restauration.');return true;}
             if (session.test && interaction.user.id !== PLAY_TEST_OWNER_ID) {
                 await privateResponse(interaction, 'Cette session de test est réservée à Epsys.');
                 return true;
@@ -4867,15 +4920,18 @@ async function rewardArcadeOnce315(session,userIds,standings,key){
     if(!previous)scheduleState.pendingRewards315[key]={groups,createdAt:Date.now(),channelId:PLAY_CHANNEL_ID,guildId:REGAIA_GUILD_ID,public315:true,rewardVersion315:ARCADE_REWARD_VERSION315};
     saveScheduleState();liveRewardKeys315.add(key);
     try {
+        if(scheduleDataBridge?.flush)await scheduleDataBridge.flush();
         for (const group of groups) {
             if (!group.ids.length) continue;
             const credited = await grantMinigameTcgPoints(session.channel.client, group.ids, group.points, key, group.gems);
-            if (!credited.length) continue;
-            if (group.rank === 1) winnersRewarded.push(...credited);
-            recipients.push(...credited);
-            for(const uid of credited)rewardRecords.set(uid,{label:group.label,points:group.points,gems:group.gems});
+            const ledger=scheduleDataBridge?.getData?.()?.minigameRewardLedger||{};
+            const confirmed=[...new Set([...credited,...group.ids.filter(id=>{const entry=ledger[key+':'+id];return entry?.points===group.points&&entry?.gems===group.gems;})])];
+            if (!confirmed.length) continue;
+            if (group.rank === 1) winnersRewarded.push(...confirmed);
+            recipients.push(...confirmed);
+            for(const uid of confirmed)rewardRecords.set(uid,{label:group.label,points:group.points,gems:group.gems});
             const reward = '+' + group.points + ' points RegaDex' + (group.gems ? ' et ' + group.gems + ' gemme' + (group.gems>1?'s':'') : '');
-            lines.push(group.label + ' — **' + reward + '** : ' + credited.map(id=>playerRef(session,id)).join(', '));
+            lines.push(group.label + ' — **' + reward + '** : ' + confirmed.map(id=>playerRef(session,id)).join(', '));
         }
         delete scheduleState.pendingRewards315[key];saveScheduleState();
     } catch (error) {
