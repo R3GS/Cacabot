@@ -228,7 +228,7 @@ function checkpointArcade315(session){
     try{
         if(session.phase==='closed'){delete activeSnapshots315[session.channel.id];writeArcadeSnapshots315();return;}
         if(!session.resumeTimer315&&!['stopVote'].includes(session.state?.step))return;
-        if(!['lobby','pick','rating','intermission','continue','ballot','game'].includes(session.phase))return;
+        if(!['lobby','pick','rating','intermission','continue','ballot','game','idle'].includes(session.phase))return;
         if(session.phase==='game'&&!session.resumeTimer315&&session.state?.step!=='stopVote')return;
         if(session.phase==='continue'&&(!session.continuing||!session.leaving))return;
         if(session.phase==='ballot'&&!session.ballot?.resumeKind315)return;
@@ -241,7 +241,7 @@ function restoredTimer315(session,key){
     const actions={
         startSelected:()=>startSelectedGame(session),lobbyDeadline:()=>checkLobbyDeadline(session),lobbyStart:()=>prepareGameStart(session),
         bmcRatings:()=>startRatings(session),bmcRating:()=>finishBmcRating(session,session.entries[session.voteIndex]),bmcNext:()=>session.round>=ROUND_COUNT?showPodium(session):startRound(session),
-        continue:()=>finishContinue(session),ballot:()=>finishBallot(session,session.ballot),
+        continue:()=>finishContinue(session),ballot:()=>finishBallot(session,session.ballot),idleClose:()=>closeSession(session,publicClosedReason315(session)),
         zoom:()=>advanceCavaleZoom(session),cavaleNext:()=>cavaleRound(session),
         devineSetup:()=>setupDevine(session),devineStop:()=>openDevineStop(session),devinePass:()=>devinePass(session,true),devineDormant:()=>finishDevine(session,'Personne n’a repris la partie.'),devineLast:()=>finishDevine(session,'Personne n’a trouvé pendant la dernière chance.'),
         underExtension:()=>undercoverWordExtension(session),underEliminate:async()=>{const current=st.order[st.wordIndex];await eliminateUndercover(session,current,'délai dépassé',true);st.wordIndex++;return undercoverNextWord(session);},
@@ -288,7 +288,7 @@ async function restoreArcade315(client){
             if(session.state?.roundStarted)session.state.roundStarted+=downtime;
             if(session.state?.startedAt)session.state.startedAt+=downtime;
             const remaining=Math.max(1000,(session.deadline||record.savedAt)-record.savedAt);
-            const cutoff=session.scheduled&&['lobby','ballot','continue'].includes(session.phase)&&!session.stopVoteActive;
+            const cutoff=session.scheduled&&['lobby','ballot','continue','idle'].includes(session.phase)&&!session.stopVoteActive;
             const ms=cutoff?Math.min(remaining,Math.max(1,publicCutoff(session)-Date.now())):remaining;
             const oldDeadline=session.deadline;
             session.deadline=action?Date.now()+ms:0;
@@ -296,7 +296,8 @@ async function restoreArcade315(client){
             if(session.state?.choiceDeadline&&session.state.step==='socialChoices')session.state.choiceDeadline=session.deadline;
             session.restoring315=true;sessions.set(id,session);
             if(session.scheduled&&session.scheduleDate){scheduleState.started[session.scheduleDate]=true;saveScheduleState();}
-            if(session.phase==='lobby'){if(session.lobby)session.lobby=await editPlayMessage(session,session.lobby,await lobbyVisual315(session,lobbyPayload(session)))||session.lobby;else {const payload=await lobbyVisual315(session,lobbyPayload(session));delete payload.attachments;session.lobby=await channel.send(payload);}}
+            if(session.phase==='idle'){session.idleMessage315=await editPlayMessage(session,session.idleMessage315,idlePayload315(session))||await channel.send(idlePayload315(session));}
+            else if(session.phase==='lobby'){if(session.lobby)session.lobby=await editPlayMessage(session,session.lobby,await lobbyVisual315(session,lobbyPayload(session)))||session.lobby;else {const payload=await lobbyVisual315(session,lobbyPayload(session));delete payload.attachments;session.lobby=await channel.send(payload);}}
             else if(session.phase==='ballot'&&session.ballot){session.ballot.message=await editPlayMessage(session,session.ballot.message,ballotPayload(session,session.ballot))||session.ballot.message;}
             else if(session.phase==='continue'&&session.continueMessage)session.continueMessage=await editPlayMessage(session,session.continueMessage,continuePayload(session))||session.continueMessage;
             else if(session.phase==='rating'&&session.ratingPage&&session.board){session.ratingPage.setDescription(bmcRatingDescription(session,session.entries[session.voteIndex]));await editPlayMessage(session,session.board,{embeds:[session.ratingPage]});}
@@ -608,7 +609,7 @@ async function tickPlaySchedule315(client) {
     if(minute<PUBLIC_START_HOUR*60)return;
     const active=sessions.get(PLAY_CHANNEL_ID);
     if(active&&active.phase!=='closed'){
-        if(active.scheduled&&minute>=endMinute315(dateKey)&&!active.lastSessionNotice315&&!['lobby','ballot','continue'].includes(active.phase)){
+        if(active.scheduled&&minute>=endMinute315(dateKey)&&!active.lastSessionNotice315&&!['lobby','ballot','continue','idle'].includes(active.phase)){
             active.lastSessionNotice315=true;
             await active.channel.send(silent({embeds:[embed('⏰ Dernière partie de la soirée',0xFFD700).setDescription('Il est '+sessionEndLabel315(active)+'. La partie en cours se termine normalement ; aucun nouveau lobby ne sera ouvert.')] })).catch(()=>{});
             checkpointArcade315(active);
@@ -862,6 +863,7 @@ const arcadeBumpTraffic315=new WeakMap();
 const arcadeLastChat315=new WeakMap();
 function arcadeBumpRefs315(session){
     const st=session.state;
+    if(session.phase==='idle')return [[session,'idleMessage315']];
     if(session.phase==='ballot')return [[session.ballot,'message']];
     if(session.phase==='lobby')return [[session,'lobby']];
     if(session.phase==='continue')return [[session,'continueMessage']];
@@ -893,19 +895,20 @@ function arcadeTrackChat315(session,message,manual=false){
     if(!manual)arcadeLastChat315.set(session,message.id);
     const quoted=manual&&message.reference?.messageId;
     const target=quoted?{id:quoted}:arcadeBumpTarget315(session);
-    if(!target||(!manual&&(BigInt(message.id)<=BigInt(target.id)||(session.phase==='lobby'&&Date.now()-(target.createdTimestamp||session.lobbyOpenedAt||0)<12000))))return;
+    if(!target||(!manual&&BigInt(message.id)<=BigInt(target.id)))return;
     let traffic=arcadeBumpTraffic315.get(session);
     if(!traffic||traffic.id!==target.id){
         traffic={id:target.id,count:0,pending:false,last:traffic?.last||0};
         arcadeBumpTraffic315.set(session,traffic);
     }
     traffic.count++;
-    if(traffic.pending||(!manual&&(traffic.count<8||Date.now()-traffic.last<12000)))return;
+    if(traffic.pending||(!manual&&(traffic.count<(session.phase==='idle'?15:10)||Date.now()-traffic.last<12000)))return;
     traffic.pending=true;
     void enqueue(session,async()=>{
         try{
             if(sessions.get(session.channel.id)!==session||session.restoring315||session.phase==='closed')return;
             if(session.deadline&&session.deadline-Date.now()<(manual?1000:5000))return;
+            if(!manual&&session.phase==='lobby'&&Date.now()-(arcadeBumpTarget315(session)?.createdTimestamp||session.lobbyOpenedAt||0)<12000)return;
             const current=quoted?{id:quoted}:arcadeBumpTarget315(session);
             if(!current||current.id!==traffic.id)return;
             // Relire le message Discord, pas un ancien objet mis en cache.
@@ -933,9 +936,10 @@ function arcadeTrackChat315(session,message,manual=false){
             let resend={content:old.content||undefined,embeds,components,files,allowedMentions:{parse:[],repliedUser:false}};
             if(session.phase==='lobby'&&session.lobby?.id===old.id){resend=await lobbyVisual315(session,lobbyPayload(session));delete resend.attachments;resend.allowedMentions={parse:[],repliedUser:false};}
             const moved=await session.channel.send(resend);
-            if(resend.files?.length&&(!moved.attachments?.size||moved.attachments.size<resend.files.length)){console.warn('[PLAY] Remontée : pièces jointes incomplètes, ancien panneau conservé.');await moved.edit({components:[]}).catch(()=>{});return;}
+            if(resend.files?.length&&(!moved.attachments?.size||moved.attachments.size<resend.files.length)){console.warn('[PLAY] Remontée : pièces jointes incomplètes, ancien panneau conservé.');await moved.delete().catch(()=>{});return;}
+            if(!await session.channel.messages.fetch({message:moved.id,force:true}).catch(()=>null))return;
             // Tous les alias doivent suivre le même message, y compris les références de présentation.
-            const refs=[[session,'board'],[session,'lobby'],[session,'continueMessage'],[session.ballot,'message'],[session.pausedState?.ballot,'message'],[session.state,'turnPromptMsg'],[session.state,'statusMessage'],[session.state?.fmkPresentationView,'message'],...(session.state?.presentationMsgs||[]).map(x=>[x,'message'])];
+            const refs=[[session,'board'],[session,'lobby'],[session,'continueMessage'],[session,'idleMessage315'],[session.ballot,'message'],[session.pausedState?.ballot,'message'],[session.state,'turnPromptMsg'],[session.state,'statusMessage'],[session.state?.fmkPresentationView,'message'],...(session.state?.presentationMsgs||[]).map(x=>[x,'message'])];
             for(const [obj,key] of refs)if(obj?.[key]?.id===old.id)obj[key]=moved;
             traffic.id=moved.id;traffic.count=0;traffic.last=Date.now();
             checkpointArcade315(session);
@@ -1637,6 +1641,7 @@ async function forceLobbyStart(interaction, session, parts) {
 
 async function prepareGameStart(session) {
     if (session.phase !== 'lobby') return;
+    if(isScheduledPublic(session)&&!publicWindowOpen(session))return closeSession(session,publicClosedReason315(session));
     if (session.players.size < MIN_PLAYERS[session.game]) {
         if (Date.now() >= session.lobbyHardDeadline) return checkLobbyDeadline(session);
         return maybeStartLobbyCountdown(session);
@@ -2405,7 +2410,9 @@ async function finishContinue(session) {
     for (const user of session.leaving || []) session.optedOut.add(user);
     if (isScheduledPublic(session)) {
         if (!publicWindowOpen(session)) return closeSession(session, publicClosedReason315(session));
-            return openLobby(session);
+        if(!session.players.size&&!session.pending.size)return enterArcadeIdle315(session);
+        if(session.sunday)return openPublicGameVote(session);
+        return openLobby(session);
     }
     if (!session.players.size || (session.test && !session.continuing.has(PLAY_TEST_OWNER_ID))) {
         await closeSession(session, 'La session est terminée. Merci d’avoir joué !');
@@ -2433,8 +2440,26 @@ async function finishContinue(session) {
     await openLobby(session);
 }
 
+function idlePayload315(session){
+    const page=embed('🎮 RegaDex Arcade • En attente',0x5865f2).setDescription('**L’Arcade reste ouverte jusqu’à '+sessionEndLabel315(session)+' !**\nAucune partie en cours. De nouvelles inscriptions peuvent être ouvertes à tout moment.\n\n'+(session.sunday?'🗳️ Vote communautaire pour choisir le prochain jeu.':'🎮 Jeu du jour : **'+GUIDES[session.game][0]+'**'));
+    return silent({embeds:[page],components:[row(button(controlId(session,'idleOpen',session.idleId315),session.sunday?'Ouvrir un vote':'Ouvrir un lobby',ButtonStyle.Success,'🎮'),button(idFor('notify','open'),'Notifications',ButtonStyle.Secondary,'🔔'),...(!session.sunday?[arcadeRulesButton(session)]:[]))]});
+}
+async function enterArcadeIdle315(session){
+    if(!isScheduledPublic(session)||!publicWindowOpen(session))return closeSession(session,publicClosedReason315(session));
+    if(session.phase==='idle')return;
+    clearTimeout(session.timer);clearTimeout(session.botTimer);clearTimeout(session.lobbyReminderTimer);clearTimeout(session.qolReminder315);
+    const old=[session.lobby,session.continueMessage,session.ballot?.message].filter(Boolean);
+    await Promise.allSettled(old.map(m=>editPlayMessage(session,m,{components:[]})));
+    await restoreSlowmode(session);
+    session.phase='idle';session.stopVoteActive=false;session.pausedState=null;session.state=null;session.ballot=null;session.lobby=null;session.continueMessage=null;session.board=null;session.players.clear();session.pending.clear();session.optedOut.clear();session.idleId315=(session.idleId315||Date.now()*1000)+1;
+    session.deadline=publicCutoff(session);session.resumeTimer315='idleClose';checkpointArcade315(session);
+    session.idleMessage315=await session.channel.send(idlePayload315(session));
+    phaseTimer(session,Math.max(1,publicCutoff(session)-Date.now()),()=>closeSession(session,publicClosedReason315(session)),'idleClose');
+}
 async function closeSession(session, reason) {
     if (session.phase === 'closed') return;
+    if(isScheduledPublic(session)&&publicWindowOpen(session)&&session.phase!=='idle')return enterArcadeIdle315(session);
+    const wasIdle=session.phase==='idle';
     session.phase = 'closed'; session.stopVoteActive = false; session.pausedState = null;checkpointArcade315(session);
     if(session.state?.fmkPresentationView){await updateFmkPresentationFooter(session,'🛑 Présentation interrompue',true);session.state.fmkPresentationView=null;}
     clearTimeout(session.timer); clearTimeout(session.botTimer); clearTimeout(session.curfewTimer); clearTimeout(session.lobbyReminderTimer);clearTimeout(session.qolReminder315);session.timerRevision++;session.advancePhase=null;
@@ -2447,10 +2472,8 @@ async function closeSession(session, reason) {
     await Promise.allSettled(messages.map(message => editPlayMessage(session, message, { components: [] })));
     const page = embed('🏁 Session terminée', 0x95a5a6).setDescription(reason)
         .setFooter({ text: 'Merci d’avoir joué à RegaDex Arcade !' });
-    await session.channel.send(silent({
-        embeds: [page],
-        components: [row(button(idFor('notify', 'open'), 'Me prévenir des prochaines parties', ButtonStyle.Primary, '🔔'))]
-    })).catch(error => console.warn('[PLAY] Clôture :', error));
+    const closedPayload=silent({embeds:[page],components:[row(button(idFor('notify','open'),'Me prévenir des prochaines parties',ButtonStyle.Primary,'🔔'))]});
+    if(wasIdle&&session.idleMessage315){await editPlayMessage(session,session.idleMessage315,closedPayload).catch(()=>null);}else await session.channel.send(closedPayload).catch(error=>console.warn('[PLAY] Clôture :',error));
     if (session.scheduled && !session.test) await announceTomorrow(session.channel);
     session.bmcDraftDeckImages?.clear();session.bmcInteractions?.clear();session.state?.privateCanvases?.clear();session.state?.fmkPresentationCache?.clear();
     if(session.state){session.state.image=null;session.state.secretCanvasPromise=null;session.state.fmkChoiceArt=null;}
@@ -2966,7 +2989,7 @@ function cavaleArcadeBackground(ctx, w, h, accent = '#FFD76A', { bottomStars = t
 
 function cavaleText(ctx,value,x,y,size,color='#F6F2FF',maxW=1200,glow=false){
     ctx.save();ctx.font='bold '+size+'px "LemonMilk", "Sans"';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=color;
-    if(glow){ctx.shadowColor=color==='#FFD700'?'rgba(255,196,45,.85)':color;ctx.shadowBlur=color==='#FFD700'?18:15;}
+    if(glow){ctx.shadowColor=color==='#FFD700'?'rgba(255,196,45,.48)':color;ctx.shadowBlur=6;}
     ctx.fillText(cleanCanvasText(String(value)),x,y,maxW);ctx.restore();
 }
 
@@ -3122,8 +3145,8 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
         ctx.save();
         ctx.font = (bold ? 'bold ' : '') + size + 'px "LemonMilk", "Sans"';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = color;
-        if (color === gold) { ctx.shadowColor = 'rgba(255,196,45,.85)'; ctx.shadowBlur = 18; }
-        else if (color === '#F4F9FF' || color === '#FFD7B3') { ctx.shadowColor = color; ctx.shadowBlur = 10; }
+        if (color === gold) { ctx.shadowColor = 'rgba(255,196,45,.48)'; ctx.shadowBlur = 6; }
+        else if (color === '#F4F9FF' || color === '#FFD7B3') { ctx.shadowColor = color; ctx.shadowBlur = 5; }
         ctx.fillText(cleanCanvasText(String(value)), x, y, maxW);
         ctx.restore();
     };
@@ -4161,7 +4184,15 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (['fmkScore','fmkScoreSelect','fmkScoreRound','fmkMyStats'].includes(action))return fmkScoreInteraction(interaction,session,action,parts);
     if (action === 'pages') return gameResultPages(interaction, session, parts);
     if (action === 'rankrecap') return rankingRecapPages(interaction, session, parts);
-    if (session.phase === 'closed') return privateResponse(interaction, 'Cette partie est terminée.');
+    if(action==='idleOpen'){
+        if(!isScheduledPublic(session)||session.phase!=='idle'||!publicWindowOpen(session)||String(parts[0])!==String(session.idleId315)||interaction.user.bot)return privateResponse(interaction,'Ce lobby ne peut plus être ouvert.');
+        await interaction.deferUpdate();
+        clearTimeout(session.timer);session.timerRevision++;session.phase='opening';
+        await editPlayMessage(session,session.idleMessage315,{components:[]});session.idleMessage315=null;
+        session.publicNotified=true;
+        try{if(session.sunday)return await openPublicGameVote(session);session.players.set(user,player);session.people.set(user,player);return await openLobby(session);}catch(error){console.warn('[PLAY] Réouverture :',error);return enterArcadeIdle315(session);}
+    }
+    if (session.phase === 'closed'||session.phase==='idle') return privateResponse(interaction, 'Cette partie est terminée.');
     if (action === 'ballot') return voteBallot(interaction, session, parts);
     if (action === 'forceStart') return forceLobbyStart(interaction, session, parts);
     if(action==='quickStart'){
@@ -4381,7 +4412,7 @@ const nameKeys = card => new Set([answerKey(card.name), answerKey(card.baseName)
 
 async function triggerStopVote(session, message) {
     if (session.phase === 'closed') return true;
-    if (isScheduledPublic(session) && (['lobby', 'continue', 'starting'].includes(session.phase) || session.ballot?.publicGameVote && session.phase === 'ballot')) {
+    if (isScheduledPublic(session) && (['lobby', 'continue', 'starting','idle'].includes(session.phase) || session.ballot?.publicGameVote && session.phase === 'ballot')) {
         await message.reply(silent({ content: 'Les inscriptions et votes publics restent accessibles jusqu’à '+sessionEndLabel315(session)+'. Tu peux te retirer du lobby sans le fermer.' })).catch(() => {});
         return true;
     }
@@ -4815,7 +4846,7 @@ async function finishGame(session, text, attachment = null, components = [], reu
 
 async function offerNextPublicRound(session) {
     if (!publicWindowOpen(session)) return closeSession(session, publicClosedReason315(session));
-    if (session.sunday) {
+    if (session.sunday&&!isScheduledPublic(session)) {
         if(session.forced&&Date.now()>=publicCutoff(session))return closeSession(session,'Session du dimanche forcée terminée — récompenses normales, quota officiel inchangé.');
         return isScheduledPublic(session)||session.forced ? openPublicGameVote(session) : nextGamePoll(session, await sessionVoters(session, true));
     }
@@ -6120,7 +6151,7 @@ function arcadeLobbyArt315(page,game){
                 // Réduction de la police elle-même : fillText sans maxWidth évite tout écrasement horizontal.
                 ctx.save();
                 ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.fillStyle=white;
-                ctx.shadowColor=white;ctx.shadowBlur=15;
+                ctx.shadowColor='rgba(246,242,255,.55)';ctx.shadowBlur=6;
                 const titleText=cleanCanvasText(title),titleCenterY=(99+194)/2;
                 let titleSize=game==='vitrine'?76:title.length>19?72:94;
                 let titleMetrics;
