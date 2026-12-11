@@ -3867,6 +3867,22 @@ async function devinePrivatePayload(session,title,description,components=[]){
         return {embeds:[page],files:[await cardFile(state.card)],components};
     }
 }
+function devineSecretControls315(session){
+    const choice=String(session.state.secretChoice315||0);
+    return [row(gameButton(session,'secretreroll','Changer de carte',ButtonStyle.Secondary,choice,'🔄'),gameButton(session,'secretready','Confirmer la carte',ButtonStyle.Success,choice,'✅'))];
+}
+function devineCanChoose315(state){return !state.startedAt&&(state.step==='mjReady'||(state.step==='stopVote'&&!state.pendingQuestion));}
+function devineReroll315(session){
+    const state=session.state,previous=state.card.id;
+    const seen=new Set([...(state.secretSeen315||[]),previous]);
+    const catalog=getPlayCatalog().filter(c=>c.id!==previous&&answerKey(c.baseName||c.name)!==answerKey(state.card.baseName||state.card.name));
+    let pool=catalog.filter(c=>!seen.has(c.id));
+    if(!pool.length){seen.clear();seen.add(previous);pool=catalog;}
+    const next=sampleCards(1,new Set(),true,null,pool,session,'devine:cards')[0];
+    if(!next)return false;
+    state.card=next;state.secretSeen315=[...seen,next.id];state.secretChoice315=(state.secretChoice315||0)+1;
+    state.secretCanvasPromise=null;checkpointArcade315(session);return true;
+}
 async function sendDevinePrivate(interaction,session,title,description,components=[]){
     // Double contrôle : aucun appel à un rendu secret pour un autre joueur.
     if(interaction.user.id!==session.state.mj)return privateResponse(interaction,'La carte secrète est réservée à la personne en charge du jeu.');
@@ -5554,7 +5570,8 @@ async function setupDevine(session, forcedMj = null) {
         else return finishGame(session,'Aucun.e volontaire éligible : les MJ des deux dernières parties ne peuvent pas être désigné.e.s à nouveau.');
     }
     state.card = sampleCards(1, new Set(), true,null,null,session,'devine:cards')[0];
-    if(state.card)arcadeRemember315(session,'devine:cards',[state.card],c=>c.id);
+    state.secretChoice315=0;
+    state.secretSeen315=state.card?[state.card.id]:[];
     if (!state.card) return finishGame(session, 'Le catalogue ne contient aucune carte disponible.');
     if(arcadeRewardsEnabled315(session)){
         scheduleState.recentContent315||={};
@@ -5582,7 +5599,7 @@ async function setupDevine(session, forcedMj = null) {
     await gameBoard(
         session,
         playerRef(session, state.mj) + (session.test ? ' est désigné.e comme **Maître.sse du Jeu** !\n' : ' est tiré.e au sort comme **Maître.sse du Jeu** !\n') +
-        'Clique ci-dessous pour découvrir la carte secrète et lancer la partie *(**' + limit + '** questions par joueur.euse)*.\n\n' +
+        'Clique ci-dessous pour découvrir ta carte secrète, en changer si nécessaire, puis confirmer pour lancer la partie *(**' + limit + '** questions par joueur.euse)*.\n\n' +
         'Expiration ' + expiry(Date.now() + CONTINUE_MS) + '.',
         [row(gameButton(session, 'secret', 'Ouvrir la carte secrète', ButtonStyle.Primary, '', '🗝️'))],
         null, [state.mj]
@@ -5875,14 +5892,28 @@ async function devineAction(interaction, session, op, argument) {
     if (op === 'secretView' && state.step !== 'finished') {
         if(user!==state.mj)return privateResponse(interaction,'🗝️ La carte secrète est réservée à la personne en charge du jeu.');
         touchInteraction(session,interaction);
-        return sendDevinePrivate(interaction,session,'🗝️ Rappel · Carte secrète','Les caractéristiques de ta carte sont affichées ci-dessous.');
+        return sendDevinePrivate(interaction,session,'🗝️ Rappel · Carte secrète','Les caractéristiques de ta carte sont affichées ci-dessous.',devineCanChoose315(state)?devineSecretControls315(session):[]);
     }
-    if (op === 'secret' && user === state.mj && ['mjReady','stopVote'].includes(state.step)) {
+    if (['secret','secretreroll','secretready'].includes(op)) {
+        if(user!==state.mj||!devineCanChoose315(state))return privateResponse(interaction,'Cette sélection est réservée au MJ avant le début de la partie.');
+        if(op!=='secret'&&String(state.secretChoice315||0)!==argument)return privateResponse(interaction,'Cette carte a changé. Ouvre à nouveau le menu de la carte secrète.');
         touchInteraction(session,interaction);
-        // Les bots MJ n'ont pas besoin de fabriquer une image éphémère invisible.
-        if(!session.bots.has(user))await sendDevinePrivate(interaction,session,'🗝️ Carte secrète','Garde cette carte pour toi. Réponds aux questions sans dévoiler son nom.');
-        state.startedAt??=Date.now();
-        return devineTurn(session);
+        const description='Si tu ne connais pas cette carte, change-la autant de fois que nécessaire. Confirme uniquement lorsque tu souhaites lancer la partie.';
+        if(op==='secret'&&!session.bots.has(user))return sendDevinePrivate(interaction,session,'🗝️ Carte secrète',description,devineSecretControls315(session));
+        if(op==='secretreroll'){
+            if(!devineReroll315(session))return privateResponse(interaction,'Aucune autre carte disponible.');
+            await interaction.deferUpdate();
+            return interaction.editReply({attachments:[],...await devinePrivatePayload(session,'🗝️ Carte secrète',description,devineSecretControls315(session))});
+        }
+        if(!session.bots.has(user))await interaction.deferUpdate();
+        state.startedAt=Date.now();
+        arcadeRemember315(session,'devine:cards',[state.card],c=>c.id);
+        await devineTurn(session);
+        checkpointArcade315(session);
+        if(!session.bots.has(user)){
+            await interaction.editReply({components:[]}).catch(console.error);
+        }
+        return;
     }
     if (op === 'history' && state.log?.length) {
         const lines = devineHistory(session);
@@ -8814,8 +8845,8 @@ async function renderPlayCanvas315(channel,game,view){
         Object.assign(st,{step:'question',mj:a,card:picked[0],volunteers:new Set([a,b]),questionLimit:5,current:b,investigators:new Map([[b,{left:3}],[c,{left:4}],[d,{left:5}]]),
             log:[{asker:b,question:'Est-ce un personnage ?',answer:'Oui'},{asker:c,question:'Est-ce une carte rare ?',answer:'Non'}],questionsAsked:2,proposals:1,wrongProposals:1});
         if(view==='volunteers'){st.step='volunteer';await renderDevineVolunteers(s);return rendered();}
-        if(view==='mj'){await gameBoard(s,playerRef(s,a)+' est tiré.e au sort comme **Maître.sse du Jeu** !\nClique ci-dessous pour découvrir la carte secrète et lancer la partie.',publicControls(ctrl('secret','Ouvrir la carte secrète',ButtonStyle.Primary,'🗝️')),null,[],'🎯 Devine-carte · MJ désigné.e');return rendered();}
-        if(view==='secret')return devinePrivatePayload(s,'🗝️ Ta carte secrète','Réponds aux questions des autres sans dévoiler son nom.',publicControls(ctrl('secretready','Lancer la partie',ButtonStyle.Success,'✅')));
+        if(view==='mj'){await gameBoard(s,playerRef(s,a)+' est tiré.e au sort comme **Maître.sse du Jeu** !\nClique ci-dessous pour découvrir la carte secrète, en changer si nécessaire, puis confirmer.',publicControls(ctrl('secret','Ouvrir la carte secrète',ButtonStyle.Primary,'🗝️')),null,[],'🎯 Devine-carte · MJ désigné.e');return rendered();}
+        if(view==='secret')return devinePrivatePayload(s,'🗝️ Ta carte secrète','Change de carte autant de fois que nécessaire, puis confirme pour lancer la partie.',devineSecretControls315(s));
         if(view==='history')return {embeds:[embed('📜 Historique des questions',gameColor(game)).setDescription(devineHistory(s).join('\n\n'))]};
         if(['questions','answer','last'].includes(view)){
             const status=view==='answer'?'**Question :** Est-ce un personnage ?\nLe MJ doit répondre.':view==='last'?'⏳ Dernière chance : propose une carte !':playerRef(s,b)+' : à toi de poser une question ou de proposer une carte.';
