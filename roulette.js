@@ -5807,7 +5807,16 @@ async function buildRouletteTopPayload(guild, authorId, mode = 'succes', viewMod
     return { embeds: [imgEmbed], components, files: [att] };
 }
 
+const rouletteSpinQueues = new Map();
 async function tirerEtConstruireResultatRoulette(authorId, guild, channel, client) {
+    // Une opération complète par membre, y compris les tirages sans cooldown.
+    const previous = rouletteSpinQueues.get(authorId) || Promise.resolve();
+    const job = previous.catch(() => {}).then(() => tirerEtConstruireResultatRouletteInner(authorId, guild, channel, client));
+    rouletteSpinQueues.set(authorId, job);
+    try { return await job; }
+    finally { if (rouletteSpinQueues.get(authorId) === job) rouletteSpinQueues.delete(authorId); }
+}
+async function tirerEtConstruireResultatRouletteInner(authorId, guild, channel, client) {
     const now = Date.now();
     const finFreeRoll = rouletteFreeRollUntil.get(authorId);
     const enFreeRollTemps = Boolean(finFreeRoll && now < finFreeRoll);

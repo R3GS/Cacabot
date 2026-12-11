@@ -9,10 +9,10 @@ importers:
   .:
     dependencies:
       discord.js:
-        specifier: ^14.26.4
+        specifier: 14.26.4
         version: 14.26.4
       dotenv:
-        specifier: ^17.4.2
+        specifier: 17.4.2
         version: 17.4.2
 
 packages:

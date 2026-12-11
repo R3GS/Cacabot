@@ -454,8 +454,12 @@ async function restoreArcade315(client){
     }
     }finally{restoreBusy315=false;}
 }
+let restartCleanupBusy315 = false;
 async function cleanupRestartNotices315(client){
-    for(const [id,n] of Object.entries(noticeCleanup315)){if(Date.now()<n.at)continue;try{const channel=await client.channels.fetch(id);const msg=await fetchRestartMessage315(channel,n.id);if(msg&&msg.author?.id===client.user.id)await msg.delete();delete noticeCleanup315[id];writeArcadeSnapshots315();}catch(error){console.warn('[PLAY] Nettoyage annonce :',error.message);}}
+    if(restartCleanupBusy315 || arcadeShuttingDown315)return;
+    restartCleanupBusy315=true;
+    try { for(const [id,n] of Object.entries(noticeCleanup315)){if(Date.now()<n.at)continue;try{const channel=await client.channels.fetch(id);const msg=await fetchRestartMessage315(channel,n.id);if(msg&&msg.author?.id===client.user.id)await msg.delete();delete noticeCleanup315[id];writeArcadeSnapshots315();}catch(error){console.warn('[PLAY] Nettoyage annonce :',error.message);}}
+    } finally { restartCleanupBusy315=false; }
 }
 
 const escapeText = text => String(text).replace(/[\\`*_~|<>]/g, '\\$&');

@@ -1387,7 +1387,7 @@ async function memberAdminInteraction(i){
 }
 
     client.on('messageCreate', async (message) => {
-        if (!donneesChargees) return;
+        if (!donneesChargees || arretEnCours) return;
 
         if (message.author.id === client.user.id) {
             topData.messages['1503495713097519355'] = (topData.messages['1503495713097519355'] || 0) + 1;
@@ -2018,6 +2018,10 @@ function construireDiagnosticSpecialise(type, ownerId) {
 
 client.on('interactionCreate', async (interaction) => {
 try {
+    if (arretEnCours) {
+        if (interaction.isRepliable()) await interaction.reply({ content: 'Cacabot est en train de se mettre à jour, réessaie dans 30 secondes !', flags: MessageFlags.Ephemeral }).catch(() => {});
+        return;
+    }
     if (interaction.isButton() && interaction.customId === ERROR_REPORT_REPAIR_BUTTON_ID) {
         await handleErrorReportRepair(interaction);
         return;
@@ -2026,7 +2030,7 @@ try {
     if (!donneesChargees) {
         if (interaction.isRepliable()) {
             await interaction.reply({
-                content: '⏳ Cacabot charge ses données. Réessaie dans quelques instants.',
+                content: 'Cacabot est en train de se mettre à jour, réessaie dans 30 secondes !',
                 flags: MessageFlags.Ephemeral
             }).catch(() => {});
         }
@@ -2786,7 +2790,7 @@ client.once('clientReady', async () => {
     function scheduleNonOverlappingCheck(label, task, intervalMs) {
         let running = false;
         return setInterval(async () => {
-            if (running) return;
+            if (running || arretEnCours) return;
             running = true;
             try {
                 await task();
@@ -2804,7 +2808,7 @@ client.once('clientReady', async () => {
 
     // Lancement et vérification automatique des mini-jeux (persisté contre les redéploiements)
     const verifierMotusAutomatique = async () => {
-        if (!donneesChargees) return;
+        if (!donneesChargees || arretEnCours) return;
         const now = new Date();
         const paris = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
         const dateKey = paris.getFullYear() * 10000 + (paris.getMonth() + 1) * 100 + paris.getDate();
@@ -2901,7 +2905,7 @@ client.once('clientReady', async () => {
 // =========================
 
 client.on('messageReactionAdd', async (reaction, user) => {
-    if (!donneesChargees) return;
+    if (!donneesChargees || arretEnCours) return;
 
     try {
         await handleSecurityReactionAdd(reaction, user);
@@ -2939,7 +2943,7 @@ client.on('messageReactionAdd', async (reaction, user) => {
 });
 
 client.on('messageReactionRemove', async (reaction, user) => {
-    if (!donneesChargees) return;
+    if (!donneesChargees || arretEnCours) return;
     try {
         await handleSecurityReactionRemove(reaction, user);
     } catch (err) {
@@ -2975,7 +2979,7 @@ function estSessionMiniJeuActive(channelId) {
 
 const dernierAuteurParSalon = new Map();
 client.on('messageCreate', async (message) => {
-    if (!donneesChargees) return;
+    if (!donneesChargees || arretEnCours) return;
     try {
         await handleRouletteCouronne(message, dernierAuteurParSalon);
 
@@ -2991,7 +2995,7 @@ client.on('messageCreate', async (message) => {
 });
 
 client.on('guildMemberUpdate', async (oldMember, newMember) => {
-    if (!donneesChargees) return;
+    if (!donneesChargees || arretEnCours) return;
     try {
         await handleRoulettePseudoLock(oldMember, newMember);
     } catch (err) {
@@ -3004,7 +3008,7 @@ client.on('guildMemberUpdate', async (oldMember, newMember) => {
 // =========================
 
 client.on('guildMemberAdd', async (member) => {
-    if (!donneesChargees) return;
+    if (!donneesChargees || arretEnCours) return;
     if (!Object.prototype.hasOwnProperty.call(topData.messages, member.id)) {
         topData.messages[member.id] = 0;
 
@@ -3028,7 +3032,7 @@ client.on('guildMemberAdd', async (member) => {
 });
 
 client.on('voiceStateUpdate', async (oldState, newState) => {
-    if (!donneesChargees) return;
+    if (!donneesChargees || arretEnCours) return;
 
     if (oldState.channelId && !newState.channelId) {
         const bpJoueur = battlePassData?.joueurs?.[newState.id];

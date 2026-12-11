@@ -2710,6 +2710,11 @@ async function handleSecurityMessage(message) {
 // =========================
 
 async function handleSecurityInteraction(interaction) {
+    // Les droits sont réévalués à chaque utilisation, même sur un ancien panneau.
+    if (interaction.customId?.startsWith('bt_') && !peutModerer(interaction.member)) {
+        await interaction.reply({ content: '❌ Réservé aux modérateurs.', flags: 64 });
+        return true;
+    }
     // ==========================================
     //    TRIBUNAL : CONFIGURATION PAR LE MODO
     // ==========================================
@@ -2801,6 +2806,7 @@ async function handleSecurityInteraction(interaction) {
         const session = bantempSessions.get(sessionId);
 
         if (!session) return interaction.reply({ content: "❌ Cette session a expiré.", flags: 64 });
+        if (interaction.user.id !== session.authorId) return interaction.reply({ content: '❌ Cette session appartient à un autre modérateur.', flags: 64 });
         session.raison = interaction.fields.getTextInputValue('reason_text').trim() || "Suspicion de bot / Comportement inadapté";
 
         const { embed, rows } = buildBantempConfigPanel(sessionId);
@@ -2833,6 +2839,8 @@ async function handleSecurityInteraction(interaction) {
             return interaction.reply({ content: "❌ Seul le modérateur ayant lancé la commande peut confirmer.", flags: 64 });
         }
 
+        // Consommer la confirmation avant le premier await : un double clic ne peut pas lancer deux procédures.
+        bantempSessions.delete(sessionId);
         await interaction.update({ content: "⏳ **Mise en place de la procédure et isolement en cours...**", embeds: [], components: [] });
 
         const targetMember = await interaction.guild.members.fetch(session.targetId).catch(() => null);
@@ -2842,6 +2850,10 @@ async function handleSecurityInteraction(interaction) {
             return true;
         }
 
+        if (targetMember.id === interaction.guild.ownerId || targetMember.id === interaction.client.user.id || (peutModerer(targetMember) && interaction.user.id !== securityState.EPSYS_ID)) {
+            await interaction.editReply({ content: '❌ Ce membre ne peut pas être isolé par cette procédure.' });
+            return true;
+        }
         // 1. Sauvegarde des rôles initiaux et isolement vers le rôle Tribunal
         const rolesSauvegardes = targetMember.roles.cache
             .filter(r => r.id !== interaction.guild.id && !r.managed && r.id !== ROLE_TRIBUNAL_ID)
