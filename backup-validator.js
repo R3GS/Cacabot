@@ -112,6 +112,19 @@ function validateBackup(payload) {
         if (!isRecord(user)) {
             return { valid: false, reason: 'inventaire RegaDex invalide : ' + id };
         }
+        // Older backups may omit fields, but a present balance or quantity
+        // must never be silently converted to zero on restoration.
+        for (const field of ['points', 'gems', 'freeBoosters']) {
+            if (field in user && (!Number.isFinite(user[field]) || user[field] < 0 || user[field] > Number.MAX_SAFE_INTEGER)) {
+                return { valid: false, reason: 'solde RegaDex invalide : ' + id + '/' + field };
+            }
+        }
+        for (const field of ['cards', 'inventory']) {
+            if (!(field in user)) continue;
+            if (!isRecord(user[field]) || Object.values(user[field]).some(n => !Number.isSafeInteger(n) || n < 0)) {
+                return { valid: false, reason: 'quantité RegaDex invalide : ' + id + '/' + field };
+            }
+        }
     }
 
     return { valid: true };

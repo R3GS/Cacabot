@@ -16,6 +16,7 @@ const TWITCH_USER = 'epsys_';
 const EPSYS_ID = '436218312574107658';
 
 let twitchLiveEnCours = false;
+let twitchCheckRunning = false;
 const vocalMessages = new Map();
 const dernierMessageParUtilisateur = new Map();
 
@@ -89,6 +90,8 @@ async function buildTwitchLivePayload() {
 }
 
 async function verifierTwitchLive(client) {
+    if (twitchCheckRunning) return;
+    twitchCheckRunning = true;
     try {
         const res = await fetch(`https://decapi.me/twitch/uptime/${TWITCH_USER}`, { signal: AbortSignal.timeout(10000) }).catch(() => null);
         if (!res || !res.ok) return;
@@ -101,17 +104,24 @@ async function verifierTwitchLive(client) {
         const estEnLigne = !estHorsLigne && aDureeValide;
 
         if (estEnLigne && !twitchLiveEnCours) {
-            twitchLiveEnCours = true;
-            const channel = client.channels.cache.get(TWITCH_CHANNEL_ID);
+            const channel = client.channels.cache.get(TWITCH_CHANNEL_ID) || await client.channels.fetch(TWITCH_CHANNEL_ID).catch(() => null);
             if (!channel) return;
 
             const payload = await buildTwitchLivePayload();
-            await channel.send(payload);
+            // Reconcile recent announcements on restart before pinging again.
+            const recent = await channel.messages.fetch({ limit: 50 });
+            const units = { second: 1, minute: 60, hour: 3600, day: 86400 };
+            const elapsed = [...resUptime.matchAll(/(\d+)\s*(second|minute|hour|day)s?/gi)].reduce((n,m)=>n+Number(m[1])*units[m[2].toLowerCase()],0);
+            const startedAt = Date.now() - elapsed * 1000;
+            const exists = elapsed > 0 && recent.some(m => m.author.id === client.user.id && m.embeds.some(e => e.url === `https://twitch.tv/${TWITCH_USER}` && e.footer?.text === '🔴 Live Twitch • Notification automatique') && m.createdTimestamp >= startedAt - 30000);
+            if (!exists) await channel.send({ ...payload, allowedMentions: { roles: [TWITCH_ROLE_ID], parse: [] } });
+            twitchLiveEnCours = true;
             console.log(`[Twitch] Vrai live détecté pour ${TWITCH_USER} (${resUptime}) !`);
-        } else if (!estEnLigne && twitchLiveEnCours) {
+        } else if (estHorsLigne && twitchLiveEnCours) {
             twitchLiveEnCours = false;
         }
-    } catch (e) {}
+    } catch (e) { console.warn('[Twitch] Vérification :', e.message); }
+    finally { twitchCheckRunning = false; }
 }
 
 // =========================
@@ -152,51 +162,26 @@ async function handleWatcherMessage(message) {
         }
     }
 
-    // 3 à 5. Remplacement des liens Instagram, TikTok et Twitter / X
-    let aReposte = false;
-    for (const { motif, annonce, convertir } of PLATEFORMES_REPOST) {
-        const liensOriginaux = message.content.match(motif);
-        if (!liensOriginaux) continue;
-
-        const auteurNom = message.member?.displayName ?? message.author.username;
-        await message.channel.send({ content: `**${auteurNom}** ${annonce}`, allowedMentions: { parse: [] } });
-        for (const urlOriginale of new Set(liensOriginaux)) {
-            const payload = { content: convertir(urlOriginale), allowedMentions: { parse: [] } };
-            // Discord limite les URL des boutons à 512 caractères.
-            if (urlOriginale.length > 512) {
-                const repost = await message.channel.send(payload);
-                await repost.reply({
-                    content: `[Lien original](<${urlOriginale}>)`,
-                    allowedMentions: { repliedUser: false }
-                });
-                continue;
+    // Conserver le message original : ses pièces jointes, réponses et texte
+    // ne peuvent pas être transférés fidèlement par un repost.
+    const conversions = new Map();
+    for (const { motif, convertir } of PLATEFORMES_REPOST) {
+        for (const url of message.content.match(motif) || []) conversions.set(url, convertir(url));
+    }
+    for (const url of message.content.match(/https?:\/\/(?:www\.)?reddit\.com\/r\/[^\s<>()]+/gi) || []) {
+        conversions.set(url, url.replace(/reddit\.com/i, 'rxddit.com'));
+    }
+    if (conversions.size) {
+        for (const [original, converted] of conversions) {
+            if (converted.length > 2000) continue;
+            const payload = { content: converted, allowedMentions: { parse: [], repliedUser: false } };
+            if (original.length <= 512) {
+                payload.components = [new ActionRowBuilder().addComponents(
+                    new ButtonBuilder().setLabel('Lien original').setStyle(ButtonStyle.Link).setURL(original)
+                )];
             }
-
-            const row = new ActionRowBuilder().addComponents(
-                new ButtonBuilder().setLabel('Lien original').setStyle(ButtonStyle.Link).setURL(urlOriginale)
-            );
-            await message.channel.send({ ...payload, components: [row] });
+            await message.reply(payload);
         }
-        aReposte = true;
-    }
-
-    if (aReposte) {
-        await message.delete().catch(() => {});
-        return true;
-    }
-
-    // 6. Remplacement liens Reddit (rxddit)
-    const redditRegex = /https?:\/\/(?:www\.)?reddit\.com\/r\/([^\s]+)/gi;
-    const redditMatches = message.content.match(redditRegex);
-    if (redditMatches) {
-        const auteurNom = message.member?.displayName ?? message.author.username;
-        const liensConvertis = redditMatches.map(url => url.replace('reddit.com', 'rxddit.com'));
-
-        await message.delete().catch(() => {});
-        await message.channel.send(`**${auteurNom}** a partagé un post Reddit !\n-# *(lien converti pour l'affichage de la vidéo avec le son)*`);
-        setTimeout(() => {
-            message.channel.send(liensConvertis.join('\n')).catch(() => {});
-        }, 300);
         return true;
     }
 
@@ -239,13 +224,12 @@ async function handleVoiceStateUpdate(oldState, newState) {
     // Quelqu'un quitte le vocal surveillé
     if (
         oldState.channelId && VOCAL_IDS.includes(oldState.channelId) &&
-        (!newState.channelId || !VOCAL_IDS.includes(newState.channelId))
+        oldState.channelId !== newState.channelId
     ) {
         const ancien = vocalMessages.get(GUILD_ID);
         if (ancien?.memberId === newState.member?.id) {
             await supprimerAncien();
         }
-        return;
     }
 
     // Quelqu'un rejoint un vocal surveillé
@@ -253,7 +237,11 @@ async function handleVoiceStateUpdate(oldState, newState) {
     if (oldState.channelId === newState.channelId) return;
 
     const channel = newState.channel;
-    if (!channel || channel.members.size >= 2) return;
+    if (!channel) return;
+    if (channel.members.size >= 2) {
+        if (vocalMessages.get(GUILD_ID)?.channelId === channel.id) await supprimerAncien();
+        return;
+    }
 
     const memberNom = newState.member?.displayName ?? newState.member?.user.username ?? 'Quelqu\'un';
     const memberId = newState.member?.id;
@@ -261,28 +249,28 @@ async function handleVoiceStateUpdate(oldState, newState) {
 
     await supprimerAncien();
 
-    const msg = await textChannel.send(`**${memberNom}** a rejoint **${channelName}** ! On se fait un ptit voc ? 👀`);
+    const msg = await textChannel.send({ content: `**${memberNom}** a rejoint **${channelName}** ! On se fait un ptit voc ? 👀`, allowedMentions: { parse: [] } });
 
     const t1 = setTimeout(async () => {
         await newState.guild.members.fetch(memberId).catch(() => {});
         const member = newState.guild.members.cache.get(memberId);
-        if (!member?.voice.channelId || !VOCAL_IDS.includes(member.voice.channelId)) return;
+        if (member?.voice.channelId !== channel.id || channel.members.size !== 1) return;
         await msg.edit(`**${memberNom}** attend depuis **30 minutes** en vocal... Quelqu'un ? 👀`).catch(() => {});
     }, 30 * 60 * 1000);
 
     const t2 = setTimeout(async () => {
         const member = newState.guild.members.cache.get(memberId);
-        if (!member?.voice.channelId || !VOCAL_IDS.includes(member.voice.channelId)) return;
+        if (member?.voice.channelId !== channel.id || channel.members.size !== 1) return;
         await msg.edit(`**${memberNom}** attend depuis **1 heure** en vocal... C'est long quand même. 👀`).catch(() => {});
     }, 60 * 60 * 1000);
 
     const t3 = setTimeout(async () => {
         const member = newState.guild.members.cache.get(memberId);
-        if (!member?.voice.channelId || !VOCAL_IDS.includes(member.voice.channelId)) return;
+        if (member?.voice.channelId !== channel.id || channel.members.size !== 1) return;
         await msg.edit(`**${memberNom}** attend depuis **2 heures** en vocal. Y a vraiment personne là ? 👀`).catch(() => {});
     }, 120 * 60 * 1000);
 
-    vocalMessages.set(GUILD_ID, { message: msg, memberId, channelName, timeouts: [t1, t2, t3] });
+    vocalMessages.set(GUILD_ID, { message: msg, memberId, channelName, channelId: channel.id, timeouts: [t1, t2, t3] });
 }
 
 module.exports = {
