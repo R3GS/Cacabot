@@ -180,6 +180,8 @@ const STEP_TIPS = {
 const menus = new Map();
 const sessions = new Map();
 let playReady = false;
+let arcadeShuttingDown315=false;
+const arcadeInFlight315=new Set();
 let scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
 let scheduleDataBridge = null;
 let schedulerTimer = null;
@@ -219,22 +221,23 @@ async function decodeArcade315(value,channel,messages){
 }
 let activeSnapshots315={};
 function writeArcadeSnapshots315(){
+    // Les snapshots sont atomiques et indépendants de la disponibilité de Discord.
     fs.mkdirSync(path.dirname(ACTIVE_PLAY_PATH315),{recursive:true});
     const tmp=ACTIVE_PLAY_PATH315+'.tmp';
     fs.writeFileSync(tmp,JSON.stringify(activeSnapshots315),{mode:0o600});fs.renameSync(tmp,ACTIVE_PLAY_PATH315);
 }
-function checkpointArcade315(session){
+function checkpointArcade315(session,strict=false){
     if(!session||session.canvasPreview||sessions.get(session.channel.id)!==session||session.restoring315)return;
     try{
         if(session.phase==='closed'){delete activeSnapshots315[session.channel.id];writeArcadeSnapshots315();return;}
-        if(!session.resumeTimer315&&!['stopVote'].includes(session.state?.step))return;
+        if(!session.resumeTimer315&&!['stopVote'].includes(session.state?.step)){if(strict)throw Error('Transition Arcade non stabilisée');return;}
         if(!['lobby','pick','rating','intermission','continue','ballot','game','idle'].includes(session.phase))return;
         if(session.phase==='game'&&!session.resumeTimer315&&session.state?.step!=='stopVote')return;
         if(session.phase==='continue'&&(!session.continuing||!session.leaving))return;
         if(session.phase==='ballot'&&!session.ballot?.resumeKind315)return;
         activeSnapshots315[session.channel.id]={version:1,savedAt:Date.now(),data:encodeArcade315(session)};
         writeArcadeSnapshots315();
-    }catch(error){console.error('[PLAY] Sauvegarde de la partie :',error);}
+    }catch(error){console.error('[PLAY] Sauvegarde de la partie :',error);if(strict)throw error;}
 }
 function restoredTimer315(session,key){
     const st=session.state;
@@ -262,6 +265,84 @@ function restoreBallot315(session,ballot){
         ballot.choose=async(leaders,votes)=>{const counts=new Map();for(const id of votes.values())counts.set(id,(counts.get(id)||0)+1);await rewardMinigameWinners(session,leaders,ranked([...counts].map(([user,score])=>({user,score}))));return finishGame(session,leaders.length?'🏆 '+leaders.map(id=>playerRef(session,id)).join(', '):'Aucun vote enregistré.');};
     }else throw Error('Type de scrutin Arcade inconnu.');
 }
+// Seuls les panneaux actifs sont retirés : les résultats historiques restent visibles.
+function restartRefs315(session){
+    const refs=arcadeBumpRefs315(session);
+    if(['game','pick','rating'].includes(session.phase)&&session.state?.step!=='finished'){
+        if(session.state?.fmkPresentationView)refs.push([session.state.fmkPresentationView,'message']);
+    }
+    return refs.filter(([obj,key])=>obj?.[key]?.id);
+}
+function replaceRestartRef315(session,id,msg){
+    const refs=[[session,'board'],[session,'lobby'],[session,'continueMessage'],[session,'idleMessage315'],[session.ballot,'message'],[session.pausedState?.ballot,'message'],[session.state,'turnPromptMsg'],[session.state,'statusMessage'],[session.state?.fmkPresentationView,'message'],...(session.state?.presentationMsgs||[]).map(x=>[x,'message'])];
+    for(const [obj,key] of refs)if(obj?.[key]?.id===id)obj[key]=msg;
+}
+async function captureRestartPanel315(msg){
+    const attachments=[...msg.attachments.values()];
+    const files=await Promise.all(attachments.map(async a=>{
+        const response=await fetch(a.url,{signal:AbortSignal.timeout(6000)});
+        if(!response.ok)throw Error('Pièce jointe Discord '+response.status);
+        const data=Buffer.from(await response.arrayBuffer());
+        if(!data.length||data.length!==a.size)throw Error('Pièce jointe incomplète');
+        return {name:a.name,description:a.description||undefined,data};
+    }));
+    const media=m=>{
+        if(!m?.url)return undefined;
+        const a=attachments.find(a=>m.url==='attachment://'+a.name||m.url.split('?')[0]===a.url.split('?')[0]||m.url.split('?')[0]===a.proxyURL?.split('?')[0]);
+        return {url:a?'attachment://'+a.name:m.url};
+    };
+    const embeds=msg.embeds.map(e=>{const d=e.toJSON();if(d.image)d.image=media(d.image);if(d.thumbnail)d.thumbnail=media(d.thumbnail);delete d.provider;delete d.video;delete d.type;return d;});
+    return {id:msg.id,content:msg.content||'',embeds,components:msg.components.map(c=>c.toJSON()),files};
+}
+async function prepareArcadeShutdown315(){
+    arcadeShuttingDown315=true;playReady=false;clearInterval(schedulerTimer);
+    const active=[...sessions.values()].filter(s=>s.phase!=='closed'&&!s.canvasPreview);
+    for(const session of active){session.restarting315=true;clearTimeout(session.timer);clearTimeout(session.botTimer);clearTimeout(session.lobbyReminderTimer);clearTimeout(session.qolReminder315);}
+    // Attendre les actions déjà acceptées, sans laisser de nouveaux tours entrer.
+    await Promise.allSettled([...arcadeInFlight315,...active.map(s=>s.queue)]);
+    for(const session of active){
+        if(session.phase==='closed')continue;
+        clearTimeout(session.timer);clearTimeout(session.botTimer);clearTimeout(session.lobbyReminderTimer);clearTimeout(session.qolReminder315);
+        try{
+            const remaining=session.deadline?Math.max(1000,session.deadline-Date.now()):0;
+            session.restart315={remaining,pausedAt:Date.now(),panels:[]};
+            checkpointArcade315(session,true);
+            if(!session.test){
+                const notice=await session.channel.send(silent({content:'🔧 **Cacabot va redémarrer pour une mise à jour.** La partie est mise en pause et reprendra automatiquement. Désolé pour le désagrément !'}));
+                session.restart315.noticeId=notice.id;checkpointArcade315(session,true);
+            }
+            const unique=new Map(restartRefs315(session).map(([obj,key])=>[obj[key].id,obj[key]]));
+            for(const msg of unique.values()){
+                try{const fresh=await session.channel.messages.fetch({message:msg.id,force:true});const panel=await captureRestartPanel315(fresh);session.restart315.panels.push(panel);}catch(error){console.warn('[PLAY] Panneau conservé pendant le redémarrage :',error?.message||error);}
+            }
+            // Ne supprimer aucun panneau tant que son contenu complet n'est pas durablement enregistré.
+            checkpointArcade315(session,true);
+            for(const panel of session.restart315.panels){
+                try{await session.channel.messages.delete(panel.id);}catch(error){if(error?.code!==10008)console.warn('[PLAY] Retrait du panneau :',error?.message||error);}
+            }
+        }catch(error){console.error('[PLAY] Préparation du redémarrage :',error);try{checkpointArcade315(session);}catch{}}
+    }
+}
+async function restoreRestartPanels315(session,oldDeadline){
+    const restart=session.restart315;
+    if(!restart)return;
+    const channel=session.channel;
+    for(const panel of restart.panels||[]){
+        // Après un second arrêt pendant la restauration, réutiliser le panneau déjà recréé.
+        let msg=await channel.messages.fetch(panel.restoredId||panel.id).catch(()=>null);
+        const adjust=v=>typeof v==='string'&&oldDeadline&&session.deadline?v.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):v;
+        const embeds=panel.embeds.map(e=>({...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{}),...(e.footer?{footer:{...e.footer,text:adjust(e.footer.text)}}:{})}));
+        if(!msg){
+            msg=await channel.send(silent({content:panel.content||undefined,embeds,components:panel.components,files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description})),allowedMentions:{parse:[]}}));
+        }else await msg.edit({embeds,components:panel.components,allowedMentions:{parse:[]}}).catch(()=>{});
+        replaceRestartRef315(session,panel.id,msg);
+        if(panel.restoredId)replaceRestartRef315(session,panel.restoredId,msg);
+        panel.restoredId=msg.id;
+        // Journaliser chaque panneau avant de passer au suivant.
+        activeSnapshots315[channel.id]={version:1,savedAt:restart.pausedAt,data:encodeArcade315(session)};
+        writeArcadeSnapshots315();
+    }
+}
 async function restoreArcade315(client){
     try{if(fs.existsSync(ACTIVE_PLAY_PATH315))activeSnapshots315=JSON.parse(fs.readFileSync(ACTIVE_PLAY_PATH315,'utf8'));}catch(error){console.error('[PLAY] Lecture des parties :',error);return;}
     for(const [id,record] of Object.entries(activeSnapshots315)){
@@ -287,15 +368,17 @@ async function restoreArcade315(client){
             const downtime=Math.max(0,Date.now()-record.savedAt);
             if(session.state?.roundStarted)session.state.roundStarted+=downtime;
             if(session.state?.startedAt)session.state.startedAt+=downtime;
-            const remaining=Math.max(1000,(session.deadline||record.savedAt)-record.savedAt);
+            const remaining=session.restart315?Math.max(1000,session.restart315.remaining||1000):Math.max(1000,(session.deadline||record.savedAt)-record.savedAt);
             const cutoff=session.scheduled&&['lobby','ballot','continue','idle'].includes(session.phase)&&!session.stopVoteActive;
             const ms=cutoff?Math.min(remaining,Math.max(1,publicCutoff(session)-Date.now())):remaining;
             const oldDeadline=session.deadline;
-            session.deadline=action?Date.now()+ms:0;
+            session.deadline=action?Date.now()+ms+(session.restart315?5000:0):0;
             if(session.phase==='lobby'&&!session.scheduled){for(const k of ['lobbyHardDeadline','signupDeadline','lobbyOpenedAt'])if(Number.isFinite(session[k]))session[k]+=downtime;}
             if(session.state?.choiceDeadline&&session.state.step==='socialChoices')session.state.choiceDeadline=session.deadline;
             session.restoring315=true;sessions.set(id,session);
             if(session.scheduled&&session.scheduleDate){scheduleState.started[session.scheduleDate]=true;saveScheduleState();}
+            const plannedRestart=session.restart315;
+            if(plannedRestart)await restoreRestartPanels315(session,oldDeadline);
             if(session.phase==='idle'){session.idleMessage315=await editPlayMessage(session,session.idleMessage315,idlePayload315(session))||await channel.send(idlePayload315(session));}
             else if(session.phase==='lobby'){if(session.lobby)session.lobby=await editPlayMessage(session,session.lobby,await lobbyVisual315(session,lobbyPayload(session)))||session.lobby;else {const payload=await lobbyVisual315(session,lobbyPayload(session));delete payload.attachments;session.lobby=await channel.send(payload);}}
             else if(session.phase==='ballot'&&session.ballot){session.ballot.message=await editPlayMessage(session,session.ballot.message,ballotPayload(session,session.ballot))||session.ballot.message;}
@@ -308,8 +391,20 @@ async function restoreArcade315(client){
             const replacements=new Map();
             for(const msg of refs){if(replacements.has(msg.id))continue;const embeds=(msg.embeds||[]).map(e=>typeof e.toJSON==='function'?e.toJSON():e);const components=(msg.components||[]).map(c=>typeof c.toJSON==='function'?c.toJSON():c);const revised=embeds.map(e=>{const adjust=t=>typeof t==='string'&&oldDeadline&&session.deadline?t.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):t;return {...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{})};});if(msg.missing315){if(!components.length)continue;const safe=revised.map(e=>{const copy={...e};if(copy.image?.url?.startsWith('attachment://'))delete copy.image;if(copy.thumbnail?.url?.startsWith('attachment://'))delete copy.thumbnail;return copy;});const sent=await channel.send(silent({content:msg.content||undefined,embeds:safe,components}));replacements.set(msg.id,sent);}else if(oldDeadline&&session.deadline&&JSON.stringify(embeds)!==JSON.stringify(revised)){await editPlayMessage(session,msg,{embeds:revised});}}
             const replace=m=>m&&replacements.get(m.id)||m;session.board=replace(session.board);if(session.state){session.state.turnPromptMsg=replace(session.state.turnPromptMsg);session.state.statusMessage=replace(session.state.statusMessage);if(session.state.fmkPresentationView)session.state.fmkPresentationView.message=replace(session.state.fmkPresentationView.message);for(const item of session.state.presentationMsgs||[])item.message=replace(item.message);}
-            session.restoring315=false;
-            if(action)phaseTimer(session,ms,action,session.resumeTimer315);else checkpointArcade315(session);
+            let notice=null;
+            if(plannedRestart){
+                notice=plannedRestart.noticeId?await channel.messages.fetch(plannedRestart.noticeId).catch(()=>null):null;
+                if(!session.test){
+                    const content='✅ **Mise à jour terminée !** La partie reprend <t:'+Math.ceil((Date.now()+5000)/1000)+':R> (5 secondes).';
+                    if(notice)await notice.edit({content,allowedMentions:{parse:[]}}).catch(()=>{});
+                    else notice=await channel.send(silent({content})).catch(()=>null);
+                    await new Promise(resolve=>setTimeout(resolve,5000));
+                }
+            }
+            session.restoring315=false;session.restarting315=false;delete session.restart315;
+            const resumeMs=cutoff?Math.min(ms,Math.max(1,publicCutoff(session)-Date.now())):ms;
+            if(action)phaseTimer(session,resumeMs,action,session.resumeTimer315);else checkpointArcade315(session);
+            if(notice){await notice.edit({content:'✅ **La partie a repris !** Merci pour votre patience.',allowedMentions:{parse:[]}}).catch(()=>{});const timer=setTimeout(()=>notice.delete().catch(()=>{}),10000);timer.unref?.();}
         }catch(error){console.error('[PLAY] Reprise de partie '+id+' :',error);if(session){session.restoring315=false;sessions.set(id,session);await closeSession(session,'La restauration de la partie a échoué. Les récompenses déjà enregistrées sont conservées.').catch(console.error);}}
     }
 }
@@ -599,7 +694,7 @@ async function launchScheduledSession(client, { game = null, sunday = false, dat
     try{if(sunday)await openPublicGameVote(session,true);else await openLobby(session);return true;}catch(error){await closeSession(session,'Le lancement a échoué.');throw error;}
 }
 async function tickPlaySchedule(client){
-    if(!playReady||schedulerBusy315)return;
+    if(!playReady||schedulerBusy315||arcadeShuttingDown315)return;
     schedulerBusy315=true;try{return await tickPlaySchedule315(client);}finally{schedulerBusy315=false;}
 }
 async function tickPlaySchedule315(client) {
@@ -666,7 +761,7 @@ async function startPlayScheduler(client, storageBridge = null) {
 }
 
 function enqueue(session, action) {
-    const job = session.queue.then(async()=>{try{return await action();}finally{checkpointArcade315(session);}});
+    const job = session.queue.then(async()=>{if(session.restarting315||arcadeShuttingDown315)return;try{return await action();}finally{checkpointArcade315(session);}});
     session.queue = job.catch(() => {});
     return job;
 }
@@ -698,6 +793,7 @@ function toggleArcadeAfk315(session,id){
 function phaseTimer(session, ms, action, resumeKey=null) {
     // Une galerie de visuels ne planifie jamais de transition ni de bot.
     if(session.canvasPreview){session.deadline=Date.now()+ms;return;}
+    if(session.restarting315||arcadeShuttingDown315){session.deadline=Date.now()+ms;session.resumeTimer315=resumeKey||session.resumeTimer315;session.advancePhase=action;checkpointArcade315(session);return;}
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
     clearTimeout(session.qolReminder315);
@@ -960,7 +1056,7 @@ async function handlePlayMessage(message) {
         return true;
     }
     const active = sessions.get(message.channelId);
-    if(active?.restoring315)return false;
+    if(active?.restoring315||active?.restarting315||arcadeShuttingDown315)return Boolean(active&&active.phase!=='closed');
     if(/^!up$/i.test(trimmed)&&active&&active.phase!=='closed'){
         if(!active.test||message.author.id===PLAY_TEST_OWNER_ID){arcadeTrackChat315(active,message,true);await message.delete().catch(()=>{});}
         return true;
@@ -4304,6 +4400,11 @@ async function sessionInteraction(interaction, session, action, parts) {
 }
 
 async function handlePlayInteraction(interaction) {
+    if(!interaction.customId?.startsWith('play:'))return false;
+    if(arcadeShuttingDown315){await privateResponse(interaction,'🔧 Mise à jour en cours. La partie reprendra automatiquement.').catch(()=>{});return true;}
+    const task=handlePlayInteraction315(interaction);arcadeInFlight315.add(task);try{return await task;}finally{arcadeInFlight315.delete(task);}
+}
+async function handlePlayInteraction315(interaction) {
     if (!interaction.customId?.startsWith('play:')) return false;
     if(interaction.guildId!==REGAIA_GUILD_ID){await privateResponse(interaction,'Cette interaction est réservée à Regaïa.');return true;}
     const [, action, id, ...parts] = interaction.customId.split(':');
@@ -8693,4 +8794,4 @@ async function playCanvasGallery315(channel,rawGame,rawView){
         components:[gameMenu,viewMenu,...originalRows],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}};
 }
 
-module.exports = { handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315,arcadeHubData315,setArcadeHubPreference315,arcadeTextMalusSuspended315 };
+module.exports = { prepareArcadeShutdown315,handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315,arcadeHubData315,setArcadeHubPreference315,arcadeTextMalusSuspended315 };

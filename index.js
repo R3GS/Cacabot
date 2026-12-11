@@ -438,7 +438,7 @@ async function arreterAvecSauvegarde(signal) {
     console.log(`🛑 ${signal} reçu, sauvegarde avant arrêt...`);
 
     if (donneesChargees && client.isReady()) {
-        await Promise.allSettled([prepareBoosterShutdown()]);
+        await Promise.allSettled([prepareBoosterShutdown(),prepareArcadeShutdown315()]);
     }
 
     if (saveEnAttente) {
@@ -554,7 +554,7 @@ const { handleInteractionMessage, handleInteractionButton, handleInteractionSlas
 
 ///help.js
 const { getHelpResponse, handleHelpMessage, handleHelpInteraction } = require('./help.js');
-const { handlePlayMessage, handlePlayInteraction, startPlayScheduler, arcadeTextMalusSuspended315 } = require('./play.js');
+const { prepareArcadeShutdown315,handlePlayMessage, handlePlayInteraction, startPlayScheduler, arcadeTextMalusSuspended315 } = require('./play.js');
 
 ///minijeux.js
 const {
