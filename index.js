@@ -2,6 +2,9 @@ const {closePersonalMenu}=require('./qol.js');
 require('dotenv').config();
 const { validateBackup, computeBackupChecksum } = require('./backup-validator.js');
 const { acquireInstanceGuard } = require('./instance-guard.js');
+const {createLocalSnapshot,chooseSnapshot,sequence}=require('./local-snapshot.js');
+const localSnapshot315=createLocalSnapshot(process.env.CACABOT_STATE_DIR);
+let snapshotSequence315=0;
 
 let topData = { messages: {} };
 let birthdayData = { birthdays: {}, channels: {} };
@@ -45,6 +48,7 @@ async function loadAll() {
     try {
         const channel = await client.channels.fetch(BACKUP_CHANNEL_ID).catch(() => null);
         let jsonRecord = null;
+        if(localSnapshot315 && !channel)throw Error('Salon de sauvegarde inaccessible : impossible de vérifier la fraîcheur du snapshot local.');
 
         // 1. Rechercher les sauvegardes dans les 100 derniers
         // messages du salon, même si d'autres messages
@@ -70,6 +74,7 @@ async function loadAll() {
                         '❌ Impossible de poursuivre la recherche des sauvegardes :',
                         err
                     );
+                    if(!backupMessages.length && localSnapshot315)throw err;
                     break;
                 }
 
@@ -155,7 +160,12 @@ async function loadAll() {
             }
         }
 
-        // Le chargement se fait désormais à 100% depuis le salon Discord <#1553954760900608091> ou #json
+        // Compare uniquement des copies validées, sans retour vers un état plus ancien.
+        if(localSnapshot315){
+            const local=await localSnapshot315.read();
+            jsonRecord=chooseSnapshot(jsonRecord,local);
+        }
+        snapshotSequence315=sequence(jsonRecord);
 
         if (!jsonRecord) {
             console.error(
@@ -281,14 +291,8 @@ function saveAll() {
             }
 
             try {
-        const channel = await client.channels.fetch(BACKUP_CHANNEL_ID).catch(() => null);
-        if (!channel) {
-            throw new Error(
-                'Salon de sauvegarde introuvable ! Vérifie l’ID ou les permissions de Cacabot.'
-            );
-        }
-
         const payload = {
+            snapshotSequence315:++snapshotSequence315,
             messages: topData.messages,
             birthdays: birthdayData.birthdays,
             birthdayChannels: birthdayData.channels,
@@ -334,7 +338,10 @@ function saveAll() {
         const jsonStr = JSON.stringify(payload, null, 2);
         const verification = validateBackup(JSON.parse(jsonStr));
         if (!verification.valid) throw Error('Sauvegarde refusée avant publication : ' + verification.reason);
+        if(localSnapshot315)await localSnapshot315.write(jsonStr);
         const buffer = Buffer.from(jsonStr, 'utf-8');
+        const channel = await client.channels.fetch(BACKUP_CHANNEL_ID).catch(() => null);
+        if (!channel) throw Error('Salon de sauvegarde introuvable !');
 
         const now = new Date();
         const dateStr = now.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }) + ' à ' + now.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris' });

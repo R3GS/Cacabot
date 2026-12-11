@@ -29,7 +29,12 @@ async function getResponse(raw, markAntiFeur = () => {}) {
         antiFeur(isUpper ? upper : normal);
 
     // Les déclencheurs Feur exigent des mots entiers en fin de message.
-    const finitParExpression = (pattern) => pattern.test(cleaned);
+    // Tokeniser avant de supprimer la ponctuation : ne jamais fusionner des mots.
+    const reflexText = raw.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
+        .replace(/[^\p{L}\p{N}_]+/gu,' ').trim();
+    const reflexWords = reflexText ? reflexText.split(/\s+/) : [];
+    const finitParExpression = pattern => pattern.test(reflexText);
+    const endsWithWord = word => reflexWords.at(-1) === word;
 
     if (command === "!choix") {
         return { needsChoix: true };
@@ -245,12 +250,12 @@ async function getResponse(raw, markAntiFeur = () => {}) {
     if (finitParExpression(/(?:^|\s)ou quoi$/)) return reply("Ou feur");
     if (finitParExpression(/(?:^|\s)avec quoi$/)) return reply("Avec feur");
 
-    const motsOui = cleaned.replace(/!/g, '').trim().split(/\s+/);
+    const motsOui = reflexWords;
     if (motsOui.length > 0 && motsOui.every(m => m === 'oui')) {
         const texteStiti = Array(motsOui.length).fill("stiti").join(" ");
         return reply(texteStiti.charAt(0).toUpperCase() + texteStiti.slice(1));
     }
-    if (cleaned.endsWith("oui")) return reply("Stiti");
+    if (endsWithWord("oui")) return reply("Stiti");
     if (
         (cleaned.includes("cacabot") || cleaned.includes("caca bot") || raw.includes("1503495713097519355")) &&
         (cleaned.includes("jtm") || cleaned.includes("je t aime") || cleaned.includes("je taime") || cleaned.includes("jt aime"))
@@ -272,12 +277,12 @@ async function getResponse(raw, markAntiFeur = () => {}) {
     }
     if (cleaned.includes("lexys")) return "https://cdn.discordapp.com/attachments/720057528867618909/1498102442200404120/bac_blanc.gif";
     if (cleaned.includes("pas le prouver")) return "https://tenor.com/rkdM8FYGZO4.gif";
-    if (/(?:^|\s)avec qui$/.test(cleaned)) return reply("Avec quette");
+    if (finitParExpression(/(?:^|\s)avec qui$/)) return reply("Avec quette");
     if (finitParExpression(/(?:^|\s)pour quoi faire$/)) return reply("Pour faire feur");
     if (finitParExpression(/(?:^|\s)pour quoi$/)) return reply("Pour feur");
     if (finitParExpression(/(?:^|\s)pourquoi$/)) return reply("Pourfeur");
     if (finitParExpression(/(?:^|\s)c(?: est|est) a quoi$/)) return reply("C'est à feur");
-    if (/(?:^|\s)c(?: est|est) a qui$/.test(cleaned)) return reply("C'est à quette");
+    if (finitParExpression(/(?:^|\s)c(?: est|est) a qui$/)) return reply("C'est à quette");
     if (
         cleaned === "67" ||
         cleaned.includes(" 67 ") ||
@@ -291,20 +296,20 @@ async function getResponse(raw, markAntiFeur = () => {}) {
         cleaned.startsWith("monster ") ||
         cleaned.endsWith("monster")
     ) return "https://cdn.discordapp.com/attachments/1480756332373213275/1504649546045718758/pape_monster.png";
-    const motsNon = cleaned.replace(/!/g, '').trim().split(/\s+/);
+    const motsNon = reflexWords;
     if (motsNon.length > 0 && motsNon.every(m => m === 'non')) {
         const texteBril = Array(motsNon.length).fill("bril").join(" ");
         return reply(texteBril.charAt(0).toUpperCase() + texteBril.slice(1));
     }
-    if (cleaned.endsWith("non")) return reply("Bril");
-    if (cleaned.endsWith("bite")) return reply("Quoicoubite");
+    if (endsWithWord("non")) return reply("Bril");
+    if (endsWithWord("bite")) return reply("Quoicoubite");
     if (finitParExpression(/(?:^|\s)cest quoi$/)) return reply("C'est feur");
     if (finitParExpression(/(?:^|\s)de quoi$/)) return reply("De feur");
-    if (cleaned === "de qui") return reply("De quette");
-    if (cleaned === "quoi") return reply("Feur");
+    if (reflexText === "de qui") return reply("De quette");
+    if (reflexText === "quoi") return reply("Feur");
     const voleurMots = ['feur', 'quette', 'stiti', 'pfeur', 'stitient', 'feurent', 'bril'];
     for (const mot of voleurMots) {
-        if (cleaned.includes(' ' + mot + ' ') || cleaned === mot || cleaned.startsWith(mot + ' ') || cleaned.endsWith(' ' + mot)) {
+        if (reflexWords.includes(mot)) {
             const motFormate = mot.charAt(0).toUpperCase() + mot.slice(1);
             return antiFeur(`"${motFormate}" ? Tu veux me voler mon job ?`);
         }
@@ -314,13 +319,13 @@ async function getResponse(raw, markAntiFeur = () => {}) {
     //  MESSAGES EXACTS UNIQUEMENT
     // =========================
 
-    if (cleaned === "hein") return reply("Deux");
-    if (cleaned === "allo" || cleaned === "allô") return reply("À l'huile");
-    if (cleaned === "de") return reply("Trois");
-    if (cleaned === "ouient") return reply("Stitient");
-    if (cleaned === "pq" || cleaned === "pk") return reply("Pfeur");
-    if (cleaned === "a" || cleaned === "ha" || cleaned === "ah") return antiFeur("B");
-    if (cleaned === "c") return antiFeur("Non on arrête la vanne ici");
+    if (reflexText === "hein") return reply("Deux");
+    if (reflexText === "allo" || reflexText === "allô") return reply("À l'huile");
+    if (reflexText === "de") return reply("Trois");
+    if (reflexText === "ouient") return reply("Stitient");
+    if (reflexText === "pq" || reflexText === "pk") return reply("Pfeur");
+    if (reflexText === "a" || reflexText === "ha" || reflexText === "ah") return antiFeur("B");
+    if (reflexText === "c") return antiFeur("Non on arrête la vanne ici");
     if (cleaned === "ntm jax") return "https://cdn.discordapp.com/attachments/1206232717444775956/1504653708770672741/Capture_decran_2026-05-15_031617.png";
 
     // =========================
@@ -328,7 +333,7 @@ async function getResponse(raw, markAntiFeur = () => {}) {
     // =========================
 
     const quoiRegex = /^(quoi+|kwa|kouwa|kua|quoient)$/i;
-    const lower = cleaned.replace(/\s+/g, " ");
+    const lower = reflexText;
     const isQuoi = quoiRegex.test(lower);
     const isQui = lower === "qui";
 

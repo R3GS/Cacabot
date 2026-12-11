@@ -20,6 +20,10 @@ function computeBackupChecksum(payload) {
 function validateBackup(payload) {
     if (!isRecord(payload)) return { valid: false, reason: 'racine invalide' };
 
+    if ('snapshotSequence315' in payload && (!Number.isSafeInteger(payload.snapshotSequence315) || payload.snapshotSequence315 < 1)) {
+        return {valid:false,reason:'séquence de sauvegarde invalide'};
+    }
+
     // Compatibilité : les anciennes sauvegardes n'ont pas d'empreinte.
     // Toute sauvegarde qui en fournit une doit impérativement la valider.
     if ('integrity' in payload) {

@@ -6,3 +6,7 @@
 - Sans cette variable, seul le verrou réseau local est actif.
 - Les sauvegardes Discord sont des snapshots, pas une base transactionnelle. Pour une garantie ACID face à un crash brutal, une base transactionnelle persistante et une migration validée restent nécessaires.
 - npm test exécute les tests hors ligne ; les résultats GitHub Actions doivent être contrôlés avant déploiement.
+
+## Snapshot durable optionnel
+
+Définir CACABOT_STATE_DIR vers un dossier persistant existant, accessible uniquement au bot, sur un système de fichiers supportant fsync et rename atomique. Une copie locale vérifiée est alors écrite avant chaque publication Discord ; au redémarrage, la séquence la plus récente l'emporte. Utiliser le même volume pour le verrou partagé si plusieurs conteneurs sont possibles. Ne pas monter un dossier public. Ce mécanisme réduit la fenêtre de perte mais ne remplace pas une transaction ACID ni une sauvegarde externe.
