@@ -20191,14 +20191,14 @@ function getPlayCards(userId) {
         }));
 }
 
-async function renderPlayBinder(viewer, requestedSet, page, theme, perPageMode = '18') {
+async function renderPlayBinder(viewer, requestedSet, page, theme, perPageMode = '18',category='complet',rarityFilter='all') {
     const sets = getPublicSets().map(set => ({ id: set.number, name: set.name }));
     const selected = sets.find(set => set.id === requestedSet) || sets[0];
     const set = selected?.id || DEFAULT_SET_NUMBER;
     const allowedSizes = ['4', '8', '18', '36'];
     const safeSize = allowedSizes.includes(String(perPageMode)) ? String(perPageMode) : '18';
     const cards = Object.fromEntries(getSetCatalog(set).filter(card=>isPlayEligibleCard(card)&&isSetPublic(card.setNumber)).map(card => [card.id, 1]));
-    const rendered = await renderBinderCanvas(viewer, { cards, theme }, { setNumber: set, perPageMode: safeSize, page, playOnly: true });
+    const rendered = await renderBinderCanvas(viewer, { cards, theme }, { setNumber: set, perPageMode: safeSize, page, playOnly: true,category,rarityFilter });
     return {
         buffer: rendered.buffer,
         page: rendered.safePage,

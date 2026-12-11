@@ -49,7 +49,7 @@ const FMK_PRESENT_MS = 5 * 60_000;
 const FMK_ROUNDS = 3;
 const FMK_SCORE_PAGE_SIZE = 7;
 const CONTINUE_MS = 60_000;
-const WEEKDAY_SESSION_LIMIT = 3;
+const DEVINE_TURN_MS = 90_000;
 const PUBLIC_START_HOUR = 20;
 const PUBLIC_END_HOUR = 21;
 const SUNDAY_CUTOFF_HOUR = PUBLIC_END_HOUR;
@@ -420,10 +420,7 @@ function publicCutoff(session, now = Date.now()) {
 function publicWindowOpen(session, now = Date.now()) {
     return !isScheduledPublic(session) || now < publicCutoff(session, now);
 }
-function publicDayLimitReached(session) {
-    return isScheduledPublic(session) && !session.sunday &&
-        (scheduleState.daily[session.scheduleDate]?.sessions || 0) >= WEEKDAY_SESSION_LIMIT;
-}
+function publicDayLimitReached(session) { return false; }
 const publicClosedReason315=session=>'Les inscriptions et votes publics ferment à '+sessionEndLabel315(session)+'. Rendez-vous demain à 20 h !';
 function mondayOf(dateKey) {
     const [year, month, day] = dateKey.split('-').map(Number);
@@ -610,7 +607,15 @@ async function tickPlaySchedule315(client) {
     ensureScheduleWeek(dateKey);
     if(minute<PUBLIC_START_HOUR*60)return;
     const active=sessions.get(PLAY_CHANNEL_ID);
-    if(active&&active.phase!=='closed'||scheduleState.started[dateKey])return;
+    if(active&&active.phase!=='closed'){
+        if(active.scheduled&&minute>=endMinute315(dateKey)&&!active.lastSessionNotice315&&!['lobby','ballot','continue'].includes(active.phase)){
+            active.lastSessionNotice315=true;
+            await active.channel.send(silent({embeds:[embed('⏰ Dernière partie de la soirée',0xFFD700).setDescription('Il est '+sessionEndLabel315(active)+'. La partie en cours se termine normalement ; aucun nouveau lobby ne sera ouvert.')] })).catch(()=>{});
+            checkpointArcade315(active);
+        }
+        return;
+    }
+    if(scheduleState.started[dateKey])return;
     if(minute>=endMinute315(dateKey)){scheduleState.started[dateKey]=true;saveScheduleState();return;}
     const plan=plannedGame315(dateKey);
     if(!plan.sunday&&!plan.game)return;
@@ -888,7 +893,7 @@ function arcadeTrackChat315(session,message,manual=false){
     if(!manual)arcadeLastChat315.set(session,message.id);
     const quoted=manual&&message.reference?.messageId;
     const target=quoted?{id:quoted}:arcadeBumpTarget315(session);
-    if(!target||(!manual&&BigInt(message.id)<=BigInt(target.id)))return;
+    if(!target||(!manual&&(BigInt(message.id)<=BigInt(target.id)||(session.phase==='lobby'&&Date.now()-(target.createdTimestamp||session.lobbyOpenedAt||0)<12000))))return;
     let traffic=arcadeBumpTraffic315.get(session);
     if(!traffic||traffic.id!==target.id){
         traffic={id:target.id,count:0,pending:false,last:traffic?.last||0};
@@ -928,7 +933,7 @@ function arcadeTrackChat315(session,message,manual=false){
             let resend={content:old.content||undefined,embeds,components,files,allowedMentions:{parse:[],repliedUser:false}};
             if(session.phase==='lobby'&&session.lobby?.id===old.id){resend=await lobbyVisual315(session,lobbyPayload(session));delete resend.attachments;resend.allowedMentions={parse:[],repliedUser:false};}
             const moved=await session.channel.send(resend);
-            if(resend.files?.length&&(!moved.attachments?.size||moved.attachments.size<resend.files.length)){await moved.delete().catch(()=>{});return;}
+            if(resend.files?.length&&(!moved.attachments?.size||moved.attachments.size<resend.files.length)){console.warn('[PLAY] Remontée : pièces jointes incomplètes, ancien panneau conservé.');await moved.edit({components:[]}).catch(()=>{});return;}
             // Tous les alias doivent suivre le même message, y compris les références de présentation.
             const refs=[[session,'board'],[session,'lobby'],[session,'continueMessage'],[session.ballot,'message'],[session.pausedState?.ballot,'message'],[session.state,'turnPromptMsg'],[session.state,'statusMessage'],[session.state?.fmkPresentationView,'message'],...(session.state?.presentationMsgs||[]).map(x=>[x,'message'])];
             for(const [obj,key] of refs)if(obj?.[key]?.id===old.id)obj[key]=moved;
@@ -1304,7 +1309,7 @@ const ARCADE_RULE_GUIDES = {
     "devine": {
         "intro": "Identifie la carte secrète grâce aux réponses du MJ.",
         "format": "1 carte secrète • 1 MJ",
-        "rhythm": "1 min par tour\n3 à 5 questions par personne",
+        "rhythm": "90 s par tour\n3 à 5 questions par personne",
         "chapters": [
             [
                 "🎛️ 01 • MJ",
@@ -1409,11 +1414,13 @@ const UNDERCOVER_LOBBY_GUIDE = '🃏 Découvre secrètement ta carte.\n💬 Donn
 
 function sessionButtons(session, joinLabel = 'Rejoindre') {
     const rules = [arcadeRulesButton(session)];
+    const notify=()=>button(idFor('notify','open'),'Notifications',ButtonStyle.Secondary,'🔔');
+    const quick=()=>row(button(controlId(session,'quickStart',session.lobbyId),'Départ 30 s ('+[...(session.quickVotes315||[])].filter(id=>session.players.has(id)).length+'/'+Math.ceil(session.players.size/2)+')',ButtonStyle.Success,'⏩').setDisabled(session.players.size<MIN_PLAYERS[session.game]||Boolean(session.quickAccepted315)),notify());
     if (session.phase === 'lobby') {
         if (session.scheduled) return [row(
             button(controlId(session, 'join', session.lobbyId), joinLabel, ButtonStyle.Success, '🙋'),
             button(controlId(session, 'quit', session.lobbyId), 'Me retirer', ButtonStyle.Secondary, '🚪'), ...rules
-        )];
+        ),quick()];
         return [
             row(
                 button(controlId(session, 'join', session.lobbyId), joinLabel, ButtonStyle.Success, '🙋').setDisabled(session.test),
@@ -1424,6 +1431,7 @@ function sessionButtons(session, joinLabel = 'Rejoindre') {
                 button(controlId(session, 'settings', session.lobbyId), 'Paramètres', ButtonStyle.Secondary, '⚙️'),
                 button(controlId(session, 'cancel', session.lobbyId), 'Annuler', ButtonStyle.Danger, '✖️')
             ),
+            ...(!session.test?[quick()]:[]),
             ...(session.forced && !session.scheduled ? [row(button(controlId(session, 'forceStart', session.lobbyId, session.runId), 'Démarrer maintenant (Epsys)', ButtonStyle.Primary, '⏩').setDisabled(session.players.size < MIN_PLAYERS[session.game]))] : [])
         ];
     }
@@ -1445,7 +1453,7 @@ async function lobbyVisual315(session, payload){
         cavaleText(ctx,'LOBBY • '+players.length+' PARTICIPANT.E.S',W/2,54,30,'#FFD700',W-100,true);
         const avatars=await Promise.all(shown.map(loadAvatar));
         for(let i=0;i<shown.length;i++){
-            const start=Math.floor(i/cols)*cols,n=Math.min(cols,shown.length-start),x=W/2+(i-start-(n-1)/2)*140,y=115+Math.floor(i/cols)*112;
+            const start=Math.floor(i/cols)*cols,n=Math.min(cols,shown.length-start),x=W/2+(i-start-(n-1)/2)*140,y=130+Math.floor(i/cols)*112;
             drawAvatar(ctx,avatars[i],shown[i],x,y,34,'#FFD700');
             cavaleText(ctx,shown[i].name,x,y+49,14,'#FFFFFF',132);
         }
@@ -1515,7 +1523,6 @@ function lobbyPayload(session, joined = []) {
 
 async function openLobby(session) {
     if (!publicWindowOpen(session)) return closeSession(session, publicClosedReason315(session));
-    if (publicDayLimitReached(session)) return closeSession(session, 'Vous avez atteint les trois parties du jour.');
     clearTimeout(session.lobbyReminderTimer);
     if (isScheduledPublic(session)) { session.allowLate = session.game !== 'undercover'; session.optedOut.clear(); }
     clearTimeout(session.curfewTimer);
@@ -1527,6 +1534,7 @@ async function openLobby(session) {
     session.bmcDraftDeckImages?.clear();session.bmcInteractions?.clear();session.bmcRedrawn315=new Set();session.bmcDecks=new Map();session.bmcSeen=new Map();session.bmcDealt=new Set();session.bmcWarned=new Set();
     const joined = promotePending(session);
     session.phase = 'lobby';
+    session.lobby=null;
     session.board = null; session.state = null; session.ballot = null;
     session.lobbyId = (session.lobbyId || (Date.now()*1000+randomInt(1000))) + 1; session.round = 0;
     session.participants315=new Set();
@@ -1539,6 +1547,7 @@ async function openLobby(session) {
     session.lobbyHardDeadline = isScheduledPublic(session) ? publicCutoff(session) : openedAt + LOBBY_MAX_MS;
     session.signupDeadline = isScheduledPublic(session) ? session.lobbyHardDeadline : openedAt + JOIN_MS;
     session.lobbyCountdownStarted = false;
+    session.quickVotes315=new Set();session.quickAccepted315=false;session.lastSessionNotice315=false;
     session.deadline = session.test ? openedAt + 1_000 : session.signupDeadline;
     const lobby = await lobbyVisual315(session,lobbyPayload(session, joined));
     delete lobby.attachments;
@@ -1576,7 +1585,7 @@ async function maybeStartLobbyCountdown(session) {
     if (session.phase !== 'lobby' || session.test) return;
     const enoughPlayers = session.players.size >= MIN_PLAYERS[session.game];
     if (session.lobbyCountdownStarted && !enoughPlayers) {
-        session.lobbyCountdownStarted = false;
+        session.lobbyCountdownStarted = false;session.quickAccepted315=false;session.quickVotes315=new Set();
         clearTimeout(session.lobbyReminderTimer);
         const nextDeadline = Date.now() < session.signupDeadline ? session.signupDeadline : session.lobbyHardDeadline;
         if (nextDeadline <= Date.now()) return checkLobbyDeadline(session);
@@ -1633,7 +1642,6 @@ async function prepareGameStart(session) {
         return maybeStartLobbyCountdown(session);
     }
     clearTimeout(session.lobbyReminderTimer);
-    if (publicDayLimitReached(session)) return closeSession(session, 'Vous avez atteint les trois parties du jour.');
     session.phase = 'starting';
     await editPlayMessage(session, session.lobby, { components: [] });
     const ids = session.test ? [] : [...session.players.keys()].filter(id => !session.bots.has(id));
@@ -2397,8 +2405,7 @@ async function finishContinue(session) {
     for (const user of session.leaving || []) session.optedOut.add(user);
     if (isScheduledPublic(session)) {
         if (!publicWindowOpen(session)) return closeSession(session, publicClosedReason315(session));
-        if (publicDayLimitReached(session)) return closeSession(session, 'Vous avez atteint les trois parties du jour.');
-        return openLobby(session);
+            return openLobby(session);
     }
     if (!session.players.size || (session.test && !session.continuing.has(PLAY_TEST_OWNER_ID))) {
         await closeSession(session, 'La session est terminée. Merci d’avoir joué !');
@@ -2416,16 +2423,12 @@ async function finishContinue(session) {
     }
     const day = session.scheduleDate || localDateKey(localParisParts());
     const daily = scheduleState.daily[day] || { sessions: 1, game: session.game };
-    if (daily.sessions >= WEEKDAY_SESSION_LIMIT) {
-        return closeSession(session, 'Vous avez atteint les trois sessions du jour.');
-    }
     daily.sessions++;
     daily.game = session.game;
     scheduleState.daily[day] = daily;
     saveScheduleState();
     await session.channel.send(silent({ embeds: [embed('🔁 Même mini-jeu, nouvelle session', gameColor(session.game))
-        .setDescription('Vous avez choisi de continuer. **' + GUIDES[session.game][0] + '** ouvre un nouveau lobby, avec ' +
-            (WEEKDAY_SESSION_LIMIT - daily.sessions + 1) + ' session(s) restante(s) aujourd’hui.')
+        .setDescription('Vous avez choisi de continuer. **' + GUIDES[session.game][0] + '** ouvre un nouveau lobby.')
         .setFooter({ text: 'Inscriptions jusqu’à 10 min • départ 5 min après le minimum • lobby fermé au plus tard après 20 min' })] }));
     await openLobby(session);
 }
@@ -3858,16 +3861,18 @@ async function standingsPayload(session, lobbyId, page) {
 const BINDER_SIZES = ['4', '8', '18', '36'];
 
 async function showBinder(interaction, session, action, parts, pickContext = null) {
-    const [rawSet, rawPage, rawTheme, rawSize] = parts;
+    const [rawSet, rawPage, rawTheme, rawSize, rawCategory, rawRarity] = parts;
+    const category=['complet','Personnages','Items','Références'].includes(rawCategory)?rawCategory:'complet';
+    const rarity=['all','C','R','E','L'].includes(rawRarity)?rawRarity:'all';
     const set = Number(rawSet) || 1;
     const page = Number(rawPage) || 0;
     const theme = rawTheme === 'W' ? 'W' : 'B';
     const size = BINDER_SIZES.includes(rawSize) ? rawSize : '18';
 
-    if (action === 'binder') await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    if (action === 'binder'||action==='pbinder') await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     else await interaction.deferUpdate();
 
-    const result = await renderPlayBinder(interaction.member||interaction.user, set, page, theme, size);
+    const result = await renderPlayBinder(interaction.member||interaction.user, set, page, theme, size, category, rarity);
     const curSize = BINDER_SIZES.includes(result.perPageMode) ? result.perPageMode : size;
     const curIdx = BINDER_SIZES.indexOf(curSize);
     const biggerSize = BINDER_SIZES[Math.max(0, curIdx - 1)];
@@ -3885,14 +3890,20 @@ async function showBinder(interaction, session, action, parts, pickContext = nul
         .setImage('attachment://classeur.jpg')
         .setFooter({ text: 'Page ' + (result.page + 1) + '/' + result.totalPages + ' • Thème ' + (theme === 'W' ? 'Clair' : 'Nuit') });
     const components = [row(
-        button(controlId(session, navAction, ...ctxParts, result.set, result.page - 1, theme, curSize), 'Précédente', ButtonStyle.Secondary, '⬅️').setDisabled(result.page === 0),
-        button(controlId(session, navAction, ...ctxParts, result.set, result.page + 1, theme, curSize), 'Suivante', ButtonStyle.Secondary, '➡️').setDisabled(result.page + 1 >= result.totalPages),
-        button(controlId(session, navAction, ...ctxParts, result.set, biggerPage, theme, biggerSize), 'Agrandir', ButtonStyle.Primary, '🔍').setDisabled(curIdx === 0),
-        button(controlId(session, navAction, ...ctxParts, result.set, smallerPage, theme, smallerSize), 'Réduire', ButtonStyle.Secondary, '🔎').setDisabled(curIdx === BINDER_SIZES.length - 1),
-        button(controlId(session, navAction, ...ctxParts, result.set, result.page, theme === 'W' ? 'B' : 'W', curSize), 'Thème', ButtonStyle.Secondary, '🎨')
+        button(controlId(session, navAction, ...ctxParts, result.set, result.page - 1, theme, curSize, category, rarity), 'Précédente', ButtonStyle.Secondary, '⬅️').setDisabled(result.page === 0),
+        button(controlId(session, navAction, ...ctxParts, result.set, result.page + 1, theme, curSize, category, rarity), 'Suivante', ButtonStyle.Secondary, '➡️').setDisabled(result.page + 1 >= result.totalPages),
+        button(controlId(session, navAction, ...ctxParts, result.set, biggerPage, theme, biggerSize, category, rarity), 'Agrandir', ButtonStyle.Primary, '🔍').setDisabled(curIdx === 0),
+        button(controlId(session, navAction, ...ctxParts, result.set, smallerPage, theme, smallerSize, category, rarity), 'Réduire', ButtonStyle.Secondary, '🔎').setDisabled(curIdx === BINDER_SIZES.length - 1),
+        button(controlId(session, navAction, ...ctxParts, result.set, result.page, theme === 'W' ? 'B' : 'W', curSize, category, rarity), 'Thème', ButtonStyle.Secondary, '🎨')
     )];
-    if (result.sets.length > 1) components.push(row(new StringSelectMenuBuilder().setCustomId(controlId(session, setAction, ...ctxParts, theme, curSize))
+    if (result.sets.length > 1) components.push(row(new StringSelectMenuBuilder().setCustomId(controlId(session, setAction, ...ctxParts, theme, curSize, category, rarity))
         .setPlaceholder('Changer de set').addOptions(result.sets.map(item => ({ label: item.name, value: String(item.id), default: item.id === result.set })))));
+    if(!pickContext){
+        components.push(row(new StringSelectMenuBuilder().setCustomId(controlId(session,'binderfilter',result.set,theme,curSize,category,rarity)).setPlaceholder('Filtrer les cartes').addOptions([
+            ...[['complet','Toutes catégories'],['Personnages','Personnages'],['Items','Items'],['Références','Références']].map(([value,label])=>({label,value:'cat-'+value,description:category===value?'Actuel':'Catégorie'})),
+            ...[['all','Toutes raretés'],['C','Communes'],['R','Rares'],['E','Épiques'],['L','Légendaires']].map(([value,label])=>({label,value:'rar-'+value,description:rarity===value?'Actuel':'Rareté'}))
+        ])));
+    }
     if (pickContext) {
         components.push(row(button(controlId(session, 'pback', ...ctxParts), 'Retour', ButtonStyle.Secondary, '⬅️')));
     }
@@ -4129,8 +4140,9 @@ async function sessionInteraction(interaction, session, action, parts) {
         else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
                 return interaction.editReply(await standingsPayload(session, lobby, page));
     }
-    if (action === 'binder' || action === 'browse' || action === 'binderset') {
-        const params = action === 'binderset' ? [interaction.values[0], 0, parts[0], parts[1]] : parts;
+    if (action === 'binder' || action === 'browse' || action === 'binderset'||action==='binderfilter') {
+        let params=action==='binderset'?[interaction.values[0],0,...parts]:parts;
+        if(action==='binderfilter'){const [set,theme,size,cat,rar]=parts,v=interaction.values[0];params=[set,0,theme,size,v.startsWith('cat-')?v.slice(4):cat,v.startsWith('rar-')?v.slice(4):rar];}
         return showBinder(interaction, session, action, params);
     }
     if (action === 'pbinder' || action === 'pbrowse' || action === 'pbinderset') {
@@ -4143,7 +4155,7 @@ async function sessionInteraction(interaction, session, action, parts) {
             return privateResponse(interaction, 'Cette sélection ne t’est pas ouverte.');
         const params = action === 'pbinder'
             ? [1, 0, 'B', '18']
-            : (action === 'pbinderset' ? [interaction.values[0], 0, rest[0], rest[1]] : rest);
+            : (action === 'pbinderset' ? [interaction.values[0], 0, ...rest] : rest);
         return showBinder(interaction, session, action, params, { lobbyId, round, owner: user });
     }
     if (['fmkScore','fmkScoreSelect','fmkScoreRound','fmkMyStats'].includes(action))return fmkScoreInteraction(interaction,session,action,parts);
@@ -4152,6 +4164,16 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (session.phase === 'closed') return privateResponse(interaction, 'Cette partie est terminée.');
     if (action === 'ballot') return voteBallot(interaction, session, parts);
     if (action === 'forceStart') return forceLobbyStart(interaction, session, parts);
+    if(action==='quickStart'){
+        if(session.test||session.phase!=='lobby'||session.stopVoteActive||Number(parts[0])!==session.lobbyId||!session.players.has(user)||session.players.size<MIN_PLAYERS[session.game]||session.quickAccepted315||Date.now()>=session.deadline)return privateResponse(interaction,'Ce vote n’est plus disponible.');
+        session.quickVotes315||=new Set();session.quickVotes315.add(user);
+        await privateResponse(interaction,'Vote de départ enregistré.');
+        if([...session.quickVotes315].filter(id=>session.players.has(id)).length>=Math.ceil(session.players.size/2)){
+            session.quickAccepted315=true;session.lobbyCountdownStarted=true;clearTimeout(session.lobbyReminderTimer);
+            phaseTimer(session,Math.max(1,Math.min(30000,session.deadline-Date.now(),session.lobbyHardDeadline-Date.now())),()=>prepareGameStart(session),'lobbyStart');
+        }
+        return updateLobby(session);
+    }
     if (session.stopVoteActive && !['cancel', 'quit', 'rate'].includes(action) && !(session.test && ['settings', 'skipClock'].includes(action))) {
         return privateResponse(interaction, '⏸️ La partie est en pause pendant le vote d’arrêt (`!stop`).');
     }
@@ -4199,6 +4221,7 @@ async function sessionInteraction(interaction, session, action, parts) {
         if (!session.players.has(user) && !session.pending.has(user))
             return privateResponse(interaction, 'Tu n’es pas inscrit.e à cette partie.');
                 session.players.delete(user);
+        session.quickVotes315?.delete(user);
         session.pending.delete(user);
         if (session.phase !== 'lobby') session.optedOut.add(user);
         if (user === session.host) {
@@ -4301,7 +4324,7 @@ async function handlePlayInteraction(interaction) {
             } else if(action==='rate') {
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});
                 await enqueue(session,()=>rateResponse(interaction,session,parts));
-            } else if (['arcadeRules', 'undercoverRules', 'pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'bmcdeck', 'binder', 'browse', 'binderset', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap', 'fmkScore', 'fmkScoreSelect', 'fmkScoreRound', 'fmkMyStats'].includes(action))
+            } else if (['arcadeRules', 'undercoverRules', 'pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'bmcdeck', 'binder', 'browse', 'binderset','binderfilter', 'pbinder', 'pbrowse', 'pbinderset', 'pback', 'standing', 'pages', 'rankrecap', 'fmkScore', 'fmkScoreSelect', 'fmkScoreRound', 'fmkMyStats'].includes(action))
                 await sessionInteraction(interaction, session, action, parts);
             else await enqueue(session, () => sessionInteraction(interaction, session, action, parts));
         } else await privateResponse(interaction, 'Ce menu a expiré. Lance une nouvelle partie avec `!play`.');
@@ -4792,7 +4815,6 @@ async function finishGame(session, text, attachment = null, components = [], reu
 
 async function offerNextPublicRound(session) {
     if (!publicWindowOpen(session)) return closeSession(session, publicClosedReason315(session));
-    if (publicDayLimitReached(session)) return closeSession(session, 'Vous avez atteint les trois parties du jour.');
     if (session.sunday) {
         if(session.forced&&Date.now()>=publicCutoff(session))return closeSession(session,'Session du dimanche forcée terminée — récompenses normales, quota officiel inchangé.');
         return isScheduledPublic(session)||session.forced ? openPublicGameVote(session) : nextGamePoll(session, await sessionVoters(session, true));
@@ -5296,6 +5318,7 @@ async function renderDevineVolunteers(session) {
         'Qui souhaite incarner le rôle de **Maître.sse du Jeu (MJ)** ?\nLe tirage au sort aura lieu ' + expiry(session.deadline) + '.',
         [row(
             gameButton(session, 'volunteer', 'Être volontaire', ButtonStyle.Primary, '', '✋'),
+            gameButton(session,'unvolunteer','Me retirer',ButtonStyle.Secondary,'','↩️'),
             gameButton(session, 'drawmj', 'Lancer le tirage', ButtonStyle.Success, '', '🎲').setDisabled(state.volunteers.size === 0)
         )],
         null, [], '🎯 Devine-carte · Choix du MJ',
@@ -5383,8 +5406,8 @@ function devineUtilities(session) {
     return [row(
         button(controlId(session, 'binder'), 'Classeur', ButtonStyle.Secondary, '📖'),
         gameButton(session, 'history', 'Historique', ButtonStyle.Secondary, '', '📜').setDisabled(!session.state.log?.length)),row(
-        gameButton(session, 'return', 'Reprendre ma place', ButtonStyle.Secondary, '', '🔄').setDisabled(![...session.state.investigators.values()].some(p => p.paused)),
-        gameButton(session, 'secretView', 'Voir la carte secrète', ButtonStyle.Secondary, '', '🗝️')
+        gameButton(session, 'return', 'Reprendre', ButtonStyle.Secondary, '', '🔄').setDisabled(![...session.state.investigators.values()].some(p => p.paused)),
+        gameButton(session, 'secretView', 'Carte Secrète', ButtonStyle.Secondary, '', '🗝️')
     )];
 }
 
@@ -5410,7 +5433,7 @@ async function devineBoard(session,status,controls,mentions=[]){
     fields.push({name:'Cartes tentées ('+attempts.length+')',value:cut(attempts.slice(-20).map(a=>'• '+escapeText(a.name)).join('\n')||'Aucune carte tentée.',1024),inline:false});
     let art=null;
     try{
-        const log=[...(state.log||[]),...(state.pendingQuestion&&['waitingMJ','stopVote'].includes(state.step)?[{...state.pendingQuestion,answer:'En attente'}]:[])],shown=log.slice(-40),W=1100,H=130+Math.max(1,shown.length)*92;
+        const log=[...(state.log||[]),...(state.pendingQuestion&&['waitingMJ','stopVote'].includes(state.step)?[{...state.pendingQuestion,answer:'En attente'}]:[])],shown=log.slice(-40),W=1100,baseH=130+Math.max(1,shown.length)*92,attemptList=[...new Map(attempts.map(a=>[a.id||a.name,a])).values()].slice(-20),H=baseH+(attemptList.length?85+Math.ceil(attemptList.length/2)*45:0);
         const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
         cavaleArcadeBackground(ctx,W,H,'#FFD700',{minimal:true});
         cavaleText(ctx,'HISTORIQUE DES QUESTIONS • '+log.length,W/2,48,32,'#FFD700',W-80,true);
@@ -5421,6 +5444,7 @@ async function devineBoard(session,status,controls,mentions=[]){
             cavaleText(ctx,q.answer,925,y+40,20,color,230,true);
         });
         if(!shown.length)cavaleText(ctx,'AUCUNE QUESTION RÉPONDUE',W/2,132,22,'#C3BAD7',W-80);
+        if(attemptList.length){cavaleText(ctx,'CARTES DÉJÀ PROPOSÉES',W/2,baseH+25,25,'#FFD700',W-80);attemptList.forEach((a,i)=>cavaleText(ctx,a.name,275+(i%2)*550,baseH+65+Math.floor(i/2)*45,19,'#FFFFFF',510));}
         art=new AttachmentBuilder(exportPng(canvas),{name:'devine-historique.png'});
     }catch(error){console.warn('[PLAY] Historique Devine-carte :',error?.message||error);}
     const old=session.board,chat=arcadeLastChat315.get(session),prompt=state.turnPromptMsg;
@@ -5454,10 +5478,10 @@ async function devineTurn(session, samePlayer = null) {
     if (!current) return devineDormant(session);
     state.current = current;
     state.lastQuestioner = Boolean(finalQuestioner);
-    state.pendingQuestion = null;
+    state.pendingQuestion = null;state.guessChoices315=new Map();
     const investigator = state.investigators.get(current);
     gameStep(session, 'turn');
-    session.deadline = Date.now() + CONTINUE_MS;
+    session.deadline = Date.now() + DEVINE_TURN_MS;
     await devineBoard(
         session,
         'Au tour de ' + playerRef(session, current) + ' · **' + investigator.left + '** question(s) restante(s)\nFin du tour ' + expiry(session.deadline),
@@ -5472,20 +5496,20 @@ async function devineTurn(session, samePlayer = null) {
             (session.test && session.bots.has(state.mj) && !session.bots.has(current) ? '\n\n🤖 Le bot en charge du jeu comprend les questions sur le Set, la rareté, la catégorie, le numéro et le nom (lettres, mots, début/fin). Il demande une reformulation si nécessaire.' : '')
         );
     const control = row(
-        gameButton(session, 'ask', 'Poser une question', ButtonStyle.Primary, '', '❓').setDisabled(!investigator.left),
-        gameButton(session, 'guess', 'Proposer une carte', ButtonStyle.Success, '', '🎯'),
-        gameButton(session, 'pass', finalQuestioner ? 'Dernières réponses' : 'Passer mon tour', ButtonStyle.Secondary, '', '⏭️').setDisabled(Boolean(investigator.lastPassed))
+        gameButton(session, 'ask', 'Poser Question', ButtonStyle.Primary, '', '❓').setDisabled(!investigator.left),
+        gameButton(session, 'guess', 'Proposer Carte', ButtonStyle.Success, '', '🎯'),
+        gameButton(session, 'pass', finalQuestioner ? 'Dernières réponses' : 'Passer Tour', ButtonStyle.Secondary, '', '⏭️').setDisabled(Boolean(investigator.lastPassed))
     );
     const realCurrent = session.bots.has(current) ? [] : [current];
     const promptPayload = {
         embeds: [turnEmbed],
-        components: withArcadeRules(session, [control]),
+        components: withLateJoin(session, [control,...devineUtilities(session)]),
         allowedMentions: { parse: [], users: realCurrent }
     };
     if (realCurrent.length) promptPayload.content = playerRef(session, current);
     if(state.turnPromptMsg){promptPayload.content=realCurrent.length?playerRef(session,current):'';state.turnPromptMsg=await editPlayMessage(session,state.turnPromptMsg,promptPayload)||state.turnPromptMsg;}
     else state.turnPromptMsg = await session.channel.send(realCurrent.length ? promptPayload : silent(promptPayload)).catch(() => null);
-    phaseTimer(session, CONTINUE_MS, () => devinePass(session, true),'devinePass');
+    phaseTimer(session, Math.max(1,session.deadline-Date.now()), () => devinePass(session, true),'devinePass');
 }
 
 async function devinePass(session, expired) {
@@ -5518,7 +5542,7 @@ async function devineLastChance(session) {
     await devineBoard(
         session,
         '⏳ **Dernière chance** — Chaque joueur.euse peut tenter une ultime proposition en privé avant ' + expiry(session.deadline) + '.',
-        [row(gameButton(session, 'guess', 'Proposer ma dernière carte', ButtonStyle.Success, '', '🎯'))]
+        [row(gameButton(session, 'guess', 'Dernière Carte', ButtonStyle.Success, '', '🎯'))]
     );
     phaseTimer(session, CONTINUE_MS, () => finishDevine(session, 'Personne n’a trouvé pendant la dernière chance.'),'devineLast');
 }
@@ -5531,7 +5555,7 @@ async function devineWaitingMJ(session) {
     await devineBoard(
         session,
         playerRef(session, mj) + ', réponds à la question de ' + playerRef(session, pendingQuestion.asker) + ' avant ' + expiry(session.deadline) + '.',
-        [row(gameButton(session, 'mjpanel', 'Ouvrir le pupitre MJ', ButtonStyle.Primary, '', '🎛️'))],
+        [row(gameButton(session, 'mjpanel', 'Pupitre MJ', ButtonStyle.Primary, '', '🎛️'))],
         []
     );
     const askerName = session.people.get(pendingQuestion.asker)?.name || 'Enquêteur.rice';
@@ -5549,7 +5573,7 @@ async function devineWaitingMJ(session) {
         const updated = await editPlayMessage(session, state.turnPromptMsg, {
             content: session.bots.has(mj) ? '' : playerRef(session, mj),
             embeds: [mjEmbed],
-            components: withArcadeRules(session, [mjButtons]),
+            components: withLateJoin(session, [mjButtons,...devineUtilities(session)]),
             allowedMentions: { parse: [], users: session.bots.has(mj) ? [] : [mj] }
         });
         if (updated) state.turnPromptMsg = updated;
@@ -5558,7 +5582,7 @@ async function devineWaitingMJ(session) {
         state.turnPromptMsg = await session.channel.send(silent({
             content: realMj.length ? playerRef(session, mj) : undefined,
             embeds: [mjEmbed],
-            components: withArcadeRules(session, [mjButtons]),
+            components: withLateJoin(session, [mjButtons,...devineUtilities(session)]),
             allowedMentions: { parse: [], users: realMj }
         })).catch(() => null);
     }
@@ -5577,7 +5601,7 @@ async function openDevineStop(session) {
 async function showDevineStop(session) {
     const state = session.state;
     const mjAction = state.pendingQuestion
-        ? gameButton(session, 'mjpanel', 'Ouvrir le pupitre MJ', ButtonStyle.Primary, '', '🎛️')
+        ? gameButton(session, 'mjpanel', 'Pupitre MJ', ButtonStyle.Primary, '', '🎛️')
         : gameButton(session, 'secret', 'Ouvrir la carte secrète', ButtonStyle.Primary, '', '🗝️');
     await devineBoard(
         session,
@@ -5639,6 +5663,7 @@ async function devineAction(interaction, session, op, argument) {
         await renderDevineVolunteers(session);
         return;
     }
+    if(op==='unvolunteer'&&state.step==='volunteer'){state.volunteers.delete(user);await ack('Tu ne te portes plus volontaire.');return renderDevineVolunteers(session);}
     if (op === 'drawmj' && state.step === 'volunteer') {
         if (user !== session.host) return privateResponse(interaction, 'Le lancement du tirage est réservé à la personne qui organise.');
         if (!state.volunteers.size) return privateResponse(interaction, 'Il faut au moins un.e volontaire.');
@@ -5736,7 +5761,7 @@ async function devineAction(interaction, session, op, argument) {
     }
     if (op === 'ask' && onTurn && investigator.left) {
         touchInteraction(session, interaction);
-        return interaction.showModal(gameModal(session, 'question', 'Poser une question', [{ id: 'text', label: 'Question pour la personne en charge', max: 240 }]));
+        return interaction.showModal(gameModal(session, 'question', 'Poser Question', [{ id: 'text', label: 'Question pour la personne en charge', max: 240 }]));
     }
     if (op === 'question' && onTurn && investigator.left) {
         const text = interaction.fields.getTextInputValue('text').trim();
@@ -5752,22 +5777,43 @@ async function devineAction(interaction, session, op, argument) {
     }
     if (op === 'guess' && (onTurn || inFinal)) {
         touchInteraction(session, interaction);
-        return interaction.showModal(gameModal(session, 'guessSubmit', 'Proposer une carte', [{ id: 'text', label: 'Nom de la carte', max: 100 }]));
+        return interaction.showModal(gameModal(session, 'guessSubmit', 'Proposer Carte', [{ id: 'text', label: 'Nom de la carte', max: 100 }]));
     }
-    if (op === 'guessSubmit' && (onTurn || inFinal)) {
-        const guess = interaction.fields.getTextInputValue('text').trim();
-        if (!guess) return privateResponse(interaction, 'Indique le nom de la carte.');
+    if (['guessSubmit','guessSelect'].includes(op) && (onTurn || inFinal)) {
+        const catalog=getPlayCatalog(),names=state.names||new Set(catalog.flatMap(c=>[...nameKeys(c)]));
+        let chosen;
+        if(op==='guessSelect'){
+            const id=interaction.values?.[0];
+            if(!state.guessChoices315?.get(user)?.includes(id))return privateResponse(interaction,'Cette proposition a expiré.');
+            chosen=catalog.find(c=>c.id===id);
+        }else{
+            const guess=interaction.fields.getTextInputValue('text').trim();
+            if(!guess)return privateResponse(interaction,'Indique le nom de la carte.');
+            const key=answerKey(guess);
+            const exact=catalog.filter(c=>nameKeys(c).has(key));
+            const matches=exact.length?exact:catalog.filter(c=>matchesCavaleCard(guess,c,names));
+            const unique=[...new Map(matches.map(c=>[answerKey(c.baseName||c.name),c])).values()];
+            if(unique.length===1)chosen=unique[0];
+            else{
+                const candidates=(unique.length?unique:catalog.map(c=>({c,d:Math.min(...[...nameKeys(c)].map(n=>distance(key,n)))})).sort((a,b)=>a.d-b.d).slice(0,5).map(x=>x.c)).slice(0,25);
+                if(!candidates.length)return privateResponse(interaction,'Aucune carte reconnue. Réessaie.');
+                state.guessChoices315||=new Map();state.guessChoices315.set(user,candidates.map(c=>c.id));
+                return interaction.reply({content:'Quelle carte voulais-tu proposer ?',components:[row(gameSelect(session,'guessSelect',candidates.map(c=>({label:cut(c.name,100),value:c.id,description:cut(c.id+' • '+c.rarity,100)})),'Choisir la carte'))],flags:MessageFlags.Ephemeral});
+            }
+        }
+        if(!chosen)return privateResponse(interaction,'Carte introuvable.');
+        state.guessChoices315?.delete(user);
         if (inFinal) state.finalGuesses.add(user);
         else investigator.lastPassed = false;
-        const correct = matchesCard(guess, state.card, state.names);
+        const correct = chosen.id===state.card.id;
         markArcadeActivity315(session,user);
         state.proposals=(state.proposals||0)+1;
-        if(!correct){state.wrongProposals=(state.wrongProposals||0)+1;state.attemptedCards315 ||= [];state.attemptedCards315.push({name:guess,user});}
-        await ack(correct ? '🎉 Bonne réponse !' : '❌ Ce n’est pas la bonne carte.');
+        if(!correct){state.wrongProposals=(state.wrongProposals||0)+1;state.attemptedCards315 ||= [];state.attemptedCards315.push({id:chosen.id,name:chosen.name,user});}
+        await ack(correct ? '🎉 Bonne réponse !' : '❌ '+escapeText(chosen.name)+' : ce n’est pas la bonne carte.');
         if (correct) return finishDevine(session, '', user);
         if (inFinal) {
             if([...state.investigators.keys()].every(id=>state.finalGuesses.has(id)))return finishDevine(session,'Personne n’a trouvé pendant la dernière chance.');
-            return devineBoard(session,'Dernière chance : propose une carte avant '+expiry(session.deadline)+'.',[row(gameButton(session,'guess','Proposer ma dernière carte',ButtonStyle.Success,'','🎯'))]);
+            return devineBoard(session,'Dernière chance : propose une carte avant '+expiry(session.deadline)+'.',[row(gameButton(session,'guess','Dernière Carte',ButtonStyle.Success,'','🎯'))]);
         }
         investigator.misses = 0;
         state.idleActors.clear();
@@ -8562,7 +8608,7 @@ async function renderPlayCanvas315(channel,game,view){
         if(view==='history')return {embeds:[embed('📜 Historique des questions',gameColor(game)).setDescription(devineHistory(s).join('\n\n'))]};
         if(['questions','answer','last'].includes(view)){
             const status=view==='answer'?'**Question :** Est-ce un personnage ?\nLe MJ doit répondre.':view==='last'?'⏳ Dernière chance : propose une carte !':playerRef(s,b)+' : à toi de poser une question ou de proposer une carte.';
-            const controls=view==='answer'?publicControls(ctrl('answer','Oui',ButtonStyle.Success,'✅'),ctrl('answer','Non',ButtonStyle.Danger,'❌')):publicControls(ctrl('ask','Poser une question',ButtonStyle.Primary,'❓'),ctrl('guess','Proposer une carte',ButtonStyle.Success,'🎯'),ctrl('pass','Passer',ButtonStyle.Secondary,'⏩'));
+            const controls=view==='answer'?publicControls(ctrl('answer','Oui',ButtonStyle.Success,'✅'),ctrl('answer','Non',ButtonStyle.Danger,'❌')):publicControls(ctrl('ask','Poser Question',ButtonStyle.Primary,'❓'),ctrl('guess','Proposer Carte',ButtonStyle.Success,'🎯'),ctrl('pass','Passer',ButtonStyle.Secondary,'⏩'));
             await devineBoard(s,status,controls);return rendered();
         }
         if(view==='win'||view==='lose'){demoRewards(null,view==='win'?[b]:[],a,view==='lose');return rewardImage('🎯 Devine-carte · '+(view==='win'?'Carte trouvée !':'Carte révélée'),view==='win'?'**Pixel** a deviné la carte secrète.':'Personne n’a trouvé la carte.',await devineVictoryCanvas(s,view==='win'?b:null),'devine-resultat.jpg');}
