@@ -817,7 +817,7 @@ async function startPlayScheduler(client, storageBridge = null) {
 }
 
 function enqueue(session, action) {
-    const job = session.queue.then(async()=>{if(session.restarting315||arcadeShuttingDown315)return;try{return await action();}finally{checkpointArcade315(session);}});
+    const job = session.queue.then(async()=>{if(session.restarting315||arcadeShuttingDown315||sessions.get(session.channel.id)!==session||session.phase==='closed')return;try{return await action();}finally{checkpointArcade315(session);}});
     session.queue = job.catch(() => {});
     return job;
 }

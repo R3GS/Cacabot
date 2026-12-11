@@ -9191,14 +9191,14 @@ async function handleRouletteButton(interaction, client) {
                         });
                     });
                     if (syncRes?.type === 'webhook' && syncRes.msgWebhook) {
-                        await syncRes.msgWebhook.pin().catch(() => {});
+                        try { await syncRes.msgWebhook.pin(); } catch(error) { crediterInventaireRoulette(targetUserId,'epingleSalon',1);bridge.demanderSauvegarde();await interaction.followUp({content:'Épinglage impossible : bonus remboursé.',flags:64}).catch(()=>{});return; }
                         deverrouillerSucces(targetUserId, 'epingle', interaction.channel);
                         await syncRes.msgWebhook.reply('✅ Ton message a été épinglé définitivement dans ce salon !').catch(() => {});
                         return;
                     }
                 }
 
-                await m.pin().catch(() => {});
+                try { await m.pin(); } catch(error) { crediterInventaireRoulette(targetUserId,'epingleSalon',1);bridge.demanderSauvegarde();await interaction.followUp({content:'Épinglage impossible : bonus remboursé.',flags:64}).catch(()=>{});return; }
                 deverrouillerSucces(targetUserId, 'epingle', interaction.channel);
                 m.reply(`✅ Ton message a été épinglé définitivement dans ce salon !`).catch(() => {});
             });
@@ -9206,8 +9206,10 @@ async function handleRouletteButton(interaction, client) {
                 if (rouletteEpingleCollectors.get(epKey) === epEntry) {
                     rouletteEpingleCollectors.delete(epKey);
                 }
-                if (collected.size === 0 && reason !== 'replaced') {
+                if (collected.size === 0) {
                     crediterInventaireRoulette(targetUserId, 'epingleSalon', 1);
+                    bridge.demanderSauvegarde();
+                    if(reason==='shutdown'||reason==='replaced')return;
                     interaction.followUp({ content: `⏳ Temps écoulé ! Ton bonus **Message épinglé** a été replacé dans ton inventaire (\`!rlt claim\`).`, flags: 64 }).catch(() => {});
                 }
             });
@@ -10573,7 +10575,9 @@ function restaurerNotifsRoulette(client) {
     );
 }
 
+async function prepareRouletteCollectorsShutdown(){for(const entry of [...rouletteEpingleCollectors.values()])entry.collector.stop('shutdown');}
 module.exports = {
+    prepareRouletteCollectorsShutdown,
     buildRouletteStatsSetEmbed, buildRouletteStatsSetComponents,
     ROULETTE_ETATS,
     initRouletteBridge,

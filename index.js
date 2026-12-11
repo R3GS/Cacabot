@@ -448,6 +448,8 @@ async function restaurerAvertissementsRedemarrageMinijeux() {
 async function arreterAvecSauvegarde(signal) {
     if (arretEnCours) return;
     arretEnCours = true;
+    for(const entry of disambiguationCollectors.values())entry.collector?.stop('shutdown');
+    await require('./roulette.js').prepareRouletteCollectorsShutdown();
 
     console.log(`🛑 ${signal} reçu, sauvegarde avant arrêt...`);
 
@@ -1203,12 +1205,19 @@ async function replyTemp(message, content, delaiSec = 6) {
     return msg;
 }
 
+const disambiguationCollectors = new Map();
 async function askDisambiguation(message, guild, candidates, callback) {
+    const key=message.channel.id+':'+message.author.id;
+    if(arretEnCours || disambiguationCollectors.has(key)) return;
+    const reservation={collector:null};disambiguationCollectors.set(key,reservation);
+    try {
     const list = candidates.map(c => `* **${c}**`).join('\n');
     const prompt = await message.reply(`Il y a **${candidates.length}** personnes avec un pseudo similaire. Tu voulais parler de qui ? Essaie d'\u00eatre plus pr\u00e9cis.e !\n${list}`);
 
     const filter = m => m.author.id === message.author.id;
+    if(arretEnCours){await prompt.delete().catch(()=>{});disambiguationCollectors.delete(key);return;}
     const collector = message.channel.createMessageCollector({ filter, time: 20000 });
+    reservation.collector=collector;
 
     collector.on('collect', m => {
         const q = m.content.trim().toLowerCase();
@@ -1221,7 +1230,7 @@ async function askDisambiguation(message, guild, candidates, callback) {
                 (mb.displayName && mb.displayName === match) ||
                 (mb.user.username && mb.user.username === match)
             );
-            if (member) callback(member.user);
+            if (member && !arretEnCours) Promise.resolve().then(()=>callback(member.user)).catch(console.error);
         } else {
             const retry = candidates.map(c => `* **${c}**`).join('\n');
             message.reply(`Ce pseudo ne correspond pas exactement \u00e0 l'un des choix. Essaie encore !\n${retry}`)
@@ -1231,6 +1240,8 @@ async function askDisambiguation(message, guild, candidates, callback) {
     });
 
     collector.on('end', (_, reason) => {
+        if(disambiguationCollectors.get(key)===reservation)disambiguationCollectors.delete(key);
+        if(reason==='shutdown'){prompt.delete().catch(()=>{});return;}
         if (reason !== 'found') {
             prompt.delete().catch(() => {});
             message.reply("Bon... On abandonne alors !").then(msg =>
@@ -1238,6 +1249,7 @@ async function askDisambiguation(message, guild, candidates, callback) {
             );
         }
     });
+    } catch(error){if(disambiguationCollectors.get(key)===reservation)disambiguationCollectors.delete(key);throw error;}
 }
 
 async function runMessageCommandWithLoading(message, command) {
