@@ -9052,7 +9052,9 @@ async function envoyerPantheonTcg(client, member, card, isNew, luckyUsed = false
     }, pantheonBoosterOptions(session, legacyMatch));
 }
 
-async function envoyerTransfoNegativeTcg(client, member, baseCard, negCard, isNew) {
+async function envoyerTransfoNegativeTcg(client, member, baseCard, negCard, isNew, interaction = null) {
+    // La confirmation publique suffit déjà dans le salon RegaDex.
+    if (interaction?.channelId === TCG_CHANNEL_ID && interaction.message && !interaction.message.flags?.has(64)) return;
     if (!baseCard || !negCard || !member || isSandboxId(member.id)) return;
 
     const c = client || tcgBridge.client;
@@ -17135,7 +17137,7 @@ async function handleTcgInteractionInner(interaction) {
 
         await interaction.deferUpdate();
         await interaction.editReply({ content: null, embeds: [embed], files, attachments: [], components: resultRows });
-        envoyerTransfoNegativeTcg(client, interaction.member, baseCard, negCard, wasNew).catch(() => {});
+        envoyerTransfoNegativeTcg(client, interaction.member, baseCard, negCard, wasNew, interaction).catch(() => {});
         return true;
     }
 
@@ -18162,7 +18164,7 @@ async function handleTcgInteractionInner(interaction) {
             embeds: [],
             components: []
         });
-        envoyerTransfoNegativeTcg(client, interaction.member, card, negCard, wasNew).catch(() => {});
+        envoyerTransfoNegativeTcg(client, interaction.member, card, negCard, wasNew, interaction).catch(() => {});
         return true;
     }
 
