@@ -1630,7 +1630,7 @@ async function handleMotusSlash(interaction) {
 const {REBUS_FILMS,REBUS_JEUX,REBUS_SERIES,REBUS_ANIMES,REBUS_MUSIQUE,REBUS_GEOGRAPHIE,REBUS_PERSONNAGES}=require('./rebus-catalogue.js');
 const {getRebusThemeDuJour,REBUS_THEMES}=require('./rebus-rotation.js');
 const {matchRebus}=require('./rebus-answers.js');
-const {buildRebusHint,hintPool}=require('./rebus-hints.js');
+const {buildRebusHint,hintPool,rebusAnswerType}=require('./rebus-hints.js');
 
 
 
@@ -1945,9 +1945,10 @@ function buildRebusEmbed(manche, item, expireAt) {
         .setTitle(`🧩 Manche ${manche}/${totalManchesRebus()}`)
         .setDescription(
             `Devine ce que représentent ces emojis :\n\n` +
+            (rebusAnswerType(item,determinerThemeItem(item)) ? '**À trouver :** '+rebusAnswerType(item,determinerThemeItem(item))+'\n\n' : '') +
             `# ${item[0]}\n\n` +
             `⏳ **Temps limite :** 5 minutes (<t:${Math.floor(expireAt / 1000)}:R>) !\n` +
-            `💬 *Tape directement le titre dans ce salon !*`
+            `💬 *Tape directement ta réponse dans ce salon !*`
         )
         .setFooter({ text: `Manche ${manche}/${totalManchesRebus()} • Le/la premier.e qui trouve marque 1 point • !jeux pour les horaires, stats et notifications` });
 }

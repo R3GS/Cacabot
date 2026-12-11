@@ -1,5 +1,4 @@
 'use strict';
-// Accessible geography riddles; exactly three visible emoji each.
 const pool = [
   [
     "🗼🥐🇫🇷",
@@ -308,10 +307,6 @@ const pool = [
     "south africa"
   ],
   [
-    "🦒🦓🏃‍♂️",
-    "kenya"
-  ],
-  [
     "🍁🏒🦫",
     "canada"
   ],
@@ -358,45 +353,8 @@ const pool = [
     "nz"
   ],
   [
-    "🧊🐧❄️",
-    "antarctique",
-    "antarctica"
-  ],
-  [
-    "🗿🌊🏝️",
-    "ile de paques",
-    "easter island",
-    "rapa nui"
-  ],
-  [
-    "🌋🏝️🇮🇹",
-    "etna"
-  ],
-  [
-    "🗻🌸🇯🇵",
-    "mont fuji",
-    "fuji"
-  ],
-  [
-    "🏔️🎿🇦🇩",
-    "andorre",
-    "andorra"
-  ],
-  [
     "🏎️💎🇲🇨",
     "monaco"
-  ],
-  [
-    "🏛️⛪🇻🇦",
-    "vatican"
-  ],
-  [
-    "🦎🐒🇲🇬",
-    "madagascar"
-  ],
-  [
-    "🏝️🐠🇲🇻",
-    "maldives"
   ],
   [
     "🎵🏃🇯🇲",
@@ -404,112 +362,13 @@ const pool = [
     "jamaica"
   ],
   [
-    "🌋🍌🇲🇶",
-    "martinique"
-  ],
-  [
-    "🦋🌋🇬🇵",
-    "guadeloupe"
-  ],
-  [
-    "🌋🏝️🇷🇪",
-    "la reunion",
-    "reunion"
-  ],
-  [
-    "🚀🌳🇬🇫",
-    "guyane francaise",
-    "guyane"
-  ],
-  [
-    "🌺🏝️🇵🇫",
-    "polynesie francaise",
-    "polynesie"
-  ],
-  [
-    "🧊🏔️🇬🇱",
-    "groenland",
-    "greenland"
-  ],
-  [
-    "💻🏝️🇹🇼",
-    "taiwan"
-  ],
-  [
-    "🏝️🍵🇱🇰",
-    "sri lanka"
-  ],
-  [
-    "🏜️🏛️🇯🇴",
-    "jordanie",
-    "jordan"
-  ],
-  [
-    "⚽🏜️🇶🇦",
-    "qatar"
-  ],
-  [
-    "🏇⛺🇲🇳",
-    "mongolie",
-    "mongolia"
-  ],
-  [
-    "🏛️🦁🇮🇷",
-    "iran"
-  ],
-  [
-    "☕🏃🇪🇹",
-    "ethiopie",
-    "ethiopia"
-  ],
-  [
-    "🍫🐘🇨🇮",
-    "cote d ivoire",
-    "ivory coast"
-  ],
-  [
-    "🚢🌊🇵🇦",
-    "panama"
-  ],
-  [
-    "🦥🌋🇨🇷",
-    "costa rica"
-  ],
-  [
-    "🛕🌅🇰🇭",
-    "cambodge",
-    "cambodia"
-  ],
-  [
     "🚀🧱🇰🇵",
     "coree du nord",
     "north korea"
   ],
   [
-    "🥫🎬🇫🇷",
-    "cannes"
-  ],
-  [
-    "🌭🟡🇫🇷",
+    "🟡🥫🇫🇷",
     "dijon"
-  ],
-  [
-    "🗼↘️🇮🇹",
-    "pise",
-    "pisa"
-  ],
-  [
-    "🌋🏛️🇮🇹",
-    "pompei",
-    "pompeii"
-  ],
-  [
-    "🎧🪩🇪🇸",
-    "ibiza"
-  ],
-  [
-    "🏔️🧗🇳🇵",
-    "nepal"
   ],
   [
     "🌶️🏔️🇨🇱",
@@ -538,19 +397,9 @@ const pool = [
     "romania"
   ],
   [
-    "🏰🎻🐉",
-    "ecosse",
-    "scotland"
-  ],
-  [
     "☕💃🇨🇴",
     "colombie",
     "colombia"
-  ],
-  [
-    "🦁🏔️🇹🇿",
-    "tanzanie",
-    "tanzania"
   ],
   [
     "⚽🦁🇸🇳",
@@ -572,18 +421,6 @@ const pool = [
     "eau",
     "uae",
     "emirats"
-  ],
-  [
-    "🦌🔴🇫🇷",
-    "rennes"
-  ],
-  [
-    "🍊☀️🇫🇷",
-    "orange"
-  ],
-  [
-    "🏰🏰🇫🇷",
-    "tours"
   ]
 ];
 const metadata = {
@@ -907,11 +744,6 @@ const metadata = {
     "region": "Afrique",
     "clue": "Nelson Mandela en a été le président."
   },
-  "kenya": {
-    "type": "Pays",
-    "region": "Afrique",
-    "clue": "Nairobi en est la capitale."
-  },
   "canada": {
     "type": "Pays",
     "region": "Amérique du Nord",
@@ -957,175 +789,25 @@ const metadata = {
     "region": "Océanie",
     "clue": "Les paysages de la Terre du Milieu y ont été filmés."
   },
-  "antarctique": {
-    "type": "Continent",
-    "region": "Pôle Sud",
-    "clue": "Ce continent n'a pas de population permanente."
-  },
-  "ile de paques": {
-    "type": "Île",
-    "region": "Océan Pacifique",
-    "clue": "Ses statues géantes sont appelées moaï."
-  },
-  "etna": {
-    "type": "Volcan",
-    "region": "Sicile, Europe",
-    "clue": "Il domine la côte orientale de la Sicile."
-  },
-  "mont fuji": {
-    "type": "Montagne",
-    "region": "Japon, Asie",
-    "clue": "C'est le plus haut sommet du pays."
-  },
-  "andorre": {
-    "type": "Pays",
-    "region": "Europe",
-    "clue": "Petit pays situé entre la France et l'Espagne."
-  },
   "monaco": {
     "type": "Pays",
     "region": "Europe",
     "clue": "Un Grand Prix de Formule 1 traverse ses rues."
-  },
-  "vatican": {
-    "type": "Pays",
-    "region": "Europe",
-    "clue": "La basilique Saint-Pierre s'y trouve."
-  },
-  "madagascar": {
-    "type": "Île et pays",
-    "region": "Océan Indien, Afrique",
-    "clue": "Les lémuriens sont emblématiques de cette île."
-  },
-  "maldives": {
-    "type": "Pays",
-    "region": "Océan Indien, Asie",
-    "clue": "Ce pays est connu pour ses atolls et ses bungalows sur l'eau."
   },
   "jamaique": {
     "type": "Pays",
     "region": "Caraïbes",
     "clue": "Bob Marley et Usain Bolt en sont originaires."
   },
-  "martinique": {
-    "type": "Île",
-    "region": "Caraïbes",
-    "clue": "Fort-de-France est sa préfecture."
-  },
-  "guadeloupe": {
-    "type": "Archipel",
-    "region": "Caraïbes",
-    "clue": "Ses deux îles principales rappellent la forme d'un papillon."
-  },
-  "la reunion": {
-    "type": "Île",
-    "region": "Océan Indien",
-    "clue": "Le piton de la Fournaise est son volcan actif."
-  },
-  "guyane francaise": {
-    "type": "Territoire",
-    "region": "Amérique du Sud",
-    "clue": "Le centre spatial de Kourou s'y trouve."
-  },
-  "polynesie francaise": {
-    "type": "Archipel",
-    "region": "Océan Pacifique",
-    "clue": "Tahiti est son île la plus peuplée."
-  },
-  "groenland": {
-    "type": "Île",
-    "region": "Arctique",
-    "clue": "Cette immense île est principalement recouverte de glace."
-  },
-  "taiwan": {
-    "type": "Île",
-    "region": "Asie",
-    "clue": "Elle est connue pour sa production de semi-conducteurs."
-  },
-  "sri lanka": {
-    "type": "Pays",
-    "region": "Asie",
-    "clue": "Autrefois appelé Ceylan, ce pays est connu pour son thé."
-  },
-  "jordanie": {
-    "type": "Pays",
-    "region": "Asie",
-    "clue": "La cité antique de Pétra s'y trouve."
-  },
-  "qatar": {
-    "type": "Pays",
-    "region": "Asie",
-    "clue": "Il a accueilli la Coupe du monde de football en 2022."
-  },
-  "mongolie": {
-    "type": "Pays",
-    "region": "Asie",
-    "clue": "Gengis Khan est originaire de cette région."
-  },
-  "iran": {
-    "type": "Pays",
-    "region": "Asie",
-    "clue": "La Perse est son ancien nom."
-  },
-  "ethiopie": {
-    "type": "Pays",
-    "region": "Afrique",
-    "clue": "Addis-Abeba en est la capitale."
-  },
-  "cote d ivoire": {
-    "type": "Pays",
-    "region": "Afrique",
-    "clue": "C'est un grand producteur de cacao."
-  },
-  "panama": {
-    "type": "Pays",
-    "region": "Amérique centrale",
-    "clue": "Un célèbre canal relie deux océans."
-  },
-  "costa rica": {
-    "type": "Pays",
-    "region": "Amérique centrale",
-    "clue": "Ce pays est célèbre pour sa biodiversité et ses parcs nationaux."
-  },
-  "cambodge": {
-    "type": "Pays",
-    "region": "Asie",
-    "clue": "Le temple d'Angkor Wat s'y trouve."
-  },
   "coree du nord": {
     "type": "Pays",
     "region": "Asie",
     "clue": "Pyongyang en est la capitale."
   },
-  "cannes": {
-    "type": "Ville",
-    "region": "France, Europe",
-    "clue": "Un festival international de cinéma s'y tient chaque année."
-  },
   "dijon": {
     "type": "Ville",
     "region": "France, Europe",
     "clue": "Cette ville est connue pour sa moutarde."
-  },
-  "pise": {
-    "type": "Ville",
-    "region": "Italie, Europe",
-    "clue": "Une tour penchée fait sa renommée."
-  },
-  "pompei": {
-    "type": "Ville antique",
-    "region": "Italie, Europe",
-    "clue": "Elle a été ensevelie lors d'une éruption du Vésuve."
-  },
-  "ibiza": {
-    "type": "Île",
-    "region": "Espagne, Europe",
-    "clue": "Ses clubs de musique électronique attirent les vacanciers."
-  },
-  "nepal": {
-    "type": "Pays",
-    "region": "Asie",
-    "clue": "Une partie du mont Everest se situe dans ce pays."
   },
   "chili": {
     "type": "Pays",
@@ -1152,20 +834,10 @@ const metadata = {
     "region": "Europe",
     "clue": "La Transylvanie est une région de ce pays."
   },
-  "ecosse": {
-    "type": "Nation",
-    "region": "Royaume-Uni, Europe",
-    "clue": "Le monstre du Loch Ness y est légendaire."
-  },
   "colombie": {
     "type": "Pays",
     "region": "Amérique du Sud",
     "clue": "Bogotá en est la capitale."
-  },
-  "tanzanie": {
-    "type": "Pays",
-    "region": "Afrique",
-    "clue": "Le Kilimandjaro s'y trouve."
   },
   "senegal": {
     "type": "Pays",
@@ -1186,21 +858,6 @@ const metadata = {
     "type": "Pays",
     "region": "Asie",
     "clue": "Abou Dabi en est la capitale."
-  },
-  "rennes": {
-    "type": "Ville",
-    "region": "France, Europe",
-    "clue": "C'est la préfecture de la région Bretagne."
-  },
-  "orange": {
-    "type": "Ville",
-    "region": "France, Europe",
-    "clue": "Son nom est aussi celui d'un agrume et d'une couleur."
-  },
-  "tours": {
-    "type": "Ville",
-    "region": "France, Europe",
-    "clue": "Elle se trouve au cœur de la Touraine, près des châteaux de la Loire."
   }
 };
 module.exports={pool,metadata};
