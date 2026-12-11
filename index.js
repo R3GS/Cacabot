@@ -110,15 +110,26 @@ async function loadAll() {
                 if (!attachment) continue;
 
                 try {
-                    const res = await fetch(attachment.url);
-
-                    if (!res.ok) {
-                        throw new Error(
-                            `Téléchargement HTTP ${res.status}`
-                        );
+                    // A temporary CDN failure is not proof of corruption.
+                    // Never overwrite newer data with an older snapshot for that reason.
+                    let raw, lastError;
+                    for (let attempt=0;attempt<3;attempt++) {
+                        try {
+                            const res = await fetch(attachment.url,{signal:AbortSignal.timeout(20000)});
+                            if (!res.ok) throw Error('Téléchargement HTTP '+res.status);
+                            raw = await res.text();
+                            break;
+                        } catch(error) {
+                            lastError=error;
+                            if(attempt<2)await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));
+                        }
                     }
-
-                    const parsed = await res.json();
+                    if(raw===undefined) {
+                        const error=new Error('Sauvegarde récente inaccessible : restauration ancienne interdite.',{cause:lastError});
+                        error.backupTransportFailure=true;
+                        throw error;
+                    }
+                    const parsed = JSON.parse(raw);
 
                     const validation = validateBackup(parsed);
                     if (!validation.valid) {
@@ -135,6 +146,7 @@ async function loadAll() {
 
                     break;
                 } catch (err) {
+                    if(err.backupTransportFailure)throw err;
                     console.error(
                         `⚠️ Sauvegarde Discord ${backupMsg.id} inutilisable :`,
                         err
@@ -320,6 +332,8 @@ function saveAll() {
         };
 
         const jsonStr = JSON.stringify(payload, null, 2);
+        const verification = validateBackup(JSON.parse(jsonStr));
+        if (!verification.valid) throw Error('Sauvegarde refusée avant publication : ' + verification.reason);
         const buffer = Buffer.from(jsonStr, 'utf-8');
 
         const now = new Date();
@@ -476,6 +490,11 @@ async function arreterAvecSauvegarde(signal) {
         );
     }
 
+    // Libérer le verrou partagé seulement après fermeture de la connexion Discord.
+    if (instanceGuard315) {
+        try { await client.destroy(); await instanceGuard315.release(); }
+        catch (error) { console.error('[INDEX] Libération du verrou :', error); process.exit(1); }
+    }
     process.exit(sauvegardeConfirmee ? 0 : 1);
 }
 
@@ -3047,8 +3066,10 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
 
 // Ne pas ouvrir une session Discord si une autre instance locale
 // utilise déjà le même jeton. Le verrou est libéré par l'OS au crash.
+let instanceGuard315;
 async function demarrerAvecVerrou() {
     const verrou = await acquireInstanceGuard(process.env.TOKEN);
+    instanceGuard315 = verrou;
     console.log('🔒 Verrou local Cacabot actif (port ' + verrou.port + ').');
     try {
         await client.login(process.env.TOKEN);

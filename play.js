@@ -3146,7 +3146,8 @@ function cavaleText(ctx,value,x,y,size,color='#F6F2FF',maxW=1200,glow=false){
     ctx.fillText(cleanCanvasText(String(value)),x,y,maxW);ctx.restore();
 }
 
-async function cavaleRevealCanvas(session,record,round,total){
+async function cavaleRevealCanvas(...args) { return require('./render-limiter').limitRender(() => cavaleRevealCanvasUnbounded315(...args)); }
+async function cavaleRevealCanvasUnbounded315(session,record,round,total){
     const w=1120,h=790,canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
     const {card,winner,elapsed,zoom,skipped}=record,theme=cardTheme(card),gold='#FFD700',accent=winner?gold:'#B99AEF';
     cavaleArcadeBackground(ctx,w,h,accent);
@@ -3179,7 +3180,8 @@ async function cavaleRevealCanvas(session,record,round,total){
     return encodeJpeg(canvas,.92);
 }
 
-async function cavaleFinalCanvas(session,entries,records){
+async function cavaleFinalCanvas(...args) { return require('./render-limiter').limitRender(() => cavaleFinalCanvasUnbounded315(...args)); }
+async function cavaleFinalCanvasUnbounded315(session,entries,records){
     const w=1600,shown=entries.filter(entry=>entry.rank<=3),gold='#FFD700';
     const won=shown.map(entry=>records.filter(record=>record.winner===entry.user).map(record=>record.card));
     const cols=3,cardW=116,cardH=162,cardRow=210,pw=444;
@@ -3269,7 +3271,8 @@ async function cavaleFinalCanvas(session,entries,records){
 }
 
 /** Podium final dédié au BMC : scène entièrement dessinée en Canvas, sans nouvel asset. */
-async function bmcFinalPodiumCanvas(session, entries, options = {}) {
+async function bmcFinalPodiumCanvas(...args) { return require('./render-limiter').limitRender(() => bmcFinalPodiumCanvasUnbounded315(...args)); }
+async function bmcFinalPodiumCanvasUnbounded315(session, entries, options = {}) {
     const width = 1600, floor = 805;
     const fmk=Boolean(options.fmk);
     const best = Array.isArray(options.best) ? options.best : [];
@@ -3434,7 +3437,8 @@ async function bmcFinalPodiumCanvas(session, entries, options = {}) {
 
 
 // Résultats de manche BMC : fenêtres Arcade autonomes, textes natifs et illustrations proxy.
-async function bmcRoundResultsCanvas(session, entries, { continuation=false, tiedRanks=new Set(), page=0, pages=1 }={}){
+async function bmcRoundResultsCanvas(...args) { return require('./render-limiter').limitRender(() => bmcRoundResultsCanvasUnbounded315(...args)); }
+async function bmcRoundResultsCanvasUnbounded315(session, entries, { continuation=false, tiedRanks=new Set(), page=0, pages=1 }={}){
     const width=1600, gold='#FFD700', margin=48, gap=28, panelH=744;
     const headerH=continuation?36:218, rowGap=28;
     const rows=Math.max(1,Math.ceil(entries.length/3));
@@ -3498,7 +3502,8 @@ async function bmcRoundResultsCanvas(session, entries, { continuation=false, tie
     return encodeJpeg(canvas,.92);
 }
 
-async function resultsCanvas(session, title, entries, options = {}) {
+async function resultsCanvas(...args) { return require('./render-limiter').limitRender(() => resultsCanvasUnbounded315(...args)); }
+async function resultsCanvasUnbounded315(session, title, entries, options = {}) {
     if (session.game === 'vitrine' && options.podium && !options.cards) return bmcFinalPodiumCanvas(session, entries, options);
     const width = 1600;
     const stageHeight = 900;
@@ -3779,7 +3784,8 @@ async function devineCardPanel(ctx,card,x,y,w,h){
     await drawCard(ctx,card,x+(w-cardW)/2,y+22,cardW,cardW*1.4,{border:theme.hex,glow:theme.glow,radius: ARCADE_CORNER_RADIUS});
     cavaleText(ctx,bmcCardNumberLabel(card)+' • '+card.rarity,x+w/2,y+h-29,23,theme.hex,w-30);
 }
-async function devineSecretCanvas(session){
+async function devineSecretCanvas(...args) { return require('./render-limiter').limitRender(() => devineSecretCanvasUnbounded315(...args)); }
+async function devineSecretCanvasUnbounded315(session){
     const card=session.state.card,theme=cardTheme(card),w=1440,h=960,gold='#FFD700';
     const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
     devineFrame(ctx,w,h,'CARTE SECRÈTE');
@@ -3801,7 +3807,8 @@ async function devineSecretCanvas(session){
     cavaleText(ctx,'RÉSERVÉ AU RÔLE DE MAÎTRE.SSE DU JEU',988,849,22,'#D6C1FF',724);
     return encodeJpeg(canvas,.94);
 }
-async function devineVictoryCanvas(session,winner){
+async function devineVictoryCanvas(...args) { return require('./render-limiter').limitRender(() => devineVictoryCanvasUnbounded315(...args)); }
+async function devineVictoryCanvasUnbounded315(session,winner){
     const state=session.state,card=state.card,gold='#FFD700',w=1440,h=960;
     const canvas=createCanvas(w,h),ctx=canvas.getContext('2d');
     devineFrame(ctx,w,h,winner?'CARTE TROUVÉE !':'CARTE RÉVÉLÉE');
@@ -3867,7 +3874,8 @@ async function sendDevinePrivate(interaction,session,title,description,component
     return interaction.editReply(await devinePrivatePayload(session,title,description,components));
 }
 
-async function rankingVictoryCanvas(session, leaders, votes) {
+async function rankingVictoryCanvas(...args) { return require('./render-limiter').limitRender(() => rankingVictoryCanvasUnbounded315(...args)); }
+async function rankingVictoryCanvasUnbounded315(session, leaders, votes) {
     const state = session.state;
     const W = 1600, H = 900;
     const canvas = createCanvas(W, H);
@@ -3938,7 +3946,8 @@ async function rankingVictoryCanvas(session, leaders, votes) {
     return encodeJpeg(canvas, 0.92);
 }
 
-async function fmkVictoryCanvas(session, leaders, votes) {
+async function fmkVictoryCanvas(...args) { return require('./render-limiter').limitRender(() => fmkVictoryCanvasUnbounded315(...args)); }
+async function fmkVictoryCanvasUnbounded315(session, leaders, votes) {
     const winner=leaders[0];
     const count=[...votes.values()].filter(id=>id===winner).length;
     const names=leaders.map(id=>session.people.get(id)?.name||'Membre').join(' & ');
@@ -6368,7 +6377,8 @@ function undercoverFrame(ctx,w,h,title){
     cavaleText(ctx,title,w/2,96,39,gold,w-130,true);
     ctx.save();ctx.fillStyle='#FFE5A0';ctx.shadowColor=gold;ctx.shadowBlur=12;ctx.beginPath();ctx.moveTo(w/2,7);ctx.lineTo(w/2+10,17);ctx.lineTo(w/2,27);ctx.lineTo(w/2-10,17);ctx.closePath();ctx.fill();ctx.restore();
 }
-async function undercoverIntroCanvas(session){
+async function undercoverIntroCanvas(...args) { return require('./render-limiter').limitRender(() => undercoverIntroCanvasUnbounded315(...args)); }
+async function undercoverIntroCanvasUnbounded315(session){
     const ids=session.state.rotationOrder,w=1200,cols=Math.min(6,ids.length),rows=Math.ceil(ids.length/cols);
     const panelY=156,panelH=rows*146+20,footerY=panelY+panelH+22,h=footerY+86;
     const c=createCanvas(w,h),ctx=c.getContext('2d');undercoverFrame(ctx,w,h,'LA PARTIE COMMENCE');
@@ -6387,7 +6397,8 @@ async function undercoverIntroCanvas(session){
     cavaleText(ctx,ids.length+' JOUEUR.EUSES • '+count+' UNDERCOVER'+(count>1?'S':''),w/2,footerY+29,23,'#FFD700',w-150,true);
     return encodeJpeg(c,.92);
 }
-async function undercoverPrivateCardCanvas(session,userId){
+async function undercoverPrivateCardCanvas(...args) { return require('./render-limiter').limitRender(() => undercoverPrivateCardCanvasUnbounded315(...args)); }
+async function undercoverPrivateCardCanvasUnbounded315(session,userId){
     const state=session.state,card=state.cards.get(userId);if(!card)return null;
     // Le cache est indexé par carte, jamais par rôle ; composition strictement identique.
     if(!state.privateCanvases.has(card.id)){
@@ -6401,7 +6412,8 @@ async function undercoverPrivateCardCanvas(session,userId){
     }
     return state.privateCanvases.get(card.id);
 }
-async function undercoverEliminationCanvas(session,id,votes,total,reason=''){
+async function undercoverEliminationCanvas(...args) { return require('./render-limiter').limitRender(() => undercoverEliminationCanvasUnbounded315(...args)); }
+async function undercoverEliminationCanvasUnbounded315(session,id,votes,total,reason=''){
     const w=1200,h=840,c=createCanvas(w,h),ctx=c.getContext('2d'),state=session.state;
     const card=state.cards.get(id),theme=cardTheme(card),role=state.roles.get(id),accent=role==='civil'?'#80BFFF':'#B99AEF',p=session.people.get(id);
     undercoverFrame(ctx,w,h,'JOUEUR.EUSE ÉLIMINÉ.E');
@@ -6426,7 +6438,8 @@ async function undercoverEliminationCanvas(session,id,votes,total,reason=''){
     }
     return encodeJpeg(c,.92);
 }
-async function undercoverFinalCanvas(session,winner){
+async function undercoverFinalCanvas(...args) { return require('./render-limiter').limitRender(() => undercoverFinalCanvasUnbounded315(...args)); }
+async function undercoverFinalCanvasUnbounded315(session,winner){
     const state=session.state,w=1440,gold='#FFD700',panelW=654,panelY=156;
     const teams=['civil','undercover'].map(role=>({role,ids:[...state.roles].filter(([,v])=>v===role).map(([id])=>id)}));
     const maxRows=Math.max(1,...teams.map(t=>Math.ceil(t.ids.length/2)));
@@ -7030,7 +7043,8 @@ function socialLines(state, slot) {
     }).join('\n');
 }
 
-async function fmkSelectionCanvas(slot) {
+async function fmkSelectionCanvas(...args) { return require('./render-limiter').limitRender(() => fmkSelectionCanvasUnbounded315(...args)); }
+async function fmkSelectionCanvasUnbounded315(slot) {
     const W=1200,H=710,cardW=330,cardH=462,gap=44;
     const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
     const neutral='#D4D8E0',accent='#ec4899';
@@ -7297,7 +7311,8 @@ async function fmkChart(common, slots) {
     return exportPng(canvas);
 }
 
-async function fmkPeopleCanvas(session, items, safe, pages) {
+async function fmkPeopleCanvas(...args) { return require('./render-limiter').limitRender(() => fmkPeopleCanvasUnbounded315(...args)); }
+async function fmkPeopleCanvasUnbounded315(session, items, safe, pages) {
     const canvas = createCanvas(1120, 148 + 124 * Math.max(1, items.length));
     const ctx = canvas.getContext('2d');
     await stage(ctx, canvas.width, canvas.height, { accent: '#ec4899', noCornerStars: true });
@@ -7494,7 +7509,8 @@ function fmkBonusRows(snapshot,focus,ctx,maxWidth){
     ctx.restore();return rows;
 }
 
-async function fmkScoreCanvas(snapshot,selected,page=0){
+async function fmkScoreCanvas(...args) { return require('./render-limiter').limitRender(() => fmkScoreCanvasUnbounded315(...args)); }
+async function fmkScoreCanvasUnbounded315(snapshot,selected,page=0){
     const W=2400,canvas=createCanvas(W,1510),ctx=canvas.getContext('2d');
     const final=!snapshot.round,personal=Boolean(snapshot.personal);
     const pink='#ec4899',gold='#ffd76a',white='#fff7e9',muted='#c3b9d1',colors=[pink,'#34d399','#a78bfa'];
@@ -7772,7 +7788,8 @@ function fmkPresentationGeometry(quotes){
     return {H,columns,panelBottom:H-32};
 }
 
-async function fmkPresenterCanvas(session, presenter, slot, index, total, options={}) {
+async function fmkPresenterCanvas(...args) { return require('./render-limiter').limitRender(() => fmkPresenterCanvasUnbounded315(...args)); }
+async function fmkPresenterCanvasUnbounded315(session, presenter, slot, index, total, options={}) {
     const W=1400,colW=420,gap=34,panelY=130;
     const canvas=createCanvas(W,792),ctx=canvas.getContext('2d');
     const quotes=FMK_LABELS.map((_,i)=>fmkReasonLayout(ctx,slot?.reasons?.[i],colW-76));
@@ -8030,7 +8047,8 @@ async function presentRankingNext(session) {
     phaseTimer(session, RANKING_PRESENT_MS, () => presentRankingNext(session),'rankingPresent');
 }
 
-async function classementRecapPage1Canvas(session, recap) {
+async function classementRecapPage1Canvas(...args) { return require('./render-limiter').limitRender(() => classementRecapPage1CanvasUnbounded315(...args)); }
+async function classementRecapPage1CanvasUnbounded315(session, recap) {
     const W = 1400, H = 860;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
@@ -8130,7 +8148,8 @@ async function classementRecapPage1Canvas(session, recap) {
     return encodeJpeg(canvas, 0.92);
 }
 
-async function classementRecapRankingsCanvas(session, recap, listPage, totalPages) {
+async function classementRecapRankingsCanvas(...args) { return require('./render-limiter').limitRender(() => classementRecapRankingsCanvasUnbounded315(...args)); }
+async function classementRecapRankingsCanvasUnbounded315(session, recap, listPage, totalPages) {
     const slice = recap.presentationOrder.slice(listPage * 4, listPage * 4 + 4);
     const W = 1500;
     const H = 138 + 186 * Math.max(1, slice.length) + 22;

@@ -990,7 +990,8 @@ function getMarketMenuCards(layout) {
     return layout.map(entry => entry.card);
 }
 
-async function renderMarketCanvas(view, rarity, theme = 'B', user = null, layout = getMarketDisplayLayout(view)) {
+async function renderMarketCanvas(...args) { return require('./render-limiter').limitRender(() => renderMarketCanvasUnbounded315(...args)); }
+async function renderMarketCanvasUnbounded315(view, rarity, theme = 'B', user = null, layout = getMarketDisplayLayout(view)) {
     const W = 1600, H = 1100, canvas = createCanvas(W, H), ctx = canvas.getContext('2d');
     const setNumber = marketViewSet(view);
     const backgroundName = view === 0 ? 'Vitrine.png' : (setNumber === 1 ? 'Set 1.png' : 'Set 2.png');
@@ -1381,7 +1382,8 @@ async function buildMarketPurchasePayload(card, userId, view = (Number(card?.set
     ];
     return { embeds: [embed], files, components: [new ActionRowBuilder().addComponents(...buttons)] };
 }
-async function renderMarketHistoryCanvas(card, rows, allRows, quote, days) {
+async function renderMarketHistoryCanvas(...args) { return require('./render-limiter').limitRender(() => renderMarketHistoryCanvasUnbounded315(...args)); }
+async function renderMarketHistoryCanvasUnbounded315(card, rows, allRows, quote, days) {
     const W = 1200, H = 740, canvas = createCanvas(W, H), ctx = canvas.getContext('2d');
     const isSet1 = Number(card.setNumber) === 1;
     const accent = isSet1 ? '#53B8FF' : '#FF002B';
@@ -5097,7 +5099,8 @@ function computeBinderCardDims(W, H, grid) {
     };
 }
 
-async function renderBinderCanvas(targetUser, u, options) {
+async function renderBinderCanvas(...args) { return require('./render-limiter').limitRender(() => renderBinderCanvasUnbounded315(...args)); }
+async function renderBinderCanvasUnbounded315(targetUser, u, options) {
     const {
         setNumber = DEFAULT_SET_NUMBER,
         category = 'complet',
@@ -5277,7 +5280,8 @@ async function renderBinderCanvas(targetUser, u, options) {
     };
 }
 
-async function renderBoosterRecapCanvas(cards, isNewFlags, theme = 'B', isGodPack = false, setNumber = DEFAULT_SET_NUMBER) {
+async function renderBoosterRecapCanvas(...args) { return require('./render-limiter').limitRender(() => renderBoosterRecapCanvasUnbounded315(...args)); }
+async function renderBoosterRecapCanvasUnbounded315(cards, isNewFlags, theme = 'B', isGodPack = false, setNumber = DEFAULT_SET_NUMBER) {
     const W = 1280;
     const H = 1040;
     const canvas = createCanvas(W, H);
@@ -5469,7 +5473,8 @@ function drawFittedWrappedText(ctx, text, centerX, startY, maxWidth, startSize =
     });
 }
 
-async function renderMasterSetCanvas(member, u, setNumber = DEFAULT_SET_NUMBER) {
+async function renderMasterSetCanvas(...args) { return require('./render-limiter').limitRender(() => renderMasterSetCanvasUnbounded315(...args)); }
+async function renderMasterSetCanvasUnbounded315(member, u, setNumber = DEFAULT_SET_NUMBER) {
     const W = 1600;
     const H = 900;
     const MID_Y = 500; // Centre de la zone utile sous le titre
@@ -5719,7 +5724,8 @@ async function renderMasterSetCanvas(member, u, setNumber = DEFAULT_SET_NUMBER) 
     return buffer;
 }
 
-async function renderTradeRecapCanvas(nameA, cardsA, nameB, cardsB, ptsA = 0, ptsB = 0) {
+async function renderTradeRecapCanvas(...args) { return require('./render-limiter').limitRender(() => renderTradeRecapCanvasUnbounded315(...args)); }
+async function renderTradeRecapCanvasUnbounded315(nameA, cardsA, nameB, cardsB, ptsA = 0, ptsB = 0) {
     const W = 1360;
     const H = 680;
     const canvas = createCanvas(W, H);
@@ -6093,7 +6099,25 @@ function auditBalance315(uid,u) {
     if(invalid.length){auditEconomy315('anomaly',uid,{fields:invalid.slice(0,30)});console.error('[RegaDex] Solde/inventaire anormal',uid,invalid);}
 }
 const economyBusy315 = new Set();
+const economyTasks315 = new Set();
 const economyActions315 = new Set(['marketbuy','convertyes','recycleapply','buy','buyholoconf','buynegconf','reserveconf','use','negpick','holopick','cardholoconf','cardnegconf','secondchance']);
+async function persistEconomicMutation315(uid) {
+    if(isSandboxId(uid))return true;
+    try { await tcgBridge.saveAll(); return true; }
+    catch(error) {
+        console.error('[RegaDex] Sauvegarde de transaction à réessayer :',error);
+        tcgBridge.demanderSauvegarde?.();
+        return false;
+    }
+}
+async function finishEconomicUpdate315(interaction,uid,payload) {
+    // Start the durable write even if Discord refuses the interaction ACK.
+    const persisted=persistEconomicMutation315(uid);
+    if(!interaction.deferred&&!interaction.replied)await interaction.deferUpdate();
+    const saved=await persisted;
+    if(!saved)payload={...payload,content:'⚠️ Opération appliquée, sauvegarde en attente. Ne recommence pas cette opération.'};
+    await interaction.editReply(payload);
+}
 function receipt315(u,key){
     const p=P315.ensure(u);p.receipts||={};
     const now=Date.now();
@@ -6282,7 +6306,8 @@ function drawCollectionProgress315(ctx,round,x,y,w,h,r,count,total){
     ctx.save();if(p===1){ctx.shadowColor=TCG_CANVAS_GOLD_GLOW;ctx.shadowBlur=12;}
     round(x,y,w*p,h,Math.min(r,w*p/2),collectionProgressColor315(p));ctx.restore();
 }
-async function collectionCanvas315(u,def=null){
+async function collectionCanvas315(...args) { return require('./render-limiter').limitRender(() => collectionCanvas315Unbounded315(...args)); }
+async function collectionCanvas315Unbounded315(u,def=null){
     const states=P315.ensure(u).collections;
     if(!def){
         const W=1200,H=890,defs=P315.COLLECTIONS,completed=defs.filter(d=>d.cards.every(id=>states[d.id]?.cards?.[id])).length;
@@ -6430,7 +6455,8 @@ function wrappedRecordTrade315(u,incoming,outgoing){
     m.tradeDetailSince||=today;m.tradeCardsIn=(m.tradeCardsIn||0)+Object.values(incoming).reduce((a,b)=>a+Number(b||0),0);
     m.tradeCardsOut=(m.tradeCardsOut||0)+Object.values(outgoing).reduce((a,b)=>a+Number(b||0),0);
 }
-async function wrappedCanvas315(member,u,page=0,preview=false){
+async function wrappedCanvas315(...args) { return require('./render-limiter').limitRender(() => wrappedCanvas315Unbounded315(...args)); }
+async function wrappedCanvas315Unbounded315(member,u,page=0,preview=false){
     page=Math.max(0,Math.min(WRAPPED_PAGES315.length-1,Math.floor(Number(page)||0)));
     const key=P315.previousMonth(),m=P315.ensure(u).months[key]||{},W=900,H=1260;
     const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
@@ -9640,7 +9666,7 @@ async function restoreBoosterSessions(client) {
 }
 async function prepareBoosterShutdown() {
     boosterShutdown = true;
-    await Promise.allSettled([...openingTasks]);
+    await Promise.allSettled([...openingTasks, ...economyTasks315]);
     await Promise.allSettled([...boosterSessions.values()].map(async session=>{
         clearBoosterInspectTimeout(session);
         clearCard3AutoRecapTimer(session);
@@ -12280,6 +12306,7 @@ async function executeTradeIfBothLocked(thread, trade, client) {
     // Les cartes ont déjà changé de propriétaire :
     // une erreur d'annonce ne doit pas bloquer le thread.
     try {
+        if(!await persistEconomicMutation315(idA))await sendSilent(thread,'⚠️ Échange appliqué, sauvegarde en attente. Ne recommencez pas cet échange.').catch(()=>{});
         const tradeMilestones = [];
         const masteredAfterTrade = [];
 
@@ -14960,8 +14987,10 @@ async function handleTcgInteraction(interaction) {
         return true;
     }
     economyBusy315.add(uid);
-    try { return await handleTcgInteractionInner(interaction); }
-    finally { economyBusy315.delete(uid); }
+    const task = handleTcgInteractionInner(interaction);
+    economyTasks315.add(task);
+    try { return await task; }
+    finally { economyBusy315.delete(uid); economyTasks315.delete(task); }
 }
 
 async function handleTcgInteractionInner(interaction) {
@@ -15181,7 +15210,7 @@ async function handleTcgInteractionInner(interaction) {
                 buildCloseButton(marketUserId)
             );
             const marketRefresh = refreshMarketOrigin(interaction, marketUserId);
-            await interaction.update({ attachments: [], embeds: [new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Achat effectué').setDescription(`Tu as acheté **${card.name}** pour **${quote.price} 💎**.\nSolde : **${u.gems} 💎** · Stock restant : **${Math.max(0, quote.entry.stock)}/${MARKET_STOCK_LIMIT}**`+(marketNotes.length?'\n\n'+marketNotes.join('\n'):''))], components: [afterPurchase], files: [] });
+            await finishEconomicUpdate315(interaction,marketUserId,{ attachments: [], embeds: [new EmbedBuilder().setColor(0x2ecc71).setTitle('✅ Achat effectué').setDescription(`Tu as acheté **${card.name}** pour **${quote.price} 💎**.\nSolde : **${u.gems} 💎** · Stock restant : **${Math.max(0, quote.entry.stock)}/${MARKET_STOCK_LIMIT}**`+(marketNotes.length?'\n\n'+marketNotes.join('\n'):''))], components: [afterPurchase], files: [] });
             await marketRefresh;
             return true;
         }
@@ -15232,7 +15261,7 @@ async function handleTcgInteractionInner(interaction) {
                 buildCloseButton(marketUserId)
             );
             const marketRefresh = originCard ? refreshMarketOrigin(interaction, marketUserId) : null;
-            await interaction.update({content:null,embeds:[result],components:[navigation],attachments:[]});
+            await finishEconomicUpdate315(interaction,marketUserId,{content:null,embeds:[result],components:[navigation],attachments:[]});
             if (marketRefresh) await marketRefresh;
             return true;
         }
@@ -15292,7 +15321,7 @@ async function handleTcgInteractionInner(interaction) {
                 }
                 const payload=buildRecycleHub(marketUserId);
                 payload.embeds[0].setDescription('✅ **'+plan.copies+' doublon(s) recyclé(s) • +'+plan.payout+' 💎**');
-                await interaction.editReply({attachments:[],...payload});
+                await finishEconomicUpdate315(interaction,marketUserId,{attachments:[],...payload});
             });return true;
         }
         return false;
@@ -16738,6 +16767,9 @@ async function handleTcgInteractionInner(interaction) {
             return true;
         }
 
+        if (!fresh315(interaction.message.id) || !receipt315(u,'store:'+itemKey+':'+interaction.message.id)) {
+            await interaction.reply({content:'Cet achat a déjà été validé ou a expiré. Rouvre le Store.',flags:64});return true;
+        }
         if (itemKey === 'focus') {
             const charges = FOCUS_CHARGES_PER_PURCHASE;
 
@@ -16774,10 +16806,9 @@ async function handleTcgInteractionInner(interaction) {
                     `de charge Focus.`
                 );
 
-            await interaction.reply({
-                embeds: [focusEmbed],
-                flags: 64
-            });
+            const persisted = persistEconomicMutation315(ownerId);
+            await interaction.deferReply({flags:64});
+            await interaction.editReply({embeds:[focusEmbed],content:await persisted?null:'⚠️ Achat appliqué, sauvegarde en attente. Ne recommence pas cet achat.'});
 
             return true;
         }
@@ -16846,7 +16877,7 @@ async function handleTcgInteractionInner(interaction) {
             buildCloseButton(ownerId)
         );
 
-        await interaction.update({ content: null, embeds: [confirmEmbed], components: [row], files: [], attachments: [] });
+        await finishEconomicUpdate315(interaction,ownerId,{ content: null, embeds: [confirmEmbed], components: [row], files: [], attachments: [] });
         return true;
     }
 

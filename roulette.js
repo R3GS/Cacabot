@@ -3193,7 +3193,8 @@ async function encodeRouletteJpeg(canvas, quality) {
     }
 }
 
-async function renderRouletteVoteCanvas(membre, pourCount = 0, contreCount = 0, expireAt = null, isTest = false) {
+async function renderRouletteVoteCanvas(...args) { return require('./render-limiter').limitRender(() => renderRouletteVoteCanvasUnbounded315(...args)); }
+async function renderRouletteVoteCanvasUnbounded315(membre, pourCount = 0, contreCount = 0, expireAt = null, isTest = false) {
     const W = 1200, H = 560;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
@@ -4227,7 +4228,8 @@ function buildRouletteStateEmbed(cible, guildId = null) {
         .setFooter({ text: footerText });
 }
 
-async function renderRouletteStateCanvas(cible, guildId = null) {
+async function renderRouletteStateCanvas(...args) { return require('./render-limiter').limitRender(() => renderRouletteStateCanvasUnbounded315(...args)); }
+async function renderRouletteStateCanvasUnbounded315(cible, guildId = null) {
     const W = 1600, H = 900;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
@@ -4517,7 +4519,8 @@ function drawAchievementVectorIcon(ctx, theme, cx, cy, r, color) {
     ctx.restore();
 }
 
-async function renderRouletteAchievementsCanvas(cible, page = 0) {
+async function renderRouletteAchievementsCanvas(...args) { return require('./render-limiter').limitRender(() => renderRouletteAchievementsCanvasUnbounded315(...args)); }
+async function renderRouletteAchievementsCanvasUnbounded315(cible, page = 0) {
     const W = 1600, H = 900;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
@@ -4788,7 +4791,8 @@ function buildRouletteDexPayload(cible, cat = 'all', page = 0, authorId, fromHub
     return { embeds: [embed], components: [rowCats, rowNav], files: [], attachments: [] };
 }
 
-async function renderRouletteStatsCanvas(cible) {
+async function renderRouletteStatsCanvas(...args) { return require('./render-limiter').limitRender(() => renderRouletteStatsCanvasUnbounded315(...args)); }
+async function renderRouletteStatsCanvasUnbounded315(cible) {
     const W = 1600, H = 900;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
@@ -5027,7 +5031,8 @@ function updateRouletteStats(userId, outcomeId, entry, client) {
     }
 }
 
-async function renderRouletteCollectorPosterCanvas(membre, entry, lanceur = null, estPartage = false, isHof = true, isTest = false) {
+async function renderRouletteCollectorPosterCanvas(...args) { return require('./render-limiter').limitRender(() => renderRouletteCollectorPosterCanvasUnbounded315(...args)); }
+async function renderRouletteCollectorPosterCanvasUnbounded315(membre, entry, lanceur = null, estPartage = false, isHof = true, isTest = false) {
     const W = 1600, H = 900;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');
@@ -5621,7 +5626,8 @@ function getRouletteTopEntries(guild, mode = 'succes') {
         .sort((a, b) => b.count - a.count);
 }
 
-async function renderRouletteTopCanvas(guild, entries, authorId, mode = 'succes') {
+async function renderRouletteTopCanvas(...args) { return require('./render-limiter').limitRender(() => renderRouletteTopCanvasUnbounded315(...args)); }
+async function renderRouletteTopCanvasUnbounded315(guild, entries, authorId, mode = 'succes') {
     const W = 1600, H = 900;
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext('2d');

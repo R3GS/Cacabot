@@ -34,3 +34,17 @@ test('verrou : une seconde instance locale est refusée puis le port est libér�
     const restarted = await acquireInstanceGuard('jeton-fictif', { port });
     await restarted.release();
 });
+
+test('verrou partagé : deux ports locaux différents ne permettent pas deux instances', async () => {
+    const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+    const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cacabot-guard-'));
+    const free=async()=>{const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;};
+    const port1=await free();let port2=await free();while(port2===port1)port2=await free();
+    let first;
+    try {
+        first=await acquireInstanceGuard('shared-test',{port:port1,sharedDir:dir});
+        await assert.rejects(acquireInstanceGuard('shared-test',{port:port2,sharedDir:dir}),/Verrou partagé/);
+        await first.release();
+        const second=await acquireInstanceGuard('shared-test',{port:port2,sharedDir:dir});await second.release();
+    } finally {if(first)await first.release();await fs.rm(dir,{recursive:true,force:true});}
+});
