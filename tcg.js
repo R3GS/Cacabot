@@ -9701,6 +9701,7 @@ function startBoosterOpening(...args) {
     return task;
 }
 
+const BoosterDelivery315=require('./booster-delivery.js');
 async function runBoosterOpening(
     targetResponder,
     member,
@@ -9719,7 +9720,7 @@ async function runBoosterOpening(
     if (targetResponder.isButton?.() && !targetResponder.deferred && !targetResponder.replied) {
         try { await targetResponder.deferUpdate(); }
         catch(err) {
-            if (err?.code === 10062 || err?.code === 40060) {
+            if (BoosterDelivery315.isExpiredInteraction(err) || err?.code === 40060) {
                 console.warn('[RegaDex] Clic de booster expiré ou déjà traité ; aucun débit.');
                 return;
             }
@@ -9767,7 +9768,7 @@ async function runBoosterOpening(
                 );
                 if (!isExistingRecap) {
                     if (!targetResponder.deferred && !targetResponder.replied) await targetResponder.deferUpdate();
-                    return targetResponder.editReply({ content: null, ...payload, attachments: [] });
+                    return targetResponder.message?.flags?.has?.(MessageFlags.Ephemeral) ? targetResponder.editReply({ content: null, ...payload, attachments: [] }) : BoosterDelivery315.editPublicBoosterPanel(targetResponder.message,{ content: null, ...payload, attachments: [] });
                 }
             }
             return targetResponder.isRepliable?.()
@@ -9832,7 +9833,7 @@ async function runBoosterOpening(
 
             if (canReusePublicPanel) {
                 // Le choix du Set, les bonus, le GIF et les cartes partagent le même message public.
-                sentMsg = await targetResponder.editReply({
+                sentMsg = await BoosterDelivery315.editPublicBoosterPanel(targetResponder.message,{
                     content: null,
                     embeds: [gifEmbed],
                     components: [],
@@ -9852,9 +9853,9 @@ async function runBoosterOpening(
                     disableBoosterOpenButtonOnMessage(targetResponder.message).catch(() => {});
                 } else if (targetResponder.message?.flags?.has?.(MessageFlags.Ephemeral)) {
                     // Le message privé ne peut pas devenir public : le retirer, sans confirmation superflue.
-                    await targetResponder.deleteReply().catch(err => console.warn('[RegaDex] Fermeture du menu privé :', err));
+                    await targetResponder.deleteReply().catch(err => {if(!BoosterDelivery315.isExpiredInteraction(err)&&err?.code!==10008)console.warn('[RegaDex] Fermeture du menu privé :',err);});
                 } else {
-                    await targetResponder.deleteReply().catch(err => console.warn('[RegaDex] Fermeture du menu :', err));
+                    await targetResponder.message.delete().catch(err => {if(err?.code!==10008)console.warn('[RegaDex] Fermeture du menu :',err);});
                 }
             }
         } else if (targetResponder.isRepliable?.()) {
@@ -10474,24 +10475,7 @@ async function runBoosterOpening(
               "si le récapitulatif ne s'affiche pas.";
 
         try {
-            if (targetResponder.isRepliable?.()) {
-                if (targetResponder.deferred || targetResponder.replied) {
-                    await targetResponder.followUp({
-                        content: errorMessage,
-                        flags: 64
-                    });
-                } else {
-                    await targetResponder.reply({
-                        content: errorMessage,
-                        flags: 64
-                    });
-                }
-            } else if (targetResponder.channel) {
-                await sendSilent(
-                    targetResponder.channel,
-                    errorMessage
-                );
-            }
+            await BoosterDelivery315.notifyBoosterError(targetResponder,errorMessage,userId,sendSilent);
         } catch (notificationError) {
             console.error(
                 `[RegaDex] Impossible de signaler l'erreur d'ouverture pour ${userId} :`,
