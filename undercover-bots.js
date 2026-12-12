@@ -29,7 +29,14 @@ const specific=[
 ];
 for(const [n,w] of specific)group(n,w);
 function vocab(card){return [...new Set([...(dict.get(key(card?.name))||dict.get(key(card?.baseName))||[]),...(card?.category==='Personnages'?['personnage','figure','visage','présence','identité']:['objet','forme','détail','matière','image'])])];}
-function allowed(word,card,used=[],distance=(a,b)=>a===b?0:99){const k=key(word);return !!k&&!/\s/u.test(word)&&k!==key(card?.name)&&k!==key(card?.baseName)&&!used.some(e=>distance(e.key,k)<=1);}
+function refusal(word,card,used=[],distance=(a,b)=>a===b?0:99){
+ const k=key(word);if(!k)return 'empty';
+ const tokens=String(word).normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+ for(const name of [card?.name,card?.baseName]){const n=key(name);if(!n)continue;if(k===n||(n.length>=4&&distance(k,n)<=1))return 'card';for(let i=0;i<tokens.length;i++){let part='';for(let j=i;j<tokens.length;j++){part+=tokens[j];if(part===n)return 'card';if(part.length>n.length)break;}}}
+ if(used.some(e=>distance(e.key,k)<=1))return 'duplicate';
+ return null;
+}
+function allowed(word,card,used=[],distance){return !refusal(word,card,used,distance);}
 function related(card,word){const k=key(word);const vs=vocab(card).map(key);return vs.includes(k)?1:vs.some(v=>v.length>3&&k.length>3&&(v.startsWith(k)||k.startsWith(v)))?.65:0;}
 function chooseWord(card,used,publicWords,style,randomInt,distance){
  const candidates=vocab(card).filter(w=>allowed(w,card,used,distance));
@@ -70,4 +77,4 @@ function chooseVote(card,history,targets,style,randomInt,allowContinue=true){
  return weighted[weighted.length-1].id;
 }
 function leaders(votes,eligible){const tally=new Map();for(const id of votes.values())if(id&&eligible.has(id))tally.set(id,(tally.get(id)||0)+1);const sorted=[...tally].sort((a,b)=>b[1]-a[1]);const max=sorted[0]?.[1]||0;const top=sorted.filter(x=>x[1]===max).map(x=>x[0]);const cutoff=sorted[1]?.[1]||0;return {tally,max,top,runoff:cutoff?sorted.filter(x=>x[1]>=cutoff).map(x=>x[0]):top};}
-module.exports={key,vocab,allowed,chooseWord,chooseVote,leaders,related};
+module.exports={key,vocab,allowed,refusal,chooseWord,chooseVote,leaders,related};

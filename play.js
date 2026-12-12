@@ -17,6 +17,7 @@ const ArcadeAdmin315=require('./arcade-admin.js');
 const BmcGrammar = require('./bmc-grammar.js');
 const DevineBots = require('./devine-bots.js');
 const UndercoverBots = require('./undercover-bots.js');
+const ArcadeQol=require('./arcade-qol.js');
 const { getPlayCards, getPlayCatalog, renderPlayBinder, grantMinigameTcgPoints, ensureArcadeProxies, loadArcadeCardProxy, loadArcadeAssetProxy, readArcadeCardBuffer } = require('./tcg.js');
 
 const REGAIA_GUILD_ID = '720057528351850547';
@@ -98,7 +99,7 @@ const GUIDES = {
     cavale: ['Cartes zoom', 'Reconnais les illustrations à partir de détails zoomés.', '🔍',
         'Écris le nom dans le salon. Les petites fautes sont acceptées si le nom reste reconnaissable. L’image dézoome toutes les 30 secondes (5 indices). Première bonne réponse gagnante, révélation après 2 min 30 maximum. Huit cartes par partie, dont les Full Art.'],
     undercover: ['Undercover', 'Donnez un mot par personne sur votre carte et repérez les personnes qui n’ont pas la même.', '🕵️',
-        'À partir de 3 joueur.euses : 1 Undercover pour 3 à 5 joueur.euses, puis 1 de plus par tranche de 5. Les civil.e.s partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chaque personne a 2 minutes pour donner un mot inédit lié à sa carte (puis 30 secondes après un rappel). Le nom de la carte est interdit. Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer une personne suspectée; si au moins la moitié des joueur.euses choisit de continuer, aucune élimination n’a lieu. Un seul vote par manche : une personne est éliminée si elle obtient le plus de voix sans égalité et au moins la moitié des votes possibles. En cas d’égalité ou de majorité insuffisante, nouvelle manche sans élimination. À deux survivant.e.s, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle et la carte sont révélés à l’élimination. La carte privée est accessible via Voir ma carte, sans MP.'],
+        'À partir de 3 joueur.euses : 1 Undercover pour 3 à 5 joueur.euses, puis 1 de plus par tranche de 5. Les civil.e.s partagent une carte et les Undercover une autre carte liée. Personne ne connaît son rôle. Chaque personne a 2 minutes pour donner un indice inédit lié à sa carte (puis 30 secondes après un rappel). Le nom de la carte est interdit. Après chaque tour, vote privé de 3 minutes pour continuer ou éliminer une personne suspectée; si au moins la moitié des joueur.euses choisit de continuer, aucune élimination n’a lieu. Un seul vote par manche : une personne est éliminée si elle obtient le plus de voix sans égalité et au moins la moitié des votes possibles. En cas d’égalité ou de majorité insuffisante, nouvelle manche sans élimination. À deux survivant.e.s, les personnes éliminées départagent les finalistes en 1 minute; une égalité relance le dernier mot et le vote. Le rôle et la carte sont révélés à l’élimination. La carte privée est accessible via Voir ma carte, sans MP.'],
     devine: ['Devine-carte', 'Devine une carte à tour de rôle avec les réponses Oui/Non du MJ.', '🎯',
         'Le rôle de MJ est attribué au hasard parmi les volontaires. Tu peux poser une question, proposer une carte en privé ou passer sans dépenser ton quota. Après deux tours expirés, tu peux revenir avec Reprendre ma place. Une dernière minute s’ouvre quand les questions sont épuisées.'],
     classement: ['Le Classement impossible', 'Classe quatre cartes selon un sujet donné et défends ton choix devant le peuple.', '📋',
@@ -190,7 +191,7 @@ let schedulerBusy315=false;
 const launchingChannels315=new Set();
 let playBgCache = null;
 const ACTIVE_PLAY_PATH315=STATE_PATH+'.active.json';
-const runtimeKeys315=new Set(['channel','queue','timer','botTimer','curfewTimer','lobbyReminderTimer','qolReminder315','advancePhase','choose','canFinishEarly','rewardJobs315','bmcInteractions','bmcDraftDeckImages','privateCanvases','secretCanvasPromise','fmkPresentationCache']);
+const runtimeKeys315=new Set(['channel','queue','timer','botTimer','curfewTimer','lobbyReminderTimer','qolReminder315','advancePhase','choose','canFinishEarly','rewardJobs315','bmcInteractions','bmcDraftDeckImages','privateCanvases','secretCanvasPromise','fmkPresentationCache','privatePanels315']);
 function encodeArcade315(value,key='',ancestors=new Set()){
     if(runtimeKeys315.has(key)||value===undefined||typeof value==='function'||(key==='image'&&value&&typeof value==='object'&&!value.url&&!value.proxy_url&&!value.proxyURL))return undefined;
     if(value===null||typeof value!=='object')return value;
@@ -515,7 +516,7 @@ const privateResponse = (interaction, content) => {
 };
 
 async function acknowledgeFmkInteraction(interaction, op) {
-    if (!['socialPanel','socialPick','socialReset','socialSkipReasons','fmkReasons','fmkContinue'].includes(op)) return false;
+    if (!['socialPanel','socialPick','socialReset','socialSkipReasons','socialUnlock','fmkReasons','fmkContinue'].includes(op)) return false;
     const mode = ['socialPanel','fmkContinue'].includes(op) || (op === 'fmkReasons' && !interaction.message?.flags?.has(MessageFlags.Ephemeral)) ? 'reply' : 'update';
     if (!interaction.deferred && !interaction.replied) {
         if (mode === 'reply') await interaction.deferReply({flags:MessageFlags.Ephemeral});
@@ -606,7 +607,7 @@ function ensureScheduleWeek(dateKey) {
             order: shuffled(Object.keys(GUIDES)),
             started: {},
             daily: {},
-            notificationPrefs: scheduleState.notificationPrefs || {},notificationGames:scheduleState.notificationGames||{},pendingRewards315:scheduleState.pendingRewards315||{},recentContent315:scheduleState.recentContent315||{},overrides315:ArcadeAdmin315.cleanOverrides(scheduleState.overrides315,GUIDES,monday),updatedAt315:scheduleState.updatedAt315||0
+            notificationPrefs: scheduleState.notificationPrefs || {},notificationGames:scheduleState.notificationGames||{},reminderGames315:scheduleState.reminderGames315||{},binderPrefs315:scheduleState.binderPrefs315||{},history315:scheduleState.history315||{},zoomAnchors315:scheduleState.zoomAnchors315||{},pendingRewards315:scheduleState.pendingRewards315||{},recentContent315:scheduleState.recentContent315||{},overrides315:ArcadeAdmin315.cleanOverrides(scheduleState.overrides315,GUIDES,monday),updatedAt315:scheduleState.updatedAt315||0
         };
         saveScheduleState();
     }
@@ -784,6 +785,7 @@ async function startPlayScheduler(client, storageBridge = null) {
             started:persistent.started,daily:persistent.daily,
             notificationPrefs:persistent.notificationPrefs&&typeof persistent.notificationPrefs==='object'?persistent.notificationPrefs:{},
             notificationGames:persistent.notificationGames||{},
+            reminderGames315:persistent.reminderGames315||{},binderPrefs315:persistent.binderPrefs315||{},history315:persistent.history315||{},zoomAnchors315:persistent.zoomAnchors315||{},
             pendingRewards315:persistent.pendingRewards315||{},
             recentContent315:persistent.recentContent315||{},
             overrides315:ArcadeAdmin315.cleanOverrides(persistent.overrides315,GUIDES),
@@ -832,7 +834,9 @@ function arcadeWaiting315(session){
     else if(s.step==='undercoverWords')ids=[s.order?.[s.wordIndex]];
     else if(s.step==='undercoverFinalWord')ids=[s.finalTurnOrder?.[s.finalWordIndex]];
     else if(s.step==='undercoverVote')ids=[...(s.voters||[])].filter(id=>!s.votes?.has(id));
-    else if(s.step==='socialChoices')ids=[...(s.slots||[])].filter(([,slot])=>!slot.locked).map(([id])=>id);
+    else if(s.step==='socialChoices')ids=[...(s.slots||[])].filter(([,slot])=>!isSlotReady(s,slot)).map(([id])=>id);
+    else if(session.phase==='rating')ids=[...session.players.keys(),...session.pending.keys()].filter(id=>id!==session.entries?.[session.voteIndex]?.user&&!session.entries?.[session.voteIndex]?.votes.has(id));
+    else if(s.step==='undercoverFinal')ids=[...(s.finalVoters||[])].filter(id=>!s.finalVotes?.has(id));
     return [...new Set(ids.filter(id=>id&&session.players.has(id)&&!session.bots.has(id)&&!session.afk315?.has(id)))];
 }
 function arcadeTurnOwner315(session){
@@ -869,8 +873,8 @@ function phaseTimer(session, ms, action, resumeKey=null) {
     if(!session.test&&ms>15000){
         session.qolReminder315=setTimeout(()=>{
             if(sessions.get(session.channel.id)!==session||session.timerRevision!==revision||session.phase==='closed')return;
-            const ids=arcadeWaiting315(session);
-            if(ids.length)session.channel.send({content:'⏳ Plus que 15 secondes pour jouer : '+ids.map(id=>'<@'+id+'>').join(' '),allowedMentions:{parse:[],users:ids}}).then(msg=>{const timer=setTimeout(()=>msg.delete().catch(()=>{}),15000);timer.unref?.();}).catch(()=>{});
+            const ids=arcadeWaiting315(session).filter(id=>(scheduleState.reminderGames315?.[id]||Object.keys(GUIDES)).includes(session.game));
+            if(ids.length)session.channel.send({content:'⏳ Plus que 15 secondes pour jouer : '+ids.map(id=>'<@'+id+'>').join(' ')+(session.phase==='pick'?' — pense à valider ta réponse, même si les cartes sont déjà sélectionnées.':''),allowedMentions:{parse:[],users:ids}}).then(msg=>{const timer=setTimeout(()=>msg.delete().catch(()=>{}),15000);timer.unref?.();}).catch(()=>{});
         },ms-15000);session.qolReminder315.unref?.();
     }
     if (session.test) scheduleTestBots(session, revision, ms);
@@ -1221,7 +1225,7 @@ function readPlayer(interaction) {
 function playNotificationPanel(userId) {
     const current = scheduleState.notificationPrefs?.[userId];
     const currentLabel = current === 'channel' ? 'dans le salon des mini-jeux' : current === 'dm' ? 'par message privé' : 'désactivées';
-    const games=scheduleState.notificationGames?.[userId]||Object.keys(GUIDES);
+    const games=scheduleState.notificationGames?.[userId]||Object.keys(GUIDES),reminders=scheduleState.reminderGames315?.[userId]||Object.keys(GUIDES);
     return {
         embeds: [embed('🔔 Notifications RegaDex Arcade', 0x5865f2)
             .setDescription('Choisis comment recevoir une alerte quand un nouveau lobby public ouvre.\n\n**Réglage actuel :** ' + currentLabel + '\n\nTu peux modifier ces réglages à tout moment depuis !jeux → Arcade.')],
@@ -1229,13 +1233,14 @@ function playNotificationPanel(userId) {
             button(idFor('notify', 'channel'), 'Dans le salon', ButtonStyle.Primary, '📣'),
             button(idFor('notify', 'dm'), 'Par message privé', ButtonStyle.Primary, '✉️'),
             button(idFor('notify', 'off'), 'Désactiver', ButtonStyle.Secondary, '🔕'),qolCloseButton(idFor('qolclose',userId))
-        ),row(new StringSelectMenuBuilder().setCustomId(idFor('notify','games')).setPlaceholder('Mini-jeux à suivre').setMinValues(0).setMaxValues(Object.keys(GUIDES).length).addOptions(Object.entries(GUIDES).map(([key,v])=>({label:v[0],value:key,default:games.includes(key)})))),row(button('dailygames:notifications:'+userId,'Jeux quotidiens',ButtonStyle.Secondary,'↩️'),button('dailygames:arcade:'+userId,'Arcade',ButtonStyle.Secondary,'🎮'))]
+        ),row(new StringSelectMenuBuilder().setCustomId(idFor('notify','games')).setPlaceholder('Mini-jeux à suivre').setMinValues(0).setMaxValues(Object.keys(GUIDES).length).addOptions(Object.entries(GUIDES).map(([key,v])=>({label:v[0],value:key,default:games.includes(key)})))),row(new StringSelectMenuBuilder().setCustomId(idFor('notify','reminders')).setPlaceholder('Rappels en cours de partie').setMinValues(0).setMaxValues(Object.keys(GUIDES).length).addOptions(Object.entries(GUIDES).map(([key,v])=>({label:v[0],value:key,default:reminders.includes(key)})))),row(button('dailygames:notifications:'+userId,'Jeux quotidiens',ButtonStyle.Secondary,'↩️'),button('dailygames:arcade:'+userId,'Arcade',ButtonStyle.Secondary,'🎮'))]
     };
 }
 
 async function handlePlayNotification(interaction, choice) {
     const userId = interaction.user.id;
     if (choice === 'open') return interaction.reply({ ...playNotificationPanel(userId), flags: MessageFlags.Ephemeral });
+    if(choice==='reminders'&&interaction.isStringSelectMenu()){scheduleState.reminderGames315||={};scheduleState.reminderGames315[userId]=interaction.values.filter(key=>GUIDES[key]);saveScheduleState();return interaction.update(playNotificationPanel(userId));}
     if(choice==='games'&&interaction.isStringSelectMenu()){
         scheduleState.notificationGames ||= {};scheduleState.notificationGames[userId]=interaction.values.filter(key=>GUIDES[key]);saveScheduleState();return interaction.update(playNotificationPanel(userId));
     }
@@ -1409,7 +1414,7 @@ const ARCADE_RULE_GUIDES = {
             ],
             [
                 "🗳️ 02 • Notation",
-                "Réponses anonymes, 15 s chacune (moins si tout le monde vote). Pas de vote sur sa réponse ni de modification.\n👍 J’aime **+50** • 😐 Meh **0**\n👎 Pas drôle **−50** • ❤️ J’adore ! **+100** (1 fois/manche)."
+                "Réponses anonymes, 15 s chacune (moins si tout le monde vote). Pas de vote sur sa réponse. Note modifiable jusqu’à la clôture.\n👍 J’aime **+50** • 😐 Meh **0**\n👎 Pas drôle **−50** • ❤️ J’adore ! **+100** (1 fois/manche)."
             ],
             [
                 "🏆 03 • Victoire",
@@ -1687,7 +1692,7 @@ async function openLobby(session) {
     if (session.lobbyId) session.startRound = 1;
     session.roundStarted = false;session.resultPublished315=false;session.resumeTimer315=null;
     for(const key of ['results','qolRewards','fmkResults','fmkScoreResults','rankingRecaps','rewardJobs315']){const map=session[key];if(map instanceof Map)while(map.size>8)map.delete(map.keys().next().value);}
-    session.bmcDraftDeckImages?.clear();session.bmcInteractions?.clear();session.bmcRedrawn315=new Set();session.bmcDecks=new Map();session.bmcSeen=new Map();session.bmcDealt=new Set();session.bmcWarned=new Set();
+    session.privatePanels315=new Map();session.bmcDraftDeckImages?.clear();session.bmcInteractions?.clear();session.bmcRedrawn315=new Set();session.bmcDecks=new Map();session.bmcSeen=new Map();session.bmcDealt=new Set();session.bmcWarned=new Set();
     const joined = promotePending(session);
     session.phase = 'lobby';
     session.lobby=null;
@@ -2401,7 +2406,7 @@ async function startRatings(session) {
 }
 
 function bmcRatingProgress(session,entry){
-    const eligible=new Set([...session.players.keys(),...session.pending.keys(),...entry.votes.keys()]);
+    const eligible=new Set(ArcadeQol.activeIds(new Set([...session.players.keys(),...session.pending.keys(),...entry.votes.keys()]),session.afk315,entry.votes));
     eligible.delete(entry.user);
     return {done:entry.votes.size,total:eligible.size};
 }
@@ -2558,7 +2563,7 @@ async function finishContinue(session) {
     clearTimeout(session.timer); clearTimeout(session.botTimer);
     if (session.continueMessage) await editPlayMessage(session, session.continueMessage, { components: [] });
     for (const user of [...session.players.keys()]) {
-        if (!session.continuing.has(user) && !(session.test && session.bots.has(user))) session.players.delete(user);
+        if (!session.continuing.has(user) && !(session.afk315?.has(user)&&!session.leaving.has(user)) && !(session.test && session.bots.has(user))) session.players.delete(user);
     }
     for (const user of session.leaving || []) session.optedOut.add(user);
     if (isScheduledPublic(session)) {
@@ -4062,6 +4067,8 @@ async function standingsPayload(session, lobbyId, page) {
 const BINDER_SIZES = ['4', '8', '18', '36'];
 
 async function showBinder(interaction, session, action, parts, pickContext = null) {
+    const saved=scheduleState.binderPrefs315?.[interaction.user.id];
+    if(['binder','pbinder'].includes(action)&&saved)parts=[saved.set,0,saved.theme,saved.size,saved.category,saved.rarity];
     const [rawSet, rawPage, rawTheme, rawSize, rawCategory, rawRarity] = parts;
     const category=['complet','Personnages','Items','Références'].includes(rawCategory)?rawCategory:'complet';
     const rarity=['all','C','R','E','L'].includes(rawRarity)?rawRarity:'all';
@@ -4075,6 +4082,7 @@ async function showBinder(interaction, session, action, parts, pickContext = nul
 
     const result = await renderPlayBinder(interaction.member||interaction.user, set, page, theme, size, category, rarity);
     const curSize = BINDER_SIZES.includes(result.perPageMode) ? result.perPageMode : size;
+    if(!session.test){const uid=interaction.user.id,next={set:result.set,theme,size:curSize,category,rarity};scheduleState.binderPrefs315||={};if(JSON.stringify(scheduleState.binderPrefs315[uid])!==JSON.stringify(next)){scheduleState.binderPrefs315[uid]=next;try{saveScheduleState();}catch(e){console.warn('[PLAY] Préférences classeur :',e.message);}}}
     const curIdx = BINDER_SIZES.indexOf(curSize);
     const biggerSize = BINDER_SIZES[Math.max(0, curIdx - 1)];
     const smallerSize = BINDER_SIZES[Math.min(BINDER_SIZES.length - 1, curIdx + 1)];
@@ -4190,11 +4198,12 @@ async function rateResponse(interaction, session, parts) {
     const entry = session.entries[session.voteIndex];
     if (id === entry.user || (!session.players.has(id) && !session.pending.has(id)))
         return respond('Tu ne peux pas noter cette réponse.');
-    if (entry.votes.has(id)) return respond('Ta note est déjà enregistrée.');
+    const previousNote=entry.votes.get(id);
     if (session.game === 'vitrine') session.bmcInteractions?.set(id, interaction);
     const note = RATINGS.find(item => item[0] === rating);
     if (!note) return respond('Note inconnue.');
-    if (rating === 'love' && session.loveUsed.has(id)) return respond('Tu as déjà utilisé **J’adore !** pendant cette manche.');
+    if (rating === 'love' && previousNote!==100 && session.loveUsed.has(id)) return respond('Tu as déjà utilisé **J’adore !** pendant cette manche.');
+    if(previousNote===100&&rating!=='love')session.loveUsed.delete(id);
     if (rating === 'love') session.loveUsed.add(id);
     entry.votes.set(id, note[2]);
     markArcadeActivity315(session,id);
@@ -4205,6 +4214,17 @@ async function rateResponse(interaction, session, parts) {
 
 }
 
+async function registerPrivatePanel315(session,user,kind,interaction){
+    if(session.test||session.canvasPreview)return;
+    session.privatePanels315||=new Map();const key=kind+':'+user,old=session.privatePanels315.get(key);
+    const msg=await interaction.fetchReply().catch(()=>null);if(!msg?.id)return;
+    session.privatePanels315.set(key,{id:msg.id,interaction,lobby:session.lobbyId,round:session.round,revision:session.state?.revision});
+    if(old&&old.id!==msg.id)await old.interaction.editReply({components:[]}).catch(()=>{});
+}
+function isOldPrivatePanel315(session,user,kind,interaction){
+    const p=session.privatePanels315?.get(kind+':'+user);
+    return Boolean(p&&p.lobby===session.lobbyId&&p.round===session.round&&p.revision===session.state?.revision&&interaction.message?.flags?.has(MessageFlags.Ephemeral)&&interaction.message.id!==p.id);
+}
 async function pickInteraction(interaction, session, action, parts) {
     if (session.stopVoteActive) return privateResponse(interaction, '⏸️ La partie est en pause pendant le vote d’arrêt (`!stop`).');
     const id = interaction.user.id;
@@ -4212,6 +4232,7 @@ async function pickInteraction(interaction, session, action, parts) {
     if (session.phase !== 'pick' || Number(lobbyId) !== session.lobbyId || Number(round) !== session.round || Date.now() >= session.deadline)
         return privateResponse(interaction, 'La sélection de cette manche est terminée.');
     if (!session.players.has(id) || !session.roundPlayers.has(id) || (owner && owner !== id)) return privateResponse(interaction, 'Cette sélection ne t’est pas ouverte.');
+    if(action!=='pick'&&action!=='back'&&isOldPrivatePanel315(session,id,'bmc',interaction))return privateResponse(interaction,'Ce panneau a été remplacé. Utilise le dernier menu.');
     let draft = session.drafts.get(id);
     if (!draft) {
         draft = { query: '', page: 0, cards: [] };
@@ -4224,9 +4245,15 @@ async function pickInteraction(interaction, session, action, parts) {
     if (action === 'pick') {
         if (session.answers.has(id)) return privateResponse(interaction, 'Ta réponse est déjà verrouillée pour cette manche.');
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        return interaction.editReply(await draftPayload(session, id, draft));
+        await interaction.editReply(await draftPayload(session, id, draft));return registerPrivatePanel315(session,id,'bmc',interaction);
     }
     if(action==='redrawdeck'){
+        if(session.answers.has(id)||session.bmcRedrawn315?.has(id))return privateResponse(interaction,'Le changement de deck est indisponible.');
+        const payload={embeds:[embed('🔄 Changer de deck ?',gameColor('vitrine')).setDescription('Cette action utilise ton unique changement de deck de la partie.')],attachments:[],components:[row(button(controlId(session,'redrawconfirm',session.lobbyId,session.round,id),'Confirmer',ButtonStyle.Danger),button(controlId(session,'redrawcancel',session.lobbyId,session.round,id),'Annuler',ButtonStyle.Secondary))]};
+        return isEphemeralMsg?interaction.update(payload):interaction.reply({...payload,flags:MessageFlags.Ephemeral});
+    }
+    if(action==='redrawcancel'){await interaction.deferUpdate();return interaction.editReply(await draftPayload(session,id,draft));}
+    if(action==='redrawconfirm'){
         session.bmcRedrawn315 ||= new Set();
         if(session.answers.has(id)||session.bmcRedrawn315.has(id))return privateResponse(interaction,'Le changement de deck est indisponible.');
         const seen=bmcSeenSet(session,id),pool=playCatalog(session).filter(c=>c.rarity!=='Full Art'&&c.rarity!=='Négative');
@@ -4289,7 +4316,7 @@ async function pickInteraction(interaction, session, action, parts) {
         };
         if (isEphemeralMsg) await interaction.update(confirmPayload);
         else await interaction.reply({ ...confirmPayload, flags: MessageFlags.Ephemeral });
-        if (session.answers.size >= session.roundPlayers.size) await startRatings(session);
+        if (ArcadeQol.allDone(session.roundPlayers,session.afk315,session.answers)) await startRatings(session);
         else await editPlayMessage(session, session.board, await pickPayload(session));
         return;
     }
@@ -4298,34 +4325,54 @@ async function pickInteraction(interaction, session, action, parts) {
     return interaction.editReply(await draftPayload(session,id,draft));
 }
 
+function qolStatePayload315(session,user){
+    const state=session.state||{},slot=state.slots?.get(user),inv=state.investigators?.get(user),fields=[];
+    if(session.scores?.has(user))fields.push('**Score :** '+session.scores.get(user));
+    if(session.phase==='pick'){const draft=session.drafts?.get(user);fields.push('**Réponse :** '+(session.answers?.has(user)?'validée':(draft?.cards?.length||0)+'/'+session.holes+' cartes — à valider'));}
+    if(session.phase==='rating'){const e=session.entries?.[session.voteIndex];fields.push('**Note :** '+(e?.user===user?'ta réponse':e?.votes.has(user)?'enregistrée, modifiable':'à donner'));}
+    if(state.step==='socialChoices'&&slot)fields.push('**Choix :** '+slot.order.length+'/'+slot.cards.length+' · '+(isSlotReady(state,slot)?'validés':slot.locked?'justifications à valider':'à valider'));
+    if(inv)fields.push('**Questions restantes :** '+inv.left);
+    if(state.alive)fields.push('**État :** '+(state.alive.has(user)?'En jeu':'Éliminé.e'));
+    if(state.step==='undercoverVote'&&state.voters.has(user))fields.push('**Vote :** '+(state.votes.has(user)?'enregistré':'à donner'));
+    if(state.step==='undercoverFinal'&&state.finalVoters.has(user))fields.push('**Vote final :** '+(state.finalVotes.has(user)?'enregistré':'à donner'));
+    if(state.step==='guess')fields.push('**Carte :** '+(state.index+1)+'/'+state.cards.length+' · indice '+(state.zoom+1)+'/5');
+    if(state.step==='presenting'&&state.kind==='fmk')fields.push('**Continuer :** '+(state.fmkContinueVotes?.has(user)?'voté':'non voté'));
+    if(session.phase==='ballot'&&session.ballot?.voters.has(user))fields.push('**Vote :** '+(session.ballot.votes.has(user)?'enregistré':'à donner'));
+    fields.push('**Mode AFK :** '+(session.afk315?.has(user)?'Activé':'Désactivé'));
+    if(session.deadline>Date.now())fields.push('**Fin de l’étape :** '+expiry(session.deadline));
+    return {embeds:[embed('📊 Mon état • '+GUIDES[session.game][0],gameColor(session.game)).setDescription(fields.join('\n'))],components:[row(button(controlId(session,'qolafk',session.lobbyId),session.afk315?.has(user)?'Revenir':'Être AFK',ButtonStyle.Secondary,'💤'),button(controlId(session,'qolhistory',session.lobbyId),'Mes parties',ButtonStyle.Secondary,'📚'),qolCloseButton(idFor('qolclose',user)))]};
+}
+async function refreshAfk315(session){
+    if(session.stopVoteActive)return;
+    const st=session.state||{};
+    if(session.phase==='rating')return refreshBmcRating(session);
+    if(session.phase==='pick'&&session.answers.size&&ArcadeQol.allDone(session.roundPlayers,session.afk315,session.answers))return startRatings(session);
+    if(session.phase==='ballot'&&!session.ballot.publicGameVote&&session.ballot.votes.size&&ArcadeQol.allDone(session.ballot.voters,session.afk315,session.ballot.votes)&&session.ballot.canFinishEarly(session.ballot.votes))return finishBallot(session,session.ballot);
+    if(st.step==='guess')return refreshZoomVotes315(session);
+    if(st.step==='socialChoices'&&socialAllReady(st,session)&&[...st.slots.values()].some(slot=>isSlotReady(st,slot)))return finishSocialChoices(session);
+    if(st.step==='presenting'&&st.kind==='fmk')return refreshFmkContinue(session);
+    if(st.step==='undercoverVote'){if(st.votes.size&&ArcadeQol.allDone(st.voters,session.afk315,st.votes))return finishUndercoverVote(session);return undercoverRefreshVote(session);}
+    if(st.step==='undercoverFinal'){if(st.finalVotes.size&&ArcadeQol.allDone(st.finalVoters,session.afk315,st.finalVotes))return finishUndercoverFinalVote(session);return undercoverRefreshFinal(session);}
+}
 async function sessionInteraction(interaction, session, action, parts) {
     const player = readPlayer(interaction);
     const user = player.id;
     if(action==='qolafk'){
         if(Number(parts[0])!==session.lobbyId||!session.players.has(user)||session.phase==='closed')return privateResponse(interaction,'Cette partie ne t’est pas ouverte.');
-        const afk=toggleArcadeAfk315(session,user);
-        return privateResponse(interaction,afk?'💤 Mode AFK activé — 10 secondes pour tes tours individuels.':'✅ Mode AFK désactivé.');
+        toggleArcadeAfk315(session,user);
+        await interaction.update(qolStatePayload315(session,user));
+        return refreshAfk315(session);
     }
-    if(action==='qolpanel'||action==='qolrecap'){
+    if(action==='qolpanel'||action==='qolrecap'||action==='qolhistory'){
         const lobby=Number(parts[0]);
+        if(action==='qolhistory'){const records=scheduleState.history315?.[user]||[];const page=embed('📚 Mes dernières parties',gameColor(session.game)).setDescription(records.length?records.slice(0,15).map(x=>'**'+(GUIDES[x.game]?.[0]||x.game)+'** · <t:'+Math.floor(x.at/1000)+':d> · '+(x.rank?'#'+x.rank+' · ':'')+(x.score!==null?x.score+' pts jeu · ':'')+(x.points===null?'Récompense non confirmée':'+'+x.points+' pts RegaDex / '+x.gems+' gemmes')).join('\n'):'Aucune partie enregistrée depuis cette mise à jour.');return interaction.reply({embeds:[page],components:[qolCloseRow(idFor('qolclose',user))],flags:MessageFlags.Ephemeral});}
         if(action==='qolrecap'){
             const record=session.qolRewards?.get(lobby)?.get(user);
             const page=embed('📊 Mon bilan',gameColor(session.game)).setDescription(record?record.label+'\n**+'+record.points+' points RegaDex'+(record.gems?' et '+record.gems+' gemme(s)':'')+'** crédités.':'Aucune récompense confirmée pour toi dans cette session.');
             return interaction.reply({embeds:[page],components:[qolCloseRow(idFor('qolclose',user))],flags:MessageFlags.Ephemeral});
         }
         if(lobby!==session.lobbyId||!session.players.has(user))return privateResponse(interaction,'Cette partie ne t’est pas ouverte.');
-        const state=session.state||{},score=session.scores?.get(user),slot=state.slots?.get(user),investigator=state.investigators?.get(user);
-        const fields=[];
-        if(score!==undefined)fields.push('**Score :** '+score);
-        if(session.phase==='pick')fields.push('**Réponse :** '+(session.answers?.has(user)?'validée':'à valider')+' • '+[...(session.roundPlayers||[])].filter(id=>!session.answers?.has(id)).length+' en attente');
-        if(state.step==='socialChoices')fields.push('**Choix :** '+(slot?.locked?'validés':'à valider')+' • '+[...(state.slots?.values()||[])].filter(s=>!s.locked).length+' en attente');
-        if(investigator)fields.push('**Questions restantes :** '+investigator.left);
-        if(state.alive)fields.push('**État :** '+(state.alive.has(user)?'En jeu':'Éliminé.e'));
-        fields.push('**Mode AFK :** '+(session.afk315?.has(user)?'Activé':'Désactivé'));
-        if(session.deadline>Date.now())fields.push('**Fin de l’étape :** '+expiry(session.deadline));
-        if(session.ballot?.voters&&session.phase==='ballot')fields.push('**Votes restants :** '+Math.max(0,session.ballot.voters.size-session.ballot.votes.size));
-        const page=embed('📊 Mon état • '+GUIDES[session.game][0],gameColor(session.game)).setDescription(fields.join('\n')||'Partie en cours.');
-        return interaction.reply({embeds:[page],components:[row(button(controlId(session,'qolafk',session.lobbyId),session.afk315?.has(user)?'Revenir':'Être AFK',ButtonStyle.Secondary,'💤'),qolCloseButton(idFor('qolclose',user)))],flags:MessageFlags.Ephemeral});
+        return interaction.reply({...qolStatePayload315(session,user),flags:MessageFlags.Ephemeral});
     }
     if (action === 'arcadeRules' || action === 'undercoverRules') {
         const game = action === 'undercoverRules' ? 'undercover' : parts[1];
@@ -4393,7 +4440,7 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (['settings', 'settingsLate', 'settingsInvite', 'settingsUsers', 'skipClock'].includes(action))
         return sessionSettings(interaction, session, action, parts);
     if (action === 'rate') return rateResponse(interaction, session, parts);
-    if (['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'lock', 'pback','redrawdeck'].includes(action))
+    if (['pick', 'query', 'search', 'prev', 'next', 'clear', 'clearfilter', 'swap', 'card', 'lock', 'pback','redrawdeck','redrawconfirm','redrawcancel'].includes(action))
         return pickInteraction(interaction, session, action === 'pback' ? 'back' : action, parts);
     if (action === 'join') {
         if (session.test || (session.optedOut.has(user) && !isScheduledPublic(session)) || (session.invited && !session.invited.has(user)))
@@ -4474,7 +4521,7 @@ async function sessionInteraction(interaction, session, action, parts) {
         session.continuing.delete(user);
         session.leaving.delete(user);
         (action === 'yes' ? session.continuing : session.leaving).add(user);
-        if (session.continuing.size + session.leaving.size >= session.players.size) await finishContinue(session);
+        if (ArcadeQol.activeIds(session.players.keys(),session.afk315).every(id=>session.continuing.has(id)||session.leaving.has(id))) await finishContinue(session);
         else await editPlayMessage(session, session.continueMessage, continuePayload(session));
         return;
     }
@@ -4531,9 +4578,9 @@ async function handlePlayInteraction315(interaction) {
                 await sessionInteraction(interaction,session,action,parts);
             } else if (action === 'gameaction' && session.game === 'fmk' && await acknowledgeFmkInteraction(interaction,parts[2])) {
                 await enqueue(session,()=>sessionInteraction(interaction,session,action,parts));
-            } else if(['join','ballot','qolafk','rankvote'].includes(action)){
+            } else if(['join','ballot','rankvote'].includes(action)){
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});fmkAcknowledgements.set(interaction,'reply');await enqueue(session,()=>sessionInteraction(interaction,session,action,parts));
-            } else if(action==='redrawdeck') {
+            } else if(['redrawdeck','redrawconfirm','redrawcancel'].includes(action)) {
                 await enqueue(session,()=>sessionInteraction(interaction,session,action,parts));
             } else if(action==='rate') {
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});
@@ -4907,7 +4954,17 @@ async function rewardMinigameWinners(session, userIds, standings = null) {
     if (!arcadeRewardsEnabled315(session)) return [];
     const key = 'play-' + session.runId + '-' + session.lobbyId + '-' + session.game;
     session.rewardJobs315||=new Map();if(session.rewardJobs315.has(key))return session.rewardJobs315.get(key);
-    const job=rewardArcadeOnce315(session,userIds,standings,key);session.rewardJobs315.set(key,job);return job;
+    const job=rewardArcadeOnce315(session,userIds,standings,key).then(result=>{recordArcadeHistory315(session,key,userIds,standings);return result;});session.rewardJobs315.set(key,job);return job;
+}
+function recordArcadeHistory315(session,key,winners,standings){
+    scheduleState.history315||={};const ranks=new Map((standings||[]).map(e=>[e.user??e.id,e]));
+    for(const id of new Set([...(session.participants315||[]),...(session.rewardActivity315||[])])){
+        if(session.bots.has(id)||!/^\d{17,20}$/.test(id))continue;
+        const reward=session.qolRewards?.get(session.lobbyId)?.get(id),rank=ranks.get(id),list=scheduleState.history315[id]||[];
+        const record={key,game:session.game,at:Date.now(),rank:rank?.rank??(winners?.includes(id)?1:null),score:rank?.score??session.scores?.get(id)??null,points:reward?.points??null,gems:reward?.gems??null};
+        scheduleState.history315[id]=[record,...list.filter(x=>x.key!==key)].slice(0,30);
+    }
+    try{saveScheduleState();}catch(e){console.warn('[PLAY] Historique personnel :',e.message);}
 }
 let rewardRetryBusy315=false;
 const liveRewardKeys315=new Set();
@@ -5106,7 +5163,7 @@ async function voteBallot(interaction, session, [id], explicitValue = null) {
     }
     touchInteraction(session, interaction);
     await privateResponse(interaction, '✅ Ton vote est enregistré.');
-    if (!ballot.publicGameVote && ballot.votes.size >= ballot.voters.size && ballot.canFinishEarly(ballot.votes)) await finishBallot(session, ballot);
+    if (!ballot.publicGameVote && ArcadeQol.allDone(ballot.voters,session.afk315,ballot.votes) && ballot.canFinishEarly(ballot.votes)) await finishBallot(session, ballot);
     else await editPlayMessage(session, ballot.message, ballotPayload(session, ballot));
 }
 
@@ -5207,9 +5264,8 @@ function gameModal(session, op, title, fields) {
         .setCustomId(controlId(session, 'gameaction', session.lobbyId, session.state.revision, op))
         .setTitle(title);
     for (const field of fields) {
-        modal.addComponents(row(new TextInputBuilder().setCustomId(field.id).setLabel(field.label)
-            .setStyle(field.paragraph ? TextInputStyle.Paragraph : TextInputStyle.Short)
-            .setRequired(field.required !== false).setMaxLength(field.max || 180)));
+        const input=new TextInputBuilder().setCustomId(field.id).setLabel(field.label).setStyle(field.paragraph ? TextInputStyle.Paragraph : TextInputStyle.Short).setRequired(field.required !== false).setMaxLength(field.max || 180);
+        if(field.value)input.setValue(cut(field.value,field.max||180));modal.addComponents(row(input));
     }
     return modal;
 }
@@ -5374,6 +5430,7 @@ async function cavaleRound(session) {
     state.lateJoined = joined;
     gameStep(session, 'guess');
     state.zoom = 0;
+    state.zoomAnchor315=null;state.zoomVotes315=new Set();
     state.botGuesses = new Map();
     try {
         state.image = await loadArcadeCardProxy(state.cards[state.index],700);
@@ -5392,13 +5449,19 @@ async function advanceCavaleZoom(session) {
     const state = session.state;
     if (session.phase !== 'game' || state.step !== 'guess' || session.stopVoteActive) return;
     if (state.zoom + 1 >= CAVALE_ZOOM_LEVELS) return revealCavale(session);
-    state.zoom++;
+    state.zoom++;state.zoomVotes315=new Set();
     return cavaleZoom(session);
 }
 
 async function cavaleAction(interaction, session, op) {
-    if (!session.test || interaction.user.id !== session.host) return privateResponse(interaction, 'Cette action est réservée au mode test.');
     const state = session.state;
+    if(op==='cavaleFastZoom'){
+        if(state.step!=='guess'||state.zoom>=CAVALE_ZOOM_LEVELS-1||session.afk315?.has(interaction.user.id))return privateResponse(interaction,'Ce vote de dézoom est indisponible.');
+        state.zoomVotes315||=new Set();state.zoomVotes315.add(interaction.user.id);
+        await interaction.deferUpdate();
+        return refreshZoomVotes315(session);
+    }
+    if (!session.test || interaction.user.id !== session.host) return privateResponse(interaction, 'Cette action est réservée au mode test.');
     if (op === 'cavaleNextZoom' && state.step === 'guess') {
         await interaction.deferUpdate();
         return advanceCavaleZoom(session);
@@ -5411,14 +5474,30 @@ async function cavaleAction(interaction, session, op) {
     return privateResponse(interaction, 'Cette action a expiré.');
 }
 
+function zoomVoteRows315(session){
+    const state=session.state,ids=ArcadeQol.activeIds(session.players.keys(),session.afk315);
+    const count=ids.filter(id=>state.zoomVotes315?.has(id)).length,needed=Math.max(1,Math.ceil(ids.length/2));
+    return state.zoom<CAVALE_ZOOM_LEVELS-1?[row(gameButton(session,'cavaleFastZoom','Dézoomer ('+count+'/'+needed+')',ButtonStyle.Primary,'','🔍'))]:[];
+}
+async function refreshZoomVotes315(session){
+    if(session.state?.step!=='guess'||session.stopVoteActive)return;
+    const ids=ArcadeQol.activeIds(session.players.keys(),session.afk315);
+    if(session.state.zoom<CAVALE_ZOOM_LEVELS-1&&ids.length&&ids.filter(id=>session.state.zoomVotes315?.has(id)).length>=Math.ceil(ids.length/2))return advanceCavaleZoom(session);
+    if(session.board)await editPlayMessage(session,session.board,{components:withLateJoin(session,[...cavaleTestControls(session),...zoomVoteRows315(session)])});
+}
 async function cavaleZoom(session, duration = CAVALE_ZOOM_MS) {
     const state = session.state;
     gameStep(session, 'guess');
     const source = state.image;
-    const sourceSide = Math.min(source.width, source.height);
-    const side = sourceSide * (0.10 + state.zoom * 0.09);
-    const sx = Math.max(0, Math.min(source.width - side, source.width * 0.49 - side / 2));
-    const sy = Math.max(0, Math.min(source.height - side, source.height * 0.46 - side / 2));
+    if(!state.zoomAnchor315){
+        const w=source.width,h=source.height,scan=createCanvas(w,h),ctx=scan.getContext('2d');
+        ctx.drawImage(source,0,0,w,h);
+        const id=state.cards[state.index].id,previous=scheduleState.zoomAnchors315?.[id]||[];
+        state.zoomAnchor315=ArcadeQol.chooseAnchor(w,h,ctx.getImageData(0,0,w,h).data,previous);
+        scan.width=scan.height=0;
+        if(!session.test&&!session.canvasPreview){scheduleState.zoomAnchors315||={};scheduleState.zoomAnchors315[id]=[state.zoomAnchor315,...previous].slice(0,5);try{saveScheduleState();}catch(e){console.warn('[PLAY] Historique zoom :',e.message);}}
+    }
+    const {sx,sy,side}=ArcadeQol.crop(source.width,source.height,state.zoomAnchor315,state.zoom);
 
     const canvas = createCanvas(720, 780);
     const ctx = canvas.getContext('2d');
@@ -5460,7 +5539,7 @@ async function cavaleZoom(session, duration = CAVALE_ZOOM_MS) {
         'Écris directement le nom de la carte dans le salon *(fautes légères tolérées)*.\n' +
         'Temps écoulé : **' + cavaleDuration(Date.now() - state.roundStarted) + '**\n' +
         (state.zoom + 1 < CAVALE_ZOOM_LEVELS ? 'Prochain dézoom : ' : 'Révélation : ') + expiry(deadline),
-        cavaleTestControls(session),
+        [...cavaleTestControls(session),...zoomVoteRows315(session)],
         new AttachmentBuilder(png, { name: 'indice.png' }),
         realJoined,
         '🔍 Cartes zoom · Carte ' + (state.index + 1) + '/' + state.cards.length,
@@ -6672,7 +6751,8 @@ async function undercoverNextWord(session){
     if(state.wordIndex>=state.order.length)return startUndercoverVote(session);
     const current=state.order[state.wordIndex];gameStep(session,'undercoverWords');
     const ms=undercoverMs(session,'word');session.deadline=Date.now()+ms;
-    await undercoverBoard(session,'**À '+undercoverName(session,current)+' de jouer.** Propose un mot lié à ta carte, sans en donner le nom. '+expiry(session.deadline)+'.',undercoverWordButton(session),[current],'💬 Undercover · Manche '+state.round);
+    const next=state.order.slice(state.wordIndex+1).find(id=>state.alive.has(id));
+    await undercoverBoard(session,'**À '+undercoverName(session,current)+' de jouer.** Propose un indice lié à ta carte, sans en donner le nom. '+expiry(session.deadline)+'.'+(next?'\n*Ensuite : '+undercoverName(session,next)+'*':''),undercoverWordButton(session),[current],'💬 Undercover · Manche '+state.round);
     phaseTimer(session,ms,()=>undercoverWordExtension(session),'underExtension');
 }
 async function undercoverWordExtension(session){
@@ -6699,7 +6779,8 @@ async function undercoverWordSubmit(interaction,session,final=false){
     const current=final?state.finalTurnOrder[state.finalWordIndex]:state.order[state.wordIndex];
     if(user!==current||!state.alive.has(user))return privateResponse(interaction,'Ce n’est pas ton tour.');
     const word=interaction.fields.getTextInputValue('word').trim();
-    if(!UndercoverBots.allowed(word,state.cards.get(user),state.usedWords,distance))return privateResponse(interaction,'Choisis un seul mot inédit, différent des indices précédents et du nom de ta carte.');
+    const refusal=UndercoverBots.refusal(word,state.cards.get(user),state.usedWords,distance);
+    if(refusal)return privateResponse(interaction,refusal==='duplicate'?'Cet indice a déjà été donné (ou est trop proche d’un indice précédent).':refusal==='card'?'Ton indice contient le nom de ta carte ou lui ressemble trop.':'Propose un indice non vide.');
     const displayedWord=undercoverRecordWord(state,user,word,final);
     markArcadeActivity315(session,user);
     if(session.bots.has(user))await interaction.deferUpdate().catch(()=>{});
@@ -6718,7 +6799,7 @@ async function startUndercoverVote(session){
     phaseTimer(session,ms,()=>finishUndercoverVote(session),'underVote');
 }
 async function undercoverRefreshVote(session){
-    const state=session.state,done=state.votes.size,total=state.voters.size;
+    const state=session.state,done=state.votes.size,total=ArcadeQol.activeIds(state.voters,session.afk315,state.votes).length;
     const text='Vote contre une personne suspectée ou choisis de continuer sans élimination.';
     await undercoverBoard(session,text+'\nSi au moins la moitié des joueur.euses choisit de continuer, ou si aucune personne n’obtient la majorité requise sans égalité, la manche suivante commence sans élimination. Les votes sont anonymes et modifiables jusqu’à la clôture. '+expiry(session.deadline)+'.',undercoverVoteComponents(session),[],'🗳️ Manche '+state.round+' · Vote d’élimination',[{name:'📥 Votes reçus',value:progressBar(done,total,14)+' **'+done+'/'+total+'**'}]);
 }
@@ -6729,12 +6810,12 @@ async function submitUndercoverVote(interaction,session,target){
     state.votes.set(user,target||null);
     markArcadeActivity315(session,user);
     await privateResponse(interaction,'✅ Vote enregistré. Tu peux modifier ton choix avant la clôture.');
-    if(state.votes.size>=state.voters.size)return finishUndercoverVote(session);
+    if(ArcadeQol.allDone(state.voters,session.afk315,state.votes))return finishUndercoverVote(session);
     return undercoverRefreshVote(session);
 }
 function undercoverVoteDecision(state){
     const {tally,max,top}=UndercoverBots.leaders(state.votes,state.alive);
-    const total=state.votes.size,eligible=state.voters.size,threshold=Math.ceil(eligible/2);
+    const total=state.votes.size,eligible=ArcadeQol.activeIds(state.voters,state.afkVoters315,state.votes).length,threshold=Math.ceil(eligible/2);
     const continueCount=[...state.votes.values()].filter(v=>!v).length;
     const result={tally,max,total,continueCount,chosen:null};
     if(threshold>0&&continueCount>=threshold)return {...result,reason:'Au moins la moitié des joueur.euses a choisi de continuer.'};
@@ -6744,6 +6825,7 @@ function undercoverVoteDecision(state){
 }
 async function finishUndercoverVote(session){
     const state=session.state;if(state.step!=='undercoverVote')return;
+    state.afkVoters315=session.afk315;
     const {tally,max,total,continueCount,chosen,reason}=undercoverVoteDecision(state);
     const summary=[...tally].sort((a,b)=>b[1]-a[1]).map(([id,n])=>undercoverName(session,id)+' : **'+n+'**').concat(continueCount?['Continuer : **'+continueCount+'**']:[]).join('\n')||'Aucun vote.';
     await undercoverArchiveBoard(session,'Les indices sont conservés ci-dessous. Le scrutin est clôturé.');
@@ -6794,7 +6876,7 @@ async function startUndercoverFinal(session){
     await undercoverRefreshFinal(session);phaseTimer(session,ms,()=>finishUndercoverFinalVote(session),'underFinalVote');
 }
 async function undercoverRefreshFinal(session){
-    const state=session.state,done=state.finalVotes.size,total=state.finalVoters.size;
+    const state=session.state,done=state.finalVotes.size,total=ArcadeQol.activeIds(state.finalVoters,session.afk315,state.finalVotes).length;
     await undercoverBoard(session,'Les personnes éliminées départagent les deux finalistes : '+state.finalCandidates.map(id=>undercoverName(session,id)).join(' · ')+'. '+expiry(session.deadline)+'.',undercoverFinalVoteComponents(session),[],'⚖️ Undercover · Vote final',[{name:'📥 Votes reçus',value:progressBar(done,total,14)+' **'+done+'/'+total+'**'}]);
 }
 async function finishUndercoverFinalVote(session){
@@ -6910,7 +6992,7 @@ async function undercoverAction(interaction,session,op,argument){
         if(!final&&state.step!=='undercoverWords')return privateResponse(interaction,'Le tour est terminé.');
         const current=final?state.finalTurnOrder[state.finalWordIndex]:state.order[state.wordIndex];
         if(current!==user)return privateResponse(interaction,'Ce n’est pas ton tour.');
-        return interaction.showModal(gameModal(session,final?'undercoverSubmitFinalWord':'undercoverSubmitWord','Ton indice',[{id:'word',label:'Un seul mot inédit, sans nom de carte',max:40}]));
+        return interaction.showModal(gameModal(session,final?'undercoverSubmitFinalWord':'undercoverSubmitWord','Ton indice',[{id:'word',label:'Indice inédit, sans nom de carte',max:40}]));
     }
     if(op==='undercoverSubmitWord'||op==='undercoverSubmitFinalWord')return undercoverWordSubmit(interaction,session,op==='undercoverSubmitFinalWord');
     if(op==='undercoverContinue')return submitUndercoverVote(interaction,session,null);
@@ -6924,7 +7006,7 @@ async function undercoverAction(interaction,session,op,argument){
         if(state.step!=='undercoverFinal'||!state.finalVoters.has(user))return privateResponse(interaction,'Ce vote est réservé aux personnes éliminées.');
         const target=interaction.values?.[0];if(!state.finalCandidates.includes(target))return privateResponse(interaction,'Choisis un finaliste.');
         state.finalVotes.set(user,target);markArcadeActivity315(session,user);await privateResponse(interaction,'✅ Ton vote final est enregistré.');
-        if(state.finalVotes.size>=state.finalVoters.size)return finishUndercoverFinalVote(session);
+        if(state.finalVotes.size&&ArcadeQol.allDone(state.finalVoters,session.afk315,state.finalVotes))return finishUndercoverFinalVote(session);
         return undercoverRefreshFinal(session);
     }
     return privateResponse(interaction,'Cette action n’est pas ouverte.');
@@ -7153,10 +7235,11 @@ function socialPanel(session, slot) {
         gameButton(session, 'socialLock', 'Valider', ButtonStyle.Success, '', '✅').setDisabled(remaining.length > 0)
     ));
     if(slot.locked&&state.kind==='classement')components.push(row(gameButton(session,'socialUnlock','Modifier mon classement',ButtonStyle.Primary,'','✏️')));
-    if (slot.locked && state.kind === 'fmk' && !slot.reasons) {
+    if (slot.locked && state.kind === 'fmk') {
         components.push(row(
-            gameButton(session, 'socialReasons', 'Rédiger mes justifications', ButtonStyle.Primary, '', '✍️'),
-            gameButton(session, 'socialSkipReasons', 'Valider sans texte', ButtonStyle.Success, '', '✅')
+            gameButton(session, 'socialReasons', slot.reasons?'Modifier les textes':'Rédiger mes justifications', ButtonStyle.Primary, '', '✍️'),
+            gameButton(session, 'socialSkipReasons', 'Valider sans texte', ButtonStyle.Success, '', '✅'),
+            gameButton(session,'socialUnlock','Modifier mon trio',ButtonStyle.Secondary,'','✏️')
         ));
     }
     return { embeds: [display], components };
@@ -7165,12 +7248,12 @@ function socialPanel(session, slot) {
 function fmkModal(session, slot) {
     return gameModal(session, 'fmkReasons', 'Tes trois justifications', FMK_LABELS.map((label, i) => {
         const card = slot.cards.find(item => item.id === slot.order[i]);
-        return { id: 'why' + i, label: cut(label + ' · ' + card.name, 45), paragraph: true, max: 4000, required: false };
+        return { id: 'why' + i, label: cut(label + ' · ' + card.name, 45), paragraph: true, max: 4000, required: false,value:slot.reasons?.[i]||'' };
     }));
 }
 
-function socialAllReady(state) {
-    return [...state.slots.values()].every(slot => isSlotReady(state, slot));
+function socialAllReady(state,session) {
+    return [...state.slots].every(([id,slot]) => session?.afk315?.has(id)||isSlotReady(state, slot));
 }
 
 async function socialAction(interaction, session, op) {
@@ -7187,10 +7270,11 @@ async function socialAction(interaction, session, op) {
     const slot = state.slots?.get(user);
     if (state.step !== 'socialChoices' || !slot || Date.now() >= state.choiceDeadline)
         return privateResponse(interaction, 'Ce choix ne t’est pas ouvert ou la sélection est terminée.');
+    if(state.kind==='fmk'&&op!=='socialPanel'&&isOldPrivatePanel315(session,user,'fmk',interaction))return privateResponse(interaction,'Ce panneau a été remplacé. Utilise le dernier menu.');
     if (op === 'socialPanel') {
         touchInteraction(session, interaction);
         if (!interaction.deferred && !interaction.replied) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        if(state.kind==='fmk') return interaction.editReply(await fmkSelectionPayload(session,slot));
+        if(state.kind==='fmk'){await interaction.editReply(await fmkSelectionPayload(session,slot));return registerPrivatePanel315(session,user,'fmk',interaction);}
         const art = state.kind==='classement'||!state.common
             ? await drawVoteCards(slot.cards, { header: 'TES CARTES POUR LE CLASSEMENT',subtitle:state.prompt,ranking315:true,player315:session.people.get(user) }).catch(error => { console.warn('[PLAY] Cartes du classement :', error); return null; })
             : null;
@@ -7211,29 +7295,29 @@ async function socialAction(interaction, session, op) {
         if (!interaction.deferred && !interaction.replied) await interaction.deferUpdate();
         return interaction.editReply(await fmkSelectionPayload(session,slot));
     };
-    if (op === 'fmkReasons' && state.kind === 'fmk' && slot.locked && !slot.reasons) {
+    if (op === 'fmkReasons' && state.kind === 'fmk' && slot.locked) {
         slot.reasons = FMK_LABELS.map((_, i) => normalizeFmkReason(interaction.fields.getTextInputValue('why' + i)));
         touchInteraction(session, interaction);
         if (interaction.message?.flags?.has(MessageFlags.Ephemeral)) await refreshPanel();
         else await privateResponse(interaction, '✅ Tes justifications sont enregistrées.');
-        if (socialAllReady(state)) await finishSocialChoices(session);
+        if (socialAllReady(state,session)) await finishSocialChoices(session);
         else await renderSocialBoard(session);
         return;
     }
-    if (op === 'socialSkipReasons' && state.kind === 'fmk' && slot.locked && !slot.reasons) {
+    if (op === 'socialSkipReasons' && state.kind === 'fmk' && slot.locked) {
         slot.reasons = FMK_LABELS.map(() => '');
         touchInteraction(session, interaction);
         await refreshPanel();
-        if (socialAllReady(state)) await finishSocialChoices(session);
+        if (socialAllReady(state,session)) await finishSocialChoices(session);
         else await renderSocialBoard(session);
         return;
     }
-    if (op === 'socialReasons' && state.kind === 'fmk' && slot.locked && !slot.reasons) {
+    if (op === 'socialReasons' && state.kind === 'fmk' && slot.locked) {
         touchInteraction(session, interaction);
         return interaction.showModal(fmkModal(session, slot));
     }
     if (slot.locked && state.kind === 'fmk' && op === 'socialLock' && !slot.reasons) return interaction.showModal(fmkModal(session,slot));
-    if(op==='socialUnlock'&&state.kind==='classement'&&slot.locked){slot.locked=false;await refreshPanel();return renderSocialBoard(session);}
+    if(op==='socialUnlock'&&slot.locked){slot.locked=false;if(state.kind==='fmk'){slot.reasons=null;slot.order=[];}await refreshPanel();return renderSocialBoard(session);}
     if (slot.locked) return privateResponse(interaction, 'Tes choix sont déjà verrouillés.');
     if (op === 'socialPick') {
         const value = interaction.values?.[0];
@@ -7261,7 +7345,7 @@ async function socialAction(interaction, session, op) {
         }
         markArcadeActivity315(session,user);
         await interaction.update(panelUpdate());
-        if (socialAllReady(state)) await finishSocialChoices(session);
+        if (socialAllReady(state,session)) await finishSocialChoices(session);
         else await renderSocialBoard(session);
         return;
     } else return privateResponse(interaction, 'Complète la liste avant de la verrouiller.');
@@ -7878,14 +7962,14 @@ function fmkFullReasonsAttachment(slot){
 
 function fmkContinueTally(session){
     const votes=session.state.fmkContinueVotes||new Set();
-    const eligible=[...session.players.keys()];
+    const eligible=ArcadeQol.activeIds(session.players.keys(),session.afk315);
     const count=eligible.filter(id=>votes.has(id)).length;
     return {count,needed:Math.floor(eligible.length/2)+1};
 }
 
 function fmkContinueComponents(session){
     const {count,needed}=fmkContinueTally(session);
-    return withLateJoin(session,[row(gameButton(session,'fmkAgree','D’accord',ButtonStyle.Success,'','👍'),gameButton(session,'fmkDisagree','Pas d’accord',ButtonStyle.Danger,'','👎')),row(gameButton(session,'fmkContinue','Voter pour continuer ('+count+'/'+needed+')',ButtonStyle.Success,'','⏭️').setDisabled(Boolean(session.stopVoteActive)))]);
+    return withLateJoin(session,[row(gameButton(session,'fmkAgree','D’accord',ButtonStyle.Success,'','👍'),gameButton(session,'fmkDisagree','Pas d’accord',ButtonStyle.Danger,'','👎')),row(gameButton(session,'fmkContinue','Continuer / Annuler ('+count+'/'+needed+')',ButtonStyle.Success,'','⏭️').setDisabled(Boolean(session.stopVoteActive)))]);
 }
 
 async function refreshFmkContinue(session){
@@ -7905,10 +7989,10 @@ async function voteFmkContinue(interaction,session){
     if(state.kind!=='fmk'||state.step!=='presenting'||session.phase!=='game'||session.stopVoteActive||!state.fmkPresentationView||Date.now()>=session.deadline)
         return privateResponse(interaction,'Cette présentation est terminée ou en pause.');
     if(!session.players.has(user))return privateResponse(interaction,'Ce vote est réservé aux joueur.euses de la partie.');
-    if(state.fmkContinueVotes.has(user))return privateResponse(interaction,'Tu as déjà voté pour continuer.');
-    state.fmkContinueVotes.add(user);
+    if(session.afk315?.has(user))return privateResponse(interaction,'Reviens en jeu avant de voter.');
+    const cancelled=state.fmkContinueVotes.delete(user);if(!cancelled)state.fmkContinueVotes.add(user);
     const {count,needed}=fmkContinueTally(session);
-    await privateResponse(interaction,'✅ Vote enregistré ! '+count+'/'+needed+' votes nécessaires pour continuer.');
+    await privateResponse(interaction,(cancelled?'↩️ Vote annulé. ':'✅ Vote enregistré ! ')+count+'/'+needed+' votes nécessaires pour continuer.');
     return refreshFmkContinue(session);
 }
 
@@ -8581,7 +8665,7 @@ async function runTestBots(session, revision) {
             if(slot.reasons===null){slot.reasons=FMK_LABELS.map(()=>normalizeFmkReason(botReason()));changed=true;}
         }
         if(changed){
-            if(socialAllReady(state))await finishSocialChoices(session);
+            if(socialAllReady(state,session))await finishSocialChoices(session);
             else await renderSocialBoard(session);
         }
         return;
