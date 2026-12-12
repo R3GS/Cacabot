@@ -1068,32 +1068,38 @@ function arcadeTrackChat315(session,message,manual=false){
             const current=quoted?{id:quoted}:arcadeBumpTarget315(session);
             if(!current||current.id!==traffic.id)return;
             // Relire le message Discord, pas un ancien objet mis en cache.
-            const old=await session.channel.messages.fetch({message:current.id,force:true});
+            let old;
+            try{old=await session.channel.messages.fetch({message:current.id,force:true});}
+            catch(error){
+                if(error?.code!==10008||quoted||session.phase!=='lobby'||session.lobby?.id!==current.id)throw error;
+                const payload=await lobbyVisual315(session,lobbyPayload(session));delete payload.attachments;
+                payload.allowedMentions={parse:[],repliedUser:false};
+                const replacement=await session.channel.send(payload);
+                session.lobby=replacement;traffic.id=replacement.id;traffic.count=0;traffic.last=Date.now();
+                checkpointArcade315(session);return;
+            }
             const active=arcadeBumpTarget315(session);
             if(quoted){
                 if(old.author?.id!==session.channel.client.user.id||!old.embeds?.length||old.createdTimestamp<(session.lobbyOpenedAt||0))return;
                 const refs=arcadeBumpRefs315(session).map(([obj,key])=>obj?.[key]?.id);
                 if(old.components?.length&&!refs.includes(old.id))return;
             }else if(!active||active.id!==old.id||(!old.components?.length&&!(session.game==='cavale'&&session.phase==='game'&&session.state?.step==='guess')))return;
-            const files=[...old.attachments.values()].map(a=>({attachment:a.url,name:a.name,description:a.description||undefined}));
-            const rewrite=media=>{
-                if(!media?.url)return media;
-                const file=[...old.attachments.values()].find(a=>media.url==='attachment://'+a.name||a.url.split('?')[0]===media.url.split('?')[0]||a.proxyURL?.split('?')[0]===media.url.split('?')[0]);
-                return file?{url:'attachment://'+file.name}: {url:media.url};
-            };
-            const embeds=old.embeds.map(e=>{
-                const data=e.toJSON();
-                if(data.image)data.image=rewrite(data.image);
-                if(data.thumbnail)data.thumbnail=rewrite(data.thumbnail);
-                delete data.provider;delete data.video;delete data.type;
-                return data;
-            });
-            const components=old.components.map(c=>c.toJSON());
-            let resend={content:old.content||undefined,embeds,components,files,allowedMentions:{parse:[],repliedUser:false}};
-            if(session.phase==='lobby'&&session.lobby?.id===old.id){resend=await lobbyVisual315(session,lobbyPayload(session));delete resend.attachments;resend.allowedMentions={parse:[],repliedUser:false};}
+            // Reuse the exact current panel (including both lobby canvases), rather
+            // than generating a new lobby on every flood bump. Download bytes first
+            // so Discord never receives expired CDN URLs or partially uploaded art.
+            const captured=await captureRestartPanel315(old);
+            const resend={content:captured.content||undefined,embeds:captured.embeds,components:captured.components,
+                files:captured.files.map(a=>({attachment:a.data,name:a.name,description:a.description})),
+                allowedMentions:{parse:[],repliedUser:false},flags:MessageFlags.SuppressNotifications};
             const moved=await session.channel.send(resend);
-            if(resend.files?.length&&(!moved.attachments?.size||moved.attachments.size<resend.files.length)){console.warn('[PLAY] Remontée : pièces jointes incomplètes, ancien panneau conservé.');await moved.delete().catch(()=>{});return;}
-            if(!await session.channel.messages.fetch({message:moved.id,force:true}).catch(()=>null))return;
+            let verified=moved;
+            // Do not mistake an incomplete cached send response or a transient GET
+            // for a failed publication. A successful send is authoritative unless
+            // Discord explicitly confirms the new message is gone.
+            try{verified=await session.channel.messages.fetch({message:moved.id,force:true});}
+            catch(error){if(error?.code===10008){traffic.last=Date.now();return;}console.warn('[PLAY] Vérification différée du panneau :',error?.message||error);}
+            const missing=captured.files.some(file=>![...verified.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length));
+            if(missing){console.warn('[PLAY] Remontée : pièce jointe réellement manquante, ancien panneau conservé.');await moved.delete().catch(()=>{});traffic.last=Date.now();return;}
             // Tous les alias doivent suivre le même message, y compris les références de présentation.
             const refs=[[session,'board'],[session,'lobby'],[session,'continueMessage'],[session,'idleMessage315'],[session.ballot,'message'],[session.pausedState?.ballot,'message'],[session.state,'turnPromptMsg'],[session.state,'statusMessage'],[session.state?.fmkPresentationView,'message'],...(session.state?.presentationMsgs||[]).map(x=>[x,'message'])];
             for(const [obj,key] of refs)if(obj?.[key]?.id===old.id)obj[key]=moved;
@@ -1101,7 +1107,7 @@ function arcadeTrackChat315(session,message,manual=false){
             checkpointArcade315(session);
             // Si la suppression échoue, neutraliser l'ancien panneau pour éviter les doublons.
             try{await old.delete();}catch(error){try{await old.edit({components:[]});}catch{console.warn('[PLAY] Ancien panneau non supprimé :',error?.message||error);}}
-        }catch(error){console.warn('[PLAY] Remontée du panneau :',error?.message||error);}
+        }catch(error){traffic.last=Date.now();console.warn('[PLAY] Remontée du panneau :',error?.message||error);}
         finally{traffic.pending=false;}
     }).catch(error=>console.warn('[PLAY] Remontée du panneau :',error?.message||error));
 }
