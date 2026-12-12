@@ -236,6 +236,7 @@ async function loadAll() {
         if (jsonRecord.tcgData) tcgData = jsonRecord.tcgData;
         if (jsonRecord.bugs && typeof setBugsList === 'function') setBugsList(jsonRecord.bugs);
         require('./security.js').loadSecurity315(jsonRecord.security315);
+        ama315.load(jsonRecord.ama315);
 
         suggestionsData.clear();
         for (const [k, v] of Object.entries(jsonRecord.suggestions ?? {})) {
@@ -322,6 +323,7 @@ function saveAll() {
             tcgData: tcgData,
             bugs: typeof getBugsList === 'function' ? getBugsList() : [],
             security315:require('./security.js').serializeSecurity315(),
+            ama315:ama315.serialize(),
             suggestions: Object.fromEntries(suggestionsData),
             roulette: Object.fromEntries(
                 Object.entries(ROULETTE_ETATS).map(([nom, map]) => [nom, Object.fromEntries(map)])
@@ -1165,6 +1167,79 @@ const vocalMessages = new Map();
 const dernierMessageParUtilisateur = new Map();
 const EPSYS_ID = '436218312574107658';
 
+/* AMA — consultations communautaires persistantes */
+const ama315 = (() => {
+ const D=require('discord.js'), crypto=require('node:crypto');
+ const owner='436218312574107658', inbox='1573191389062365224';
+ const safe={parse:[]}; let records={}; let queue=Promise.resolve();
+ const serial=fn=>{const p=queue.catch(()=>{}).then(fn);queue=p;return p;};
+ const cut=(s,n)=>String(s||'').slice(0,n);
+ const btn=(a,act,label,style=2,disabled=false)=>new D.ButtonBuilder().setCustomId('ama315:'+a.id+':'+act).setLabel(label).setStyle(style).setDisabled(disabled);
+ const row=(...b)=>new D.ActionRowBuilder().addComponents(b);
+ const embed=a=>{const e=new D.EmbedBuilder().setColor(a.color).setTitle(a.title).setDescription(a.text+'\n\n'+(a.open?'Les réponses ne sont pas visibles publiquement.'+(a.anon?' Elles sont anonymes pour Epsys.':''):'Cette consultation est clôturée.')).setFooter({text:'AMA • '+a.id});if(a.image)e.setImage(a.image);return e;};
+ const publicPayload=a=>({embeds:[embed(a)],components:[row(btn(a,'answer',a.label,1,!a.open))],allowedMentions:safe});
+ const admin=a=>({embeds:[new D.EmbedBuilder().setColor(a.color).setTitle('Configuration AMA').setDescription('**'+a.title+'**\n'+cut(a.text,2800)).addFields({name:'Salon',value:a.channel?'<#'+a.channel+'>':'Non sélectionné',inline:true},{name:'Statut',value:a.message?(a.open?'Publié':'Clôturé'):'Brouillon',inline:true},{name:'Réponses',value:String(a.answers.length),inline:true},{name:'Options',value:(a.anon?'Anonyme':'Identifié')+' • '+(a.single?'Une réponse':'Réponses multiples')})],components:[row(btn(a,'edit','Titre & texte'),btn(a,'style','Image / couleur'),btn(a,'channel','Choisir le salon'),btn(a,'preview','Aperçu'),btn(a,'publish',a.message?'Actualiser':'Publier',3)),row(btn(a,'anon','Anonymat',2,!!a.message),btn(a,'single','Limite de réponses'),btn(a,'toggle',a.open?'Clôturer':'Réouvrir',a.open?4:3),btn(a,'export','Exporter'),btn(a,'list','Retour'))],allowedMentions:safe});
+ const home=g=>{const all=Object.values(records).filter(a=>a.guild===g);return {embeds:[new D.EmbedBuilder().setColor(0x5865f2).setTitle('Gestion des AMA').setDescription(all.length+' consultation(s) enregistrée(s).')],components:[row(new D.ButtonBuilder().setCustomId('ama315:new:new').setLabel('Créer un AMA').setStyle(3)),...(all.length?[row(new D.StringSelectMenuBuilder().setCustomId('ama315:new:select').setPlaceholder('Retrouver un AMA').addOptions(all.slice(-25).reverse().map(a=>({label:cut(a.title,100),value:a.id,description:a.open?'Ouvert':'Clôturé'}))))]:[])],allowedMentions:safe};};
+ const modal=(a,act,title,fields)=>new D.ModalBuilder().setCustomId('ama315:'+a.id+':'+act).setTitle(title).addComponents(fields.map(([id,label,value,max,style,required])=>row(new D.TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setMaxLength(max).setRequired(required!==false).setValue(value||''))));
+ const fetchChannel=async(id,guild)=>{const c=await client.channels.fetch(id);if(!c||c.guildId!==guild||c.type!==D.ChannelType.GuildText)throw Error('Salon textuel inaccessible.');return c;};
+ const privateChannel=async a=>{const c=await fetchChannel(inbox,a.guild);if(c.permissionsFor(c.guild.roles.everyone)?.has(D.PermissionFlagsBits.ViewChannel))throw Error('Le salon de réception doit être privé.');return c;};
+ const pages=a=>a.answers.length||1;
+ const report=(a,p)=>{p=Math.max(0,Math.min(p,pages(a)-1));const r=a.answers[p];const e=new D.EmbedBuilder().setColor(0xd4af37).setTitle(cut('Réponses — '+a.title,256)).setDescription(r?'**'+(a.anon?'Anonyme':'<@'+r.user+'>')+'** • <t:'+Math.floor(r.at/1000)+':f>\n\n'+r.text:'Aucune réponse pour le moment.').addFields({name:'Réponses reçues',value:String(a.answers.length),inline:true},{name:'Participants',value:String(new Set(a.answers.map(x=>x.key)).size),inline:true}).setFooter({text:'AMA '+a.id+' • Page '+(p+1)+'/'+pages(a)});return {embeds:[e],components:[row(btn(a,'page'+(p-1),'Précédent',2,p===0),btn(a,'page'+(p+1),'Suivant',2,p===pages(a)-1),btn(a,'export','Exporter'),btn(a,'manage','Gérer'))],allowedMentions:safe};};
+ async function upsert(c,id,payload,marker){let m;if(id){try{m=await c.messages.fetch(id);}catch(e){if(e.code!==10008)throw e;}}if(!m){const recent=await c.messages.fetch({limit:100});m=recent.find(x=>x.author.id===client.user.id&&x.embeds[0]?.footer?.text?.startsWith(marker));}if(m){if(m.author.id!==client.user.id)throw Error('Message non détenu par Cacabot.');return m.edit(payload);}return c.send(payload);}
+ async function syncReport(a){const c=await privateChannel(a);const m=await upsert(c,a.report,report(a,pages(a)-1),'AMA '+a.id+' •');a.report=m.id;}
+ async function syncPublic(a){const c=await fetchChannel(a.channel,a.guild);const m=await upsert(c,a.message,publicPayload(a),'AMA • '+a.id);a.message=m.id;}
+ const persist=()=>saveAll();
+ async function handleMessage(m){if(m.content.trim()!=='!ama')return false;if(m.author.id===owner&&m.guild){await m.reply(home(m.guild.id));}return true;}
+ async function handle(i){if(!i.customId?.startsWith('ama315:'))return false;const [,id,act]=i.customId.split(':');let a=records[id];const answer=act==='answer'||act==='submit';const reply=content=>i.reply({content,flags:64,allowedMentions:safe});
+ try{
+ if(!i.guildId||(!answer&&i.user.id!==owner)) {await reply('Action non autorisée.');return true;}
+ if(id!=='new'&&(!a||a.guild!==i.guildId)){await reply('AMA introuvable.');return true;}
+ if(act==='answer'){if(!a.open||i.message?.id!==a.message){await reply('Cette consultation est indisponible.');return true;}await i.showModal(modal(a,'submit',cut(a.label,45),[['text','Votre réponse','',2000,2]]));return true;}
+ if(act==='edit'){await i.showModal(modal(a,'saveedit','Titre et texte',[['title','Titre',a.title,200,1],['text','Description',a.text,3500,2],['label','Texte du bouton',a.label,80,1]]));return true;}
+ if(act==='style'){await i.showModal(modal(a,'savestyle','Apparence',[['color','Couleur hexadécimale',a.color.toString(16).padStart(6,'0'),7,1],['image','URL image HTTPS',a.image||'',500,1,false]]));return true;}
+ if(act==='channel'){await i.reply({content:'Sélectionnez le salon de publication.',components:[row(new D.ChannelSelectMenuBuilder().setCustomId('ama315:'+a.id+':setchannel').addChannelTypes(D.ChannelType.GuildText))],flags:64});return true;}
+ if(act==='preview'){await i.reply({...publicPayload(a),components:[],flags:64});return true;}
+ if(act==='export'){await i.deferReply({flags:64});const lines=a.answers.map((r,n)=>'#'+(n+1)+' | '+new Date(r.at).toISOString()+' | '+(a.anon?'Anonyme':r.user)+'\n'+r.text);const csv=['numero,date,auteur,reponse',...a.answers.map((r,n)=>[n+1,new Date(r.at).toISOString(),a.anon?'Anonyme':r.user,r.text].map(v=>'"'+String(v).replace(/^[=+@\-]/,"'$&").replace(/"/g,'""')+'"').join(','))].join('\n');await i.editReply({files:[{attachment:Buffer.from(lines.join('\n\n')),name:'ama-'+a.id+'.txt'},{attachment:Buffer.from(csv),name:'ama-'+a.id+'.csv'}]});return true;}
+ await i.deferReply({flags:64});
+ await serial(async()=>{
+ if(act==='submit'){
+ if(!a.open||!a.message)throw Error('Cette consultation est clôturée.');
+ await privateChannel(a);
+ const key=crypto.createHash('sha256').update(a.id+':'+i.user.id).digest('hex');
+ if(a.answers.some(r=>r.id===i.id))return i.editReply('Réponse déjà enregistrée.');
+ const last=a.answers.filter(r=>r.key===key).at(-1);
+ if(last&&(a.single||Date.now()-last.at<15000))throw Error(a.single?'Vous avez déjà répondu.':'Attendez 15 secondes avant de répondre de nouveau.');
+ const value=i.fields.getTextInputValue('text').trim();if(!value)throw Error('La réponse est vide.');
+ const r={id:i.id,key,user:a.anon?null:i.user.id,at:Date.now(),text:value};a.answers.push(r);
+ try{await persist();}catch(e){a.answers.pop();throw e;}
+ await i.editReply('Votre réponse a bien été enregistrée.');
+ try{await syncReport(a);const c=await privateChannel(a);const previous=a.ping;const m=await c.send({content:'<@'+owner+'> — Nouvelle réponse à **'+cut(a.title,200)+'**',allowedMentions:{parse:[],users:[owner]}});a.ping=m.id;if(previous)await c.messages.delete(previous).catch(()=>{});await persist();}catch(e){console.error('[AMA] Réponse enregistrée, notification à resynchroniser',e);}
+ return;
+ }
+ if(act==='new'){a={id:crypto.randomBytes(6).toString('hex'),guild:i.guildId,title:'Nouvel AMA',text:'Votre question ici.',label:'Répondre',color:0x5865f2,image:'',open:true,anon:false,single:false,answers:[]};records[a.id]=a;await persist();return i.editReply(admin(a));}
+ if(act==='list')return i.editReply(home(i.guildId));
+ if(act==='select'){a=records[i.values[0]];if(!a||a.guild!==i.guildId)throw Error('AMA introuvable.');return i.editReply(admin(a));}
+ if(act==='manage')return i.editReply(admin(a));
+ if(/^page-?\d+$/.test(act)){if(i.channelId!==inbox)throw Error('Salon incorrect.');await i.message.edit(report(a,Number(act.slice(4))));return i.editReply('Page actualisée.');}
+ if(act==='saveedit'){const title=i.fields.getTextInputValue('title').trim(),t=i.fields.getTextInputValue('text').trim(),label=i.fields.getTextInputValue('label').trim();if(!title||!t||!label)throw Error('Champs obligatoires.');Object.assign(a,{title,text:t,label});}
+ else if(act==='savestyle'){const color=i.fields.getTextInputValue('color').replace(/^#/,'');const image=i.fields.getTextInputValue('image').trim();if(!/^[a-f0-9]{6}$/i.test(color)||image&&!/^https:\/\/[^\s]+$/i.test(image))throw Error('Couleur ou URL invalide.');Object.assign(a,{color:parseInt(color,16),image});}
+ else if(act==='setchannel'){if(a.message&&a.channel!==i.values[0])throw Error('Un AMA publié conserve son salon.');await fetchChannel(i.values[0],a.guild);if(i.values[0]===inbox)throw Error('Le salon privé ne peut pas servir de publication.');a.channel=i.values[0];}
+ else if(act==='anon'){if(a.message)throw Error('Anonymat verrouillé après publication.');a.anon=!a.anon;}
+ else if(act==='single')a.single=!a.single;
+ else if(act==='toggle')a.open=!a.open;
+ else if(act==='publish'){if(!a.channel)throw Error('Choisissez un salon.');await privateChannel(a);a.pending=true;await persist();await syncReport(a);await syncPublic(a);a.pending=false;}
+ else throw Error('Action inconnue.');
+ await persist();
+ if(a.message&&act!=='publish'){await syncPublic(a);await syncReport(a);await persist();}
+ return i.editReply(admin(a));
+ });
+ }catch(e){console.error('[AMA]',e);const content='Impossible de terminer cette action : '+cut(e.message,300);if(i.deferred||i.replied)await i.editReply({content,embeds:[],components:[]}).catch(()=>{});else await reply(content).catch(()=>{});}
+ return true;}
+ async function restore(){for(const a of Object.values(records)){if(!a.message&&!a.pending)continue;try{await serial(async()=>{await syncReport(a);await syncPublic(a);a.pending=false;await persist();});}catch(e){console.error('[AMA] Restauration',a.id,e);}}}
+ return {handleMessage,handle,restore,load(v){if(v!==undefined&&(!v||typeof v!=='object'||Array.isArray(v)))throw Error('Sauvegarde AMA invalide');records=v||{};},serialize:()=>records};
+})();
+
+
 // =========================
 //           CHEH
 // =========================
@@ -1453,6 +1528,7 @@ async function memberAdminInteraction(i){
             });
         }
 
+        if (await ama315.handleMessage(message)) return;
         if (await memberAdminMessage(message)) return;
         if (await handlePlayMessage(message)) return;
 
@@ -2080,6 +2156,7 @@ try {
         await handleTcgInteraction(interaction);
         return;
     }
+    if (await ama315.handle(interaction)) return;
     if (await memberAdminInteraction(interaction)) return;
 
     // Boutons des annonces de redéploiement : diagnostic privé,
@@ -2615,6 +2692,7 @@ client.once('clientReady', async () => {
         process.exit(1);
         return;
     }
+    void ama315.restore().catch(e=>console.error('[AMA]',e));
     void prepareMotusEmojis(client).catch(error=>console.error('[MOTUS] Initialisation des emojis :',error));
 
     // Retrouver d'abord une éventuelle publication Discord
