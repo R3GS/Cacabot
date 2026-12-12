@@ -298,6 +298,7 @@ function penduImage315(url,loadImage){
 }
 function penduPng315(canvas){return new Promise((resolve,reject)=>canvas.toBuffer((err,buf)=>err?reject(err):resolve(buf),'image/png',{compressionLevel:1}));}
 function penduBoardOnly315(payload){return {...payload,embeds:payload.embeds.slice(0,1),files:(payload.files||[]).slice(0,1)};}
+const DailyEnd315=require('./daily-end-embeds.js');
 function penduPodiumRows315(){return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('pendu_my_stats').setLabel('Mes stats').setEmoji('📊').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId('pendu_view_guide').setLabel('Guide').setEmoji('📘').setStyle(ButtonStyle.Secondary),
@@ -324,7 +325,6 @@ function refreshPendu315(channel,guild,session,test=false){
             if(!test&&(!snap.recompensesParticipationTraitees||(won&&!snap.recompensesRevelationTraitees)))continue;
             if(q.dirty||id!==session.messageId){q.dirty=true;continue;}
             if(!test&&penduBridge.getPenduData()!==session)return;
-            const content=won?'🎉 **Mot découvert !**':snap.erreursCollectives>=6?'💀 **Défaite collective !**':'⏰ **Temps écoulé !**';
             const podiumKey=String(snap.sessionId||id);
             const token='pendu-podium:'+podiumKey;
             // Retrouver un podium déjà publié si le processus a été interrompu avant la sauvegarde.
@@ -335,9 +335,18 @@ function refreshPendu315(channel,guild,session,test=false){
             }
             const resultPayload={embeds:payload.embeds.length>1?[payload.embeds[1]]:payload.embeds,files:payload.embeds.length>1?payload.files.slice(1):[]};
             const winners=won?(snap.recompensesVainqueurs||[]):[];
-            resultPayload.embeds[0].setTitle('Pendu — '+(won?'Victoire collective':snap.erreursCollectives>=6?'Défaite collective':'Temps écoulé')).setDescription('**Mot mystère :** '+snap.mot+'\n**Participant.es :** '+Object.keys(snap.tentativesJoueurs||{}).length+'\n**Erreurs :** '+(snap.erreursCollectives||0)+'/6'+(winners.length?'\n**Gagnant.es :** '+winners.slice(0,20).map(id=>'<@'+id+'>').join(', '):'')+'\n**Récompenses RegaDex :** '+((snap.gainsVictoire315?.points||0)+(snap.gainsParticipation315||0))+' points et '+(snap.gainsVictoire315?.gems||0)+' gemmes distribués.\n'+(snap.manche===1&&snap.totalManches===2&&Date.now()+15000<snap.expireAt?'Prochaine manche dans 15 secondes.':'Prochain Pendu demain à 21h00.'));
-            const result=await channel.send({content,...markPayload(resultPayload,'pendu-podium',podiumKey),nonce:marker('podium',podiumKey).slice(-24),enforceNonce:true,components:penduPodiumRows315(),allowedMentions:{parse:[]}});
+            const nextRound=snap.manche===1&&snap.totalManches===2&&Date.now()+15000<snap.expireAt;
+            const current={manche:snap.manche||1,mot:snap.mot,winners,points:(snap.gainsVictoire315?.points||0)+(snap.gainsParticipation315||0),gems:snap.gainsVictoire315?.gems||0,participants:Object.keys(snap.tentativesJoueurs||{})};
+            const rounds=[...(snap.bilanManches||[]).filter(r=>r.manche!==current.manche),current];
+            const knownParticipants=rounds.flatMap(r=>r.participants||[]);
+            const participants=nextRound?current.participants.length:rounds.every(r=>Array.isArray(r.participants))?new Set(knownParticipants).size:undefined;
+            resultPayload.embeds[0].setTitle(nextRound?(won?'🎉 Mot découvert':snap.erreursCollectives>=6?'💀 Défaite collective':'⏰ Temps écoulé')+' — Manche '+current.manche+'/'+snap.totalManches:'🏁 Pendu regaïen — Fin de session')
+                .setDescription((won?'Le mot mystère a été découvert collectivement.':snap.erreursCollectives>=6?'Les six erreurs ont été atteintes.':'Le temps est écoulé.')+(nextRound?'\nLe mot était **'+snap.mot+'**.':''))
+                .addFields(DailyEnd315.resultFields({rounds:nextRound?[current]:rounds,roundOnly:nextRound,participants,points:nextRound?current.points:rounds.reduce((n,r)=>n+(r.points||0),0),gems:nextRound?current.gems:rounds.reduce((n,r)=>n+(r.gems||0),0),next:nextRound?'Prochaine manche dans **15 secondes**':DailyEnd315.nextLabel('pendu')}))
+                .setFooter({text:DailyEnd315.footer});
+            const result=await channel.send({...markPayload(resultPayload,'pendu-podium',podiumKey),nonce:marker('podium',podiumKey).slice(-24),enforceNonce:true,components:penduPodiumRows315(),allowedMentions:{parse:[]}});
             session.podiumMessageId315=result.id;
+            if(!nextRound)session.bilanAnnonce315=true;
             if(!test)await penduBridge.saveAll();
         }
     })().catch(console.error).finally(()=>{penduRefreshQueues315.delete(session);if(q.dirty)void refreshPendu315(channel,guild,session,test);});
@@ -2960,14 +2969,16 @@ async function verifierManchesPendu(guild) {
         if(session.podiumSeparate315&&!session.podiumMessageId315){await refreshPendu315(channel,guild,session);if(!session.podiumMessageId315)return false;}
         session.bilanManches||=[];
         if(!session.bilanManches.some(x=>x.manche===session.manche)){
-            session.bilanManches.push({manche:session.manche,mot:session.mot,winners:revele?(session.recompensesVainqueurs||[]):[],points:(session.gainsVictoire315?.points||0)+(session.gainsParticipation315||0),gems:session.gainsVictoire315?.gems||0});
+            session.bilanManches.push({manche:session.manche,mot:session.mot,winners:revele?(session.recompensesVainqueurs||[]):[],points:(session.gainsVictoire315?.points||0)+(session.gainsParticipation315||0),gems:session.gainsVictoire315?.gems||0,participants:Object.keys(session.tentativesJoueurs||{})});
             await penduBridge.saveAll();
         }
         if(session.manche===1&&Date.now()+15000<session.expireAt&&session.dateKey===getPenduDateKey()){
             if(!session.nextRoundAt){session.nextRoundAt=Date.now()+15000;await penduBridge.saveAll();}
             if(Date.now()>=session.nextRoundAt&&Date.now()<session.expireAt)return lancerPenduQuotidien(guild,false,true);
         }else if(!session.bilanAnnonce315){
-            await channel.send({embeds:[new EmbedBuilder().setColor(0xf1c40f).setTitle('🏁 Bilan du Pendu quotidien').setDescription(session.bilanManches.map(x=>'**Manche '+x.manche+'** — '+x.mot+' • '+(x.winners.length?x.winners.map(id=>'<@'+id+'>').join(', '):'aucun.e gagnant.e')+'\n'+x.points+' pts / '+x.gems+' 💎 distribués').join('\n\n')).setFooter({text:'!jeux pour les horaires, stats et notifications'})],components:[buildDailyGameNotificationRow()]});
+            const rounds=session.bilanManches;
+            const participants=rounds.every(r=>Array.isArray(r.participants))?new Set(rounds.flatMap(r=>r.participants)).size:undefined;
+            await channel.send({embeds:[new EmbedBuilder().setColor(0xf1c40f).setTitle('🏁 Pendu regaïen — Fin de session').setDescription('La session du jour est terminée.').addFields(DailyEnd315.resultFields({rounds,participants,points:rounds.reduce((n,r)=>n+(r.points||0),0),gems:rounds.reduce((n,r)=>n+(r.gems||0),0),next:DailyEnd315.nextLabel('pendu')})).setFooter({text:DailyEnd315.footer})],components:penduPodiumRows315(),allowedMentions:{parse:[]}});
             session.bilanAnnonce315=true;await penduBridge.saveAll();
         }
     }

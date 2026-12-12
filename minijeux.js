@@ -202,6 +202,7 @@ function evaluerMotus(guess, solution, longueur = 6) {
 
 function motusLaunchContent315(hour,length,total){return hour===19?'# 🟥 LE MOTUS DU SOIR ('+length+' LETTRES - MANCHE 1/'+total+') EST LANCÉ !':'# 🟩 LE MOTUS DU MATIN ('+length+' LETTRES - MANCHE 1/'+total+') EST LANCÉ !';}
 function rebusCorrectContent315(uid,item){return '✅ **Bravo <@'+uid+'> !** C’était bien **'+item[1].charAt(0).toUpperCase()+item[1].slice(1)+'** ! (+1 point)';}
+function rebusRoundEnd315(round,item,winner=null){return new EmbedBuilder().setColor(winner?0x2ecc71:0xe74c3c).setTitle((winner?'🎉 Rébus trouvé':'⏰ Temps écoulé')+' — Manche '+round+'/'+totalManchesRebus()).setDescription((winner?'Bravo à <@'+winner+'>.':'Personne n’a trouvé cette fois-ci.')+'\nLa réponse était **'+item[1].charAt(0).toUpperCase()+item[1].slice(1)+'**.').addFields(winner?[{name:'🎯 Score',value:'+1 point',inline:true}]:[]).setFooter({text:DailyEnd315.footer});}
 function rebusExpiredContent315(round,item){return '⏰ **Temps écoulé !** Personne n’a trouvé la manche '+round+'/'+totalManchesRebus()+', c’était **'+item[1].charAt(0).toUpperCase()+item[1].slice(1)+'** !';}
 function buildMotusEmbed(mot, dateKey, longueur = 6, manche = 1, totalManches = 3) {
     const premiereLettre = mot.charAt(0);
@@ -645,6 +646,7 @@ function dailyGameCanvasStyle315(W,H,title,subtitle,resultStyle=false){
 
 
 // Un seul rendu pour les résultats réels et les aperçus Epsys-only.
+const DailyEnd315=require('./daily-end-embeds.js');
 function dailyResultNext315(game,hour,round,total){
     if(round&&total&&round<total)return 'PROCHAINE MANCHE DANS 15 SECONDES';
     if(game==='motus')return Number(hour)===10?'PROCHAIN MOTUS : CE SOIR À 19H00':'PROCHAIN MOTUS : DEMAIN À 10H00';
@@ -669,11 +671,20 @@ async function dailyResultPayload315(guild,opts){
     const podium=sorted.filter(p=>p.score>0&&p.rank<=3);
     const others=sorted.filter(p=>!podium.includes(p));
     const next=dailyResultNext315(game,opts.hour,opts.final?null:opts.round,opts.total);
+    const roundOnly=opts.final!==true&&Boolean(opts.round&&opts.total&&opts.round<opts.total);
+    const points=ids.reduce((n,id)=>n+(credits[id]?.points??(rewarded.has(id)?10:participation.has(id)?3:0)),0);
+    const gems=ids.reduce((n,id)=>n+(credits[id]?.gems??(rewarded.has(id)?3:0)),0);
+    const winnerText=[...winners].slice(0,12).map(id=>'<@'+id+'>').join(', ')+(winners.size>12?' et les autres ex æquo':'');
+    const description=roundOnly
+        ? (winners.size?'Bravo à '+winnerText+' pour cette manche.':'Personne n’a trouvé la solution cette fois-ci.')+(opts.solution?'\nLe mot était **'+opts.solution+'**.':'')
+        : winners.size?'Bravo à '+winnerText+(winners.size>1?' pour leur victoire partagée.':' pour cette victoire.')
+        : game==='motus'?'Personne n’a remporté de manche cette fois-ci.':'Personne n’a trouvé de rébus cette fois-ci.';
     const embed=new EmbedBuilder().setColor(parseInt(accent.slice(1),16))
-        .setTitle(title+' — '+(winners.size?'Résultats':'Manche terminée'))
-        .setDescription([winners.size?'Félicitations à '+[...winners].slice(0,12).map(id=>'<@'+id+'>').join(', ')+(winners.size>12?' et les autres ex æquo':'')+' !':'Aucun.e gagnant.e pour cette session.',opts.solution?'Mot : **'+opts.solution+'**':null,'**Participant.es :** '+ids.length,sorted.length?'**Meilleur score :** '+sorted[0].score+' '+(opts.unit||'pts'):null,'**Récompenses RegaDex :** '+ids.reduce((n,id)=>n+(credits[id]?.points??(rewarded.has(id)?10:participation.has(id)?3:0)),0)+' points et '+ids.reduce((n,id)=>n+(credits[id]?.gems??(rewarded.has(id)?3:0)),0)+' gemmes distribués.',...(opts.rounds||[]).map(r=>'**Manche '+r.manche+' :** '+r.mot+' — '+(r.winner?'<@'+r.winner+'>':'aucun.e gagnant.e')),next].filter(Boolean).join('\n').slice(0,3900))
-        .setFooter({text:'!jeux • Horaires, statistiques et notifications'});
-    const fallback=()=>embed.setDescription([embed.data.description,...sorted.map(p=>'<@'+p.id+'> — '+p.score+' '+(opts.unit||'pts')), ...ids.filter(id=>rewarded.has(id)||participation.has(id)||credits[id]).map(id=>{const c=credits[id]||{points:rewarded.has(id)?10:3,gems:rewarded.has(id)?3:0};return '<@'+id+'> : +'+c.points+' pts RegaDex / +'+c.gems+' gemmes';}),next].join('\n').slice(0,3900));
+        .setTitle(roundOnly?(winners.size?'🎉 Manche remportée':'⏰ Temps écoulé')+' — Manche '+opts.round+'/'+opts.total:'🏁 '+DailyEnd315.names[game]+' — Fin de session')
+        .setDescription(description)
+        .addFields(DailyEnd315.resultFields({rounds:opts.rounds,solution:opts.solution,participants:ids.length,points,gems,roundOnly,next:roundOnly?'Prochaine manche dans **15 secondes**':DailyEnd315.nextLabel(game,opts.hour)}))
+        .setFooter({text:DailyEnd315.footer});
+    const fallback=()=>embed.setDescription([embed.data.description,...sorted.map(p=>'<@'+p.id+'> — '+p.score+' '+(opts.unit||'pts')), ...ids.filter(id=>rewarded.has(id)||participation.has(id)||credits[id]).map(id=>{const c=credits[id]||{points:rewarded.has(id)?10:3,gems:rewarded.has(id)?3:0};return '<@'+id+'> : +'+c.points+' pts RegaDex / +'+c.gems+' gemmes';})].join('\n').slice(0,3900));
     try{
         const {loadImage}=require('canvas');
         const profiles=new Map();
@@ -811,7 +822,7 @@ async function dailyCanvasPreview315(guild,uid,key='rebus',variant='podium'){
         publicRows=variant==='guess'?[buildMotusOriginalRow(sample)]:[buildMotusActionRow()];
     }else if(game==='rebus'&&['active','correct','expired'].includes(variant)){
         const item=getRebusThemeDuJour(getMotusDateKey()).pool[0];
-        payload=variant==='active'?{embeds:[buildRebusEmbed(1,item,Date.now()+300000)],files:[]}:{content:variant==='correct'?rebusCorrectContent315(uid,item):rebusExpiredContent315(1,item),embeds:[],files:[]};
+        payload=variant==='active'?{embeds:[buildRebusEmbed(1,item,Date.now()+300000)],files:[]}:{embeds:[rebusRoundEnd315(1,item,variant==='correct'?uid:null)],files:[]};
         publicRows=variant==='correct'?[]:[buildDailyGameNotificationRow()];
     }else if(game==='motus'&&variant==='expired'){
         payload=await dailyResultPayload315(guild,{game,hour,scores:{},participants:ids,participation:ids,round:1,total:3,solution:word,unit:'VICT.'});publicRows=[buildMotusActionRow()];
@@ -2125,10 +2136,6 @@ function verifierFin16hRebus(guild) {
 
     const scoresList = Object.entries(rebusSession.scores);
     if (scoresList.length > 0 || rebusSession.participants?.length) {
-        channel.send(
-            "⏰ **Il est 16h00 !** Clôture officielle de la session du Rébus Regaïen :"
-        ).catch(console.error);
-
         terminerSessionRebus(channel).catch(console.error);
     } else {
         rebusSession.active = false;
@@ -2219,7 +2226,7 @@ async function passerMancheSuivanteRebus(guild) {
         sauvegarderEtatRebus();
 
         await channel.send({
-            content: rebusExpiredContent315(mancheEnCours,item),
+            embeds: [rebusRoundEnd315(mancheEnCours,item)],
             components: [buildDailyGameNotificationRow()]
         }).catch(console.error);
 
@@ -2303,7 +2310,8 @@ async function verifierReponseRebus(message) {
         const { MessageFlags } = require('discord.js');
         const titreReponse = item[1].charAt(0).toUpperCase() + item[1].slice(1);
         await message.reply({ 
-            content: rebusCorrectContent315(uid,item),
+            embeds: [rebusRoundEnd315(rebusSession.manche,item,uid)],
+            components: [buildDailyGameNotificationRow()],
             flags: [MessageFlags.SuppressNotifications],
             allowedMentions: { repliedUser: false }
         });
@@ -2330,6 +2338,7 @@ async function verifierReponseRebus(message) {
     return false;
 }
 
+function rebusEndSolutions315(session){const played=Math.max(0,Math.min(session.items?.length||0,session.manche||0));return (session.items||[]).slice(0,played).map((item,i)=>({manche:i+1,mot:item[1]}));}
 async function terminerSessionRebus(channel) {
     // Empêcher deux clôtures simultanées dans le même processus.
     if (rebusSession.clotureEnCours) return;
@@ -2378,7 +2387,7 @@ async function terminerSessionRebus(channel) {
         rebusSession.clotureEnCours = false;
         sauvegarderEtatRebus();
 
-        await channel.send({...await dailyResultPayload315(channel.guild,{game:'rebus',scores:{},participants:rebusSession.participants||[],participation}),components:[buildRebusActionRow()]}).catch(console.error);
+        await channel.send({...await dailyResultPayload315(channel.guild,{game:'rebus',final:true,rounds:rebusEndSolutions315(rebusSession),scores:{},participants:rebusSession.participants||[],participation}),components:[buildRebusActionRow()]}).catch(console.error);
         return;
     }
 
@@ -2448,7 +2457,7 @@ async function terminerSessionRebus(channel) {
 
     const { MessageFlags } = require('discord.js');
     await channel.send({
-        ...await dailyResultPayload315(channel.guild,{game:'rebus',scores:Object.fromEntries(scoresList),winners:vainqueursIds,participants:rebusSession.participants||[],credits}),
+        ...await dailyResultPayload315(channel.guild,{game:'rebus',final:true,rounds:rebusEndSolutions315(rebusSession),scores:Object.fromEntries(scoresList),winners:vainqueursIds,participants:rebusSession.participants||[],credits}),
         components: [rowStats],
         flags: [MessageFlags.SuppressNotifications]
     });
@@ -3290,7 +3299,7 @@ async function restaurerSessionRebus(guild) {
             const titre = item[1].charAt(0).toUpperCase() + item[1].slice(1);
 
             await channel.send({
-                content: `⏰ **Temps écoulé !** Personne n'a trouvé la manche ${manche}/${totalManchesRebus()}, c'était **${titre}** !`,
+                embeds: [rebusRoundEnd315(manche,item)],
                 components: [buildDailyGameNotificationRow()]
             }).catch(console.error);
 
@@ -3362,7 +3371,6 @@ async function verifierSuiteMotus315(guild){
             const participants=await rewardMotusParticipation(s,null,key);
             enregistrerBilanMotus315(s,null,[],participants);
             await minijeuxBridge.saveNow();
-            await channel.send({embeds:[new EmbedBuilder().setColor(0xe74c3c).setTitle('⏰ Temps écoulé — Manche '+manche+'/'+total).setDescription('Le mot était **'+s.mot+'** !'+formatMotusParticipation(participants)+texteBilanMotus315(s)).setFooter({text:'!jeux pour les horaires, stats et notifications'})],components:[buildDailyGameNotificationRow()]}).catch(console.error);
             await channel.send({...await dailyResultPayload315(guild,motusResultOptions315(s)),components:[buildMotusActionRow()]}).catch(console.error);
             return true;
         }
