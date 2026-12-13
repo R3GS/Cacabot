@@ -14087,7 +14087,7 @@ function parseTcgCommand(content) {
     if (/^!shop$/i.test(trimmed)) return { sub: 'store', rest: '' };
 
     // 2. Alias directs !open, !booster, !boosteropen, !boostergo, !booster open / !booster go
-    m = trimmed.match(/^!(boosteropen|openbooster|boostergo|gobooster|booster|open)(?:\s+(.*))?$/i);
+    m = trimmed.match(/^!(boosteropen|openbooster|boostergo|gobooster|booster|open|op)(?:\s+(.*))?$/i);
     if (m) {
         const cmd = m[1].toLowerCase();
         const rest = (m[2] || '').trim();
