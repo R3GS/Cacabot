@@ -1061,6 +1061,11 @@ async function sendDailyGameNotificationOverflow(channel,plan){
         }).catch(error=>console.warn('[JEUX] Mentions de lancement :',error?.message||error));
     }
 }
+async function openDailyGameNotifications315(interaction,arcade=false){
+    await interaction.deferReply({flags:64});
+    const payload=await dailyGameHub(interaction.user.id,interaction.guild,arcade?'arcade-notifications':'notifications',interaction.member?.displayName||interaction.user.username);
+    await interaction.editReply(payload);return true;
+}
 async function handleDailyGameHub(interaction){
     const [,action,uid,extra]=interaction.customId.split(':');
     if(action==='canvasgame'||action==='canvasvariant'){
@@ -1070,11 +1075,7 @@ async function handleDailyGameHub(interaction){
         await interaction.deferUpdate();
         await interaction.editReply({attachments:[],...await dailyCanvasPreview315(interaction.guild,uid,key,variant)});return true;
     }
-    if(action==='open-notifications'){
-        await interaction.deferReply({flags:64});
-        const payload=await dailyGameHub(interaction.user.id,interaction.guild,'notifications',interaction.member?.displayName||interaction.user.username);
-        await interaction.editReply(payload);return true;
-    }
+    if(action==='open-notifications'||action==='open-arcade-notifications')return openDailyGameNotifications315(interaction,action==='open-arcade-notifications');
     if(uid!==interaction.user.id){await interaction.reply({content:'Ce menu ne t’appartient pas.',flags:64});return true;}
     if(action==='close')return closePersonalMenu(interaction);
     // Legacy calendar/notification buttons now open the same top-level tab.
@@ -3399,6 +3400,7 @@ function isRebusSessionActive() {
 }
 
 module.exports = {
+    openDailyGameNotifications315,
     prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, dailyGameLaunchPing, sendDailyGameNotificationOverflow, verifierSuiteMotus315,
     buildDailyGameNotificationButton, buildDailyGameNotificationRow, dailyResultPayload315, dailyGameCanvasStyle315, cleanDailyGameName315, dailyIntroEmbed315,
     buildJeuPtsEmbed, buildJeuPtsComponents,
