@@ -1891,16 +1891,42 @@ const ROULETTE_CHANCE_OPTIONS = [
     { value: 'block_null', label: 'Bloquer les nuls', emoji: '🎯' }
 ];
 
+const chanceScopes315=[
+ ['bonus','Tous les bonus'],['malus','Tous les malus'],['bonus_rare','Bonus rares (≤ 0,5 %)'],['malus_rare','Malus rares (≤ 0,5 %)'],['bonus_ultra','Bonus ultra-rares (< 0,2 %)'],['malus_ultra','Malus ultra-rares (< 0,2 %)'],['hof','Hall of Fame'],['hos','Hall of Shame'],['special','Résultats spéciaux'],['tcg','Bonus RegaDex'],['null','Rien']
+];
+const chanceDurations315=[['next','Prochain tirage'],['12','12 heures'],['24','1 jour'],['168','7 jours'],['720','30 jours'],['forever','Permanent']];
+function chanceRules315(uid){
+ const saved=rouletteChanceModifiers.get(uid);
+ return (Array.isArray(saved?.rules)?saved.rules:[]).filter(r=>r.until==null||r.until>Date.now());
+}
+function chanceMatch315(scope,e){
+ if(scope==='null')return !e;
+ if(!e)return false;
+ if(scope==='tcg')return !!e.tcgOnly;
+ if(scope==='hof')return e.type==='bonus'&&probaReelle(e)<ROULETTE_HOF_SEUIL;
+ if(scope==='hos')return e.type==='malus'&&ROULETTE_HOS_MALUS_IDS.has(e.id);
+ if(scope.endsWith('_rare')||scope.endsWith('_ultra'))return e.type===scope.split('_')[0]&&(scope.endsWith('_rare')?probaReelle(e)<=0.005:probaReelle(e)<0.002);
+ return e.type===scope;
+}
+function chanceAllowed315(rules,e){return !rules.some(r=>r.kind==='block'&&chanceMatch315(r.scope,e));}
+function chanceWeighted315(rules,e){return rules.reduce((w,r)=>r.kind!=='block'&&chanceMatch315(r.scope,e)?w*Number(r.kind):w,e?.poids||1);}
+function chanceStore315(uid,legacy,rules){
+ if(!legacy&&!rules.length)rouletteChanceModifiers.delete(uid);
+ else rouletteChanceModifiers.set(uid,{...(legacy||{}),rules});
+ bridge.demanderSauvegarde();
+}
 function tirerRoulette(userId, guildId = null, isTcgCollector = false) {
     const pity = roulettePity.get(userId) ?? { malus: 0, nuls: 0 };
     const garanti = pity.malus >= ROULETTE_PITY_MALUS || pity.nuls >= ROULETTE_PITY_NULS;
-    const poolEligible = isTcgCollector ? ROULETTE_TABLE : ROULETTE_TABLE_SANS_TCG;
-
+    const rules=chanceRules315(userId);
+    const poolEligible = (isTcgCollector ? ROULETTE_TABLE : ROULETTE_TABLE_SANS_TCG).filter(e=>chanceAllowed315(rules,e)).map(e=>({...e,poids:chanceWeighted315(rules,e)}));
     const modifier = rouletteChanceModifiers.get(userId);
-    let modifierActif = modifier || null;
+    let modifierActif = modifier?.type ? modifier : null;
+    const bonusAvailable=poolEligible.some(e=>e.type==='bonus');
+    const pityAvailable=garanti&&bonusAvailable;
 
     // La pity reporte un malus garanti, sans le consommer.
-    if (garanti && modifier?.type === 'force_malus') {
+    if (pityAvailable && modifier?.type === 'force_malus') {
         modifierActif = null;
     }
 
@@ -1915,7 +1941,7 @@ function tirerRoulette(userId, guildId = null, isTcgCollector = false) {
         );
     };
 
-    if (garanti) {
+    if (pityAvailable) {
         if (
             modifierActif?.type === 'force_bonus' &&
             poolEligible.some(e => e.id === modifierActif.outcomeId && e.type === 'bonus')
@@ -1953,10 +1979,10 @@ function tirerRoulette(userId, guildId = null, isTcgCollector = false) {
 
         // Une pity garantie reste prioritaire.
         // Hors pity, les modifications de poids passent avant le jackpot.
-        if (garanti) {
+        if (pityAvailable) {
             outcomeId = tirerBonus();
         } else if (
-            !modifierActif &&
+            !modifierActif && bonusAvailable &&
             totalJackpot > 0 &&
             Math.random() < totalJackpot
         ) {
@@ -1992,20 +2018,20 @@ function tirerRoulette(userId, guildId = null, isTcgCollector = false) {
                 }));
             }
 
-            if (modifierActif?.type === 'block_bonus') {
+            if (modifierActif?.type === 'block_bonus' && pool.some(e=>e.type!=='bonus')) {
                 pool = pool.filter(e => e.type !== 'bonus');
             }
 
-            if (modifierActif?.type === 'block_malus') {
+            if (modifierActif?.type === 'block_malus' && pool.some(e=>e.type!=='malus')) {
                 pool = pool.filter(e => e.type !== 'malus');
             }
 
-            const tauxEchec = getTauxEchecRoulette();
+            const tauxEchec = Math.min(0.999999,Math.max(0,getTauxEchecRoulette()*chanceWeighted315(rules,null)/(1-getTauxEchecRoulette()+getTauxEchecRoulette()*chanceWeighted315(rules,null))));
             const total = pool.reduce((s, e) => s + e.poids, 0);
 
             // Les résultats nuls sont une issue distincte du tableau.
             // Leur blocage redistribue les probabilités entre les autres issues.
-            const autoriserNul = modifierActif?.type !== 'block_null';
+            const autoriserNul = modifierActif?.type !== 'block_null' && chanceAllowed315(rules,null);
 
             if (!pool.length || total <= 0) {
                 outcomeId = 'aucun-resultat';
@@ -2027,9 +2053,10 @@ function tirerRoulette(userId, guildId = null, isTcgCollector = false) {
 
     // Consommation au moment du tirage effectif.
     // Le malus garanti reporté par la pity reste enregistré.
-    if (modifier && modifierActif) {
-        rouletteChanceModifiers.delete(userId);
-        bridge.demanderSauvegarde();
+    if(modifier){
+        const legacy=modifierActif?null:(modifier.type?{type:modifier.type,outcomeId:modifier.outcomeId}:null);
+        const remaining=rules.filter(r=>!r.once);
+        if(modifierActif||remaining.length!==(modifier.rules||[]).length)chanceStore315(userId,legacy,remaining);
     }
 
     const type = ROULETTE_TABLE.find(e => e.id === outcomeId)?.type;
@@ -7141,7 +7168,7 @@ function buildRouletteChanceEmbed(session, guild, feedback = null) {
         ? rouletteChanceModifiers.get(session.targetId)
         : null;
 
-    const pendingLabel = pending
+    const pendingLabel = pending?.type
         ? ROULETTE_CHANCE_OPTIONS.find(o => o.value === pending.type)?.label || pending.type
         : 'Aucun';
 
@@ -7159,9 +7186,8 @@ function buildRouletteChanceEmbed(session, guild, feedback = null) {
             `\n\n` +
             `Sélectionne un membre, puis un modificateur.\n` +
             `Les garanties permettent de choisir un résultat précis.\n\n` +
-            `**Fonctionnement :** une seule modification en attente par membre, ` +
-            `remplacée à chaque nouvelle attribution. Elle est consommée au prochain ` +
-            `tirage admissible.\n\n` +
+            '**Règles actives :**\n'+(session.targetId?chanceRules315(session.targetId).map(r=> (chanceScopes315.find(x=>x[0]===r.scope)?.[1]||r.scope)+' — '+(r.kind==='block'?'Bloqué':'×'+r.kind)+' • '+(r.once?'Prochain tirage':r.until?'<t:'+Math.floor(r.until/1000)+':R>':'Permanent')).join('\n').slice(0,2400)||'Aucune':'Aucune')+'\n\n'+
+            (session.ruleMode?'**Nouvelle règle :** '+(session.scope||'Catégorie à choisir')+' / '+(session.kind||'Action à choisir')+' / '+(session.duration||'Durée à choisir')+'\n\n':'')+
             `🍀 La pity reporte un malus garanti au tirage suivant.\n` +
             `🛡️ Les protections et redirections restent actives.` +
             (feedback ? `\n\n${feedback}` : '')
@@ -7170,6 +7196,15 @@ function buildRouletteChanceEmbed(session, guild, feedback = null) {
 }
 
 function buildRouletteChanceComponents(session) {
+    if(session.ruleMode&&session.targetId){
+        const select=(id,placeholder,options,current)=>new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('rchance:'+id).setPlaceholder(placeholder).addOptions(options.map(([value,label])=>({value,label,default:value===current}))));
+        return [
+            select('scope','Catégorie',chanceScopes315,session.scope),
+            select('kind','Action',[['block','Bloquer'],['0.5','Diviser les chances par 2'],['0.2','Diviser les chances par 5'],['2','Multiplier par 2'],['5','Multiplier par 5']],session.kind),
+            select('duration','Durée',chanceDurations315,session.duration),
+            new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('rchance:apply').setLabel('Appliquer').setStyle(ButtonStyle.Success).setDisabled(!session.scope||!session.kind||!session.duration),new ButtonBuilder().setCustomId('rchance:removeScope').setLabel('Retirer cette catégorie').setStyle(ButtonStyle.Danger).setDisabled(!session.scope),new ButtonBuilder().setCustomId('rchance:back').setLabel('Retour').setStyle(ButtonStyle.Secondary))
+        ];
+    }
     const rows = [];
 
     rows.push(
@@ -7246,8 +7281,9 @@ function buildRouletteChanceComponents(session) {
     rows.push(
         new ActionRowBuilder().addComponents(
             new ButtonBuilder()
-                .setCustomId('rchance:clear')
-                .setLabel('Retirer le modificateur')
+                .setCustomId('rchance:rules').setLabel('Règles avancées').setStyle(ButtonStyle.Primary).setDisabled(!session.targetId),
+            new ButtonBuilder().setCustomId('rchance:clear')
+                .setLabel('Tout retirer')
                 .setEmoji('🗑️')
                 .setStyle(ButtonStyle.Danger)
                 .setDisabled(!session.targetId),
@@ -7290,6 +7326,26 @@ async function handleRouletteChanceInteraction(interaction) {
     }
 
     let feedback = null;
+    if(action==='rules'){session.ruleMode=true;session.choosing=null;session.scope=null;session.kind=null;session.duration=null;}
+    if(action==='back'){session.ruleMode=false;}
+    if(action==='scope'&&interaction.isStringSelectMenu()&&chanceScopes315.some(x=>x[0]===interaction.values[0]))session.scope=interaction.values[0];
+    if(action==='kind'&&interaction.isStringSelectMenu()&&['block','0.5','0.2','2','5'].includes(interaction.values[0]))session.kind=interaction.values[0];
+    if(action==='duration'&&interaction.isStringSelectMenu()&&chanceDurations315.some(x=>x[0]===interaction.values[0]))session.duration=interaction.values[0];
+    if(action==='apply'||action==='removeScope'){
+        if(!session.targetId||!session.ruleMode||!session.scope)feedback='Sélection incomplète.';
+        else{
+            const uid=session.targetId, saved=rouletteChanceModifiers.get(uid), rules=chanceRules315(uid).filter(r=>r.scope!==session.scope);
+            if(action==='apply'){
+                if(!session.kind||!session.duration){feedback='Sélection incomplète.';}
+                else{
+                    const rule={scope:session.scope,kind:session.kind,once:session.duration==='next',until:['next','forever'].includes(session.duration)?null:Date.now()+Number(session.duration)*3600000};
+                    rules.push(rule);
+                    if(!ROULETTE_TABLE_SANS_TCG.some(e=>chanceAllowed315(rules,e)))feedback='Impossible de bloquer tous les résultats non-TCG.';
+                    else{chanceStore315(uid,saved?.type?{type:saved.type,outcomeId:saved.outcomeId}:null,rules);feedback='Règle enregistrée.';}
+                }
+            }else{chanceStore315(uid,saved?.type?{type:saved.type,outcomeId:saved.outcomeId}:null,rules);feedback='Règle retirée.';}
+        }
+    }
 
     if (action === 'user' && interaction.isUserSelectMenu()) {
         session.targetId = interaction.values[0];
@@ -7310,7 +7366,7 @@ async function handleRouletteChanceInteraction(interaction) {
                 session.page = 0;
                 feedback = '🎯 Choisis maintenant le résultat exact à garantir.';
             } else {
-                rouletteChanceModifiers.set(session.targetId, { type });
+                rouletteChanceModifiers.set(session.targetId, { type,rules:chanceRules315(session.targetId) });
                 bridge.demanderSauvegarde();
                 session.choosing = null;
                 feedback = '✅ Modificateur enregistré pour le prochain tirage.';
@@ -7347,7 +7403,7 @@ async function handleRouletteChanceInteraction(interaction) {
             } else {
                 rouletteChanceModifiers.set(session.targetId, {
                     type,
-                    outcomeId: entry.id
+                    outcomeId: entry.id,rules:chanceRules315(session.targetId)
                 });
                 bridge.demanderSauvegarde();
                 session.choosing = null;
