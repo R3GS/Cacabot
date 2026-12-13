@@ -1245,7 +1245,7 @@ function playNotificationPanel(userId) {
 
 async function handlePlayNotification(interaction, choice) {
     const userId = interaction.user.id;
-    if (choice === 'open') return interaction.reply({ ...playNotificationPanel(userId), flags: MessageFlags.Ephemeral });
+    if (choice === 'open') return require('./minijeux.js').openDailyGameNotifications315(interaction,true);
     if(choice==='reminders'&&interaction.isStringSelectMenu()){scheduleState.reminderGames315||={};scheduleState.reminderGames315[userId]=interaction.values.filter(key=>GUIDES[key]);saveScheduleState();return interaction.update(playNotificationPanel(userId));}
     if(choice==='games'&&interaction.isStringSelectMenu()){
         scheduleState.notificationGames ||= {};scheduleState.notificationGames[userId]=interaction.values.filter(key=>GUIDES[key]);saveScheduleState();return interaction.update(playNotificationPanel(userId));
@@ -1581,7 +1581,7 @@ const UNDERCOVER_LOBBY_GUIDE = '🃏 Découvre secrètement ta carte.\n💬 Donn
 
 function sessionButtons(session, joinLabel = 'Rejoindre') {
     const rules = [arcadeRulesButton(session)];
-    const notify=()=>button(idFor('notify','open'),'Notifications',ButtonStyle.Secondary,'🔔');
+    const notify=()=>button('dailygames:open-arcade-notifications','Notifications',ButtonStyle.Secondary,'🔔');
     const quick=()=>row(button(controlId(session,'quickStart',session.lobbyId),'Départ 30 s ('+[...(session.quickVotes315||[])].filter(id=>session.players.has(id)).length+'/'+Math.ceil(session.players.size/2)+')',ButtonStyle.Success,'⏩').setDisabled(session.players.size<MIN_PLAYERS[session.game]||Boolean(session.quickAccepted315)),notify());
     if (session.phase === 'lobby') {
         if (session.scheduled) return [row(
@@ -2606,7 +2606,7 @@ async function finishContinue(session) {
 
 function idlePayload315(session){
     const page=embed('🎮 RegaDex Arcade • En attente',0x5865f2).setDescription('**L’Arcade reste ouverte jusqu’à '+sessionEndLabel315(session)+' !**\nAucune partie en cours. De nouvelles inscriptions peuvent être ouvertes à tout moment.\n\n'+(session.sunday?'🗳️ Vote communautaire pour choisir le prochain jeu.':'🎮 Jeu du jour : **'+GUIDES[session.game][0]+'**'));
-    return silent({embeds:[page],components:[row(button(controlId(session,'idleOpen',session.idleId315),session.sunday?'Ouvrir un vote':'Ouvrir un lobby',ButtonStyle.Success,'🎮'),button(idFor('notify','open'),'Notifications',ButtonStyle.Secondary,'🔔'),...(!session.sunday?[arcadeRulesButton(session)]:[]))]});
+    return silent({embeds:[page],components:[row(button(controlId(session,'idleOpen',session.idleId315),session.sunday?'Ouvrir un vote':'Ouvrir un lobby',ButtonStyle.Success,'🎮'),button('dailygames:open-arcade-notifications','Notifications',ButtonStyle.Secondary,'🔔'),...(!session.sunday?[arcadeRulesButton(session)]:[]))]});
 }
 async function enterArcadeIdle315(session){
     if(!isScheduledPublic(session)||!publicWindowOpen(session))return closeSession(session,publicClosedReason315(session));
@@ -2636,7 +2636,7 @@ async function closeSession(session, reason) {
     await Promise.allSettled(messages.map(message => editPlayMessage(session, message, { components: [] })));
     const page = embed('🏁 Session terminée', 0x95a5a6).setDescription(reason)
         .setFooter({ text: 'Merci d’avoir joué à RegaDex Arcade !' });
-    const closedPayload=silent({embeds:[page],components:[row(button(idFor('notify','open'),'Me prévenir des prochaines parties',ButtonStyle.Primary,'🔔'))]});
+    const closedPayload=silent({embeds:[page],components:[row(button('dailygames:open-arcade-notifications','Me prévenir des prochaines parties',ButtonStyle.Primary,'🔔'))]});
     if(wasIdle&&session.idleMessage315){await editPlayMessage(session,session.idleMessage315,closedPayload).catch(()=>null);}else await session.channel.send(closedPayload).catch(error=>console.warn('[PLAY] Clôture :',error));
     if (session.scheduled && !session.test) await announceTomorrow(session.channel);
     session.bmcDraftDeckImages?.clear();session.bmcInteractions?.clear();session.state?.privateCanvases?.clear();session.state?.fmkPresentationCache?.clear();
