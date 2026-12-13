@@ -5860,16 +5860,20 @@ async function renderTradeRecapCanvasUnbounded315(nameA, cardsA, nameB, cardsB, 
             gap = 18;
         }
 
+        const cols=list.length>3?Math.ceil(list.length/2):list.length, rows=Math.ceil(list.length/cols);
         const labelFontSize = list.length <= 2 ? 18 : 15;
         const labelBlockH = 12 + labelFontSize;
-        const totalW = list.length * cW + (list.length - 1) * gap;
-        const firstX = Math.round(startX + (boxW - totalW) / 2);
-        const y = Math.round(cardsZoneTop + (cardsZoneBottom - cardsZoneTop - (cH + labelBlockH)) / 2);
+        const rowGap=12;
+        if(rows>1){cW=Math.floor(Math.min((boxW-40-(cols-1)*gap)/cols,((cardsZoneBottom-cardsZoneTop-(rows-1)*rowGap)/rows-labelBlockH)/1.4));cH=Math.floor(cW*1.4);}
+        const totalH=rows*(cH+labelBlockH)+(rows-1)*rowGap;
+        const firstY=Math.round(cardsZoneTop+(cardsZoneBottom-cardsZoneTop-totalH)/2);
 
         for (let i = 0; i < list.length; i++) {
             const card = cardById.get(list[i]);
             if (!card) continue;
-            const x = firstX + i * (cW + gap);
+            const rowIndex=Math.floor(i/cols),col=i%cols,n=Math.min(cols,list.length-rowIndex*cols);
+            const x=Math.round(startX+(boxW-(n*cW+(n-1)*gap))/2)+col*(cW+gap);
+            const y=firstY+rowIndex*(cH+labelBlockH+rowGap);
             const proxy = await loadCardProxy(card, cW, cH, { glow: true });
             if (proxy?.img) ctx.drawImage(proxy.img, x - proxy.pad, y - proxy.pad);
 
@@ -7653,7 +7657,7 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `La personne invitée peut **accepter ou refuser**.\n` +
                 `Le fil d'échange peut être public ou silencieux.\n\n` +
                 `### 🃏 Proposer des cartes & des points\n` +
-                `• Chaque participant peut proposer jusqu'à **3 cartes** et/ou des **points RegaDex**.\n` +
+                `• Chaque participant peut proposer jusqu'à **8 cartes** et/ou des **points RegaDex**.\n` +
                 `• Les dons *(de cartes ou de points)*, dernières copies et échanges déséquilibrés sont autorisés.\n` +
                 `• Un indicateur montre les cartes manquantes pour terminer le Set.\n\n` +
                 `### 🔒 Validation\n` +
@@ -11736,7 +11740,7 @@ function buildTradeThreadPayload(trade) {
         .setTitle('🔄 Table d\'échange RegaDex')
         .setDescription(
             `### 📜 Règles de l'échange\n` +
-            `• **Offre :** jusqu'à **3 cartes** et/ou des **points RegaDex** *(dons purs autorisés)*\n` +
+            `• **Offre :** jusqu'à **8 cartes** et/ou des **points RegaDex** *(dons purs autorisés)*\n` +
             `• **Liberté totale :** tous les types d'échanges sont possibles *(double confirmation si inéquitable ou avec points)*\n` +
             `• **Bonus :** **+${POINTS_PER_TRADE} pts RegaDex** dès le 1er échange *(1×/fil, 3×/jour ; non accordé au bénéficiaire d'un transfert de points)*\n` +
             `-# ⚠️ Toute modification déverrouille automatiquement la validation des deux joueurs.\n` +
@@ -11745,9 +11749,9 @@ function buildTradeThreadPayload(trade) {
             `• <@${trade.initiatorId}> : il manque **${missingA}/${compA.totalSet}** cartes • Solde : **${uA.points || 0} pts**\n` +
             `• <@${trade.targetId}> : il manque **${missingB}/${compB.totalSet}** cartes • Solde : **${uB.points || 0} pts**\n` +
             `${sep}\n` +
-            `### 🟦 Offre de <@${trade.initiatorId}> *(${lockA} • ${trade.offers[trade.initiatorId].length}/3${ptsA > 0 ? ` • ${ptsA} pts` : ''})*\n` +
+            `### 🟦 Offre de <@${trade.initiatorId}> *(${lockA} • ${trade.offers[trade.initiatorId].length}/8${ptsA > 0 ? ` • ${ptsA} pts` : ''})*\n` +
             `${formatOfferLines(trade.offers[trade.initiatorId], trade.initiatorId, ptsA)}\n\n` +
-            `### 🟪 Offre de <@${trade.targetId}> *(${lockB} • ${trade.offers[trade.targetId].length}/3${ptsB > 0 ? ` • ${ptsB} pts` : ''})*\n` +
+            `### 🟪 Offre de <@${trade.targetId}> *(${lockB} • ${trade.offers[trade.targetId].length}/8${ptsB > 0 ? ` • ${ptsB} pts` : ''})*\n` +
             `${formatOfferLines(trade.offers[trade.targetId], trade.targetId, ptsB)}`
         )
         .setFooter({ text: `Échange #${(trade.tradeCount || 0) + 1} • Fermeture auto après 24h d'inactivité` });
@@ -11846,6 +11850,11 @@ async function refreshTradePanel(thread, trade) {
 }
 
 function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0, setFilter=0) {
+    const slots=Math.max(0,8-trade.offers[uid].length);
+    const version=trade.tradeCount||0;
+    const footer=row315(new ButtonBuilder().setCustomId(`tcg:tr:search:${trade.id}:${version}:${page}:${filterMode}:${setFilter}`).setLabel('Rechercher').setStyle(ButtonStyle.Primary).setDisabled(!slots),new ButtonBuilder().setCustomId(`tcg:tr:rem:${trade.id}:${version}`).setLabel('Retirer').setStyle(ButtonStyle.Secondary).setDisabled(!trade.offers[uid].length),new ButtonBuilder().setCustomId(`tcg:tr:done:${trade.id}:${version}`).setLabel('Terminer').setStyle(ButtonStyle.Success));
+    const summary='**Offre : '+trade.offers[uid].length+'/8 cartes** • '+slots+' place(s) restante(s).';
+    if(!slots)return {content:summary+'\nLimite atteinte. Retire une carte pour continuer.',components:[footer]};
     setFilter=[1,2].includes(Number(setFilter))?Number(setFilter):0;
     // 0 : Toutes les cartes disponibles
     // 1 : Cartes manquantes chez le partenaire
@@ -11938,8 +11947,8 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0,
         ];
 
         return {
-            content: emptyMessages[mode],
-            components: [setRow,filterRow]
+            content: summary+'\n'+emptyMessages[mode],
+            components: [setRow,filterRow,footer]
         };
     }
 
@@ -11955,9 +11964,10 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0,
     );
 
     const menu = new StringSelectMenuBuilder()
-        .setCustomId(`tcg:tr:addsel:${trade.id}`)
+        .setCustomId(`tcg:tr:addsel:${trade.id}:${safePage}:${mode}:${setFilter}:${version}`)
+        .setMinValues(1).setMaxValues(Math.min(slots,slice.length))
         .setPlaceholder(
-            `Choisir une carte à ajouter (Page ${safePage + 1}/${totalPages})...`
+            `Choisir une ou plusieurs cartes (Page ${safePage + 1}/${totalPages})...`
         )
         .addOptions(slice.map(c => {
             const inWish = partnerWishSet.has(c.id);
@@ -12016,7 +12026,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0,
         );
     }
 
-    components.push(setRow,filterRow);
+    components.push(setRow,filterRow,footer);
 
     const descriptions = [
         '➕ Choisis une carte à ajouter à ton offre :',
@@ -12025,7 +12035,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0,
     ];
 
     return {
-        content: descriptions[mode],
+        content: summary+'\n'+descriptions[mode].replace('une carte','une ou plusieurs cartes'),
         components
     };
 }
@@ -12123,6 +12133,7 @@ async function executeTradeIfBothLocked(thread, trade, client) {
     const offerB = trade.offers[idB] || [];
     const ptsA = getTradePointOffer(trade, idA);
     const ptsB = getTradePointOffer(trade, idB);
+    if(offerA.length>8||offerB.length>8){trade.lockedOffers[idA]=false;trade.lockedOffers[idB]=false;trade.unfairConfirm=null;tcgBridge.demanderSauvegarde();await refreshTradePanel(thread,trade);await sendSilent(thread,'⚠️ Échange bloqué : 8 cartes maximum par personne.').catch(()=>{});return false;}
     if (offerA.length === 0 && offerB.length === 0 && ptsA === 0 && ptsB === 0) {
         trade.lockedOffers[idA] = false;
         trade.lockedOffers[idB] = false;
@@ -18577,628 +18588,15 @@ async function handleTcgInteractionInner(interaction) {
             return true;
         }
 
-        if (sub === 'remsel' && interaction.isStringSelectMenu()) {
-            const ownerId = parts[3];
-            const fromHub = parts[4] === '1';
-            const fromProfile = parts[5] === '1';
-            if (!canControlTcgOwner(interaction.user.id, ownerId)) {
-                await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 });
-                return true;
-            }
-            const cardId = interaction.values[0];
-            const u = getOrCreateTcgUser(ownerId);
-            u.wishlist = getSanitizedWishlist(u).filter(id => id !== cardId); P315.syncWishlist(u);
-            if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
-            const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-            await interaction.update({
-                content: null,
-                files: [],
-                attachments: [],
-                ...buildWishlistPayload(actorMember, ownerId, fromHub, fromProfile, `💔 \`${cardId}\` retirée de ta Wishlist.`)
-            });
-            return true;
-        }
-
-        if (sub === 'clear' && interaction.isButton()) {
-            const ownerId = parts[3];
-            const fromHub = parts[4] === '1';
-            const fromProfile = parts[5] === '1';
-            if (!canControlTcgOwner(interaction.user.id, ownerId)) {
-                await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 });
-                return true;
-            }
-            const u = getOrCreateTcgUser(ownerId);
-            u.wishlist = []; P315.syncWishlist(u);
-            if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
-            const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-            await interaction.update({
-                content: null,
-                files: [],
-                attachments: [],
-                ...buildWishlistPayload(actorMember, ownerId, fromHub, fromProfile, '🧹 *Wishlist vidée.*')
-            });
-            return true;
-        }
-    }
-
-    if (action === 'setflex' && interaction.isButton()) {
-        const cardId = parts[2];
-        const ownerId = parts[3];
-        const context = parts[4] || 'card';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
-        const card = getCardByIdAny(cardId);
-        const u = getOrCreateTcgUser(ownerId);
-        if (!card || (u.cards?.[card.id] || 0) <= 0) {
-            await interaction.reply({ content: "❌ Tu ne possèdes pas cette carte.", flags: 64 });
-            return true;
-        }
-        u.favoriteCardId = card.id;
-        if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
-
-        if (context === 'booster') {
-            const session = boosterSessions.get(interaction.message?.id);
-            if (session && session.step < session.cards.length) {
-                const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-                const cardPayload = buildBoosterCardEmbed(actorMember, session, session.step);
-                await interaction.update({ components: cardPayload.components });
-                await interaction.followUp({
-                    content: `⭐ Ta carte préférée est maintenant **${card.id} • ${card.name}** ! Tape \`!flex\` pour frimer !`,
-                    flags: 64
-                });
-                return true;
-            }
-        } else if (context === 'card') {
-            const cardPayload = buildSingleCardPayload(card, ownerId);
-            await interaction.update({ components: cardPayload.components });
-            await interaction.followUp({
-                content: `⭐ Ta carte préférée est maintenant **${card.id} • ${card.name}** ! Tape \`!flex\` pour frimer !`,
-                flags: 64
-            });
-            return true;
-        } else if (context === 'binspect') {
-            const state = binderReturnStates.get(interaction.message?.id);
-            const inspectPayload = buildBinderInspectPayload(card, ownerId, state?.viewerId || ownerId, interaction.message?.id);
-            await interaction.update({ components: inspectPayload.components });
-            await interaction.followUp({
-                content: `⭐ Ta carte préférée est maintenant **${card.id} • ${card.name}** ! Tape \`!flex\` pour frimer !`,
-                flags: 64
-            });
-            return true;
-        }
-
-        await interaction.reply({
-            content: `⭐ Ta carte préférée est maintenant **${card.id} • ${card.name}** ! Tape \`!flex\` pour frimer !`,
-            flags: 64
-        });
-        return true;
-    }
-
-    if (action === 'flexpage' && interaction.isButton()) {
-        const ownerId = parts[2];
-        const page = parseInt(parts[3], 10) || 0;
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
-        const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
-        await sendFlexPicker(interaction, actorMember, page);
-        return true;
-    }
-
-    if (action === 'flexset' && interaction.isStringSelectMenu()) {
-        const ownerId = parts[2];
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
-        const card = getCardByIdAny(interaction.values[0]);
-        const u = getOrCreateTcgUser(ownerId);
-        if (!card || (u.cards[card.id] || 0) <= 0) {
-            await interaction.reply({ content: "❌ Tu ne possèdes pas cette carte.", flags: 64 });
-            return true;
-        }
-        u.favoriteCardId = card.id;
-        if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
-        await interaction.update({
-            content: `⭐ Ta carte préférée est maintenant **${card.id} • ${card.name}** ! Tape \`!flex\` pour frimer !`,
-            embeds: [],
-            components: [nav315(ownerId,'profile')],
-            files: [],
-            attachments: []
-        });
-        return true;
-    }
-
-    // ----- CLASSEMENTS (!regadex top / Hub) -----
-    if (action === 'top' && interaction.isButton()) {
-        const mode = parts[2];
-        const ownerId = parts[3];
-        const fromHub = parts[4] === '1';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
-        const payload = {
-            content: null,
-            files: [],
-            attachments: [],
-            embeds: [buildTopEmbed(interaction.guild, mode)],
-            components: buildTopComponents(ownerId, mode, fromHub)
-        };
-        await interaction.update(payload);
-        return true;
-    }
-
-    // ----- TRADE : SÉLECTION PARTENAIRE + CONFIRMATION + CRÉATION THREAD -----
-    if (action === 'tradepick' && interaction.isUserSelectMenu()) {
-        const initiatorId = parts[2];
-        if (interaction.user.id !== initiatorId) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
-        const targetMember = await interaction.guild.members.fetch(interaction.values[0]).catch(() => null);
-        await interaction.message.delete().catch(() => {});
-        await initiateTradePrompt(interaction, interaction.member, targetMember);
-        return true;
-    }
-
-    if (action === 'tconf' && interaction.isButton()) {
-        const sub = parts[2];
-        const confirmId = parts[3];
-        const conf = pendingConfirms.get(confirmId);
-        if (!conf) {
-            await interaction.reply({ content: "⏳ Cette proposition d'échange a expiré.", flags: 64 });
-            return true;
-        }
-
-        if (sub === 'pub' || sub === 'talk') {
-            if (interaction.user.id !== conf.initiatorId) {
-                await interaction.reply({ content: `Seul <@${conf.initiatorId}> peut régler les options du thread.`, flags: 64 });
-                return true;
-            }
-            if (sub === 'pub') {
-                conf.isPublic = !conf.isPublic;
-                if (!conf.isPublic) conf.canEveryoneTalk = false;
-            } else {
-                conf.canEveryoneTalk = !conf.canEveryoneTalk;
-            }
-            await interaction.update(buildTradeConfirmPayload(confirmId, conf));
-            return true;
-        }
-
-        if (sub === 'decline') {
-            if (interaction.user.id !== conf.targetId && interaction.user.id !== conf.initiatorId) {
-                await interaction.reply({ content: "Cet échange ne te concerne pas !", flags: 64 });
-                return true;
-            }
-            pendingConfirms.delete(confirmId);
-            await interaction.update({ content: `❌ Échange annulé par <@${interaction.user.id}>.`, embeds: [], components: [] });
-            return true;
-        }
-
-        if (sub === 'accept') {
-            if (interaction.user.id !== conf.targetId) {
-                await interaction.reply({ content: `Seul <@${conf.targetId}> peut accepter cette proposition !`, flags: 64 });
-                return true;
-            }
-            pendingConfirms.delete(confirmId);
-            await interaction.deferUpdate();
-
-            const parentChannel = await client.channels.fetch(TCG_CHANNEL_ID).catch(() => interaction.channel);
-            const mA = await interaction.guild.members.fetch(conf.initiatorId).catch(() => null);
-            const mB = await interaction.guild.members.fetch(conf.targetId).catch(() => null);
-            const nameA = (mA?.displayName || 'Membre1').slice(0, 20);
-            const nameB = (mB?.displayName || 'Membre2').slice(0, 20);
-
-            const thread = await parentChannel.threads.create({
-                name: `🔄 Échange • ${nameA} × ${nameB}`,
-                type: ChannelType.PublicThread,
-                autoArchiveDuration: 1440
-            });
-
-            const data = getStoreData();
-            const trade = {
-                id: thread.id,
-                initiatorId: conf.initiatorId,
-                targetId: conf.targetId,
-                isPublic: conf.isPublic,
-                canEveryoneTalk: conf.isPublic ? conf.canEveryoneTalk : false,
-                offers: { [conf.initiatorId]: [], [conf.targetId]: [] },
-                pointOffers: { [conf.initiatorId]: 0, [conf.targetId]: 0 },
-                lockedOffers: { [conf.initiatorId]: false, [conf.targetId]: false },
-                postTradeVotes: { [conf.initiatorId]: null, [conf.targetId]: null },
-                tradeCount: 0,
-                closed: false,
-                lastActivityAt: Date.now(),
-                statusMessageId: null
-            };
-            data.activeTrades[thread.id] = trade;
-            tcgBridge.demanderSauvegarde();
-
-            const introMsg = await sendSilent(thread, {
-                content: `👋 Bienvenue <@${conf.initiatorId}> et <@${conf.targetId}> dans votre salon d'échange !\n` +
-                    ((!trade.isPublic || !trade.canEveryoneTalk) ? `-# 🔒 Thread en mode restreint : les messages des autres membres sont automatiquement supprimés.` : ''),
-                ...buildTradeThreadPayload(trade)
-            });
-            trade.statusMessageId = introMsg.id;
-            tcgBridge.demanderSauvegarde();
-
-            await interaction.editReply({
-                content: `✅ Échange accepté ! Rendez-vous dans le thread : <#${thread.id}>`,
-                embeds: [],
-                components: []
-            });
-            return true;
-        }
-    }
-
-    // ----- TRADE EN COURS DANS LE THREAD -----
-    if (action === 'tr') {
-        const sub = parts[2];
-        const threadId = parts[3];
-        const data = getStoreData();
-        const trade = data.activeTrades?.[threadId];
-        if (!trade || trade.closed) {
-            await interaction.reply({ content: "❌ Cet échange est terminé ou n'existe plus.", flags: 64 });
-            return true;
-        }
-
-        if (interaction.user.id !== trade.initiatorId && interaction.user.id !== trade.targetId) {
-            await interaction.reply({
-                content: "❌ Seul.es les deux participant.es de l'échange peuvent utiliser ces contrôles.",
-                flags: 64
-            });
-            return true;
-        }
-
-        // Refuser les anciens boutons et menus pendant
-        // la finalisation d'un transfert déjà effectué.
-        if (trade.finalizing) {
-            await interaction.reply({
-                content:
-                    '⏳ **Échange en cours de finalisation.**\n' +
-                    'Les cartes ont déjà été transférées. ' +
-                    'Attends les boutons permettant de continuer ' +
-                    'ou de fermer cet échange.',
-                flags: 64
-            });
-            return true;
-        }
-
-        trade.lastActivityAt = Date.now();
-        const uid = interaction.user.id;
-        const thread = interaction.channel;
-
-        if (sub === 'cancel' && interaction.isButton()) {
-            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-
-            const hadTrades = (trade.tradeCount || 0) >= 1;
-
-            if (hadTrades) {
-                const annonceOk = await sendTradeRewardBeforeClose(thread, trade);
-
-                if (!annonceOk) {
-                    await interaction.editReply(
-                        '⚠️ Impossible d’annoncer les points RegaDex pour le moment. ' +
-                        'La fermeture est reportée et pourra être réessayée.'
-                    );
-                    return true;
-                }
-            }
-
-            try {
-                if (hadTrades) {
-                    await thread.setLocked(true);
-                    await thread.setArchived(true);
-                } else {
-                    await thread.delete();
-                }
-
-                trade.closed = true;
-                delete data.activeTrades[threadId];
-                tcgBridge.demanderSauvegarde();
-
-                await interaction.editReply(
-                    `✅ Échange annulé par <@${uid}>. Thread fermé.`
-                ).catch(() => {});
-            } catch (err) {
-                console.error(
-                    `[RegaDex] Impossible de fermer l'échange ${threadId} :`,
-                    err
-                );
-
-                trade.lastActivityAt = Date.now() - TRADE_INACTIVITY_MS;
-                tcgBridge.demanderSauvegarde();
-
-                await interaction.editReply(
-                    '⚠️ La fermeture Discord a échoué. ' +
-                    'L’échange reste enregistré pour une nouvelle tentative.'
-                ).catch(() => {});
-            }
-
-            return true;
-        }
-
-        if (sub === 'lock' && interaction.isButton()) {
-            trade.lockedOffers[uid] = !trade.lockedOffers[uid];
-            trade.unfairConfirm = null;
-            tcgBridge.demanderSauvegarde();
-            // Acquitter le clic avant le transfert : si l'édition Discord
-            // échoue, les deux validations doivent quand même être traitées.
-            await interaction.deferUpdate();
-            await executeTradeIfBothLocked(thread, trade, client);
-            await refreshTradePanel(thread, trade);
-            return true;
-        }
-
-        if (sub === 'clear' && interaction.isButton()) {
-            if (trade.offers[uid].length === 0) {
-                await interaction.reply({ content: "Ton offre est déjà vide.", flags: 64 });
-                return true;
-            }
-            trade.offers[uid] = [];
-            trade.lockedOffers[trade.initiatorId] = false;
-            trade.lockedOffers[trade.targetId] = false;
-            trade.unfairConfirm = null;
-            tcgBridge.demanderSauvegarde();
-            await interaction.update(buildTradeThreadPayload(trade));
-            return true;
-        }
-
-        if (sub === 'uok' && interaction.isButton()) {
-            if (!trade.unfairConfirm || !trade.lockedOffers[trade.initiatorId] || !trade.lockedOffers[trade.targetId]) {
-                await interaction.reply({ content: "⏳ Cette demande de confirmation n'est plus active (les offres ont été modifiées ou déverrouillées).", flags: 64 });
-                return true;
-            }
-            trade.unfairConfirm.votes = trade.unfairConfirm.votes || {};
-            trade.unfairConfirm.votes[uid] = true;
-            if (trade.unfairConfirm.votes[trade.initiatorId] && trade.unfairConfirm.votes[trade.targetId]) {
-                await interaction.deferUpdate();
-                const transferred = await executeTradeIfBothLocked(thread, trade, client);
-                await interaction.editReply({
-                    content: transferred
-                        ? '✅ **Double confirmation validée !** L’échange a été exécuté.'
-                        : '⚠️ La validation n’a pas abouti. Consultez le panneau du trade dans le fil.',
-                    embeds: [],
-                    components: []
-                }).catch(() => {});
-                return true;
-            }
-            tcgBridge.demanderSauvegarde();
-            await interaction.update(buildTradeUnfairConfirmPayload(trade));
-            return true;
-        }
-
-        if (sub === 'ucancel' && interaction.isButton()) {
-            trade.unfairConfirm = null;
-            trade.lockedOffers[trade.initiatorId] = false;
-            trade.lockedOffers[trade.targetId] = false;
-
-            tcgBridge.demanderSauvegarde();
-
-            // Acquitter le clic avant le rafraîchissement
-            // du panneau principal de l'échange.
-            await interaction.update({
-                content:
-                    `❌ **Confirmation annulée par <@${uid}>** ` +
-                    `*(échange déséquilibré)*. ` +
-                    `Les offres ont été déverrouillées.`,
-                embeds: [],
-                components: []
-            });
-
-            await refreshTradePanel(thread, trade);
-
-            return true;
-        }
-
-        if (sub === 'add' && interaction.isButton()) {
-            if (trade.offers[uid].length >= 3) {
-                await interaction.reply({
-                    content: "⚠️ Tu as déjà mis **3 cartes** (maximum par échange).",
-                    flags: 64
-                });
-                return true;
-            }
-
-            const tradables = getTradableDuplicates(
-                uid,
-                trade.offers[uid]
-            );
-
-            if (tradables.length === 0) {
-                await interaction.reply({
-                    content: "❌ Tu n'as aucune carte disponible dans ton inventaire.",
-                    flags: 64
-                });
-                return true;
-            }
-
-            const page = parseInt(parts[4] || '0', 10);
-            const filterMode = parseInt(parts[5] || '0', 10);
-
-            await interaction.reply({
-                ...buildTradeAddCardEphemeralPayload(
-                    trade,
-                    uid,
-                    page,
-                    filterMode,Number(parts[6]||0)
-                ),
-                flags: 64
-            });
-
-            return true;
-        }
-
-        if (sub === 'addset' && interaction.isButton()) {
-            await interaction.update(buildTradeAddCardEphemeralPayload(trade,uid,0,Number(parts[5]),Number(parts[4])));return true;
-        }
-        if (sub === 'addpage' && interaction.isButton()) {
-            const page = parseInt(parts[4] || '0', 10);
-            const filterMode = parseInt(parts[5] || '0', 10);
-
-            await interaction.update(
-                buildTradeAddCardEphemeralPayload(
-                    trade,
-                    uid,
-                    page,
-                    filterMode
-                )
-            );
-
-            return true;
-        }
-
-        if (sub === 'addmiss' && interaction.isButton()) {
-            const filterMode = parseInt(parts[4] || '0', 10);
-
-            await interaction.update(
-                buildTradeAddCardEphemeralPayload(
-                    trade,
-                    uid,
-                    0,
-                    filterMode,Number(parts[5]||0)
-                )
-            );
-
-            return true;
-        }
-
-        if (sub === 'addsel' && interaction.isStringSelectMenu()) {
-            if (trade.offers[uid].length >= 3) {
-                await interaction.reply({
-                    content: '⚠️ Limite de 3 cartes atteinte.',
-                    flags: 64
-                });
-                return true;
-            }
-
-            const cardId = interaction.values[0];
-            const selectedCard = cardById.get(cardId);
-
-            // Refuser les identifiants disparus du catalogue
-            // et les cartes personnalisées non échangeables.
-            if (!selectedCard || selectedCard.isPerso) {
-                await interaction.update({
-                    content:
-                        '❌ Cette carte n’est plus disponible ' +
-                        'pour les échanges. Ouvre à nouveau le menu.',
-                    components: []
-                });
-
-                return true;
-            }
-
-            const u = getOrCreateTcgUser(uid);
-            const already = trade.offers[uid].filter(
-                id => id === cardId
-            ).length;
-
-            const remainingBefore =
-                (u.cards[cardId] || 0) - already;
-            if (remainingBefore < 1) {
-                await interaction.reply({ content: "❌ Tu ne possèdes plus d'exemplaire disponible pour cette carte.", flags: 64 });
-                return true;
-            }
-            const isLastCopy = remainingBefore === 1;
-            const addedCard = cardById.get(cardId);
-
-            trade.offers[uid].push(cardId);
-            trade.lockedOffers[trade.initiatorId] = false;
-            trade.lockedOffers[trade.targetId] = false;
-            trade.unfairConfirm = null;
-
-            tcgBridge.demanderSauvegarde();
-
-            // Répondre immédiatement à Discord avant de
-            // rafraîchir le panneau public de l'échange.
-            if (isLastCopy && !isTradeFreeModeActive()) {
-                await interaction.update({
-                    content:
-                        `✅ **${cardId}** ajoutée à ton offre !\n` +
-                        `⚠️ **Attention :** c'est ta **dernière carte** ` +
-                        `dans ton inventaire *(tu n'auras plus aucun ` +
-                        `exemplaire après l'échange)*.`,
-                    components: []
-                });
-
-                await refreshTradePanel(thread, trade);
-
-                await sendSilent(
-                    thread,
-                    `⚠️ **Prévention :** <@${uid}> vient de proposer ` +
-                    `\`${cardId}\`` +
-                    `${addedCard ? ` (**${addedCard.name}**)` : ''}, ` +
-                    `qui est sa **dernière carte** dans son inventaire !`
-                ).catch(() => {});
-            } else {
-                await interaction.update({
-                    content: `✅ **${cardId}** ajoutée à ton offre !`,
-                    components: []
-                });
-
-                await refreshTradePanel(thread, trade);
-            }
-
-            return true;
-        }
-
-        if (sub === 'rem' && interaction.isButton()) {
-            if (trade.offers[uid].length === 0) {
-                await interaction.reply({ content: "Ton offre est déjà vide.", flags: 64 });
-                return true;
-            }
-            const menu = new StringSelectMenuBuilder()
-                .setCustomId(`tcg:tr:remsel:${threadId}`)
-                .setPlaceholder('Choisis la carte à retirer de ton offre...')
-                .addOptions(trade.offers[uid].map((cid, idx) => {
-                    const c = cardById.get(cid);
-                    return {
-                        label: `${cid} • ${c ? c.name : cid}`.slice(0, 100),
-                        description: `Retirer de l'offre`,
-                        value: `${idx}:${cid}`
-                    };
-                }));
-            await interaction.reply({ content: '➖ Quelle carte veux-tu retirer ?', components: [new ActionRowBuilder().addComponents(menu)], flags: 64 });
-            return true;
-        }
-
-        if (sub === 'remsel' && interaction.isStringSelectMenu()) {
-            const selectedValue = interaction.values[0] || '';
-            const separatorIndex = selectedValue.indexOf(':');
-
-            const idx = Number(
-                selectedValue.slice(0, separatorIndex)
-            );
-
-            const expectedCardId =
-                separatorIndex >= 0
-                    ? selectedValue.slice(separatorIndex + 1)
-                    : '';
-
-            // Un menu ancien ne doit jamais retirer
-            // une autre carte après modification de l'offre.
-            if (
-                separatorIndex < 0 ||
-                !Number.isSafeInteger(idx) ||
-                idx < 0 ||
-                idx >= trade.offers[uid].length ||
-                trade.offers[uid][idx] !== expectedCardId
-            ) {
-                await interaction.update({
-                    content:
-                        '⏳ Cette sélection n’est plus à jour. ' +
-                        'Ouvre à nouveau le menu de retrait.',
-                    components: []
-                });
-
-                return true;
-            }
-
-            const [removed] = trade.offers[uid].splice(idx, 1);
-
-            trade.lockedOffers[trade.initiatorId] = false;
-            trade.lockedOffers[trade.targetId] = false;
-            trade.unfairConfirm = null;
-
-            tcgBridge.demanderSauvegarde();
-
-            await interaction.update({
-                content: `🗑️ **${removed}** retirée de ton offre.`,
-                components: []
-            });
-
-            await refreshTradePanel(thread, trade);
-
-            return true;
+        if(sub==='addback'&&interaction.isButton()){await interaction.update(buildTradeAddCardEphemeralPayload(trade,uid));return true;}
+        if(sub==='remsel'&&interaction.isStringSelectMenu()){
+            const selections=interaction.values.map(v=>{const sep=v.indexOf(':');return {idx:Number(v.slice(0,sep)),id:v.slice(sep+1),sep};});
+            if(!selections.length||new Set(selections.map(x=>x.idx)).size!==selections.length||selections.some(x=>x.sep<0||!Number.isSafeInteger(x.idx)||x.idx<0||trade.offers[uid][x.idx]!==x.id)){const p=buildTradeAddCardEphemeralPayload(trade,uid);await interaction.update({...p,content:'⚠️ Offre modifiée depuis la sélection.\n'+p.content});return true;}
+            for(const x of selections.sort((a,b)=>b.idx-a.idx))trade.offers[uid].splice(x.idx,1);
+            trade.lockedOffers[trade.initiatorId]=false;trade.lockedOffers[trade.targetId]=false;trade.unfairConfirm=null;tcgBridge.demanderSauvegarde();
+            const p=buildTradeAddCardEphemeralPayload(trade,uid);
+            await interaction.update({...p,content:'✅ '+selections.length+' carte(s) retirée(s).\n'+p.content});
+            await refreshTradePanel(thread,trade);return true;
         }
 
         if (sub === 'pts' && interaction.isButton()) {
@@ -19253,7 +18651,7 @@ async function handleTcgInteractionInner(interaction) {
 
         if (sub === 'search' && interaction.isButton()) {
             const modal = new ModalBuilder()
-                .setCustomId(`tcg:tr:modal:${threadId}`)
+                .setCustomId(`tcg:tr:modal:${threadId}:${trade.tradeCount||0}:${parts[5]||0}:${parts[6]||0}:${parts[7]||0}`)
                 .setTitle('Ajouter une carte par nom ou numéro');
             const input = new TextInputBuilder()
                 .setCustomId('card_query')
@@ -19266,10 +18664,11 @@ async function handleTcgInteractionInner(interaction) {
         }
 
         if (sub === 'modal' && interaction.isModalSubmit()) {
-            if (trade.offers[uid].length >= 3) {
-                await interaction.reply({ content: "⚠️ Limite de 3 cartes atteinte.", flags: 64 });
+            if (trade.offers[uid].length >= 8) {
+                await interaction.reply({ content: "⚠️ Limite de 8 cartes atteinte.", flags: 64 });
                 return true;
             }
+            if(parts[4]!==undefined&&parts[4]!==String(trade.tradeCount||0)){await interaction.reply({content:'Ce menu appartient à un échange précédent.',flags:64});return true;}
             const query = interaction.fields.getTextInputValue('card_query');
             const res = resolveCardQuery(query);
             if (res.card?.isPerso) {
@@ -19297,38 +18696,12 @@ async function handleTcgInteractionInner(interaction) {
 
                 tcgBridge.demanderSauvegarde();
 
-                // Acquitter la fenêtre de recherche avant
-                // toute opération réseau supplémentaire.
-                if (isLastCopy && !isTradeFreeModeActive()) {
-                    await interaction.reply({
-                        content:
-                            `✅ **${res.card.id} • ${res.card.name}** ` +
-                            `ajoutée à ton offre !\n` +
-                            `⚠️ **Attention :** c'est ta **dernière carte** ` +
-                            `dans ton inventaire *(tu n'auras plus aucun ` +
-                            `exemplaire après l'échange)*.`,
-                        flags: 64
-                    });
-
-                    await refreshTradePanel(thread, trade);
-
-                    await sendSilent(
-                        thread,
-                        `⚠️ **Prévention :** <@${uid}> vient de proposer ` +
-                        `\`${res.card.id}\` (**${res.card.name}**), ` +
-                        `qui est sa **dernière carte** dans son inventaire !`
-                    ).catch(() => {});
-                } else {
-                    await interaction.reply({
-                        content:
-                            `✅ **${res.card.id} • ${res.card.name}** ` +
-                            `ajoutée à ton offre !`,
-                        flags: 64
-                    });
-
-                    await refreshTradePanel(thread, trade);
-                }
-
+                const p=buildTradeAddCardEphemeralPayload(trade,uid,Number(parts[5]||0),Number(parts[6]||0),Number(parts[7]||0));
+                const warn=isLastCopy&&!isTradeFreeModeActive();
+                const payload={...p,content:'✅ **'+res.card.id+' • '+res.card.name+'** ajoutée.'+(warn?'\n⚠️ C’est ton dernier exemplaire.':'')+'\n'+p.content};
+                if(interaction.isFromMessage?.()&&interaction.message?.flags?.has(MessageFlags.Ephemeral))await interaction.update(payload);else await interaction.reply({...payload,flags:64});
+                await refreshTradePanel(thread,trade);
+                if(warn)await sendSilent(thread,'⚠️ **Prévention :** <@'+uid+'> propose son dernier exemplaire de '+res.card.id+' (**'+res.card.name+'**).').catch(()=>{});
                 return true;
             }
 
@@ -19345,7 +18718,7 @@ async function handleTcgInteractionInner(interaction) {
             const partnerId = uid === trade.initiatorId ? trade.targetId : trade.initiatorId;
             const uPartner = getOrCreateTcgUser(partnerId);
             const menu = new StringSelectMenuBuilder()
-                .setCustomId(`tcg:tr:addsel:${threadId}`)
+                .setCustomId(`tcg:tr:addsel:${threadId}:0:0:0:${trade.tradeCount||0}`).setMinValues(1).setMaxValues(Math.min(8-trade.offers[uid].length,tradableMatches.length,25))
                 .setPlaceholder('Plusieurs cartes trouvées...')
                 .addOptions(tradableMatches.slice(0, 25).map(c => {
                     const already = trade.offers[uid].filter(id => id === c.id).length;
@@ -19357,7 +18730,7 @@ async function handleTcgInteractionInner(interaction) {
                         value: c.id
                     };
                 }));
-            await interaction.reply({ content: '🔍 Choisis la carte à ajouter :', components: [new ActionRowBuilder().addComponents(menu)], flags: 64 });
+            const p={content:'🔍 Choisis les cartes à ajouter :',components:[new ActionRowBuilder().addComponents(menu),row315(new ButtonBuilder().setCustomId(`tcg:tr:addback:${trade.id}`).setLabel('Retour aux cartes').setStyle(ButtonStyle.Secondary))]};if(interaction.isFromMessage?.()&&interaction.message?.flags?.has(MessageFlags.Ephemeral))await interaction.update(p);else await interaction.reply({...p,flags:64});
             return true;
         }
     }
