@@ -16389,6 +16389,7 @@ async function handleTcgInteractionInner(interaction) {
         if (!fresh315(interaction.message.id) || !receipt315(u,'confirm:'+action+':'+interaction.message.id)) {
             await interaction.reply({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
         }
+        await interaction.deferUpdate();
         u.points -= price; P315.spend(u,price);
         auditEconomy315('store',ownerId,{item:'holoTransform',cost:price});
         u.inventory.holoTransform = (u.inventory.holoTransform || 0) + 1;
@@ -16425,7 +16426,7 @@ async function handleTcgInteractionInner(interaction) {
                 .setEmoji('🎒')
                 .setStyle(ButtonStyle.Secondary)
         );
-        await interaction.update({ content: null, embeds: [doneEmbed], components: [row] });
+        await interaction.editReply({ content: null, embeds: [doneEmbed], components: [row] });
         return true;
     }
 
@@ -16446,6 +16447,7 @@ async function handleTcgInteractionInner(interaction) {
         if (!fresh315(interaction.message.id) || !receipt315(u,'confirm:'+action+':'+interaction.message.id)) {
             await interaction.reply({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
         }
+        await interaction.deferUpdate();
         u.points -= price; P315.spend(u,price);
         auditEconomy315('store',ownerId,{item:'negativeTransform',cost:price});
         u.inventory.negativeTransform = (u.inventory.negativeTransform || 0) + 1;
@@ -16482,7 +16484,7 @@ async function handleTcgInteractionInner(interaction) {
                 .setEmoji('🎒')
                 .setStyle(ButtonStyle.Secondary)
         );
-        await interaction.update({ content: null, embeds: [doneEmbed], components: [row] });
+        await interaction.editReply({ content: null, embeds: [doneEmbed], components: [row] });
         return true;
     }
 
@@ -16764,8 +16766,9 @@ async function handleTcgInteractionInner(interaction) {
             return true;
         }
 
-        if (!fresh315(interaction.message.id) || !receipt315(u,'store:'+itemKey+':'+interaction.message.id)) {
-            await interaction.reply({content:'Cet achat a déjà été validé ou a expiré. Rouvre le Store.',flags:64});return true;
+        await interaction.deferUpdate();
+        if (!receipt315(u,'store:interaction:'+interaction.id)) {
+            await interaction.followUp({content:'Ce clic a déjà été traité. Tu peux effectuer un nouvel achat depuis le Store.',flags:64});return true;
         }
         if (itemKey === 'focus') {
             const charges = FOCUS_CHARGES_PER_PURCHASE;
@@ -16803,9 +16806,11 @@ async function handleTcgInteractionInner(interaction) {
                     `de charge Focus.`
                 );
 
-            const persisted = persistEconomicMutation315(ownerId);
-            await interaction.deferReply({flags:64});
-            await interaction.editReply({embeds:[focusEmbed],content:await persisted?null:'⚠️ Achat appliqué, sauvegarde en attente. Ne recommence pas cet achat.'});
+            const persisted=persistEconomicMutation315(ownerId);
+            const actorMember=buildTcgMemberProxy(interaction.member,ownerId);
+            await interaction.editReply({content:null,attachments:[],...buildStorePayload(actorMember,u,fromHub)}).catch(error=>console.warn('[RegaDex] Rafraîchissement Store :',error?.message||error));
+            const saved=await persisted;
+            await interaction.followUp({embeds:[focusEmbed],content:saved?undefined:'⚠️ Achat appliqué, sauvegarde en attente.',flags:64}).catch(()=>{});
 
             return true;
         }
@@ -16874,7 +16879,15 @@ async function handleTcgInteractionInner(interaction) {
             buildCloseButton(ownerId)
         );
 
-        await finishEconomicUpdate315(interaction,ownerId,{ content: null, embeds: [confirmEmbed], components: [row], files: [], attachments: [] });
+        const persisted=persistEconomicMutation315(ownerId);
+        const actorMember=buildTcgMemberProxy(interaction.member,ownerId);
+        await interaction.editReply({content:null,attachments:[],...buildStorePayload(actorMember,u,fromHub)}).catch(error=>console.warn('[RegaDex] Rafraîchissement Store :',error?.message||error));
+        const saved=await persisted;
+        // The confirmation is personal; the original Store stays available.
+        // No Store/Home button here: the original panel is already visible.
+        const privateRow=new ActionRowBuilder().addComponents(...row.components.slice(0,isBoosterBuy?1:2));
+        await interaction.followUp({embeds:[confirmEmbed],components:[privateRow],content:saved?undefined:'⚠️ Achat appliqué, sauvegarde en attente.',flags:64}).catch(()=>{});
+
         return true;
     }
 
