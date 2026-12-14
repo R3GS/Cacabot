@@ -8118,7 +8118,7 @@ async function rankVoteInteraction(interaction, session, [rawLobby, presenterId,
         const page=new EmbedBuilder(original.toJSON()).setDescription(description+'\n\n🗳️ Votes enregistrés : '+votesMap.size+'/'+eligible);
         const payload={embeds:[page],components:rankVoteButtons(session,presenterId)};
         const image=message.attachments?.find(a=>a.name==='presentation.png');
-        if(image){page.setImage(image.url);payload.attachments=[{id:image.id}];}
+        if(image){page.setImage('attachment://presentation.png');payload.attachments=[{id:image.id}];}
         const updated=await session.channel.messages.edit(message.id,payload);
         if(updated)presentation.message=updated;
     }catch(error){console.warn('[PLAY] Actualisation du vote Classement :',error?.message||error);}
