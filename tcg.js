@@ -18601,6 +18601,290 @@ async function handleTcgInteractionInner(interaction) {
             return true;
         }
 
+    }
+
+    if (action === 'tradepick' && interaction.isUserSelectMenu()) {
+        const initiatorId = parts[2];
+        if (interaction.user.id !== initiatorId) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        await interaction.deferUpdate();
+        const targetMember = await interaction.guild.members.fetch(interaction.values[0]).catch(() => null);
+        if (!targetMember || targetMember.user.bot || targetMember.id===initiatorId || !hasTcgRole(targetMember)) { await interaction.followUp({content:'Partenaire indisponible ou non éligible.',flags:64}); return true; }
+        await interaction.message.delete().catch(() => {});
+        await initiateTradePrompt({reply:payload=>interaction.followUp(payload)}, interaction.member, targetMember);
+        return true;
+    }
+
+    if (action === 'tconf' && interaction.isButton()) {
+        const sub = parts[2];
+        const confirmId = parts[3];
+        const conf = pendingConfirms.get(confirmId);
+        if (!conf) {
+            await interaction.reply({ content: "⏳ Cette proposition d'échange a expiré.", flags: 64 });
+            return true;
+        }
+
+        if (interaction.guildId !== GUILD_ID || conf.accepting) { await interaction.reply({content:'Cette proposition est indisponible ou en cours de traitement.',flags:64}); return true; }
+        if (sub === 'pub' || sub === 'talk') {
+            if (interaction.user.id !== conf.initiatorId) {
+                await interaction.reply({ content: `Seul <@${conf.initiatorId}> peut régler les options du thread.`, flags: 64 });
+                return true;
+            }
+            if (sub === 'pub') {
+                conf.isPublic = !conf.isPublic;
+                if (!conf.isPublic) conf.canEveryoneTalk = false;
+            } else {
+                conf.canEveryoneTalk = !conf.canEveryoneTalk;
+            }
+            await interaction.update(buildTradeConfirmPayload(confirmId, conf));
+            return true;
+        }
+
+        if (sub === 'decline') {
+            if (interaction.user.id !== conf.targetId && interaction.user.id !== conf.initiatorId) {
+                await interaction.reply({ content: "Cet échange ne te concerne pas !", flags: 64 });
+                return true;
+            }
+            pendingConfirms.delete(confirmId);
+            await interaction.update({ content: `❌ Échange annulé par <@${interaction.user.id}>.`, embeds: [], components: [] });
+            return true;
+        }
+
+        if (sub === 'accept') {
+            if (interaction.user.id !== conf.targetId) {
+                await interaction.reply({ content: `Seul <@${conf.targetId}> peut accepter cette proposition !`, flags: 64 });
+                return true;
+            }
+            conf.accepting = true;
+            let thread;
+            try {
+            await interaction.deferUpdate();
+
+            const parentChannel = await client.channels.fetch(TCG_CHANNEL_ID).catch(() => interaction.channel);
+            const mA = await interaction.guild.members.fetch(conf.initiatorId).catch(() => null);
+            const mB = await interaction.guild.members.fetch(conf.targetId).catch(() => null);
+            const nameA = (mA?.displayName || 'Membre1').slice(0, 20);
+            const nameB = (mB?.displayName || 'Membre2').slice(0, 20);
+
+            if (!mA || !mB || !hasTcgRole(mA) || !hasTcgRole(mB)) throw Error('Participant non éligible');
+            thread = await parentChannel.threads.create({
+                name: `🔄 Échange • ${nameA} × ${nameB}`,
+                type: ChannelType.PublicThread,
+                autoArchiveDuration: 1440
+            });
+
+            const data = getStoreData();
+            const trade = {
+                id: thread.id,
+                initiatorId: conf.initiatorId,
+                targetId: conf.targetId,
+                isPublic: conf.isPublic,
+                canEveryoneTalk: conf.isPublic ? conf.canEveryoneTalk : false,
+                offers: { [conf.initiatorId]: [], [conf.targetId]: [] },
+                lockedOffers: { [conf.initiatorId]: false, [conf.targetId]: false },
+                postTradeVotes: { [conf.initiatorId]: null, [conf.targetId]: null },
+                tradeCount: 0,
+                closed: false,
+                lastActivityAt: Date.now(),
+                statusMessageId: null
+            };
+            data.activeTrades[thread.id] = trade;
+            tcgBridge.demanderSauvegarde();
+
+            const introMsg = await sendSilent(thread, {
+                content: `👋 Bienvenue <@${conf.initiatorId}> et <@${conf.targetId}> dans votre salon d'échange !\n` +
+                    ((!trade.isPublic || !trade.canEveryoneTalk) ? `-# 🔒 Thread en mode restreint : les messages des autres membres sont automatiquement supprimés.` : ''),
+                ...buildTradeThreadPayload(trade)
+            });
+            trade.statusMessageId = introMsg.id;
+            tcgBridge.demanderSauvegarde();
+
+            pendingConfirms.delete(confirmId);
+            await interaction.editReply({
+                content: `✅ Échange accepté ! Rendez-vous dans le thread : <#${thread.id}>`,
+                embeds: [],
+                components: []
+            }).catch(console.warn);
+            } catch(error) {
+                console.warn('[TCG] Acceptation échange :',error);
+                if(thread){ const deleted=await thread.delete().then(()=>true).catch(()=>false); if(deleted){delete getStoreData().activeTrades[thread.id];tcgBridge.demanderSauvegarde();} else {pendingConfirms.delete(confirmId);await interaction.editReply({content:'Échange créé mais initialisation incomplète : <#'+thread.id+'>. Utilise !up dans le fil.',embeds:[],components:[]}).catch(()=>{});return true;} }
+                conf.accepting=false;
+                if(interaction.deferred)await interaction.followUp({content:'Impossible de créer le fil. Réessaie.',flags:64}).catch(()=>{});
+            }
+            return true;
+        }
+    }
+
+    // ----- TRADE EN COURS DANS LE THREAD -----
+    if (action === 'tr') {
+        const sub = parts[2];
+        const threadId = parts[3];
+        const data = getStoreData();
+        const trade = data.activeTrades?.[threadId];
+        if (interaction.guildId!==GUILD_ID || interaction.channelId!==threadId || !trade || trade.closed) {
+            await interaction.reply({ content: "❌ Cet échange est terminé ou n'existe plus.", flags: 64 });
+            return true;
+        }
+
+        if (interaction.user.id !== trade.initiatorId && interaction.user.id !== trade.targetId) {
+            await interaction.reply({
+                content: "❌ Seul.es les deux participant.es de l'échange peuvent utiliser ces contrôles.",
+                flags: 64
+            });
+            return true;
+        }
+
+        // Refuser les anciens boutons et menus pendant
+        // la finalisation d'un transfert déjà effectué.
+        if (trade.finalizing || trade.awaitingPostTradeDecision) {
+            await interaction.reply({
+                content:
+                    '⏳ **Échange en cours de finalisation.**\n' +
+                    'Les cartes ont déjà été transférées. ' +
+                    'Attends les boutons permettant de continuer ' +
+                    'ou de fermer cet échange.',
+                flags: 64
+            });
+            return true;
+        }
+
+        trade.lastActivityAt = Date.now();
+        const uid = interaction.user.id;
+        const thread = interaction.channel;
+
+        if (sub === 'cancel' && interaction.isButton()) {
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+            const hadTrades = (trade.tradeCount || 0) >= 1;
+
+            if (hadTrades) {
+                const annonceOk = await sendTradeRewardBeforeClose(thread, trade);
+
+                if (!annonceOk) {
+                    await interaction.editReply(
+                        '⚠️ Impossible d’annoncer les points RegaDex pour le moment. ' +
+                        'La fermeture est reportée et pourra être réessayée.'
+                    );
+                    return true;
+                }
+            }
+
+            try {
+                if (hadTrades) {
+                    await thread.setLocked(true);
+                    await thread.setArchived(true);
+                } else {
+                    await thread.delete();
+                }
+
+                trade.closed = true;
+                delete data.activeTrades[threadId];
+                tcgBridge.demanderSauvegarde();
+
+                await interaction.editReply(
+                    `✅ Échange annulé par <@${uid}>. Thread fermé.`
+                ).catch(() => {});
+            } catch (err) {
+                console.error(
+                    `[RegaDex] Impossible de fermer l'échange ${threadId} :`,
+                    err
+                );
+
+                trade.lastActivityAt = Date.now() - TRADE_INACTIVITY_MS;
+                tcgBridge.demanderSauvegarde();
+
+                await interaction.editReply(
+                    '⚠️ La fermeture Discord a échoué. ' +
+                    'L’échange reste enregistré pour une nouvelle tentative.'
+                ).catch(() => {});
+            }
+
+            return true;
+        }
+
+        if (sub === 'lock' && interaction.isButton()) {
+            trade.lockedOffers[uid] = !trade.lockedOffers[uid];
+            trade.unfairConfirm = null;
+            tcgBridge.demanderSauvegarde();
+            await interaction.update(buildTradeThreadPayload(trade));
+            await executeTradeIfBothLocked(thread, trade, client);
+            return true;
+        }
+
+        if (sub === 'clear' && interaction.isButton()) {
+            if (trade.offers[uid].length === 0) {
+                await interaction.reply({ content: "Ton offre est déjà vide.", flags: 64 });
+                return true;
+            }
+            trade.offers[uid] = [];
+            trade.lockedOffers[trade.initiatorId] = false;
+            trade.lockedOffers[trade.targetId] = false;
+            trade.unfairConfirm = null;
+            tcgBridge.demanderSauvegarde();
+            await interaction.update(buildTradeThreadPayload(trade));
+            return true;
+        }
+
+        if (sub === 'uok' && interaction.isButton()) {
+            if (!trade.unfairConfirm || !trade.lockedOffers[trade.initiatorId] || !trade.lockedOffers[trade.targetId]) {
+                await interaction.reply({ content: "⏳ Cette demande de confirmation n'est plus active (les offres ont été modifiées ou déverrouillées).", flags: 64 });
+                return true;
+            }
+            trade.unfairConfirm.votes = trade.unfairConfirm.votes || {};
+            trade.unfairConfirm.votes[uid] = true;
+            if (trade.unfairConfirm.votes[trade.initiatorId] && trade.unfairConfirm.votes[trade.targetId]) {
+                await interaction.update({ content: "✅ **Double confirmation validée !** Exécution de l'échange...", embeds: [], components: [] });
+                await executeTradeIfBothLocked(thread, trade, client);
+                return true;
+            }
+            tcgBridge.demanderSauvegarde();
+            await interaction.update(buildTradeUnfairConfirmPayload(trade));
+            return true;
+        }
+
+        if (sub === 'ucancel' && interaction.isButton()) {
+            trade.unfairConfirm = null;
+            trade.lockedOffers[trade.initiatorId] = false;
+            trade.lockedOffers[trade.targetId] = false;
+
+            tcgBridge.demanderSauvegarde();
+
+            // Acquitter le clic avant le rafraîchissement
+            // du panneau principal de l'échange.
+            await interaction.update({
+                content:
+                    `❌ **Confirmation annulée par <@${uid}>** ` +
+                    `*(échange déséquilibré)*. ` +
+                    `Les offres ont été déverrouillées.`,
+                embeds: [],
+                components: []
+            });
+
+            await refreshTradePanel(thread, trade);
+
+            return true;
+        }
+
+
+        if (['add','addpage','addmiss','addset'].includes(sub) && interaction.isButton()) {
+            const p=buildTradeAddCardEphemeralPayload(trade,uid,sub==='addpage'?Number(parts[4]):0,sub==='addmiss'?Number(parts[4]):Number(parts[5]),sub==='addset'?Number(parts[4]):Number(parts[6]|| (sub==='addmiss'?parts[5]:0)));
+            if(sub==='add')await interaction.reply({...p,flags:64});else await interaction.update(p);return true;
+        }
+        if(sub==='done'&&interaction.isButton()){await interaction.update({content:'Offre enregistrée.',components:[]});return true;}
+        if(sub==='addsel'&&interaction.isStringSelectMenu()){
+            if(parts[7]!==String(trade.tradeCount||0)){await interaction.reply({content:'Menu obsolète.',flags:64});return true;}
+            const ids=interaction.values,u=getOrCreateTcgUser(uid);
+            if(!ids.length||new Set(ids).size!==ids.length||trade.offers[uid].length+ids.length>8||ids.some(id=>!cardById.get(id)||cardById.get(id).isPerso||(u.cards[id]||0)<=trade.offers[uid].filter(x=>x===id).length)){await interaction.reply({content:'Sélection indisponible ou limite de 8 cartes atteinte.',flags:64});return true;}
+            const last=ids.filter(id=>(u.cards[id]||0)-trade.offers[uid].filter(x=>x===id).length===1);
+            trade.offers[uid].push(...ids);trade.lockedOffers[trade.initiatorId]=false;trade.lockedOffers[trade.targetId]=false;trade.unfairConfirm=null;tcgBridge.demanderSauvegarde();
+            const p=buildTradeAddCardEphemeralPayload(trade,uid,Number(parts[4]),Number(parts[5]),Number(parts[6]));
+            await interaction.update({...p,content:'✅ '+ids.length+' carte(s) ajoutée(s).'+(last.length&&!isTradeFreeModeActive()?' ⚠️ Derniers exemplaires : '+last.join(', '):'')+'\n'+p.content});await refreshTradePanel(thread,trade);return true;
+        }
+        if(sub==='rem'&&interaction.isButton()){
+            if(!trade.offers[uid].length){await interaction.reply({content:'Ton offre est vide.',flags:64});return true;}
+            const menu=new StringSelectMenuBuilder().setCustomId('tcg:tr:remsel:'+threadId).setPlaceholder('Cartes à retirer').setMinValues(1).setMaxValues(trade.offers[uid].length).addOptions(trade.offers[uid].map((id,i)=>({label:(id+' • '+(cardById.get(id)?.name||id)).slice(0,100),value:i+':'+id})));
+            const p={content:'Choisis les cartes à retirer.',components:[row315(menu),row315(new ButtonBuilder().setCustomId('tcg:tr:addback:'+threadId).setLabel('Retour').setStyle(ButtonStyle.Secondary))]};
+            if(interaction.message?.flags?.has(64))await interaction.update(p);else await interaction.reply({...p,flags:64});return true;
+        }
         if(sub==='addback'&&interaction.isButton()){await interaction.update(buildTradeAddCardEphemeralPayload(trade,uid));return true;}
         if(sub==='remsel'&&interaction.isStringSelectMenu()){
             const selections=interaction.values.map(v=>{const sep=v.indexOf(':');return {idx:Number(v.slice(0,sep)),id:v.slice(sep+1),sep};});
