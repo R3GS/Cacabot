@@ -5134,7 +5134,6 @@ async function renderBinderCanvasUnbounded315(targetUser, u, options) {
         ? allCategoryCards.filter(c => (u.cards?.[c.id] || 0) > 0)
         : (ownedMode === '2' ? allCategoryCards.filter(c => (u.cards?.[c.id] || 0) >= 2) : allCategoryCards);
     const grid = getBinderGridConfig(perPageMode, cardsList.length);
-    if (perPageMode === 'all' && Number(setNumber)===2) grid.perPage=Math.min(grid.perPage,getSetCatalog(1,isSandboxId(targetUser.id)).length||109);
     const totalPages = Math.max(1, Math.ceil(cardsList.length / grid.perPage));
     const safePage = Math.max(0, Math.min(page, totalPages - 1));
     const slice = cardsList.slice(safePage * grid.perPage, (safePage + 1) * grid.perPage);
@@ -10531,7 +10530,7 @@ function buildBinderComponents(ownerId, viewerId, options, totalPages, ownerThem
         .addOptions(catOptions);
 
     const nextPerPage = perPageMode === '4' ? '18' : (perPageMode === '18' ? '36' : (perPageMode === '36' ? 'all' : '4'));
-    const sizeLabel = perPageMode === 'all' ? (Number(setNumber)===2?String(options.displayedCount??getSetCatalog(1,isSandboxId(ownerId)).length):'All') : perPageMode;
+    const sizeLabel = perPageMode === 'all' ? (Number(setNumber)===2?String(options.displayedCount??112):'All') : perPageMode;
     const availableRarityOrder = BINDER_RARITY_ORDER.filter(code => code !== 'S' || setCardsAll.some(c => c.rarity === 'Secrète' && (uOwner.cards?.[c.id] || 0) > 0));
     const rIdx = availableRarityOrder.indexOf(rarityFilter);
     const nextRarity = availableRarityOrder[(rIdx === -1 ? 0 : rIdx + 1) % availableRarityOrder.length];
