@@ -18646,6 +18646,105 @@ async function handleTcgInteractionInner(interaction) {
         }
     }
 
+    if (action === 'setflex' && interaction.isButton()) {
+        const cardId = parts[2];
+        const ownerId = parts[3];
+        const context = parts[4] || 'card';
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        const card = getCardByIdAny(cardId);
+        const u = getOrCreateTcgUser(ownerId);
+        if (!card || (u.cards?.[card.id] || 0) <= 0) {
+            await interaction.reply({ content: "❌ Tu ne possèdes pas cette carte.", flags: 64 });
+            return true;
+        }
+        u.favoriteCardId = card.id;
+        if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
+
+        if (context === 'booster') {
+            const session = boosterSessions.get(interaction.message?.id);
+            if (session && session.step < session.cards.length) {
+                const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
+                const cardPayload = buildBoosterCardEmbed(actorMember, session, session.step);
+                await interaction.update({ components: cardPayload.components });
+                await interaction.followUp({
+                    content: `⭐ Ta carte préférée est maintenant **${card.id} • ${card.name}** ! Tape \`!flex\` pour frimer !`,
+                    flags: 64
+                });
+                return true;
+            }
+        } else if (context === 'card') {
+            const cardPayload = buildSingleCardPayload(card, ownerId);
+            await interaction.update({ components: cardPayload.components });
+            await interaction.followUp({
+                content: `⭐ Ta carte préférée est maintenant **${card.id} • ${card.name}** ! Tape \`!flex\` pour frimer !`,
+                flags: 64
+            });
+            return true;
+        } else if (context === 'binspect') {
+            const state = binderReturnStates.get(interaction.message?.id);
+            const inspectPayload = buildBinderInspectPayload(card, ownerId, state?.viewerId || ownerId, interaction.message?.id);
+            await interaction.update({ components: inspectPayload.components });
+            await interaction.followUp({
+                content: `⭐ Ta carte préférée est maintenant **${card.id} • ${card.name}** ! Tape \`!flex\` pour frimer !`,
+                flags: 64
+            });
+            return true;
+        }
+
+        await interaction.reply({
+            content: `⭐ Ta carte préférée est maintenant **${card.id} • ${card.name}** ! Tape \`!flex\` pour frimer !`,
+            flags: 64
+        });
+        return true;
+    }
+
+    if (action === 'flexpage' && interaction.isButton()) {
+        const ownerId = parts[2];
+        const page = parseInt(parts[3], 10) || 0;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
+        await sendFlexPicker(interaction, actorMember, page);
+        return true;
+    }
+
+    if (action === 'flexset' && interaction.isStringSelectMenu()) {
+        const ownerId = parts[2];
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        const card = getCardByIdAny(interaction.values[0]);
+        const u = getOrCreateTcgUser(ownerId);
+        if (!card || (u.cards[card.id] || 0) <= 0) {
+            await interaction.reply({ content: "❌ Tu ne possèdes pas cette carte.", flags: 64 });
+            return true;
+        }
+        u.favoriteCardId = card.id;
+        if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
+        await interaction.update({
+            content: `⭐ Ta carte préférée est maintenant **${card.id} • ${card.name}** ! Tape \`!flex\` pour frimer !`,
+            embeds: [],
+            components: [new ActionRowBuilder().addComponents(buildAccueilButton(ownerId), buildCloseButton(ownerId))],
+            files: [],
+            attachments: []
+        });
+        return true;
+    }
+
+    // ----- CLASSEMENTS (!regadex top / Hub) -----
+    if (action === 'top' && interaction.isButton()) {
+        const mode = parts[2];
+        const ownerId = parts[3];
+        const fromHub = parts[4] === '1';
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        const payload = {
+            content: null,
+            files: [],
+            attachments: [],
+            embeds: [buildTopEmbed(interaction.guild, mode)],
+            components: buildTopComponents(ownerId, mode, fromHub)
+        };
+        await interaction.update(payload);
+        return true;
+    }
+
     if (action === 'tradepick' && interaction.isUserSelectMenu()) {
         const initiatorId = parts[2];
         if (interaction.user.id !== initiatorId) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
