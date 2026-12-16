@@ -2400,6 +2400,7 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
                         return false;
                     });
                     if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 24 * 60 * 60 * 1000);
+                    return ok;
                 },
                 { outcomeId: 'malus-exclu-jour', dureeMs: 24 * 60 * 60 * 1000 });
         case 'malus-exclu-semaine':
@@ -2417,6 +2418,7 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
                         return false;
                     });
                     if (ok) rouletteTimeoutUntil.set(member.id, Date.now() + 7 * 24 * 60 * 60 * 1000);
+                    return ok;
                 },
                 { outcomeId: 'malus-exclu-semaine', dureeMs: 7 * 24 * 60 * 60 * 1000 });
         case 'bonus-gif-ou-audio': {
@@ -2537,7 +2539,7 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
                 'Purgatoire pendant 30 jours',
                 'envoyé.e au purgatoire pour **30 jours**',
                 'a été envoyé.e au purgatoire pour **30 jours**',
-                () => bridge.appliquerPurgatoire?.(member).catch(err => console.error('[ROULETTE] Envoi au purgatoire échoué :', err)),
+                async () => { if (!bridge.appliquerPurgatoire) return false; try { return (await bridge.appliquerPurgatoire(member)) !== false; } catch(err) { console.error('[ROULETTE] Envoi au purgatoire échoué :', err); return false; } },
                 { outcomeId: 'malus-purgatoire' }
             );
         case 'bonus-couronne':
@@ -5223,6 +5225,20 @@ async function envoyerHallOfFame(guild, membre, entry, lanceur = null, estPartag
     }).catch(() => {});
 }
 
+function publierMalusApplique(guild, membre, entry, lanceur, proxy, texte) {
+    if (!entry || !ROULETTE_HOS_MALUS_IDS.has(entry.id)) return;
+    if (proxy.differe) {
+        const action = proxy.differe.action;
+        proxy.differe.action = async () => {
+            const result = await action();
+            if (result !== false) await envoyerHallOfShame(guild, membre, entry, lanceur).catch(console.warn);
+            return result;
+        };
+    } else if (!/immunisé|Miracle !|remplacée par un cooldown/.test(texte)) {
+        envoyerHallOfShame(guild, membre, entry, lanceur).catch(console.warn);
+    }
+}
+
 async function envoyerHallOfShame(guild, membre, entry, lanceur = null) {
     if (!entry || entry.type !== 'malus') return;
     if (!ROULETTE_HOS_MALUS_IDS.has(entry.id)) return;
@@ -6351,10 +6367,10 @@ async function tirerEtConstruireResultatRouletteInner(authorId, guild, channel, 
     for (const cibleCourante of cibles) {
         // Hall of Fame et Hall of Shame sur chaque vraie cible
         envoyerHallOfFame(guild, cibleCourante, entryTiree, membre, partenairesPartage.length > 0).catch(() => {});
-        envoyerHallOfShame(guild, cibleCourante, entryTiree, membre).catch(() => {});
 
         const proxyM = { member: cibleCourante, channel, guild };
         const texteM = await appliquerEtDecrireResultat(outcomeId, proxyM, cibleCourante.displayName, failIndex);
+        publierMalusApplique(guild, cibleCourante, entryTiree, membre, proxyM, texteM);
         textesCibles.push(texteM);
 
         if (Array.isArray(proxyM.files)) {
@@ -8130,7 +8146,7 @@ async function handleRouletteMessage(message, response, client, helpers) {
             const texte = await appliquerEtDecrireResultat(outcomeId, proxy, cible.displayName, 0);
             const entryForcee = ROULETTE_TABLE.find(e => e.id === outcomeId);
             if (attendBonus) envoyerHallOfFame(message.guild, cible, entryForcee).catch(() => {});
-            else envoyerHallOfShame(message.guild, cible, entryForcee).catch(() => {});
+            else publierMalusApplique(message.guild, cible, entryForcee, null, proxy, texte);
             if (proxy.vote) {
                 const envoye = await message.reply({
                     embeds: [buildVoteRouletteEmbed(proxy.vote)],
@@ -9013,9 +9029,9 @@ async function handleRouletteButton(interaction, client) {
 
         // Applique le malus sur la cible
         const entryMalusVote = ROULETTE_TABLE.find(e => e.id === outcomeId);
-        envoyerHallOfShame(interaction.guild, cible, entryMalusVote, interaction.member).catch(() => {});
         const proxy = { member: cible, channel: interaction.channel, guild: interaction.guild };
         const texteCible = await appliquerEtDecrireResultat(outcomeId, proxy, cible.displayName, 0);
+        publierMalusApplique(interaction.guild, cible, entryMalusVote, interaction.member, proxy, texteCible);
         if (proxy.differe) {
             planifierMalusDiffere(null, proxy.differe, null, interaction.channel);
         }
