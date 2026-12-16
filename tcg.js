@@ -18600,6 +18600,50 @@ async function handleTcgInteractionInner(interaction) {
             return true;
         }
 
+        if (sub === 'remsel' && interaction.isStringSelectMenu()) {
+            const ownerId = parts[3];
+            const fromHub = parts[4] === '1';
+            const fromProfile = parts[5] === '1';
+            if (!canControlTcgOwner(interaction.user.id, ownerId)) {
+                await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 });
+                return true;
+            }
+            const cardId = interaction.values[0];
+            const u = getOrCreateTcgUser(ownerId);
+            u.wishlist = getSanitizedWishlist(u).filter(id => id !== cardId); P315.syncWishlist(u);
+            if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
+            const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
+            await interaction.deferUpdate();
+            await interaction.editReply({
+                content: null,
+                files: [],
+                attachments: [],
+                ...buildWishlistPayload(actorMember, ownerId, fromHub, fromProfile, `💔 \`${cardId}\` retirée de ta Wishlist.`)
+            });
+            return true;
+        }
+
+        if (sub === 'clear' && interaction.isButton()) {
+            const ownerId = parts[3];
+            const fromHub = parts[4] === '1';
+            const fromProfile = parts[5] === '1';
+            if (!canControlTcgOwner(interaction.user.id, ownerId)) {
+                await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 });
+                return true;
+            }
+            const u = getOrCreateTcgUser(ownerId);
+            u.wishlist = []; P315.syncWishlist(u);
+            if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
+            const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
+            await interaction.deferUpdate();
+            await interaction.editReply({
+                content: null,
+                files: [],
+                attachments: [],
+                ...buildWishlistPayload(actorMember, ownerId, fromHub, fromProfile, '🧹 *Wishlist vidée.*')
+            });
+            return true;
+        }
     }
 
     if (action === 'tradepick' && interaction.isUserSelectMenu()) {
