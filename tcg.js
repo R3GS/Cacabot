@@ -3033,6 +3033,7 @@ async function wishlistDuplicateCanvas315(card,name,copies,opener=null){
     const proxy=await loadMarketCardProxy(card,cardW,cardH,false);
     ctx.save();drawRoundRect(ctx,cardX,cardY,cardW,cardH,17);ctx.clip();
     if(proxy?.img)ctx.drawImage(proxy.img,cardX-proxy.pad,cardY-proxy.pad);
+    else if(original)ctx.drawImage(original,cardX,cardY,cardW,cardH);
     else drawMissingMarketCard(ctx,cardX,cardY,cardW,cardH,card);
     ctx.restore();
     ctx.save();ctx.strokeStyle=accent;ctx.lineWidth=2.5;ctx.shadowColor=glow;ctx.shadowBlur=18;
@@ -7022,6 +7023,7 @@ async function wishlistMarketCanvas315(card,quote){
     ctx.save();ctx.fillStyle='#110C1C';ctx.shadowColor=rarity.glow;ctx.shadowBlur=23;
     drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,25);ctx.fill();ctx.restore();
     const proxy=await loadMarketCardProxy(card,cardW,cardH,false);
+    const original=proxy?.img?null:await loadImage(card.filePath).catch(()=>null);
     // Masquer uniquement les coins de l'image pour éviter qu'ils dépassent du cadre.
     ctx.save();drawRoundRect(ctx,cardX,cardY,cardW,cardH,17);ctx.clip();
     if(proxy?.img)ctx.drawImage(proxy.img,cardX-proxy.pad,cardY-proxy.pad);

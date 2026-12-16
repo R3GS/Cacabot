@@ -8652,10 +8652,18 @@ async function handleRouletteSlash(interaction, client) {
     return false;
 }
 
-function annulerMalusSurMembre(userId, outcomeId, member) {
-    if (outcomeId.startsWith('malus-timeout-')) {
-        rouletteTimeoutUntil.delete(userId);
-        member?.timeout(null).catch(() => {});
+async function annulerMalusSurMembre(userId, outcomeId, member) {
+    const pending = rouletteMalusDifferesEnCours.get(userId);
+    if (pending?.outcomeId === outcomeId) {
+        clearTimeout(pending.timer);
+        rouletteMalusDifferesEnCours.delete(userId);
+        return;
+    }
+    if (outcomeId.startsWith('malus-timeout-') || outcomeId.startsWith('malus-exclu-')) {
+        if (rouletteTimeoutUntil.has(userId)) {
+            await member.timeout(null, 'Roulette : redirection');
+            rouletteTimeoutUntil.delete(userId);
+        }
     } else if (outcomeId === 'malus-cooldown-45') {
         rouletteCooldown45Charges.delete(userId);
     } else if (outcomeId === 'malus-looong-cooldown') {
@@ -9001,7 +9009,7 @@ async function handleRouletteButton(interaction, client) {
         deverrouillerSucces(targetUserId, 'sniper-impitoyable', interaction.channel);
 
         // Annule le malus sur l'auteur
-        annulerMalusSurMembre(targetUserId, outcomeId, interaction.member);
+        await annulerMalusSurMembre(targetUserId, outcomeId, interaction.member);
 
         // Applique le malus sur la cible
         const entryMalusVote = ROULETTE_TABLE.find(e => e.id === outcomeId);
