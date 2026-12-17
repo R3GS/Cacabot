@@ -118,7 +118,7 @@ async function resolveChannelId(query) {
         const channelId = query.split('channel/')[1].split(/[/?&#]/)[0];
         if (!channelId) return null;
         try {
-            const res = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${encodeURIComponent(channelId)}&key=${process.env.YOUTUBE_API_KEY}`);
+            const res = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${encodeURIComponent(channelId)}&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
             const data = await res.json();
             const title = data.items?.[0]?.snippet?.title || channelId;
             return { id: channelId, title };
@@ -129,13 +129,13 @@ async function resolveChannelId(query) {
 
     const searchTerm = handle ?? query;
     try {
-        const forHandleRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=id,snippet&forHandle=${encodeURIComponent(searchTerm.replace('@', ''))}&key=${process.env.YOUTUBE_API_KEY}`);
+        const forHandleRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=id,snippet&forHandle=${encodeURIComponent(searchTerm.replace('@', ''))}&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
         const forHandleData = await forHandleRes.json();
         if (forHandleData.items && forHandleData.items.length > 0) {
             return { id: forHandleData.items[0].id, title: forHandleData.items[0].snippet.title };
         }
 
-        const searchRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(searchTerm)}&type=channel&maxResults=1&key=${process.env.YOUTUBE_API_KEY}`);
+        const searchRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(searchTerm)}&type=channel&maxResults=1&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
         const searchData = await searchRes.json();
         if (searchData.items && searchData.items.length > 0) {
             return { id: searchData.items[0].snippet.channelId, title: searchData.items[0].snippet.channelTitle };
@@ -233,7 +233,11 @@ function buildYtAboComponents() {
 //  SURVEILLANCE ET ENVOI AUTOMATIQUE
 // ==========================================
 
+let youtubeCheckRunning315=false;
 async function verifierNouvellesVideosYouTube() {
+    if(youtubeCheckRunning315)return;
+    youtubeCheckRunning315=true;
+    try {
     const watchData = ytState.getYoutubeWatchData();
     const client = ytState.client;
     if (!client || Object.keys(watchData).length === 0) return;
@@ -298,6 +302,7 @@ async function verifierNouvellesVideosYouTube() {
             console.error(`[YouTube] Erreur check chaîne ${channelId}:`, e.message);
         }
     }
+    } finally { youtubeCheckRunning315=false; }
 }
 
 // =========================
@@ -351,7 +356,7 @@ async function handleYoutubeMessage(message, response) {
                 return true;
             }
 
-            const latestRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${channelInfo.id}&order=date&maxResults=1&type=video&key=${process.env.YOUTUBE_API_KEY}`);
+            const latestRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${channelInfo.id}&order=date&maxResults=1&type=video&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
             const latestData = await latestRes.json();
 
             if (!latestData.items || latestData.items.length === 0) {
@@ -362,7 +367,7 @@ async function handleYoutubeMessage(message, response) {
             const video = latestData.items[0];
             const videoId = video.id.videoId;
 
-            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${videoId}&key=${process.env.YOUTUBE_API_KEY}`);
+            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${videoId}&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
             const detailData = await detailRes.json();
             const fullVideo = detailData.items[0];
 
@@ -420,7 +425,7 @@ async function handleYoutubeMessage(message, response) {
                 return true;
             }
 
-            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,brandingSettings&id=${channelInfo.id}&key=${process.env.YOUTUBE_API_KEY}`);
+            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,brandingSettings&id=${channelInfo.id}&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
             const detailData = await detailRes.json();
 
             if (!detailData.items || detailData.items.length === 0) {
@@ -468,7 +473,7 @@ async function handleYoutubeMessage(message, response) {
         }
 
         try {
-            const searchRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(query)}&type=video&maxResults=5&key=${process.env.YOUTUBE_API_KEY}`);
+            const searchRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(query)}&type=video&maxResults=5&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
             const searchData = await searchRes.json();
 
             if (!searchData.items || searchData.items.length === 0) {
@@ -477,7 +482,7 @@ async function handleYoutubeMessage(message, response) {
             }
 
             const videoIds = searchData.items.map(i => i.id.videoId).join(',');
-            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${videoIds}&key=${process.env.YOUTUBE_API_KEY}`);
+            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${videoIds}&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
             const detailData = await detailRes.json();
             const videos = detailData.items;
 
@@ -525,7 +530,7 @@ async function handleYoutubeSlash(interaction) {
         const query = interaction.options.getString('recherche');
         await interaction.deferReply();
         try {
-            const searchRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(query)}&type=video&maxResults=5&key=${process.env.YOUTUBE_API_KEY}`);
+            const searchRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(query)}&type=video&maxResults=5&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
             const searchData = await searchRes.json();
 
             if (!searchData.items || searchData.items.length === 0) {
@@ -534,7 +539,7 @@ async function handleYoutubeSlash(interaction) {
             }
 
             const videoIds = searchData.items.map(i => i.id.videoId).join(',');
-            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${videoIds}&key=${process.env.YOUTUBE_API_KEY}`);
+            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${videoIds}&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
             const detailData = await detailRes.json();
             const videos = detailData.items;
 
@@ -563,7 +568,7 @@ async function handleYoutubeSlash(interaction) {
                 return true;
             }
 
-            const latestRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${channelInfo.id}&order=date&maxResults=1&type=video&key=${process.env.YOUTUBE_API_KEY}`);
+            const latestRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${channelInfo.id}&order=date&maxResults=1&type=video&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
             const latestData = await latestRes.json();
 
             if (!latestData.items || latestData.items.length === 0) {
@@ -573,7 +578,7 @@ async function handleYoutubeSlash(interaction) {
 
             const video = latestData.items[0];
             const videoId = video.id.videoId;
-            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${videoId}&key=${process.env.YOUTUBE_API_KEY}`);
+            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id=${videoId}&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
             const detailData = await detailRes.json();
             const fullVideo = detailData.items[0];
 
@@ -619,7 +624,7 @@ async function handleYoutubeSlash(interaction) {
                 return true;
             }
 
-            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,brandingSettings&id=${channelInfo.id}&key=${process.env.YOUTUBE_API_KEY}`);
+            const detailRes = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,brandingSettings&id=${channelInfo.id}&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
             const detailData = await detailRes.json();
 
             if (!detailData.items || detailData.items.length === 0) {
@@ -667,7 +672,7 @@ async function handleYoutubeInteraction(interaction) {
     if (interaction.isStringSelectMenu() && interaction.customId === 'yt_last_quick_select') {
         const chId = interaction.values[0];
         await interaction.deferUpdate();
-        const latestRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${chId}&order=date&maxResults=1&type=video&key=${process.env.YOUTUBE_API_KEY}`);
+        const latestRes = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${chId}&order=date&maxResults=1&type=video&key=${process.env.YOUTUBE_API_KEY}`, { signal: AbortSignal.timeout(10000) });
         const latestData = await latestRes.json();
         if (latestData.items && latestData.items.length > 0) {
             const videoId = latestData.items[0].id.videoId;
