@@ -10,3 +10,5 @@
 ## Snapshot durable optionnel
 
 Définir CACABOT_STATE_DIR vers un dossier persistant existant, accessible uniquement au bot, sur un système de fichiers supportant fsync et rename atomique. Une copie locale vérifiée est alors écrite avant chaque publication Discord ; au redémarrage, la séquence la plus récente l'emporte. Utiliser le même volume pour le verrou partagé si plusieurs conteneurs sont possibles. Ne pas monter un dossier public. Ce mécanisme réduit la fenêtre de perte mais ne remplace pas une transaction ACID ni une sauvegarde externe.
+
+Les demandes de sauvegarde simultanées sont regroupées par lots. Chaque appel attend toujours une publication Discord réussie d'un snapshot créé après sa demande ; une demande arrivée pendant un envoi attend le lot suivant. Aucun acquittement économique anticipé sur la seule copie locale.

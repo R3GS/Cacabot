@@ -282,12 +282,13 @@ let messagesSinceLastsaveSave = 0;
 
 // Chaque sauvegarde attend la précédente.
 // Une erreur n'empêche pas les tentatives suivantes.
-let fileSauvegardes = Promise.resolve();
-
-function saveAll() {
-    const operation = fileSauvegardes
-        .catch(() => {})
-        .then(async () => {
+const {createSaveBatcher}=require('./save-batcher.js');
+const fileSauvegardes=createSaveBatcher(async()=>{
+    const finish=perf315.metrics.begin('backup:total');
+    try{await writeBackup315();}finally{finish();}
+});
+function saveAll(){return fileSauvegardes.request();}
+async function writeBackup315(){
             if (!donneesChargees) {
                 throw new Error('Sauvegarde impossible : données non chargées.');
             }
@@ -341,7 +342,10 @@ function saveAll() {
         const jsonStr = JSON.stringify(payload, null, 2);
         const verification = validateBackup(JSON.parse(jsonStr));
         if (!verification.valid) throw Error('Sauvegarde refusée avant publication : ' + verification.reason);
-        if(localSnapshot315)await localSnapshot315.write(jsonStr);
+        if(localSnapshot315){
+            const finish=perf315.metrics.begin('backup:local');
+            try{await localSnapshot315.write(jsonStr);}finally{finish();}
+        }
         const buffer = Buffer.from(jsonStr, 'utf-8');
         const channel = await client.channels.fetch(BACKUP_CHANNEL_ID).catch(() => null);
         if (!channel) throw Error('Salon de sauvegarde introuvable !');
@@ -349,10 +353,11 @@ function saveAll() {
         const now = new Date();
         const dateStr = now.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }) + ' à ' + now.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris' });
 
-        await channel.send({
+        const finishRemote=perf315.metrics.begin('backup:discord');
+        try{await channel.send({
             content: `💾 **Sauvegarde Cacabot** — \`${dateStr}\``,
             files: [{ attachment: buffer, name: 'cacabot_backup.json' }]
-        });
+        });}finally{finishRemote();}
 
         lastsaveSaveTime = new Date();
         console.log(`💾 Nouvelle sauvegarde postée dans #${channel.name}`);
@@ -366,11 +371,6 @@ function saveAll() {
                 console.error('Erreur sauvegarde Discord:', err);
                 throw err;
             }
-        });
-
-    fileSauvegardes = operation;
-
-    return operation;
 }
 
 setInterval(() => {
@@ -1540,7 +1540,7 @@ async function memberAdminInteraction(i){
         }
 
         if(message.content.trim()==='!perf'){
-            if(message.author.id===EPSYS_ID)await message.reply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle('Cacabot • Performances').setDescription(perf315.summary(require('./render-limiter.js').limitRender.stats()))],allowedMentions:{parse:[],repliedUser:false}});
+            if(message.author.id===EPSYS_ID)await message.reply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle('Cacabot • Performances').setDescription(perf315.summary(require('./render-limiter.js').limitRender.stats(),fileSauvegardes.stats()))],allowedMentions:{parse:[],repliedUser:false}});
             return;
         }
         if (await ama315.handleMessage(message)) return;
