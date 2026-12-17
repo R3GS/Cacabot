@@ -819,7 +819,9 @@ async function startPlayScheduler(client, storageBridge = null) {
 }
 
 function enqueue(session, action) {
-    const job = session.queue.then(async()=>{if(session.restarting315||arcadeShuttingDown315||sessions.get(session.channel.id)!==session||session.phase==='closed')return;try{return await action();}finally{checkpointArcade315(session);}});
+    const metrics=require('./performance315.js').metrics;
+    const queuedAt=Date.now();
+    const job = session.queue.then(async()=>{metrics.record('arcade:queue',Date.now()-queuedAt);if(session.restarting315||arcadeShuttingDown315||sessions.get(session.channel.id)!==session||session.phase==='closed')return;const finish=metrics.begin('arcade:work');try{return await action();}finally{try{checkpointArcade315(session);}finally{finish();}}});
     session.queue = job.catch(() => {});
     return job;
 }
@@ -1093,12 +1095,13 @@ function arcadeTrackChat315(session,message,manual=false){
                 allowedMentions:{parse:[],repliedUser:false},flags:MessageFlags.SuppressNotifications};
             const moved=await session.channel.send(resend);
             let verified=moved;
-            // Do not mistake an incomplete cached send response or a transient GET
-            // for a failed publication. A successful send is authoritative unless
-            // Discord explicitly confirms the new message is gone.
-            try{verified=await session.channel.messages.fetch({message:moved.id,force:true});}
-            catch(error){if(error?.code===10008){traffic.last=Date.now();return;}console.warn('[PLAY] Vérification différée du panneau :',error?.message||error);}
-            const missing=captured.files.some(file=>![...verified.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length));
+            const hasAllFiles=msg=>captured.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length));
+            // A successful POST already contains attachment metadata. Only perform a GET when incomplete.
+            if(!hasAllFiles(moved)){
+                try{verified=await session.channel.messages.fetch({message:moved.id,force:true});}
+                catch(error){if(error?.code===10008){traffic.last=Date.now();return;}console.warn('[PLAY] Vérification différée du panneau :',error?.message||error);}
+            }
+            const missing=!hasAllFiles(verified);
             if(missing){console.warn('[PLAY] Remontée : pièce jointe réellement manquante, ancien panneau conservé.');await moved.delete().catch(()=>{});traffic.last=Date.now();return;}
             // Tous les alias doivent suivre le même message, y compris les références de présentation.
             const refs=[[session,'board'],[session,'lobby'],[session,'continueMessage'],[session,'idleMessage315'],[session.ballot,'message'],[session.pausedState?.ballot,'message'],[session.state,'turnPromptMsg'],[session.state,'statusMessage'],[session.state?.fmkPresentationView,'message'],...(session.state?.presentationMsgs||[]).map(x=>[x,'message'])];
@@ -4417,7 +4420,7 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (action === 'rankrecap') return rankingRecapPages(interaction, session, parts);
     if(action==='idleOpen'){
         if(!isScheduledPublic(session)||session.phase!=='idle'||!publicWindowOpen(session)||String(parts[0])!==String(session.idleId315)||interaction.user.bot)return privateResponse(interaction,'Ce lobby ne peut plus être ouvert.');
-        await interaction.deferUpdate();
+        if(!interaction.deferred&&!interaction.replied)await interaction.deferUpdate();
         clearTimeout(session.timer);session.timerRevision++;session.phase='opening';
         await editPlayMessage(session,session.idleMessage315,{components:[]});session.idleMessage315=null;
         session.publicNotified=true;
@@ -4510,7 +4513,7 @@ async function sessionInteraction(interaction, session, action, parts) {
     if (action === 'late' || action === 'cancel') {
         if (session.host !== user) return privateResponse(interaction, 'Cette commande est réservée à l’hôte.');
         touchInteraction(session, interaction);
-        await interaction.deferUpdate();
+        if(!interaction.deferred&&!interaction.replied)await interaction.deferUpdate();
         if (action === 'cancel') await closeSession(session, 'Partie annulée par l’hôte.');
         else {
             session.allowLate = !session.allowLate;
@@ -4523,7 +4526,7 @@ async function sessionInteraction(interaction, session, action, parts) {
             return privateResponse(interaction, 'Ce vote est terminé.');
         if (!session.players.has(user)) return privateResponse(interaction, 'Ce vote est réservé au groupe de jeu.');
         touchInteraction(session, interaction);
-        await interaction.deferUpdate();
+        if(!interaction.deferred&&!interaction.replied)await interaction.deferUpdate();
         session.continuing.delete(user);
         session.leaving.delete(user);
         (action === 'yes' ? session.continuing : session.leaving).add(user);
@@ -4584,8 +4587,16 @@ async function handlePlayInteraction315(interaction) {
                 await sessionInteraction(interaction,session,action,parts);
             } else if (action === 'gameaction' && session.game === 'fmk' && await acknowledgeFmkInteraction(interaction,parts[2])) {
                 await enqueue(session,()=>sessionInteraction(interaction,session,action,parts));
-            } else if(['join','ballot','rankvote'].includes(action)){
-                await interaction.deferReply({flags:MessageFlags.Ephemeral});fmkAcknowledgements.set(interaction,'reply');await enqueue(session,()=>sessionInteraction(interaction,session,action,parts));
+            } else if(['join','ballot','rankvote','quickStart'].includes(action)){
+                await interaction.deferReply({flags:MessageFlags.Ephemeral});fmkAcknowledgements.set(interaction,'reply');
+                let executed=false;
+                await enqueue(session,async()=>{executed=true;await sessionInteraction(interaction,session,action,parts);});
+                if(!executed)await privateResponse(interaction,'Cette partie n’est plus disponible.').catch(()=>{});
+            } else if(['yes','leave','late','cancel','idleOpen'].includes(action)){
+                await interaction.deferUpdate();fmkAcknowledgements.set(interaction,'update');
+                let executed=false;
+                await enqueue(session,async()=>{executed=true;await sessionInteraction(interaction,session,action,parts);});
+                if(!executed)await privateResponse(interaction,'Cette partie n’est plus disponible.').catch(()=>{});
             } else if(['redrawdeck','redrawconfirm','redrawcancel'].includes(action)) {
                 await enqueue(session,()=>sessionInteraction(interaction,session,action,parts));
             } else if(action==='rate') {

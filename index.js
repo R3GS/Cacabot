@@ -927,6 +927,7 @@ const errorReportRecent = new Map();
 let errorReportClient = null;
 let errorReportSending = false;
 let errorReportLastSent = 0;
+let errorReportRetry315=null;
 
 function sanitizeErrorReport(value) {
     let str = String(value ?? '');
@@ -955,7 +956,7 @@ function queueDiscordErrorReport(args) {
     const key = [title, detail, location].join('|');
     const now = Date.now();
     const previous = errorReportRecent.get(key);
-    if (previous && now - previous < 10 * 60 * 1000) return;
+    if (previous && now - previous < 10 * 60 * 1000) {perf315.metrics.record('error:duplicate',0);return;}
     errorReportRecent.set(key, now);
     // Limiter la mémoire : retirer d'abord les anciennes erreurs, puis les plus vieilles.
     if (errorReportRecent.size > 200) {
@@ -974,6 +975,7 @@ function queueDiscordErrorReport(args) {
 async function flushDiscordErrorReports() {
     if (errorReportSending || !errorReportClient?.isReady?.() || !errorReportQueue.length) return;
     errorReportSending = true;
+    if(errorReportRetry315){clearTimeout(errorReportRetry315);errorReportRetry315=null;}
     try {
         while (errorReportQueue.length && errorReportClient?.isReady?.()) {
             const wait = Math.max(0, 2500 - (Date.now() - errorReportLastSent));
@@ -1002,7 +1004,8 @@ async function flushDiscordErrorReports() {
     } catch (err) {
         originalConsoleError('[ERROR REPORTER] Envoi au salon impossible :', err);
         // Ne pas bloquer les commandes si Discord refuse les alertes.
-        // Une prochaine erreur relancera l'envoi de la file en attente.
+        // Réessai borné, même sans nouvelle erreur, sans bloquer les commandes.
+        if(!errorReportRetry315){errorReportRetry315=setTimeout(()=>{errorReportRetry315=null;void flushDiscordErrorReports();},30000);errorReportRetry315.unref?.();}
     } finally {
         errorReportSending = false;
     }
@@ -2437,6 +2440,7 @@ try {
     // question_new_ est géré par handleSocialInteraction
 } catch (err) {
     if (err?.code === 10062 || err?.message?.includes('Unknown interaction') || err?.message?.includes('expired')) {
+        perf315.metrics.record('error:expired-interaction',0);
         return; // Interaction expirée sur Discord, ignorer silencieusement
     }
     console.error('Erreur interactionCreate:', err);
