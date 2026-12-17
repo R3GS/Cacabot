@@ -21,7 +21,9 @@ async function closePersonalMenu(interaction,{ownerId=interaction.user.id,origin
     const refId=ref?.messageId&&(!ref.channelId||ref.channelId===channel?.id)?ref.messageId:null;
     const originId=origin?.ownerId===ownerId&&origin.channelId===channel?.id?origin.id:null;
     const commandId=originalMessageId||originId||refId;
-    if(!interaction.deferred&&!interaction.replied)await interaction.deferUpdate().catch(()=>{});
+    if(!interaction.deferred&&!interaction.replied){
+        try{await interaction.deferUpdate();}catch(error){console.warn('[QOL] Fermeture non acquittée :',error?.code||error?.message);return true;}
+    }
     if(ephemeral){
         await interaction.deleteReply().catch(()=>interaction.editReply({content:'Menu fermé.',embeds:[],components:[],attachments:[]}).catch(()=>{}));
     }else if(menu){

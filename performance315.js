@@ -2,7 +2,7 @@
 const {performance,monitorEventLoopDelay}=require('node:perf_hooks');
 function createMetrics({clock=()=>performance.now(),capacity=256,maxKeys=128}={}){
  const groups=new Map();let active=0;const activeByKey=new Map();
- function record(key,ms){if(!groups.has(key)){if(groups.size>=maxKeys)key='other';if(!groups.has(key))groups.set(key,{count:0,max:0,samples:[]});}const g=groups.get(key);g.count++;g.max=Math.max(g.max,ms);g.samples.push(ms);if(g.samples.length>capacity)g.samples.shift();}
+ function record(key,ms){if(!Number.isFinite(ms)||ms<0)return;if(!groups.has(key)){if(groups.size>=maxKeys)key='other';if(!groups.has(key))groups.set(key,{count:0,max:0,samples:[]});}const g=groups.get(key);g.count++;g.max=Math.max(g.max,ms);g.samples.push(ms);if(g.samples.length>capacity)g.samples.shift();}
  function begin(key){active++;activeByKey.set(key,(activeByKey.get(key)||0)+1);const start=clock();let done=false;return ()=>{if(done)return;done=true;active--;const n=activeByKey.get(key)-1;if(n)activeByKey.set(key,n);else activeByKey.delete(key);record(key,Math.max(0,clock()-start));};}
  function snapshot(){return {active,interactions:[...activeByKey].filter(([key])=>key.startsWith('interaction:')||key.startsWith('slash:')).reduce((n,[,v])=>n+v,0),groups:[...groups].map(([key,g])=>{const a=g.samples.slice().sort((x,y)=>x-y);return {key,count:g.count,p95:a[Math.max(0,Math.ceil(a.length*.95)-1)]||0,max:g.max};})};}
  return {begin,record,snapshot};

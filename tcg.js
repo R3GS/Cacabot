@@ -4819,14 +4819,11 @@ async function generateProxyBuffer(sourcePath, proxyPath, targetW, targetH, fx =
         }
         pctx.putImageData(image,0,0);
     }
-    const pngBuf = c.toBuffer('image/png');
-    c.width = c.height = 0; // Libère immédiatement la surface native Cairo
-
+    let pngBuf;
+    try{pngBuf=await require('./async-canvas.js').encodeCanvas(c,'image/png');}
+    finally{c.width=c.height=0;}
     try {
-        fs.mkdirSync(path.dirname(proxyPath), { recursive: true });
-        const tmpPath = `${proxyPath}.tmp.${process.pid}.${Date.now()}`;
-        fs.writeFileSync(tmpPath, pngBuf);
-        fs.renameSync(tmpPath, proxyPath);
+        await require('./async-canvas.js').writeCacheAtomically(proxyPath,pngBuf);
         lastProxyWriteError = null;
     } catch (err) {
         lastProxyWriteError = err?.message || String(err);

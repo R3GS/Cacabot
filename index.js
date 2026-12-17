@@ -2927,13 +2927,16 @@ client.once('clientReady', async () => {
     function scheduleNonOverlappingCheck(label, task, intervalMs) {
         let running = false;
         return setInterval(async () => {
-            if (running || arretEnCours) return;
+            if (arretEnCours) return;
+            if(running){perf315.metrics.record('task:overlap-skipped',0);return;}
             running = true;
+            const finish=perf315.metrics.begin('task:'+label);
             try {
                 await task();
             } catch (err) {
                 console.error(`[INDEX] Vérification ${label} échouée :`, err);
             } finally {
+                finish();
                 running = false;
             }
         }, intervalMs);
