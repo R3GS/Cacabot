@@ -11760,27 +11760,27 @@ function buildTradeThreadPayload(trade) {
 
     const row1 = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-            .setCustomId(`tcg:tr:add:${trade.id}`)
+            .setCustomId(`tcg:tr:add:${trade.id}:${trade.tradeCount||0}`)
             .setLabel('Ajouter une carte')
             .setEmoji('➕')
             .setStyle(ButtonStyle.Primary),
         new ButtonBuilder()
-            .setCustomId(`tcg:tr:rem:${trade.id}`)
+            .setCustomId(`tcg:tr:rem:${trade.id}:${trade.tradeCount||0}`)
             .setLabel('Retirer une carte')
             .setEmoji('➖')
             .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
-            .setCustomId(`tcg:tr:pts:${trade.id}`)
+            .setCustomId(`tcg:tr:pts:${trade.id}:${trade.tradeCount||0}`)
             .setLabel('Points')
             .setEmoji('🪙')
             .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder()
-            .setCustomId(`tcg:tr:lock:${trade.id}`)
+            .setCustomId(`tcg:tr:lock:${trade.id}:${trade.tradeCount||0}`)
             .setLabel('Valider / Déverrouiller')
             .setEmoji('✅')
             .setStyle(ButtonStyle.Success),
         new ButtonBuilder()
-            .setCustomId(`tcg:tr:cancel:${trade.id}`)
+            .setCustomId(`tcg:tr:cancel:${trade.id}:${trade.tradeCount||0}`)
             .setLabel('Annuler l\'échange')
             .setEmoji('❌')
             .setStyle(ButtonStyle.Danger)
@@ -11930,7 +11930,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0,
 
     const filterButtons = modes.map((option, index) =>
         new ButtonBuilder()
-            .setCustomId(`tcg:tr:addmiss:${trade.id}:${index}:${setFilter}`)
+            .setCustomId(`tcg:tr:addmiss:${trade.id}:${index}:${setFilter}:${version}`)
             .setLabel(option.label)
             .setEmoji(option.emoji)
             .setStyle(
@@ -11943,7 +11943,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0,
 
     const filterRow = new ActionRowBuilder()
         .addComponents(filterButtons);
-    const setRow=row315(...[0,1,2].map(n=>new ButtonBuilder().setCustomId(`tcg:tr:addset:${trade.id}:${n}:${mode}`).setLabel(n?'Set '+n:'Tous les Sets').setStyle(n===setFilter?ButtonStyle.Success:ButtonStyle.Secondary).setDisabled(n===setFilter)));
+    const setRow=row315(...[0,1,2].map(n=>new ButtonBuilder().setCustomId(`tcg:tr:addset:${trade.id}:${n}:${mode}:${version}`).setLabel(n?'Set '+n:'Tous les Sets').setStyle(n===setFilter?ButtonStyle.Success:ButtonStyle.Secondary).setDisabled(n===setFilter)));
 
     if (filtered.length === 0) {
         const emptyMessages = [
@@ -12015,7 +12015,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0,
             new ActionRowBuilder().addComponents(
                 new ButtonBuilder()
                     .setCustomId(
-                        `tcg:tr:addpage:${trade.id}:${safePage - 1}:${mode}:${setFilter}`
+                        `tcg:tr:addpage:${trade.id}:${safePage - 1}:${mode}:${setFilter}:${version}`
                     )
                     .setEmoji('◀️')
                     .setStyle(ButtonStyle.Secondary)
@@ -12023,7 +12023,7 @@ function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0,
 
                 new ButtonBuilder()
                     .setCustomId(
-                        `tcg:tr:addpage:${trade.id}:${safePage + 1}:${mode}:${setFilter}`
+                        `tcg:tr:addpage:${trade.id}:${safePage + 1}:${mode}:${setFilter}:${version}`
                     )
                     .setEmoji('▶️')
                     .setStyle(ButtonStyle.Secondary)
@@ -12108,12 +12108,12 @@ function buildTradeUnfairConfirmPayload(trade) {
 
     const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-            .setCustomId(`tcg:tr:uok:${trade.id}`)
+            .setCustomId(`tcg:tr:uok:${trade.id}:${trade.tradeCount||0}:${trade.unfairConfirm?.nonce||'legacy'}`)
             .setLabel("Confirmer l'échange")
             .setEmoji('✅')
             .setStyle(ButtonStyle.Success),
         new ButtonBuilder()
-            .setCustomId(`tcg:tr:ucancel:${trade.id}`)
+            .setCustomId(`tcg:tr:ucancel:${trade.id}:${trade.tradeCount||0}:${trade.unfairConfirm?.nonce||'legacy'}`)
             .setLabel('Annuler')
             .setEmoji('❌')
             .setStyle(ButtonStyle.Danger)
@@ -12222,7 +12222,7 @@ async function executeTradeIfBothLocked(thread, trade, client) {
     const needsDoubleConfirm = !isBalanced || ptsA > 0 || ptsB > 0;
 
     if (!freeMode && needsDoubleConfirm && !(trade.unfairConfirm?.votes?.[idA] && trade.unfairConfirm?.votes?.[idB])) {
-        trade.unfairConfirm = { votes: { [idA]: false, [idB]: false } };
+        trade.unfairConfirm = { nonce: require('node:crypto').randomBytes(8).toString('hex'), votes: { [idA]: false, [idB]: false } };
         tcgBridge.demanderSauvegarde();
         await sendSilent(thread, buildTradeUnfairConfirmPayload(trade)).catch(() => {});
         return false;
@@ -18905,6 +18905,10 @@ async function handleTcgInteractionInner(interaction) {
             return true;
         }
 
+        if(!require('./trade-control-version.js').validTradeControl(trade,parts,interaction.message?.id,Boolean(interaction.message?.flags?.has(64)))){
+            await interaction.reply({content:'Ce contrôle est obsolète. Utilise le panneau actuel de l’échange (ou !up pour le retrouver).',flags:64});
+            return true;
+        }
         trade.lastActivityAt = Date.now();
         const uid = interaction.user.id;
         const thread = interaction.channel;
@@ -19039,8 +19043,8 @@ async function handleTcgInteractionInner(interaction) {
         }
         if(sub==='rem'&&interaction.isButton()){
             if(!trade.offers[uid].length){await interaction.reply({content:'Ton offre est vide.',flags:64});return true;}
-            const menu=new StringSelectMenuBuilder().setCustomId('tcg:tr:remsel:'+threadId).setPlaceholder('Cartes à retirer').setMinValues(1).setMaxValues(trade.offers[uid].length).addOptions(trade.offers[uid].map((id,i)=>({label:(id+' • '+(cardById.get(id)?.name||id)).slice(0,100),value:i+':'+id})));
-            const p={content:'Choisis les cartes à retirer.',components:[row315(menu),row315(new ButtonBuilder().setCustomId('tcg:tr:addback:'+threadId).setLabel('Retour').setStyle(ButtonStyle.Secondary))]};
+            const menu=new StringSelectMenuBuilder().setCustomId('tcg:tr:remsel:'+threadId+':'+(trade.tradeCount||0)).setPlaceholder('Cartes à retirer').setMinValues(1).setMaxValues(trade.offers[uid].length).addOptions(trade.offers[uid].map((id,i)=>({label:(id+' • '+(cardById.get(id)?.name||id)).slice(0,100),value:i+':'+id})));
+            const p={content:'Choisis les cartes à retirer.',components:[row315(menu),row315(new ButtonBuilder().setCustomId('tcg:tr:addback:'+threadId+':'+(trade.tradeCount||0)).setLabel('Retour').setStyle(ButtonStyle.Secondary))]};
             if(interaction.message?.flags?.has(64))await interaction.update(p);else await interaction.reply({...p,flags:64});return true;
         }
         if(sub==='addback'&&interaction.isButton()){await interaction.update(buildTradeAddCardEphemeralPayload(trade,uid));return true;}
@@ -19058,7 +19062,7 @@ async function handleTcgInteractionInner(interaction) {
             const u = getOrCreateTcgUser(uid);
             const curPts = getTradePointOffer(trade, uid);
             const modal = new ModalBuilder()
-                .setCustomId(`tcg:tr:ptsmodal:${threadId}`)
+                .setCustomId(`tcg:tr:ptsmodal:${threadId}:${trade.tradeCount||0}`)
                 .setTitle('🪙 Proposer des points RegaDex');
             const input = new TextInputBuilder()
                 .setCustomId('points_amount')
@@ -19074,7 +19078,7 @@ async function handleTcgInteractionInner(interaction) {
 
         if (sub === 'ptsmodal' && interaction.isModalSubmit()) {
             const rawVal = interaction.fields.getTextInputValue('points_amount').trim();
-            if (!/^\d+$/.test(rawVal)) {
+            if (!/^\d+$/.test(rawVal) || !Number.isSafeInteger(Number(rawVal))) {
                 await interaction.reply({ content: '❌ Entre un nombre entier positif valide (ou `0` pour retirer).', flags: 64 });
                 return true;
             }
@@ -19185,7 +19189,7 @@ async function handleTcgInteractionInner(interaction) {
                         value: c.id
                     };
                 }));
-            const p={content:'🔍 Choisis les cartes à ajouter :',components:[new ActionRowBuilder().addComponents(menu),row315(new ButtonBuilder().setCustomId(`tcg:tr:addback:${trade.id}`).setLabel('Retour aux cartes').setStyle(ButtonStyle.Secondary))]};if(interaction.isFromMessage?.()&&interaction.message?.flags?.has(MessageFlags.Ephemeral))await interaction.update(p);else await interaction.reply({...p,flags:64});
+            const p={content:'🔍 Choisis les cartes à ajouter :',components:[new ActionRowBuilder().addComponents(menu),row315(new ButtonBuilder().setCustomId(`tcg:tr:addback:${trade.id}:${trade.tradeCount||0}`).setLabel('Retour aux cartes').setStyle(ButtonStyle.Secondary))]};if(interaction.isFromMessage?.()&&interaction.message?.flags?.has(MessageFlags.Ephemeral))await interaction.update(p);else await interaction.reply({...p,flags:64});
             return true;
         }
     }
