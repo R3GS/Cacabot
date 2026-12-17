@@ -9603,20 +9603,27 @@ async function publishBoosterAbort(message, restart) {
         .setDescription('Ton booster et tes bonus ont été conservés. Aucun tirage ne t’a été facturé.\n\n' +
             (restart ? 'Tu peux réessayer d’ouvrir ton booster.' : "Réessaie d'ouvrir ton booster. Si l'erreur persiste, attends le signal d'<@" + EPSYS_ID + "> pour qu'elle soit réparée."));
     const payload = { content: restart ? null : '<@'+EPSYS_ID+'>', embeds:[embed], components:[], attachments:[], allowedMentions:{users:restart?[]:[EPSYS_ID],parse:[]} };
-    try { await message.edit(payload); }
+    try { await message.edit(payload); return true; }
     catch (err) {
         console.error('[RegaDex] Impossible de modifier le booster interrompu :',err);
-        await message.channel.send({...payload,content:payload.content || 'Booster interrompu.'}).catch(console.error);
+        if(restart&&[10008,10003].includes(err?.code))return true;
+        if(!restart)await message.channel.send({...payload,content:payload.content || 'Booster interrompu.'}).catch(console.error);
+        return false;
     }
 }
 
-async function recoverPendingBoosterAnimations(client) {
+async function recoverPendingBoosterAnimations(client, startupIds=Object.keys(getStoreData().pendingBoosterAnimations||{}), attempt=0) {
     const data = getStoreData();
-    for (const [id, pending] of Object.entries(data.pendingBoosterAnimations || {})) {
+    for (const id of startupIds) {
+        const pending=data.pendingBoosterAnimations?.[id];
+        if(!pending)continue;
         try {
             const channel = await client.channels.fetch(pending.channelId);
             const message = await channel.messages.fetch(id);
-            if (message.embeds?.some(e => e.title?.includes('Ouverture du Booster') && e.title?.includes('en cours'))) await publishBoosterAbort(message,true);
+            // The persisted pending marker means the opening was not committed in this snapshot.
+            if (BoosterDelivery315.shouldAbortPending(data,id)) {
+                if(!await publishBoosterAbort(message,true))continue;
+            }
             delete data.pendingBoosterAnimations[id];
             tcgBridge.demanderSauvegarde();
         } catch (err) {
@@ -9625,6 +9632,11 @@ async function recoverPendingBoosterAnimations(client) {
                 tcgBridge.demanderSauvegarde();
             } else console.error('[RegaDex] Récupération du booster interrompu :',err);
         }
+    }
+    const remaining=startupIds.filter(id=>data.pendingBoosterAnimations?.[id]);
+    if(remaining.length&&!boosterShutdown&&attempt<5){
+        const timer=setTimeout(()=>void recoverPendingBoosterAnimations(client,remaining,attempt+1).catch(console.error),Math.min(60000,10000*2**attempt));
+        timer.unref?.();
     }
 }
 
@@ -15188,11 +15200,13 @@ async function handleTcgInteractionInner(interaction) {
             const card = cardById.get(parts[3]);
             if (!isMarketListed(card)) { await interaction.reply({ content: 'Achat invalide.', flags: 64 }); return true; }
             if(isSandboxId(marketUserId)){await interaction.reply({content:'Le marché de test ne peut pas débiter le stock public.',flags:64});return true;}
+            await interaction.deferUpdate();
+            // Recompute stock, balance and price after acknowledging the click.
             const quote = quoteMarketCard(card); const u = getOrCreateTcgUser(marketUserId);
-            if(!fresh315(interaction.message.id)||Number(parts[5])!==quote.price){await interaction.reply({content:'Cette offre a changé ou a expiré. Rouvre le marché.',flags:64});return true;}
-            if (quote.entry.stock <= 0) { await interaction.reply({ content: '⛔ Cette carte vient d’être épuisée.', flags: 64 }); return true; }
-            if ((u.gems || 0) < quote.price) { await interaction.reply({ content: `Il te manque **${quote.price - (u.gems || 0)} 💎**.`, flags: 64 }); return true; }
-            if(!receipt315(u,'market:'+interaction.message.id)){await interaction.reply({content:'Cet achat a déjà été validé.',flags:64});return true;}
+            if(!fresh315(interaction.message.id)||Number(parts[5])!==quote.price){await interaction.followUp({content:'Cette offre a changé ou a expiré. Rouvre le marché.',flags:64});return true;}
+            if (quote.entry.stock <= 0) { await interaction.followUp({ content: '⛔ Cette carte vient d’être épuisée.', flags: 64 }); return true; }
+            if ((u.gems || 0) < quote.price) { await interaction.followUp({ content: `Il te manque **${quote.price - (u.gems || 0)} 💎**.`, flags: 64 }); return true; }
+            if(!receipt315(u,'market:'+interaction.message.id)){await interaction.followUp({content:'Cet achat a déjà été validé.',flags:64});return true;}
             let marketNotes=[];
             u.gems -= quote.price; u.cards[card.id] = (u.cards[card.id] || 0) + 1; quote.entry.stock -= 1;
             auditEconomy315('market',marketUserId,{card:card.id,cost:quote.price,messageId:interaction.message.id});auditBalance315(marketUserId,u);

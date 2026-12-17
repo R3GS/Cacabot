@@ -15,4 +15,5 @@ async function notifyBoosterError(target,content,userId,sendPublic){
     if(!target.channel) return;
     return sendPublic(target.channel,{content:'<@'+userId+'> '+content,allowedMentions:{parse:[],users:[userId]}});
 }
-module.exports={isExpiredInteraction,editPublicBoosterPanel,notifyBoosterError};
+function shouldAbortPending(data,id){return Boolean(data.pendingBoosterAnimations?.[id]&&!data.savedBoosterSessions?.[id]);}
+module.exports={shouldAbortPending,isExpiredInteraction,editPublicBoosterPanel,notifyBoosterError};
