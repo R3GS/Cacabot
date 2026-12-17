@@ -511,6 +511,7 @@ function getWarnsMap() {
     return securityState.getWarnsData?.() || {};
 }
 
+const warn5Busy315=new Set();
 function getUserWarns(userId) {
     const all = getWarnsMap();
     if (!Array.isArray(all[userId])) all[userId] = [];
@@ -1786,19 +1787,19 @@ async function handleSecurityMessage(message) {
 
                 const row5 = new ActionRowBuilder().addComponents(
                     new ButtonBuilder()
-                        .setCustomId(`warn5_ban_${message.author.id}_${info.targetId}`)
+                        .setCustomId(`warn5_ban_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
                         .setLabel('🔨 Bannir définitivement')
                         .setStyle(ButtonStyle.Danger),
                     new ButtonBuilder()
-                        .setCustomId(`warn5_kick_${message.author.id}_${info.targetId}`)
+                        .setCustomId(`warn5_kick_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
                         .setLabel('👢 Expulser')
                         .setStyle(ButtonStyle.Secondary),
                     new ButtonBuilder()
-                        .setCustomId(`warn5_mute7d_${message.author.id}_${info.targetId}`)
+                        .setCustomId(`warn5_mute7d_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
                         .setLabel('🔇 Mute 7 jours')
                         .setStyle(ButtonStyle.Primary),
                     new ButtonBuilder()
-                        .setCustomId(`warn5_ignore_${message.author.id}_${info.targetId}`)
+                        .setCustomId(`warn5_ignore_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
                         .setLabel('✅ Laisser passer')
                         .setStyle(ButtonStyle.Success)
                 );
@@ -3770,10 +3771,15 @@ async function handleSecurityInteraction(interaction) {
         }
 
         if(!estModo(interaction.member)&&interaction.user.id!==securityState.EPSYS_ID)return interaction.reply({content:'Permission insuffisante.',flags:64});
-        if(getUserWarns(targetId).length!==5)return interaction.reply({content:'Ce panneau d’avertissement est obsolète.',flags:64});
+        const warn=getUserWarns(targetId).at(-1);
+        if(getUserWarns(targetId).length!==5||!warn||warn.modoId!==authorId||String(warn.timestamp)!==parts[4]||warn.decision315)return interaction.reply({content:'Ce panneau d’avertissement est obsolète.',flags:64});
+        if(warn5Busy315.has(targetId))return interaction.reply({content:'Une décision est déjà en cours.',flags:64});
+        warn5Busy315.add(targetId);
+        try{
+        await interaction.deferUpdate();
         const targetMember = await interaction.guild.members.fetch(targetId).catch(() => null);
         const errHier=verifierHierarchieSanction(interaction.member,targetMember,targetId,{checkAction:action==='mute7d'?'mute':action});
-        if(action!=='ignore'&&errHier)return interaction.reply({content:errHier,flags:64});
+        if(action!=='ignore'&&errHier)return interaction.followUp({content:errHier,flags:64});
         const targetUser = targetMember?.user ?? await interaction.client.users.fetch(targetId).catch(() => null);
 
         if (action === 'ignore') {
@@ -3782,14 +3788,14 @@ async function handleSecurityInteraction(interaction) {
                 .setTitle('✅ Palier 5/6 — Classé sans sanction immédiate')
                 .setDescription(`<@${authorId}> a choisi de ne pas ajouter de sanction supplémentaire pour <@${targetId}> pour le moment.`)
                 .setTimestamp();
-            await interaction.update({ content: null, embeds: [embed], components: [] });
+            warn.decision315=action;securityState.demanderSauvegarde();await interaction.editReply({ content: null, embeds: [embed], components: [] });
             return true;
         }
 
         if (action === 'mute7d') {
-            if (!targetMember) return interaction.reply({ content: "❌ Ce membre n'est plus sur le serveur.", flags: 64 });
+            if (!targetMember) return interaction.followUp({ content: "❌ Ce membre n'est plus sur le serveur.", flags: 64 });
             const ms = 7 * 24 * 60 * 60 * 1000;
-            try{await targetMember.timeout(ms, `Palier 5/6 warn — décision de ${interaction.user.tag}`);}catch(error){console.error('[SECURITY] Mute palier 5 :',error);return interaction.reply({content:'Mute non appliqué. Vérifie les permissions.',flags:64});}
+            try{await targetMember.timeout(ms, `Palier 5/6 warn — décision de ${interaction.user.tag}`);}catch(error){console.error('[SECURITY] Mute palier 5 :',error);return interaction.followUp({content:'Mute non appliqué. Vérifie les permissions.',flags:64});}
             await envoyerMpSanction(targetMember, new EmbedBuilder().setColor(0xe74c3c).setTitle('🔇 Sanction Palier 5/6 sur Regaïa').setDescription('Suite à ton 5ème avertissement, tu as reçu un mute de **7 jours**.').setTimestamp());
 
             const embed = new EmbedBuilder()
@@ -3797,19 +3803,19 @@ async function handleSecurityInteraction(interaction) {
                 .setTitle('🔇 Palier 5/6 — Mute 7 jours appliqué')
                 .setDescription(`<@${targetId}> a été mis(e) en sourdine **7 jours** par <@${authorId}>.`)
                 .setTimestamp();
-            await interaction.update({ content: null, embeds: [embed], components: [] });
+            warn.decision315=action;securityState.demanderSauvegarde();await interaction.editReply({ content: null, embeds: [embed], components: [] });
             return true;
         }
 
         if (action === 'kick') {
-            if (!targetMember) return interaction.reply({ content: "❌ Ce membre n'est déjà plus sur le serveur.", flags: 64 });
+            if (!targetMember) return interaction.followUp({ content: "❌ Ce membre n'est déjà plus sur le serveur.", flags: 64 });
             await envoyerMpSanction(targetMember, new EmbedBuilder().setColor(0xe67e22).setTitle('👢 Sanction Palier 5/6 sur Regaïa').setDescription('Suite à ton 5ème avertissement, tu as été expulsé(e) du serveur.').setTimestamp());
             try {
                 await targetMember.kick(`Palier 5/6 warn — décision de ${interaction.user.tag}`);
                 const embed = new EmbedBuilder().setColor(0xe67e22).setTitle('👢 Palier 5/6 — Membre expulsé').setDescription(`<@${targetId}> a été expulsé(e) par <@${authorId}>.`).setTimestamp();
-                await interaction.update({ content: null, embeds: [embed], components: [] });
+                warn.decision315=action;securityState.demanderSauvegarde();await interaction.editReply({ content: null, embeds: [embed], components: [] });
             } catch (err) {
-                await interaction.reply({ content: `❌ Impossible d'expulser (${err.message}).`, flags: 64 });
+                await interaction.followUp({ content: `❌ Impossible d'expulser (${err.message}).`, flags: 64 });
             }
             return true;
         }
@@ -3819,12 +3825,13 @@ async function handleSecurityInteraction(interaction) {
             try {
                 await interaction.guild.members.ban(targetId, { reason: `Palier 5/6 warn — décision de ${interaction.user.tag}` });
                 const embed = new EmbedBuilder().setColor(0xe03131).setTitle('🔨 Palier 5/6 — Membre banni').setDescription(`<@${targetId}> a été banni(e) définitivement par <@${authorId}>.`).setTimestamp();
-                await interaction.update({ content: null, embeds: [embed], components: [] });
+                warn.decision315=action;securityState.demanderSauvegarde();await interaction.editReply({ content: null, embeds: [embed], components: [] });
             } catch (err) {
-                await interaction.reply({ content: `❌ Impossible de bannir (${err.message}).`, flags: 64 });
+                await interaction.followUp({ content: `❌ Impossible de bannir (${err.message}).`, flags: 64 });
             }
             return true;
         }
+        }finally{warn5Busy315.delete(targetId);}
     }
 
     // --- !slowmode : menu contextuel ---

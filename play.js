@@ -371,7 +371,7 @@ async function restoreRestartPanels315(session,oldDeadline){
             const missing=!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length));
             msg=await msg.edit({embeds,components:panel.components,allowedMentions:{parse:[]},...(missing?{attachments:[],files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description}))}:{})});
         }
-        if(!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length)))throw Error('Panneau restauré incomplet ou pièce jointe incorrecte');
+        if(!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length))){msg=await fetchRestartMessage315(channel,msg.id);if(!msg||!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length)))throw Error('Panneau restauré incomplet ou pièce jointe incorrecte');}
         replaceRestartRef315(session,panel.id,msg);
         if(panel.restoredId)replaceRestartRef315(session,panel.restoredId,msg);
         panel.restoredId=msg.id;
@@ -1115,7 +1115,7 @@ function arcadeTrackChat315(session,message,manual=false){
             try{await old.delete();}catch(error){try{await old.edit({components:[]});}catch{console.warn('[PLAY] Ancien panneau non supprimé :',error?.message||error);}}
         }catch(error){traffic.last=Date.now();console.warn('[PLAY] Remontée du panneau :',error?.message||error);}
         finally{traffic.pending=false;}
-    }).catch(error=>console.warn('[PLAY] Remontée du panneau :',error?.message||error));
+    }).catch(error=>console.warn('[PLAY] Remontée du panneau :',error?.message||error)).finally(()=>{traffic.pending=false;});
 }
 
 async function handlePlayMessage(message) {

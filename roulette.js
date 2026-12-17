@@ -10603,7 +10603,7 @@ async function restoreExpiredNickname315(guild,userId,lock,knownMember=null){
         if(roulettePseudoLock.get(userId)!==lock)return;
         roulettePseudoLock.delete(userId);nicknameRetry315.delete(userId);bridge.demanderSauvegarde();
         await notifierMpInteractionRoulette(guild.client,userId,'🔓 Ton malus **Pseudo verrouillé** sur **Regaïa** vient d’expirer !');
-    }catch(error){nicknameRetry315.set(userId,Date.now()+60000);throw error;}
+    }catch(error){if(Number(error?.code)===10007&&roulettePseudoLock.get(userId)===lock){roulettePseudoLock.delete(userId);nicknameRetry315.delete(userId);bridge.demanderSauvegarde();return;}nicknameRetry315.set(userId,Date.now()+60000);throw error;}
     finally{nicknameRestoreBusy315.delete(userId);}
 }
 async function handleRoulettePseudoLock(oldMember, newMember) {
