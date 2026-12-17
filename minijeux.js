@@ -1310,6 +1310,9 @@ async function handleMotusMessage(message, response, client, helpers) {
                 minijeuxBridge.trackBattlePassProgress?.(message.author.id, 'motus_win', 1);
                 minijeuxBridge.trackBattlePassProgress?.(message.author.id, 'minijeu_win', 1);
 
+                motusData.rewardPending315=true;
+                motusTransitions315.add(motusData);
+                try {
                 await message.reply({
                     content: guessContent,
                     components: [rowOriginal],
@@ -1327,7 +1330,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                     const prochaineManche = mancheActuelle + 1;
                     motusData.termine = true;
                     motusData.vainqueurId = message.author.id;
-                    motusData.nextRoundAt = 0;
+                    motusData.nextRoundAt = Date.now()+15000;
                     motusData.enAttenteManche2 = true;
                     minijeuxBridge.demanderSauvegarde();
 
@@ -1340,6 +1343,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                     ) || [];
                     const participationM1 = await rewardMotusParticipation(motusData,message.author.id,rewardKeyM1);
                     enregistrerBilanMotus315(motusData,message.author.id,tcgRewardM1,participationM1);
+                    motusData.rewardPending315=false;
                     const soldeTcgM1 = tcgRewardM1.balances?.[message.author.id];
 
                     const ligneTcgM1 = tcgRewardM1.includes(message.author.id)
@@ -1382,6 +1386,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                 ) || [];
                 const participationM2 = await rewardMotusParticipation(motusData,message.author.id,rewardKeyM2);
                 enregistrerBilanMotus315(motusData,message.author.id,tcgRewardM2,participationM2);
+                motusData.rewardPending315=false;
                 const soldeTcgM2 = tcgRewardM2.balances?.[message.author.id];
 
                 const ligneTcgM2 = tcgRewardM2.includes(message.author.id)
@@ -1407,6 +1412,7 @@ async function handleMotusMessage(message, response, client, helpers) {
                 await minijeuxBridge.saveNow();
                 await message.channel.send({...await dailyResultPayload315(message.guild,motusResultOptions315(motusData)),components:[rowStats]});
                 return true;
+                } finally { motusTransitions315.delete(motusData); }
             } else {
                 minijeuxBridge.demanderSauvegarde();
                 await message.reply({
@@ -2351,8 +2357,9 @@ async function terminerSessionRebus(channel) {
         return;
     }
 
+    const closingSession=rebusSession;
     rebusSession.clotureEnCours = true;
-
+    try {
     clearTimeout(rebusSession.timer);
     clearTimeout(rebusSession.limite16hTimer);
 
@@ -2467,6 +2474,13 @@ async function terminerSessionRebus(channel) {
     rebusSession.clotureEnCours = false;
 
     sauvegarderEtatRebus();
+    } finally {
+        closingSession.clotureEnCours=false;
+        if(rebusSession===closingSession&&closingSession.transition==='cloture_en_cours'){
+            const timer=setTimeout(()=>{if(rebusSession===closingSession&&closingSession.transition==='cloture_en_cours')void terminerSessionRebus(channel).catch(console.error);},30000);
+            timer.unref?.();
+        }
+    }
 }
 
 async function handleRebusMessage(message, response, client, helpers) {
@@ -3373,6 +3387,17 @@ async function verifierSuiteMotus315(guild){
             enregistrerBilanMotus315(s,null,[],participants);
             await minijeuxBridge.saveNow();
             await channel.send({...await dailyResultPayload315(guild,motusResultOptions315(s)),components:[buildMotusActionRow()]}).catch(console.error);
+            return true;
+        }
+        if(s.termine&&s.rewardPending315){
+            const key='motus:'+s.dateKey+':'+s.heureSession+':'+manche;
+            const winner=s.vainqueurId;
+            const winners=winner?await minijeuxBridge.grantTcgPoints([winner],10,key,3):[];
+            const participants=await rewardMotusParticipation(s,winner,key);
+            enregistrerBilanMotus315(s,winner,winners,participants);
+            s.rewardPending315=false;
+            if(manche<total&&Date.now()+15000<end){s.enAttenteManche2=true;s.nextRoundAt=Date.now()+15000;programmerSuiteMotus315(guild,s);}
+            await minijeuxBridge.saveNow();
             return true;
         }
         if(!s.termine||!s.nextRoundAt||manche>=total)return false;
