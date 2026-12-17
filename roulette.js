@@ -9,6 +9,7 @@ const {
     AttachmentBuilder, MessageFlags
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
+const {encodeCanvas,writeCacheAtomically}=require('./async-canvas.js');
 
 function resolveRouletteBgPath() {
     const dirs = [
@@ -147,15 +148,9 @@ async function loadAvatarProxy(member, size = 256) {
             const c = createCanvas(size, size);
             const cctx = c.getContext('2d');
             cctx.drawImage(rawImg, 0, 0, size, size);
-            const pngBuf = c.toBuffer('image/png');
+            const pngBuf = await encodeCanvas(c,'image/png');
             try {
-                fs.mkdirSync(ROULETTE_PROXIES_DIR, { recursive: true });
-                for (const existing of fs.readdirSync(ROULETTE_PROXIES_DIR)) {
-                    if (existing.startsWith(`${userId}_`) && existing.endsWith(`_${size}.png`) && path.join(ROULETTE_PROXIES_DIR, existing) !== filePath) {
-                        fs.rmSync(path.join(ROULETTE_PROXIES_DIR, existing), { force: true });
-                    }
-                }
-                fs.writeFileSync(filePath, pngBuf);
+                await writeCacheAtomically(filePath,pngBuf);
                 rltLastProxyWriteError = null;
             } catch (err) {
                 rltLastProxyWriteError = err.message;

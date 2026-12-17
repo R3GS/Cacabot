@@ -11,7 +11,7 @@ function createRecentMetrics({clock=Date.now,window=WINDOW,capacity=1024}={}){
  const groups=new Map();
  function record(key,value){
   if(!Number.isFinite(value)||value<0)return;
-  const category=key.startsWith('ack:')?'ack':key.startsWith('error:')?key:['loop','render:queue','render:work','backup:success','backup:total','unacknowledged'].includes(key)?key:null;
+  const category=key.startsWith('ack:')?'ack':key.startsWith('error:')?key:['loop','render:queue','render:work','backup:success','backup:remote-success','backup:total','unacknowledged'].includes(key)?key:null;
   if(!category)return;
   const now=clock(),a=groups.get(category)||[];
   a.push({at:now,value});while(a.length&&(a[0].at<now-window||a.length>capacity))a.shift();
@@ -25,6 +25,8 @@ function assessHealth({recent={},render={},backup={},lastSaved=null,interactions
  const value=k=>recent[k]?.p95??null,count=k=>recent[k]?.count||0;
  const errors=count('error:interaction')+count('error:expired-interaction')+count('error:backup');
  const expired=count('error:expired-interaction'),backupErrors=count('error:backup');
+ const remoteError=recent['error:backup-remote'];
+ const remoteFailed=!!remoteError&&(!recent['backup:remote-success']||remoteError.last>=recent['backup:remote-success'].last);
  const loop=Math.max(loopNow??-1,value('loop')??-1);
  const age=lastSaved?Math.max(0,Math.floor((now-new Date(lastSaved).getTime())/60000)):null;
  const backupFailed=backupErrors>0&&(!recent['backup:success']||recent['error:backup'].last>=recent['backup:success'].last);
@@ -33,7 +35,7 @@ function assessHealth({recent={},render={},backup={},lastSaved=null,interactions
  {label:'Réactivité des boutons',value:ack==null?'Pas de mesure':Math.round(ack)+' ms',level:severity(ack,[500,1000,2000,2800]),hint:'Les boutons mettent du temps à répondre.'},
  {label:'Fluidité générale',value:loop<0?'Pas de mesure':Math.round(loop)+' ms',level:severity(loop<0?null:loop,[45,100,250,750]),hint:'Cacabot a du mal à traiter plusieurs actions.'},
  {label:'Génération des canvas',value:(render.queued||0)+' en attente',level:Math.max(severity(render.queued||0,[2,5,12,25]),severity(queue,[1000,3000,8000,20000])??0),hint:'Les images attendent leur tour.'},
- {label:'Sauvegardes',value:backupFailed?'Échec récent':backup.running?'En cours':age==null?'Non observée':'Il y a '+age+' min',level:backupFailed?3:severity(backup.waiting||0,[3,10,25,60]),hint:'Vérifie les sauvegardes et les permissions du salon JSON.'},
+ {label:'Sauvegardes',value:backupFailed?'Échec récent':remoteFailed?'Export Discord différé':backup.running?'En cours':age==null?'Non observée':'Il y a '+age+' min',level:backupFailed?3:remoteFailed?2:Math.max(severity(backup.waiting||0,[3,10,25,60]),severity(age,[45,60,90,120])??0),hint:'Vérifie les sauvegardes et les permissions du salon JSON.'},
  {label:'Erreurs récentes',value:String(errors),level:severity(errors,[1,3,7,15]),hint:'Des actions ont échoué récemment.'}
  ];
  const observed=ack!=null||loop>=0||errors>0||backup.running||age!=null||render.running||render.queued;

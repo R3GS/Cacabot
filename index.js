@@ -279,6 +279,7 @@ async function loadAll() {
 }
 
 let lastsaveSaveTime = null;
+let remoteBackupRetry315=null;
 let messagesSinceLastsaveSave = 0;
 
 // Chaque sauvegarde attend la précédente.
@@ -348,7 +349,9 @@ async function writeBackup315(){
             const finish=perf315.metrics.begin('backup:local');
             try{await localSnapshot315.write(jsonStr);}finally{finish();}
         }
+        if(localSnapshot315)lastsaveSaveTime=new Date();
         const buffer = Buffer.from(jsonStr, 'utf-8');
+        try {
         const channel = await client.channels.fetch(BACKUP_CHANNEL_ID).catch(() => null);
         if (!channel) throw Error('Salon de sauvegarde introuvable !');
 
@@ -363,6 +366,19 @@ async function writeBackup315(){
 
         lastsaveSaveTime = new Date();
         console.log(`💾 Nouvelle sauvegarde postée dans #${channel.name}`);
+        perf315.metrics.record('backup:remote-success',0);
+        if(remoteBackupRetry315){clearTimeout(remoteBackupRetry315);remoteBackupRetry315=null;}
+        } catch(error) {
+            // A successful durable local write must not trigger caller rollback.
+            // Without a configured local store, Discord remains mandatory.
+            if(!localSnapshot315)throw error;
+            perf315.metrics.record('error:backup-remote',0);
+            console.error('[BACKUP] Copie locale validée ; export Discord différé :',error);
+            if(!arretEnCours&&!remoteBackupRetry315){
+                remoteBackupRetry315=setTimeout(()=>{remoteBackupRetry315=null;saveAll().catch(e=>{console.error('[BACKUP] Réessai :',e);demanderSauvegarde();});},60000);
+                remoteBackupRetry315.unref();
+            }
+        }
 
         // Protection des données : ne jamais supprimer automatiquement
         // les sauvegardes historiques. Elles sont le dernier recours
@@ -1466,11 +1482,20 @@ async function memberAdminMessage(message){
  const token=Date.now().toString(36)+Math.random().toString(36).slice(2,8),session={id:m.id,name:m.displayName,avatar:m.displayAvatarURL({size:64}),expires:Date.now()+900000,page:'home'};
  memberAdminSessions.set(token,session);await message.reply(memberAdminPayload(token,session));return true;
 }
+const memberAdminBusy315=new Set();
 async function memberAdminInteraction(i){
+ if(!i.customId?.startsWith('memberadmin:')||i.user.id!==MEMBER_ADMIN_OWNER||i.guildId!=='720057528351850547')return memberAdminInteractionInner315(i);
+ const token=i.customId.split(':')[1];
+ if(memberAdminBusy315.has(token)){await i.reply({content:'Une modification est déjà en cours. Réessayez après sa fin.',flags:64});return true;}
+ memberAdminBusy315.add(token);
+ try{return await memberAdminInteractionInner315(i);}finally{memberAdminBusy315.delete(token);}
+}
+async function memberAdminInteractionInner315(i){
  if(!i.customId?.startsWith('memberadmin:'))return false;
  if(i.user.id!==MEMBER_ADMIN_OWNER||i.guildId!=='720057528351850547'){await i.reply({content:'Accès interdit.',flags:64});return true;}
- const [,token,action]=i.customId.split(':'),s=memberAdminSessions.get(token);
+ const [,token,action,modalPage,modalEntry]=i.customId.split(':'),s=memberAdminSessions.get(token);
  if(!s||s.expires<Date.now()){await i.reply({content:'Menu expiré.',flags:64});return true;}
+ if(action==='apply'&&(modalPage!==s.page||modalEntry!==String(s.selected))){await i.reply({content:'Ce formulaire ne correspond plus à la donnée sélectionnée. Rouvrez-le.',flags:64});return true;}
  const sources=memberAdminSources(s.id),entry=sources[s.page]?.[s.selected]?.[1];
  if(['birthdayedit','birthdaydelete','birthdayconfirm','birthdayapply'].includes(action)){
  if(s.page!=='birthday'){await i.reply({content:'Action indisponible.',flags:64});return true;}
@@ -1509,7 +1534,7 @@ async function memberAdminInteraction(i){
  else if(action==='edit'){
  const {ModalBuilder,ActionRowBuilder,TextInputBuilder,TextInputStyle}=require('discord.js');const old=entry.get();
  if(typeof old!=='number'&&typeof old!=='string'){await i.reply({content:'Cette donnée structurée ne peut pas être modifiée directement.',flags:64});return true;}
- const modal=new ModalBuilder().setCustomId('memberadmin:'+token+':apply').setTitle('Modifier la valeur').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('value').setLabel('Nouvelle valeur').setStyle(TextInputStyle.Short).setValue(String(old).slice(0,4000))));await i.showModal(modal);return true;
+ const modal=new ModalBuilder().setCustomId('memberadmin:'+token+':apply:'+s.page+':'+s.selected).setTitle('Modifier la valeur').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('value').setLabel('Nouvelle valeur').setStyle(TextInputStyle.Short).setValue(String(old).slice(0,4000))));await i.showModal(modal);return true;
  }else if(action==='confirm'&&s.confirm){await i.deferUpdate();await saveAll();entry.del();demanderSauvegarde();s.confirm=false;await i.editReply(memberAdminPayload(token,s));return true;}
  else if(action==='apply'&&i.isModalSubmit()){const old=entry.get(),raw=i.fields.getTextInputValue('value'),v=typeof old==='number'?Number(raw):raw;if((typeof old!=='number'&&typeof old!=='string')||(typeof old==='number'&&(!Number.isSafeInteger(v)||v<0))){await i.reply({content:'Valeur invalide.',flags:64});return true;}await i.deferReply({flags:64});await saveAll();entry.set(v);demanderSauvegarde();await i.editReply('Modification enregistrée.');return true;}
  }

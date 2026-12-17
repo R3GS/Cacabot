@@ -131,6 +131,38 @@ function validateBackup(payload) {
         }
     }
 
+    // Recent modules are optional for historical exports, but malformed
+    // records must not silently disappear during hydration.
+    const id = value => typeof value === 'string' && /^\d{17,20}$/.test(value);
+    if ('security315' in payload) {
+        const s = payload.security315;
+        if (!isRecord(s)) return {valid:false,reason:'sécurité invalide'};
+        for (const key of ['tribunalRoles','tribunals','locks']) {
+            if (!(key in s)) continue;
+            if (!isRecord(s[key])) return {valid:false,reason:'sécurité invalide : '+key};
+            for (const [k,v] of Object.entries(s[key])) {
+                const permission=x=>[true,false,null].includes(x);
+                const ok=key==='tribunalRoles'?Array.isArray(v)&&v.every(id):
+                    key==='tribunals'?isRecord(v)&&id(v.channelId):
+                    permission(v)||(isRecord(v)&&permission(v.everyone)&&permission(v.staff));
+                if (!id(k)||!ok) return {valid:false,reason:'sécurité invalide : '+key+'/'+k};
+            }
+        }
+    }
+    if ('ama315' in payload) {
+        const a=payload.ama315;
+        if (!isRecord(a)) return {valid:false,reason:'AMA invalide'};
+        for (const [key,v] of Object.entries(a)) {
+            if (!isRecord(v)||v.id!==key||!id(v.guild)||typeof v.title!=='string'||typeof v.text!=='string'||typeof v.label!=='string'||!Number.isInteger(v.color)||v.color<0||v.color>0xffffff||!Array.isArray(v.answers))
+                return {valid:false,reason:'AMA invalide : '+key};
+            const seen=new Set();
+            for(const r of v.answers){
+                if(!isRecord(r)||!id(r.id)||seen.has(r.id)||typeof r.key!=='string'||!Number.isFinite(r.at)||typeof r.text!=='string'||!(r.user===null||id(r.user))||(v.anon&&r.user!==null))
+                    return {valid:false,reason:'réponse AMA invalide : '+key};
+                seen.add(r.id);
+            }
+        }
+    }
     return { valid: true };
 }
 

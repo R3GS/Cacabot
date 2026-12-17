@@ -10,3 +10,11 @@ test('refuse soldes et quantités invalides sans modifier les données',()=>{
  }
  assert.equal(validateBackup(base()).valid,true);
 });
+
+test('refuse les sections récentes corrompues sans imposer leur présence aux anciennes sauvegardes',()=>{
+ const b=base();b.security315={tribunalRoles:{'123456789012345678':['bad']}};
+ assert.equal(validateBackup(b).valid,false);
+ delete b.security315;b.ama315={broken:{id:'broken',answers:null}};
+ assert.equal(validateBackup(b).valid,false);
+ delete b.ama315;assert.equal(validateBackup(b).valid,true);
+});
