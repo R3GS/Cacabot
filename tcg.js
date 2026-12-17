@@ -19874,6 +19874,7 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
     const rewarded = [];
     rewarded.balances = {};
     rewarded.gemBalances = {};
+    rewarded.confirmed = [];
 
     // Si un gagnant provoque une erreur après le crédit
     // des précédents, conserver leurs crédits et leurs
@@ -19884,7 +19885,11 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
     try {
         for (const uid of [...new Set(userIds)]) {
         const operationId = rewardKey ? `${rewardKey}:${uid}` : null;
-        if(operationId&&data.minigameRewardLedger[operationId])creditDejaInscrit=true;
+        if(operationId&&data.minigameRewardLedger[operationId]){
+            creditDejaInscrit=true;
+            const entry=data.minigameRewardLedger[operationId];
+            if(entry.points===points&&(entry.gems||0)===gems)rewarded.confirmed.push(uid);
+        }
 
         if (
             operationId &&
@@ -19935,6 +19940,7 @@ async function attribuerPointsMinijeuInterne(client, userIds, points = 2, reward
             }
 
             rewarded.push(uid);
+            rewarded.confirmed.push(uid);
             progress315(uid, u, [{type:'minigame',amount:1}]);
             rewarded.balances[uid] = u.points;
             rewarded.gemBalances[uid] = u.gems;

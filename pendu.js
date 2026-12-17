@@ -2286,10 +2286,11 @@ function cleRecompensePendu(session) {
 }
 async function attribuerParticipationPendu(session, gagnants = []) {
     const ids = Object.keys(session.tentativesJoueurs || {}).filter(id => Number(session.tentativesJoueurs[id]) > 0 && !gagnants.includes(id));
+    if(session.recompensesParticipationTraitees)return session.participationCreditee315||[];
     const participation = await penduBridge.grantTcgPoints(ids, 3, cleRecompensePendu(session), 0);
     if (!Array.isArray(participation)) throw new Error('[PENDU] Participation RegaDex non confirmée');
     session.recompensesParticipationTraitees = true;
-    session.participationCreditee315=[...new Set([...(session.participationCreditee315||[]),...participation])];
+    session.participationCreditee315=[...new Set([...(session.participationCreditee315||[]),...(participation.confirmed||participation)])];
     session.gainsParticipation315=session.participationCreditee315.length*3;
     if(session.manche===1&&session.totalManches===2)session.nextRoundAt ||= Date.now()+15000;
     await penduBridge.saveAll();
@@ -2456,7 +2457,7 @@ async function attribuerRecompensesRevelationPendu(
         // Les indisponibilités techniques sont désormais signalées
         // par des exceptions dans tcg.js.
         resultat.tcgRewardPendu = attribution;
-        session.recompensesCredites315=[...new Set([...(session.recompensesCredites315||[]),...attribution])];
+        session.recompensesCredites315=[...new Set([...(session.recompensesCredites315||[]),...(attribution.confirmed||attribution)])];
         session.gainsVictoire315={points:session.recompensesCredites315.length*10,gems:session.recompensesCredites315.length*3};
     }
 
@@ -2962,6 +2963,7 @@ async function verifierManchesPendu(guild) {
         await attribuerParticipationPendu(session);
         await refreshPendu315(channel,guild,session);
     }
+    if(session.termine&&session.recompensesClassementTraitees===true&&!session.recompensesRevelationTraitees)await reprendreRecompensesPendu();
     if (session.termine && session.totalManches === 2) {
         const revele = session.mot.split('').every(l => (session.lettresTrouvees || []).includes(l));
         if (revele && !session.recompensesRevelationTraitees) await attribuerRecompensesRevelationPendu(session, session.vainqueurId || null);

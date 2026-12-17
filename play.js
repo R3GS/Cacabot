@@ -367,8 +367,11 @@ async function restoreRestartPanels315(session,oldDeadline){
         const embeds=panel.embeds.map(e=>({...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{}),...(e.footer?{footer:{...e.footer,text:adjust(e.footer.text)}}:{})}));
         if(!msg){
             msg=await channel.send(silent({nonce:createHash('sha256').update(session.runId+':'+restart.pausedAt+':'+panel.id).digest('hex').slice(0,24),enforceNonce:true,content:panel.content||undefined,embeds,components:panel.components,files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description})),allowedMentions:{parse:[]}}));
-        }else msg=await msg.edit({embeds,components:panel.components,allowedMentions:{parse:[]}});
-        if(panel.files.length&&msg.attachments.size<panel.files.length)throw Error('Panneau restauré incomplet');
+        }else {
+            const missing=!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length));
+            msg=await msg.edit({embeds,components:panel.components,allowedMentions:{parse:[]},...(missing?{attachments:[],files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description}))}:{})});
+        }
+        if(!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length)))throw Error('Panneau restauré incomplet ou pièce jointe incorrecte');
         replaceRestartRef315(session,panel.id,msg);
         if(panel.restoredId)replaceRestartRef315(session,panel.restoredId,msg);
         panel.restoredId=msg.id;
