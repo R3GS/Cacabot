@@ -1694,24 +1694,24 @@ async function handleSecurityMessage(message) {
             if (count === 2) {
                 color = 0xf39c12;
                 if (info.targetMember) {
-                    await info.targetMember.timeout(30 * 60 * 1000, `2ème warn : ${raison}`).catch(() => {});
-                    sanctionLabel = '🔇 **Mute automatique de 30 minutes** *(Palier 2/6)*';
+                    const applied=await info.targetMember.timeout(30 * 60 * 1000, `2ème warn : ${raison}`).then(()=>true).catch(error=>{console.error('[SECURITY] Mute automatique échoué :',error);return false;});
+                    sanctionLabel = applied?'🔇 **Mute automatique de 30 minutes** *(Palier 2/6)*':'⚠️ **Mute automatique non appliqué** : vérifier les permissions du bot.';
                 } else {
                     sanctionLabel = '⚠️ Palier 2/6 atteint *(membre hors serveur, mute ignoré)*';
                 }
             } else if (count === 3) {
                 color = 0xe67e22;
                 if (info.targetMember) {
-                    await info.targetMember.timeout(6 * 60 * 60 * 1000, `3ème warn : ${raison}`).catch(() => {});
-                    sanctionLabel = '🔇 **Mute automatique de 6 heures** *(Palier 3/6)*';
+                    const applied=await info.targetMember.timeout(6 * 60 * 60 * 1000, `3ème warn : ${raison}`).then(()=>true).catch(error=>{console.error('[SECURITY] Mute automatique échoué :',error);return false;});
+                    sanctionLabel = applied?'🔇 **Mute automatique de 6 heures** *(Palier 3/6)*':'⚠️ **Mute automatique non appliqué** : vérifier les permissions du bot.';
                 } else {
                     sanctionLabel = '⚠️ Palier 3/6 atteint *(membre hors serveur, mute ignoré)*';
                 }
             } else if (count === 4) {
                 color = 0xd35400;
                 if (info.targetMember) {
-                    await info.targetMember.timeout(24 * 60 * 60 * 1000, `4ème warn : ${raison}`).catch(() => {});
-                    sanctionLabel = '🔇 **Mute automatique de 24 heures** *(Palier 4/6)*';
+                    const applied=await info.targetMember.timeout(24 * 60 * 60 * 1000, `4ème warn : ${raison}`).then(()=>true).catch(error=>{console.error('[SECURITY] Mute automatique échoué :',error);return false;});
+                    sanctionLabel = applied?'🔇 **Mute automatique de 24 heures** *(Palier 4/6)*':'⚠️ **Mute automatique non appliqué** : vérifier les permissions du bot.';
                 } else {
                     sanctionLabel = '⚠️ Palier 4/6 atteint *(membre hors serveur, mute ignoré)*';
                 }
@@ -1720,7 +1720,7 @@ async function handleSecurityMessage(message) {
                 sanctionLabel = `🚨 **Palier 5/6 atteint !** Décision envoyée à <@${message.author.id}> dans <#${MOD_CHANNEL_ID}>.`;
             } else if (count >= 6) {
                 color = 0x992d22;
-                sanctionLabel = '🔨 **Bannissement définitif automatique** *(Palier 6/6)*';
+                sanctionLabel = '🔨 **Bannissement définitif prévu** *(Palier 6/6)*';
             }
 
             // MP au membre (toujours envoyé AVANT le ban du palier 6)
@@ -1737,9 +1737,10 @@ async function handleSecurityMessage(message) {
 
             // Exécution du ban automatique au 6ème warn
             if (count >= 6) {
-                await message.guild.members.ban(info.targetId, {
+                const applied=await message.guild.members.ban(info.targetId, {
                     reason: `6ème avertissement atteint (${raison}) — par ${message.author.tag}`
-                }).catch(() => {});
+                }).then(()=>true).catch(error=>{console.error('[SECURITY] Ban automatique échoué :',error);return false;});
+                sanctionLabel=applied?'🔨 **Bannissement définitif appliqué** *(Palier 6/6)*':'⚠️ **Bannissement non appliqué** : intervention de la modération requise.';
             }
 
             // Échelle des paliers pour le recul immédiat
@@ -2443,6 +2444,7 @@ async function handleSecurityMessage(message) {
         if (args[1]?.toLowerCase() === 'sync' || args[1]?.toLowerCase() === 'rattrapage') {
             const m = await message.reply("🔄 Analyse des rôles-réactions et rattrapage en cours...");
             let attribues = 0;
+            let echecs315=0;
             const touches = new Set();
 
             for (const [msgId, cfg] of Object.entries(reactionRolesData)) {
@@ -2463,7 +2465,8 @@ async function handleSecurityMessage(message) {
                             if (u.bot) continue;
                             const mem = message.guild.members.cache.get(u.id) ?? await message.guild.members.fetch(u.id).catch(() => null);
                             if (mem && !mem.roles.cache.has(rId)) {
-                                await mem.roles.add(rId).catch(() => {});
+                                const ok=await mem.roles.add(rId).then(()=>true).catch(error=>{console.error('[SECURITY] Rattrapage rôle échoué :',error);return false;});
+                                if(!ok){echecs315++;continue;}
                                 attribues++;
                                 touches.add(mem.displayName);
                             }
@@ -2472,7 +2475,9 @@ async function handleSecurityMessage(message) {
                 }
             }
 
-            if (attribues > 0) {
+            if (echecs315>0) {
+                await m.edit('⚠️ Rattrapage partiel : '+attribues+' rôle(s) attribué(s), '+echecs315+' échec(s). Vérifie les permissions.');
+            } else if (attribues > 0) {
                 await m.edit(`✅ **Rattrapage terminé !** ${attribues} rôle(s) attribué(s) à : ${Array.from(touches).join(', ')}.`);
             } else {
                 await m.edit("ℹ️ Tous les rôles-réactions sont déjà parfaitement synchronisés.");
@@ -3246,8 +3251,9 @@ async function handleSecurityInteraction(interaction) {
         if (member.roles.cache.has(roleId)) {
             return interaction.reply({ content: `Tu as déjà le rôle **${role.name}** !`, flags: 64 });
         } else {
-            await member.roles.add(roleId).catch(() => {});
-            return interaction.reply({ content: `✅ Tu as reçu le rôle **${role.name}** !`, flags: 64 });
+            await interaction.deferReply({flags:64});
+            try{await member.roles.add(roleId);return interaction.editReply({content:`✅ Tu as reçu le rôle **${role.name}** !`});}
+            catch(error){console.error('[SECURITY] Attribution rôle bouton :',error);return interaction.editReply({content:'❌ Impossible de donner ce rôle. Vérifie les permissions du bot.'});}
         }
     }
 
@@ -4176,7 +4182,7 @@ async function handleSecurityReactionAdd(reaction, user) {
     if (roleId) {
         const member = reaction.message.guild?.members.cache.get(user.id) ?? await reaction.message.guild?.members.fetch(user.id).catch(() => null);
         if (member && !member.roles.cache.has(roleId)) {
-            await member.roles.add(roleId).catch(() => {});
+            await member.roles.add(roleId).catch(error=>console.error('[SECURITY] Rôle réaction non attribué :',error));
         }
     }
 }
@@ -4195,7 +4201,7 @@ async function handleSecurityReactionRemove(reaction, user) {
     if (roleId) {
         const member = reaction.message.guild?.members.cache.get(user.id) ?? await reaction.message.guild?.members.fetch(user.id).catch(() => null);
         if (member && member.roles.cache.has(roleId)) {
-            await member.roles.remove(roleId).catch(() => {});
+            await member.roles.remove(roleId).catch(error=>console.error('[SECURITY] Rôle réaction non retiré :',error));
         }
     }
 }

@@ -1897,7 +1897,7 @@ const chanceScopes315=[
 const chanceDurations315=[['next','Prochain tirage'],['12','12 heures'],['24','1 jour'],['168','7 jours'],['720','30 jours'],['forever','Permanent']];
 function chanceRules315(uid){
  const saved=rouletteChanceModifiers.get(uid);
- return (Array.isArray(saved?.rules)?saved.rules:[]).filter(r=>r.until==null||r.until>Date.now());
+ return require('./roulette-rule-validation').validRules(saved?.rules,chanceScopes315.map(x=>x[0]));
 }
 function chanceMatch315(scope,e){
  if(scope==='null')return !e;
@@ -1909,7 +1909,7 @@ function chanceMatch315(scope,e){
  return e.type===scope;
 }
 function chanceAllowed315(rules,e){return !rules.some(r=>r.kind==='block'&&chanceMatch315(r.scope,e));}
-function chanceWeighted315(rules,e){return rules.reduce((w,r)=>r.kind!=='block'&&chanceMatch315(r.scope,e)?w*Number(r.kind):w,e?.poids||1);}
+function chanceWeighted315(rules,e){return rules.reduce((w,r)=>r.kind!=='block'&&chanceMatch315(r.scope,e)?w*Number(r.kind):w,e?.poids??1);}
 function chanceStore315(uid,legacy,rules){
  if(!legacy&&!rules.length)rouletteChanceModifiers.delete(uid);
  else rouletteChanceModifiers.set(uid,{...(legacy||{}),rules});
@@ -7335,12 +7335,16 @@ async function handleRouletteChanceInteraction(interaction) {
     }
 
     const action = interaction.customId.slice('rchance:'.length);
+    if(session.busy315){await interaction.reply({content:'Une modification est déjà en cours.',flags:64});return true;}
+    session.busy315=true;
+    try {
 
     if (action === 'close') {
         rouletteChancePanels.delete(interaction.message.id);
         return closePersonalMenu(interaction);
     }
 
+    await interaction.deferUpdate();
     let feedback = null;
     if(action==='rules'){session.ruleMode=true;session.choosing=null;session.scope=null;session.kind=null;session.duration=null;}
     if(action==='back'){session.ruleMode=false;}
@@ -7446,7 +7450,7 @@ async function handleRouletteChanceInteraction(interaction) {
         }
     }
 
-    await interaction.update({
+    await interaction.editReply({
         embeds: [
             buildRouletteChanceEmbed(session, interaction.guild, feedback)
         ],
@@ -7454,6 +7458,7 @@ async function handleRouletteChanceInteraction(interaction) {
     });
 
     return true;
+    } finally {session.busy315=false;}
 }
 
 function parseRouletteCommand(raw) {
