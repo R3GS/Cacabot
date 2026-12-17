@@ -4837,7 +4837,7 @@ async function generateProxyBuffer(sourcePath, proxyPath, targetW, targetH, fx =
 }
 
 async function getOrCreateProxyImage(sourcePath, proxyPath, targetW, targetH, fx = {}) {
-    if (!sourcePath || !fs.existsSync(sourcePath)) return null;
+    if (!sourcePath) return null;
 
     const pad = fx.pad || 0;
     const expectedW = targetW + pad * 2;
@@ -4858,11 +4858,12 @@ async function getOrCreateProxyImage(sourcePath, proxyPath, targetW, targetH, fx
 
     const task = (async () => {
         try {
+            try { await fs.promises.access(sourcePath); } catch { return null; }
             let proxyImg = null;
             let fromDisk = false;
             let hasDiskProxy = false;
             try {
-                hasDiskProxy = fs.existsSync(proxyPath) && fs.statSync(proxyPath).size > 0;
+                hasDiskProxy = (await fs.promises.stat(proxyPath)).size > 0;
             } catch {
                 hasDiskProxy = false;
             }
@@ -17463,8 +17464,10 @@ async function handleTcgInteractionInner(interaction) {
             await interaction.editReply({ content: "❌ Le message du classeur n'existe plus.", components: [] });
             return true;
         }
-        const inspectPayload = buildBinderInspectPayload(card, ownerId, viewerId, binderMsgId);
-        await binderMsg.edit({ content: null, ...inspectPayload, attachments: [] });
+        await withMarketPanelQueue(binderMsgId,async()=>{
+            const inspectPayload = buildBinderInspectPayload(card, ownerId, viewerId, binderMsgId);
+            await binderMsg.edit({ content: null, ...inspectPayload, attachments: [] });
+        });
         await interaction.editReply({ content: `🔎 **${card.id} • ${card.name}** affichée dans le classeur !`, components: [] });
         return true;
     }
@@ -17483,11 +17486,13 @@ async function handleTcgInteractionInner(interaction) {
             fromHub: false
         };
         await interaction.deferUpdate();
-        const ownerMember = isSandboxId(state.ownerId)
-            ? buildTcgMemberProxy(interaction.member, TCGX_SANDBOX_ID)
-            : await interaction.guild.members.fetch(state.ownerId).catch(() => interaction.member);
-        const payload = await buildBinderReplyPayload(ownerMember, state.viewerId, state);
-        await interaction.editReply({ content: null, ...payload, attachments: [] });
+        await withMarketPanelQueue(interaction.message?.id,async()=>{
+            const ownerMember = isSandboxId(state.ownerId)
+                ? buildTcgMemberProxy(interaction.member, TCGX_SANDBOX_ID)
+                : await interaction.guild.members.fetch(state.ownerId).catch(()=>interaction.member);
+            const payload = await buildBinderReplyPayload(ownerMember, state.viewerId, state);
+            await interaction.editReply({ content: null, ...payload, attachments: [] });
+        });
         return true;
     }
 
@@ -17538,10 +17543,12 @@ async function handleTcgInteractionInner(interaction) {
         else if(kind==='theme'&&['W','B'].includes(value)&&canControlTcgOwner(interaction.user.id,ownerId)){getOrCreateTcgUser(ownerId).theme=value;page=Number(rawPage)||0;tcgBridge.demanderSauvegarde();}
         else {await interaction.reply({content:'Filtre invalide.',flags:64});return true;}
         await interaction.deferUpdate();
-        const owner=isSandboxId(ownerId)?buildTcgMemberProxy(interaction.member,ownerId):await interaction.guild.members.fetch(ownerId).catch(()=>null);
-        if(!owner){await interaction.editReply({content:'Membre introuvable.',embeds:[],components:[],attachments:[]});return true;}
-        const payload=await buildBinderReplyPayload(owner,viewerId,{category,perPageMode,page,sortMode,rarityFilter,ownedMode,fromHub:hubFlag==='1',setNumber:Number(set)||DEFAULT_SET_NUMBER});
-        await interaction.editReply({content:null,attachments:[],...payload});return true;
+        await withMarketPanelQueue(interaction.message?.id,async()=>{
+            const owner=isSandboxId(ownerId)?buildTcgMemberProxy(interaction.member,ownerId):await interaction.guild.members.fetch(ownerId).catch(()=>null);
+            if(!owner){await interaction.editReply({content:'Membre introuvable.',embeds:[],components:[],attachments:[]});return;}
+            const payload=await buildBinderReplyPayload(owner,viewerId,{category,perPageMode,page,sortMode,rarityFilter,ownedMode,fromHub:hubFlag==='1',setNumber:Number(set)||DEFAULT_SET_NUMBER});
+            await interaction.editReply({content:null,attachments:[],...payload});
+        });return true;
     }
     if ((action === 'bcat' || action === 'bsize' || action === 'bnav' || action === 'brarity' || action === 'bsort' || action === 'bowned' || action === 'btheme' || action === 'bpagesub')) {
         let ownerId, viewerId, category, perPageMode, page, sortMode, rarityFilter, fromHub, ownedMode, setNumber = DEFAULT_SET_NUMBER;
@@ -17681,16 +17688,18 @@ async function handleTcgInteractionInner(interaction) {
         } else {
             await interaction.deferUpdate();
         }
-        const ownerMember = isSandboxId(ownerId)
-            ? buildTcgMemberProxy(interaction.member, TCGX_SANDBOX_ID)
-            : await interaction.guild.members.fetch(ownerId).catch(() => interaction.member);
-        const payload = await buildBinderReplyPayload(ownerMember, viewerId, { setNumber, category, perPageMode, page, sortMode, rarityFilter, ownedMode, fromHub });
-        if (action === 'bpagesub' && !interaction.isFromMessage?.()) {
-            const msg = await interaction.editReply(payload);
-            schedulePanelAutoDelete(msg);
-        } else {
-            await interaction.editReply({ content: null, ...payload, attachments: [] });
-        }
+        await withMarketPanelQueue(interaction.message?.id,async()=>{
+            const ownerMember = isSandboxId(ownerId)
+                ? buildTcgMemberProxy(interaction.member, TCGX_SANDBOX_ID)
+                : await interaction.guild.members.fetch(ownerId).catch(()=>interaction.member);
+            const payload = await buildBinderReplyPayload(ownerMember, viewerId, { setNumber, category, perPageMode, page, sortMode, rarityFilter, ownedMode, fromHub });
+            if (action === 'bpagesub' && !interaction.isFromMessage?.()) {
+                const msg = await interaction.editReply(payload);
+                schedulePanelAutoDelete(msg);
+            } else {
+                await interaction.editReply({ content: null, ...payload, attachments: [] });
+            }
+        });
         return true;
     }
 

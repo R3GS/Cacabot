@@ -8,12 +8,21 @@ function serverAvatarURL(subject, options={}, guild=null) {
         || subject.user?.displayAvatarURL?.(options)
         || undefined;
 }
+const memberRequests=new WeakMap();
+async function fetchMemberOnce(context,id){
+    let requests=memberRequests.get(context);
+    if(!requests){requests=new Map();memberRequests.set(context,requests);}
+    if(requests.has(id))return requests.get(id);
+    const task=Promise.resolve().then(()=>context.members.fetch(id)).catch(()=>null).finally(()=>{if(requests.get(id)===task)requests.delete(id);});
+    requests.set(id,task);
+    return task;
+}
 async function fetchServerAvatarURL(subject, options={}, guild=null) {
     if (!subject) return undefined;
     const id=subject.id||subject.user?.id;
     const context=guild||subject.guild;
     let member=context?.members?.cache?.get(id);
-    if(!member&&context?.members?.fetch&&id)member=await context.members.fetch(id).catch(()=>null);
+    if(!member&&context?.members?.fetch&&id)member=await fetchMemberOnce(context,id);
     return serverAvatarURL(member||subject,options,context);
 }
 
