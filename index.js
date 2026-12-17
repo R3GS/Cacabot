@@ -1,5 +1,6 @@
 const {closePersonalMenu}=require('./qol.js');
 const perf315=require('./performance315.js');
+const perfPanel315=require('./perf-dashboard.js');
 require('dotenv').config();
 const { validateBackup, computeBackupChecksum } = require('./backup-validator.js');
 const { acquireInstanceGuard } = require('./instance-guard.js');
@@ -285,9 +286,10 @@ let messagesSinceLastsaveSave = 0;
 const {createSaveBatcher}=require('./save-batcher.js');
 const fileSauvegardes=createSaveBatcher(async()=>{
     const finish=perf315.metrics.begin('backup:total');
-    try{await writeBackup315();}finally{finish();}
+    try{await writeBackup315();perf315.metrics.record('backup:success',0);}catch(error){perf315.metrics.record('error:backup',0);throw error;}finally{finish();}
 });
 function saveAll(){return fileSauvegardes.request();}
+function perfOptions315(){return {owner:EPSYS_ID,health:()=>perf315.currentHealth(require('./render-limiter.js').limitRender.stats(),fileSauvegardes.stats(),lastsaveSaveTime),details:()=>perf315.summary(require('./render-limiter.js').limitRender.stats(),fileSauvegardes.stats())};}
 async function writeBackup315(){
             if (!donneesChargees) {
                 throw new Error('Sauvegarde impossible : données non chargées.');
@@ -1544,7 +1546,7 @@ async function memberAdminInteraction(i){
         }
 
         if(message.content.trim()==='!perf'){
-            if(message.author.id===EPSYS_ID)await message.reply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle('Cacabot • Performances').setDescription(perf315.summary(require('./render-limiter.js').limitRender.stats(),fileSauvegardes.stats()))],allowedMentions:{parse:[],repliedUser:false}});
+            if(message.author.id===EPSYS_ID)await perfPanel315.open(message,perfOptions315());
             return;
         }
         if (await ama315.handleMessage(message)) return;
@@ -2176,6 +2178,7 @@ try {
         await handleTcgInteraction(interaction);
         return;
     }
+    if (await perfPanel315.handle(interaction,perfOptions315())) return;
     if (await ama315.handle(interaction)) return;
     if (await memberAdminInteraction(interaction)) return;
 
@@ -2447,6 +2450,7 @@ try {
         perf315.metrics.record('error:expired-interaction',0);
         return; // Interaction expirée sur Discord, ignorer silencieusement
     }
+    perf315.metrics.record('error:interaction',0);
     console.error('Erreur interactionCreate:', err);
     try {
         if (!interaction.replied && !interaction.deferred) {
