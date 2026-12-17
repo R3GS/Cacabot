@@ -1796,6 +1796,7 @@ async function handleBattlePassInteraction(interaction) {
     if(action==='close'&&interaction.isButton())return closePersonalMenu(interaction);
     // Clic sur "🎁 Tout récupérer"
     if (action === 'claim' && parts[2] === 'all') {
+        await interaction.deferUpdate();
         const claimResult = reclamerRecompensesEtXP(interaction.member);
 
         let descFeedback = '';
@@ -1813,7 +1814,7 @@ async function handleBattlePassInteraction(interaction) {
         }
 
         const embedMaj = buildBPHomeEmbed(interaction.member);
-        await interaction.update({ embeds: [embedMaj], components: buildBPButtons(authorId) });
+        await interaction.editReply({ embeds: [embedMaj], components: buildBPButtons(authorId) });
         await interaction.followUp({ content: descFeedback, flags: 64 });
         return true;
     }

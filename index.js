@@ -1366,8 +1366,11 @@ async function runMessageCommandWithLoading(message, command) {
         loadingMessage = sentMessage;
     }, 5000);
 
+    const start=Date.now();
     try {
-        return await command();
+        const result=await command();
+        if(result){const name=message.content.trim().split(/\s+/)[0].toLowerCase();if(/^![a-z0-9_-]{1,40}$/.test(name))perf315.metrics.record('command:'+name,Date.now()-start);}
+        return result;
     } finally {
         commandFinished = true;
         clearTimeout(timer);

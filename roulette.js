@@ -1179,19 +1179,9 @@ function verifierHappyHour(client) {
         purgerVieuxEtatsRoulette();
     }
     for (const [userId, lock] of roulettePseudoLock.entries()) {
-        if (nowTs >= lock.until) {
-            roulettePseudoLock.delete(userId);
-            bridge.demanderSauvegarde();
-            const guild = client.guilds.cache.first();
-            const membre = guild?.members.cache.get(userId);
-            if (membre && membre.nickname === lock.pseudo) {
-                membre.setNickname(lock.originalNickname ?? null).catch(() => {});
-            }
-            notifierMpInteractionRoulette(
-                client,
-                userId,
-                `🔓 Ton malus **Pseudo verrouillé** (\`${lock.pseudo}\`) sur **Regaïa** vient d'expirer ! Ton pseudo précédent a été rétabli.`
-            );
+        if(nowTs>=lock.until){
+            const guild=client.guilds.cache.get('720057528351850547');
+            if(guild)void restoreExpiredNickname315(guild,userId,lock).catch(error=>console.warn('[ROULETTE] Restauration pseudo différée :',error?.message||error));
         }
     }
 
@@ -10601,20 +10591,27 @@ async function handleRouletteTransfoMessage(message, client) {
     } catch (err) { console.warn('[ROULETTE] Traitement de la réplique échoué :', err); }
 }
 
+const nicknameRestoreBusy315=new Set();
+const nicknameRetry315=new Map();
+async function restoreExpiredNickname315(guild,userId,lock,knownMember=null){
+    if(roulettePseudoLock.get(userId)!==lock||Date.now()<lock.until||nicknameRestoreBusy315.has(userId)||(nicknameRetry315.get(userId)||0)>Date.now())return;
+    nicknameRestoreBusy315.add(userId);
+    try{
+        const member=knownMember||guild.members.cache.get(userId)||await guild.members.fetch(userId);
+        if(roulettePseudoLock.get(userId)!==lock)return;
+        if(member.nickname===lock.pseudo)await member.setNickname(lock.originalNickname??null);
+        if(roulettePseudoLock.get(userId)!==lock)return;
+        roulettePseudoLock.delete(userId);nicknameRetry315.delete(userId);bridge.demanderSauvegarde();
+        await notifierMpInteractionRoulette(guild.client,userId,'🔓 Ton malus **Pseudo verrouillé** sur **Regaïa** vient d’expirer !');
+    }catch(error){nicknameRetry315.set(userId,Date.now()+60000);throw error;}
+    finally{nicknameRestoreBusy315.delete(userId);}
+}
 async function handleRoulettePseudoLock(oldMember, newMember) {
+    if(newMember.guild?.id!=='720057528351850547')return;
     const lock = roulettePseudoLock.get(newMember.id);
     if (!lock) return;
-    if (Date.now() >= lock.until) {
-        roulettePseudoLock.delete(newMember.id);
-        bridge.demanderSauvegarde();
-        if (newMember.nickname === lock.pseudo) {
-            await newMember.setNickname(lock.originalNickname ?? null).catch(() => {});
-        }
-        notifierMpInteractionRoulette(
-            newMember.client,
-            newMember.id,
-            `🔓 Ton malus **Pseudo verrouillé** (\`${lock.pseudo}\`) sur **Regaïa** vient d'expirer ! Ton pseudo précédent a été rétabli.`
-        );
+    if(Date.now()>=lock.until){
+        await restoreExpiredNickname315(newMember.guild,newMember.id,lock,newMember).catch(error=>console.warn('[ROULETTE] Restauration pseudo différée :',error?.message||error));
         return;
     }
     if (newMember.nickname !== lock.pseudo) {

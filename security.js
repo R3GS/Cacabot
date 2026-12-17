@@ -3769,7 +3769,11 @@ async function handleSecurityInteraction(interaction) {
             return interaction.reply({ content: `❌ Seul(e) <@${authorId}> (auteur du 5ème warn) peut décider de cette sanction !`, flags: 64 });
         }
 
+        if(!estModo(interaction.member)&&interaction.user.id!==securityState.EPSYS_ID)return interaction.reply({content:'Permission insuffisante.',flags:64});
+        if(getUserWarns(targetId).length!==5)return interaction.reply({content:'Ce panneau d’avertissement est obsolète.',flags:64});
         const targetMember = await interaction.guild.members.fetch(targetId).catch(() => null);
+        const errHier=verifierHierarchieSanction(interaction.member,targetMember,targetId,{checkAction:action==='mute7d'?'mute':action});
+        if(action!=='ignore'&&errHier)return interaction.reply({content:errHier,flags:64});
         const targetUser = targetMember?.user ?? await interaction.client.users.fetch(targetId).catch(() => null);
 
         if (action === 'ignore') {
@@ -3785,7 +3789,7 @@ async function handleSecurityInteraction(interaction) {
         if (action === 'mute7d') {
             if (!targetMember) return interaction.reply({ content: "❌ Ce membre n'est plus sur le serveur.", flags: 64 });
             const ms = 7 * 24 * 60 * 60 * 1000;
-            await targetMember.timeout(ms, `Palier 5/6 warn — décision de ${interaction.user.tag}`).catch(() => {});
+            try{await targetMember.timeout(ms, `Palier 5/6 warn — décision de ${interaction.user.tag}`);}catch(error){console.error('[SECURITY] Mute palier 5 :',error);return interaction.reply({content:'Mute non appliqué. Vérifie les permissions.',flags:64});}
             await envoyerMpSanction(targetMember, new EmbedBuilder().setColor(0xe74c3c).setTitle('🔇 Sanction Palier 5/6 sur Regaïa').setDescription('Suite à ton 5ème avertissement, tu as reçu un mute de **7 jours**.').setTimestamp());
 
             const embed = new EmbedBuilder()
