@@ -11845,9 +11845,13 @@ function getTradableDuplicates(userId, currentOfferIds) {
 
 async function refreshTradePanel(thread, trade) {
     if (!trade.statusMessageId) return;
-    const msg = await thread.messages.fetch(trade.statusMessageId).catch(() => null);
-    if (!msg) return;
-    await msg.edit(buildTradeThreadPayload(trade)).catch(() => {});
+    const id=trade.statusMessageId;
+    await withMarketPanelQueue(id,async()=>{
+        if(trade.statusMessageId!==id)return;
+        const msg=await thread.messages.fetch(id).catch(()=>null);
+        if(!msg||trade.statusMessageId!==id)return;
+        await msg.edit(buildTradeThreadPayload(trade)).catch(error=>console.warn('[TCG] Actualisation échange :',error?.message||error));
+    });
 }
 
 function buildTradeAddCardEphemeralPayload(trade, uid, page = 0, filterMode = 0, setFilter=0) {
@@ -17453,14 +17457,15 @@ async function handleTcgInteractionInner(interaction) {
             await interaction.reply({ content: "🔒 Tu ne possèdes pas cette carte !", flags: 64 });
             return true;
         }
+        await interaction.deferUpdate();
         const binderMsg = await interaction.channel?.messages?.fetch(binderMsgId).catch(() => null);
         if (!binderMsg) {
-            await interaction.update({ content: "❌ Le message du classeur n'existe plus.", components: [] });
+            await interaction.editReply({ content: "❌ Le message du classeur n'existe plus.", components: [] });
             return true;
         }
         const inspectPayload = buildBinderInspectPayload(card, ownerId, viewerId, binderMsgId);
         await binderMsg.edit({ content: null, ...inspectPayload, attachments: [] });
-        await interaction.update({ content: `🔎 **${card.id} • ${card.name}** affichée dans le classeur !`, components: [] });
+        await interaction.editReply({ content: `🔎 **${card.id} • ${card.name}** affichée dans le classeur !`, components: [] });
         return true;
     }
 

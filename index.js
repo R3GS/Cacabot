@@ -1,4 +1,5 @@
 const {closePersonalMenu}=require('./qol.js');
+const perf315=require('./performance315.js');
 require('dotenv').config();
 const { validateBackup, computeBackupChecksum } = require('./backup-validator.js');
 const { acquireInstanceGuard } = require('./instance-guard.js');
@@ -1535,6 +1536,10 @@ async function memberAdminInteraction(i){
             });
         }
 
+        if(message.content.trim()==='!perf'){
+            if(message.author.id===EPSYS_ID)await message.reply({embeds:[new EmbedBuilder().setColor(0x5865f2).setTitle('Cacabot • Performances').setDescription(perf315.summary(require('./render-limiter.js').limitRender.stats()))],allowedMentions:{parse:[],repliedUser:false}});
+            return;
+        }
         if (await ama315.handleMessage(message)) return;
         if (await memberAdminMessage(message)) return;
         if (await handlePlayMessage(message)) return;
@@ -2138,6 +2143,7 @@ function construireDiagnosticSpecialise(type, ownerId) {
     // =========================
 
 client.on('interactionCreate', async (interaction) => {
+const finishPerf315=perf315.observeInteraction(interaction);
 try {
     if (arretEnCours) {
         if (interaction.isRepliable()) await interaction.reply({ content: 'Cacabot est en train de se mettre à jour, réessaie dans 30 secondes !', flags: MessageFlags.Ephemeral }).catch(() => {});
@@ -2441,7 +2447,7 @@ try {
             await interaction.followUp({ content: "Une erreur est survenue lors de l'exécution.", flags: 64 }).catch(() => {});
         }
     } catch (replyError) { console.warn('[INDEX] Notification d’erreur impossible :', replyError); }
-}
+} finally { finishPerf315(); }
 });
 
 // =========================

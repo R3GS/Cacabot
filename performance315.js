@@ -1,0 +1,22 @@
+'use strict';
+const {performance,monitorEventLoopDelay}=require('node:perf_hooks');
+function createMetrics({clock=()=>performance.now(),capacity=256,maxKeys=128}={}){
+ const groups=new Map();let active=0;
+ function record(key,ms){if(!groups.has(key)){if(groups.size>=maxKeys)key='other';if(!groups.has(key))groups.set(key,{count:0,max:0,samples:[]});}const g=groups.get(key);g.count++;g.max=Math.max(g.max,ms);g.samples.push(ms);if(g.samples.length>capacity)g.samples.shift();}
+ function begin(key){active++;const start=clock();let done=false;return ()=>{if(done)return;done=true;active--;record(key,Math.max(0,clock()-start));};}
+ function snapshot(){return {active,groups:[...groups].map(([key,g])=>{const a=g.samples.slice().sort((x,y)=>x-y);return {key,count:g.count,p95:a[Math.max(0,Math.ceil(a.length*.95)-1)]||0,max:g.max};})};}
+ return {begin,record,snapshot};
+}
+const metrics=createMetrics();
+const loop=monitorEventLoopDelay({resolution:20});loop.enable();
+function interactionKey(i){if(i.commandName)return 'slash:'+i.commandName;const parts=String(i.customId||'unknown').split(':');return 'interaction:'+parts.slice(0,2).map(p=>/^[a-z][a-z_-]{0,40}$/i.test(p)?p:'*').join(':');}
+function observeInteraction(i){const key=interactionKey(i),finish=metrics.begin(key);let acknowledged=false;
+ for(const method of ['reply','update','deferReply','deferUpdate','showModal','respond']){
+  if(typeof i[method]!=='function')continue;
+  const original=i[method];i[method]=async function(...args){const result=await original.apply(this,args);if(!acknowledged){acknowledged=true;metrics.record('ack:'+key,Math.max(0,Date.now()-i.createdTimestamp));}return result;};
+ }
+ return ()=>{finish();if(!acknowledged)metrics.record('unacknowledged',0);};
+}
+function summary(render){const m=process.memoryUsage(),s=metrics.snapshot();const rows=s.groups.filter(g=>g.key!=='unacknowledged').sort((a,b)=>b.p95-a.p95).slice(0,10).map(g=>g.key+' : '+Math.round(g.p95)+' ms (p95, '+g.count+' mesures)');
+ return ['RAM RSS : '+Math.round(m.rss/1048576)+' Mo • Heap : '+Math.round(m.heapUsed/1048576)+' Mo','Interactions en cours : '+s.active,'Retard boucle Node (p95) : '+Math.round(loop.percentile(95)/1e6)+' ms','Rendus actifs : '+render.running+' • En attente : '+render.queued,'Interactions sans acquittement observé : '+(s.groups.find(g=>g.key==='unacknowledged')?.count||0),'','**Temps les plus élevés (depuis le démarrage, p95 sur les 256 dernières mesures)**',...rows].join('\n').slice(0,3900);}
+module.exports={createMetrics,metrics,observeInteraction,summary,interactionKey};
