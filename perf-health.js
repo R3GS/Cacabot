@@ -17,7 +17,7 @@ function createRecentMetrics({clock=Date.now,window=WINDOW,capacity=1024}={}){
   a.push({at:now,value});while(a.length&&(a[0].at<now-window||a.length>capacity))a.shift();
   groups.set(category,a);
  }
- function snapshot(){const now=clock(),out={};for(const [key,a] of groups){while(a.length&&a[0].at<now-window)a.shift();if(!a.length)continue;const values=a.map(x=>x.value).sort((a,b)=>a-b);out[key]={count:a.length,p95:values[Math.ceil(values.length*.95)-1],last:a[a.length-1].at};}return out;}
+ function snapshot(){const now=clock(),out={};for(const [key,a] of groups){while(a.length&&a[0].at<now-window)a.shift();if(!a.length){groups.delete(key);continue;}const values=a.map(x=>x.value).sort((a,b)=>a-b);out[key]={count:a.length,p95:values[Math.ceil(values.length*.95)-1],last:a[a.length-1].at};}return out;}
  return {record,snapshot};
 }
 function severity(v,limits){return v==null?null:limits.reduce((n,x)=>n+(v>=x?1:0),0);}

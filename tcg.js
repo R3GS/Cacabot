@@ -693,7 +693,8 @@ function marketProxyOnDisk(job) {
     try { return fs.statSync(job.file).size > 0; } catch { return false; }
 }
 function queueMarketProxy(job, force = false) {
-    if (!job || (!force && marketProxyOnDisk(job)) || (marketProxyRetryAt.get(job.file)||0)>Date.now()) return;
+    if (!job || (!force && marketProxyOnDisk(job))) return;
+    const retry=marketProxyRetryAt.get(job.file)||0;if(retry>Date.now())return;if(retry)marketProxyRetryAt.delete(job.file);
     if (marketProxyQueue.size < 2000) marketProxyQueue.set(job.file, job);
     scheduleMarketProxyWorker();
 }
@@ -714,6 +715,8 @@ function scheduleMarketProxyWorker() {
                 marketProxyRetryAt.delete(job.file);
             } else {
                 metrics.failed++;
+                for(const [key,until] of marketProxyRetryAt)if(until<=Date.now())marketProxyRetryAt.delete(key);
+                if(marketProxyRetryAt.size>=2000)marketProxyRetryAt.delete(marketProxyRetryAt.keys().next().value);
                 marketProxyRetryAt.set(job.file,Date.now()+5*60000);
             }
         } catch (error) { console.warn('[RegaDex] Préparation proxy marché :',error?.message||error); }
@@ -1709,7 +1712,7 @@ const proxyInFlight = new Map();  // proxyPath -> Promise<{img, pad}|null> (anti
 let proxyRamClearTimer = null;
 let lastProxyWriteError = null;
 let proxyWarmupRunning = false;
-const hotBuffers = new Map();     // buffers des pièces jointes les plus envoyées
+const hotBuffers = new (require('./bounded-cache.js').BoundedCache)(64,32*1024*1024,b=>b.length);     // buffers des pièces jointes les plus envoyées
 const boostersEnCours = new Set();
 let boosterShutdown = false;
 const openingTasks = new Set();
@@ -17428,6 +17431,7 @@ async function handleTcgInteractionInner(interaction) {
         for (const [k, v] of binderReturnStates.entries()) {
             if (now > (v.expiresAt || 0)) binderReturnStates.delete(k);
         }
+        if(binderReturnStates.size>=5000&&!binderReturnStates.has(interaction.message.id))binderReturnStates.delete(binderReturnStates.keys().next().value);
         binderReturnStates.set(interaction.message.id, {
             ownerId,
             viewerId,

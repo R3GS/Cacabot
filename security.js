@@ -351,6 +351,7 @@ const raidMuteRecord = new Map();
 const mutedChannels = new Map();
 
 const SPAM_WINDOW_MS = 5000;
+const spamCleanup315=setInterval(()=>{const cutoff=Date.now()-SPAM_WINDOW_MS;for(const [id,timestamps] of spamTracker)if(!timestamps.some(t=>t>cutoff))spamTracker.delete(id);},60000);spamCleanup315.unref();
 const SPAM_THRESHOLD = 5;
 const SPAM_TIMEOUT_MS = 5 * 60 * 1000;
 const SPAM_EXEMPT_CHANNELS = ['1553954760900608091'];
@@ -2726,6 +2727,12 @@ async function handleSecurityInteraction(interaction) {
         await interaction.reply({ content: '❌ Réservé aux modérateurs.', flags: 64 });
         return true;
     }
+    if (/^(ban|kick|mute)_/.test(interaction.customId||'') && !peutModerer(interaction.member)) {
+        await interaction.reply({content:'❌ Réservé aux modérateurs.',flags:64});return true;
+    }
+    if (/^desti_(select_user|reason|modal_reason|cancel|confirm)_/.test(interaction.customId||'') && !BANTEMP_AUTHORIZED_CHANNELS.includes(interaction.channelId)) {
+        await interaction.reply({content:'❌ Ce menu est réservé aux salons du staff.',flags:64});return true;
+    }
     // ==========================================
     //    TRIBUNAL : CONFIGURATION PAR LE MODO
     // ==========================================
@@ -3374,6 +3381,7 @@ async function handleSecurityInteraction(interaction) {
         const sessionId = interaction.customId.replace('ban_modal_reason_', '');
         const session = banSessions.get(sessionId);
         if (!session) return interaction.reply({ content: "❌ Cette session a expiré.", flags: 64 });
+        if(interaction.user.id!==session.authorId)return interaction.reply({content:'❌ Ce menu ne t’appartient pas.',flags:64});
         session.raison = interaction.fields.getTextInputValue('reason_text').trim() || 'Aucune raison précisée';
         const { embed, components } = buildBanConfirmPanel(sessionId);
         await interaction.update({ embeds: [embed], components });
@@ -3402,7 +3410,12 @@ async function handleSecurityInteraction(interaction) {
         if (!session) return interaction.reply({ content: "❌ Cette session a expiré.", flags: 64 });
         if (interaction.user.id !== session.authorId) return interaction.reply({ content: "❌ Seul l'auteur peut confirmer ce ban.", flags: 64 });
 
-        const targetMember = await interaction.guild.members.fetch(session.targetId).catch(() => null);
+        banSessions.delete(sessionId);
+        await interaction.deferUpdate();
+        let targetMember;
+        try{targetMember=await interaction.guild.members.fetch({user:session.targetId,force:true});}catch(error){if(error?.code!==10007){await interaction.followUp({content:'❌ Vérification du membre impossible. Relance la commande.',flags:64});return true;}}
+        const hierarchyError=verifierHierarchieSanction(interaction.member,targetMember,session.targetId,{checkAction:'ban'});
+        if(hierarchyError){await interaction.followUp({content:hierarchyError,flags:64});return true;}
         const targetUser = targetMember?.user ?? await interaction.client.users.fetch(session.targetId).catch(() => null);
 
         const mpEmbed = new EmbedBuilder()
@@ -3436,7 +3449,7 @@ async function handleSecurityInteraction(interaction) {
                     .setLabel('🗑️ Fermer')
                     .setStyle(ButtonStyle.Secondary)
             );
-            await interaction.update({ embeds: [publicBanEmbed], components: [closeRow] });
+            await interaction.editReply({ embeds: [publicBanEmbed], components: [closeRow] });
 
             const logEmbed = new EmbedBuilder()
                 .setColor(0xe03131)
@@ -3453,7 +3466,7 @@ async function handleSecurityInteraction(interaction) {
             await logModerationStaff(interaction.guild, logEmbed, { silent: true });
             banSessions.delete(sessionId);
         } catch (err) {
-            await interaction.reply({ content: `❌ Impossible de bannir ce membre (${err.message}).`, flags: 64 });
+            await interaction.followUp({ content: `❌ Impossible de bannir ce membre (${err.message}).`, flags: 64 });
         }
         return true;
     }
@@ -3504,8 +3517,13 @@ async function handleSecurityInteraction(interaction) {
         if (!session) return interaction.reply({ content: "❌ Cette session a expiré.", flags: 64 });
         if (interaction.user.id !== session.authorId) return interaction.reply({ content: "❌ Seul l'auteur peut confirmer.", flags: 64 });
 
-        const targetMember = await interaction.guild.members.fetch(session.targetId).catch(() => null);
-        if (!targetMember) return interaction.reply({ content: "❌ Membre déjà parti.", flags: 64 });
+        kickSessions.delete(sessionId);
+        await interaction.deferUpdate();
+        let targetMember;
+        try{targetMember=await interaction.guild.members.fetch({user:session.targetId,force:true});}catch(error){if(error?.code!==10007){await interaction.followUp({content:'❌ Vérification du membre impossible. Relance la commande.',flags:64});return true;}}
+        const hierarchyError=verifierHierarchieSanction(interaction.member,targetMember,session.targetId,{checkAction:'kick'});
+        if(hierarchyError){await interaction.followUp({content:hierarchyError,flags:64});return true;}
+        if (!targetMember) return interaction.followUp({ content: "❌ Membre déjà parti.", flags: 64 });
 
         const mpEmbed = new EmbedBuilder().setColor(0xe67e22).setTitle('👢 Tu as été expulsé(e) de Regaïa').setDescription(`• **Raison :** \`${session.raison}\``).setTimestamp();
         const mpOk = await envoyerMpSanction(targetMember, mpEmbed);
@@ -3519,7 +3537,7 @@ async function handleSecurityInteraction(interaction) {
                 .addFields({ name: '📝 Raison', value: `\`${session.raison}\`` })
                 .setFooter({ text: mpOk ? '📩 Membre prévenu en MP' : '⚠️ MP fermés' })
                 .setTimestamp();
-            await interaction.update({ embeds: [resEmbed], components: [] });
+            await interaction.editReply({ embeds: [resEmbed], components: [] });
 
             const logEmbed = new EmbedBuilder()
                 .setColor(0xe67e22)
@@ -3529,7 +3547,7 @@ async function handleSecurityInteraction(interaction) {
             await logModerationStaff(interaction.guild, logEmbed, { silent: true });
             kickSessions.delete(sessionId);
         } catch (err) {
-            await interaction.reply({ content: `❌ Impossible d'expulser ce membre (${err.message}).`, flags: 64 });
+            await interaction.followUp({ content: `❌ Impossible d'expulser ce membre (${err.message}).`, flags: 64 });
         }
         return true;
     }
@@ -3580,6 +3598,7 @@ async function handleSecurityInteraction(interaction) {
         const sessionId = interaction.customId.replace('mute_modal_reason_', '');
         const session = muteSessions.get(sessionId);
         if (!session) return interaction.reply({ content: "❌ Cette session a expiré.", flags: 64 });
+        if(interaction.user.id!==session.authorId)return interaction.reply({content:'❌ Ce menu ne t’appartient pas.',flags:64});
         session.raison = interaction.fields.getTextInputValue('reason_text').trim() || 'Comportement inadapté';
         const { embed, components } = buildMuteDurationPanel(sessionId);
         await interaction.update({ embeds: [embed], components });
@@ -3602,11 +3621,16 @@ async function handleSecurityInteraction(interaction) {
         if (!session) return interaction.reply({ content: "❌ Cette session a expiré.", flags: 64 });
         if (interaction.user.id !== session.authorId) return interaction.reply({ content: "❌ Seul l'auteur de la commande peut choisir la durée.", flags: 64 });
 
-        const targetMember = await interaction.guild.members.fetch(session.targetId).catch(() => null);
-        if (!targetMember) return interaction.reply({ content: "❌ Membre introuvable sur le serveur.", flags: 64 });
+        muteSessions.delete(sessionId);
+        await interaction.deferUpdate();
+        let targetMember;
+        try{targetMember=await interaction.guild.members.fetch({user:session.targetId,force:true});}catch(error){if(error?.code!==10007){await interaction.followUp({content:'❌ Vérification du membre impossible. Relance la commande.',flags:64});return true;}}
+        const hierarchyError=verifierHierarchieSanction(interaction.member,targetMember,session.targetId,{checkAction:'mute'});
+        if(hierarchyError){await interaction.followUp({content:hierarchyError,flags:64});return true;}
+        if (!targetMember) return interaction.followUp({ content: "❌ Membre introuvable sur le serveur.", flags: 64 });
 
         const ms = parseDurationMs(interaction.values[0]);
-        if (!ms) return interaction.reply({ content: "❌ Durée invalide.", flags: 64 });
+        if (!ms) return interaction.followUp({ content: "❌ Durée invalide.", flags: 64 });
 
         try {
             const publicEmbed = await executerMute({
@@ -3619,9 +3643,9 @@ async function handleSecurityInteraction(interaction) {
                 raison: session.raison
             });
             muteSessions.delete(sessionId);
-            await interaction.update({ embeds: [publicEmbed], components: [] });
+            await interaction.editReply({ embeds: [publicEmbed], components: [] });
         } catch (err) {
-            await interaction.reply({ content: `❌ Impossible de mute ce membre (${err.message}).`, flags: 64 });
+            await interaction.followUp({ content: `❌ Impossible de mute ce membre (${err.message}).`, flags: 64 });
         }
         return true;
     }
@@ -3993,6 +4017,7 @@ async function handleSecurityInteraction(interaction) {
         const sessionId = interaction.customId.replace('desti_modal_reason_', '');
         const session = destiSessions.get(sessionId);
         if (!session) return interaction.reply({ content: "❌ Cette session a expiré.", flags: 64 });
+        if(interaction.user.id!==session.authorId)return interaction.reply({content:'❌ Ce menu ne t’appartient pas.',flags:64});
         session.raison = interaction.fields.getTextInputValue('reason_text').trim() || 'Comportement incompatible avec le rôle de modérateur';
         const { embed, components } = buildDestiConfirmPanel(sessionId);
         await interaction.update({ embeds: [embed], components });

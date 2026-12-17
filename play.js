@@ -2721,7 +2721,7 @@ function drawFivePointStar(ctx, cx, cy, outerR, innerR, fillStyle, glow = null) 
     ctx.restore();
 }
 
-const playAssetCache = new Map();
+const playAssetCache = new (require('./bounded-cache.js').BoundedCache)(48,64*1024*1024,img=>Math.max(1,img.width*img.height*4));
 const playAssetInflight315=new Map();
 const missingAssetLogged = new Set();
 

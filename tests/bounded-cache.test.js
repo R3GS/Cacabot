@@ -1,0 +1,2 @@
+'use strict';const test=require('node:test'),assert=require('node:assert/strict');const {BoundedCache}=require('../bounded-cache');
+test('LRU keeps recently used assets and enforces byte budget',()=>{const c=new BoundedCache(3,8,b=>b.length);c.set('a',Buffer.alloc(3)).set('b',Buffer.alloc(3));c.get('a');c.set('c',Buffer.alloc(3));assert.deepEqual([...c.keys()],['a','c']);assert.equal(c.totalWeight,6);c.set('huge',Buffer.alloc(9));assert.equal(c.has('huge'),false);c.set('a',Buffer.alloc(1));assert.equal(c.totalWeight,4);c.clear();assert.equal(c.totalWeight,0);});

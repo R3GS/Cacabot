@@ -15,3 +15,5 @@ test('tribunal: autorisation actuelle et confirmation consommée avant réseau',
  const confirm=s.slice(s.indexOf("startsWith('bt_confirm_')"));
  assert.ok(confirm.indexOf('bantempSessions.delete(sessionId)')<confirm.indexOf('await interaction.update'));
 });
+
+test('direct moderation: confirmation consumed before network',()=>{const s=read('security.js');for(const [kind,action] of [['ban','confirm'],['kick','confirm'],['mute','duration']]){const block=s.slice(s.indexOf("startsWith('"+kind+"_"+action+"_')"));const consume=block.indexOf(kind+'Sessions.delete(sessionId)'),ack=block.indexOf('await interaction.deferUpdate()'),fetch=block.indexOf('await interaction.guild.members.fetch');assert.ok(consume>=0&&consume<ack&&ack<fetch,kind);}});

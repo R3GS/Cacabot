@@ -30,6 +30,7 @@ async function closePersonalMenu(interaction,{ownerId=interaction.user.id,origin
         await menu.delete().catch(()=>{});
     }
     menuOrigins.delete(menu?.id);
+    for(const [key,registered] of menuRegistry)if(registered.id===menu?.id)menuRegistry.delete(key);
     if(commandId&&commandId!==menu?.id&&channel?.messages){
         const command=await channel.messages.fetch(commandId).catch(()=>null);
         if(command?.author?.id===ownerId&&!command.author.bot&&command.content?.trimStart().startsWith('!')){
@@ -40,9 +41,9 @@ async function closePersonalMenu(interaction,{ownerId=interaction.user.id,origin
 }
 async function sendPersonalMenu(message,kind,payload){
     const key=message.channelId+':'+message.author.id+':'+kind;
-    const prev=menuRegistry.get(key);
     const sent=await message.reply(payload);
-    menuRegistry.set(key,sent);
+    const prev=menuRegistry.get(key);
+    menuRegistry.delete(key);menuRegistry.set(key,sent);
     rememberMenuOrigin(sent,message);
     if(prev&&prev.id!==sent.id){menuOrigins.delete(prev.id);await prev.delete().catch(()=>{});}
     if(menuRegistry.size>1000)menuRegistry.delete(menuRegistry.keys().next().value);

@@ -7,3 +7,5 @@
 - Les checkpoints Arcade synchrones et la sérialisation JSON complète restent à remplacer par des transactions durables ; ne pas déplacer leur persistance après la confirmation d'une action sans test de restauration.
 
 Les checkpoints Arcade et l'index des archives utilisent désormais une écriture durable avec fichier temporaire unique et fsync. La compression Arcade reste synchrone afin de ne pas rompre les garanties de restauration.
+
+Les caches dérivés TCG et Arcade sont désormais plafonnés en mémoire. Le lockfile pnpm reste incomplet : sa régénération et un véritable build Docker sont encore requis pour garantir des installations reproductibles.
