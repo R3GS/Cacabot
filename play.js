@@ -369,7 +369,7 @@ async function restoreRestartPanels315(session,oldDeadline){
             msg=await channel.send(silent({nonce:createHash('sha256').update(session.runId+':'+restart.pausedAt+':'+panel.id).digest('hex').slice(0,24),enforceNonce:true,content:panel.content||undefined,embeds,components:panel.components,files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description})),allowedMentions:{parse:[]}}));
         }else {
             const missing=!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length));
-            msg=await msg.edit({embeds,components:panel.components,allowedMentions:{parse:[]},...(missing?{attachments:[],files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description}))}:{})});
+            msg=await msg.edit(normalizeArcadeEdit({embeds,components:panel.components,allowedMentions:{parse:[]},...(missing?{attachments:[],files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description}))}:{})},msg));
         }
         if(!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length))){msg=await fetchRestartMessage315(channel,msg.id);if(!msg||!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length)))throw Error('Panneau restauré incomplet ou pièce jointe incorrecte');}
         replaceRestartRef315(session,panel.id,msg);
@@ -448,7 +448,7 @@ async function restoreArcade315(client){
             const resumeMs=cutoff?Math.min(ms,Math.max(1,publicCutoff(session)-Date.now())):ms;
             const finalDeadline=Date.now()+resumeMs;
             const displayed=session.deadline;
-            for(const [obj,key] of restartRefs315(session)){const msg=obj[key];if(!msg?.embeds?.length)continue;const adjust=v=>typeof v==='string'?v.replaceAll('<t:'+Math.ceil(displayed/1000)+':R>','<t:'+Math.ceil(finalDeadline/1000)+':R>'):v;const embeds=msg.embeds.map(e=>{const d=e.toJSON();if(d.description)d.description=adjust(d.description);if(d.fields)d.fields=d.fields.map(f=>({...f,value:adjust(f.value)}));if(d.footer)d.footer={...d.footer,text:adjust(d.footer.text)};return d;});await msg.edit({embeds});}
+            for(const [obj,key] of restartRefs315(session)){const msg=obj[key];if(!msg?.embeds?.length)continue;const adjust=v=>typeof v==='string'?v.replaceAll('<t:'+Math.ceil(displayed/1000)+':R>','<t:'+Math.ceil(finalDeadline/1000)+':R>'):v;const embeds=msg.embeds.map(e=>{const d=e.toJSON();if(d.description)d.description=adjust(d.description);if(d.fields)d.fields=d.fields.map(f=>({...f,value:adjust(f.value)}));if(d.footer)d.footer={...d.footer,text:adjust(d.footer.text)};return d;});await msg.edit(normalizeArcadeEdit({embeds},msg));}
             if(session.state?.choiceDeadline&&session.state.step==='socialChoices')session.state.choiceDeadline=finalDeadline;
             if(notice)noticeCleanup315[id]={id:notice.id,at:Date.now()+10000};
             session.restoring315=false;session.restarting315=false;delete session.restart315;retryRestoreChannels315.delete(id);
@@ -1361,10 +1361,11 @@ async function createSession(interaction, menu, invited = null, botCount = 0, st
     }
 }
 
+const {normalizeArcadeEdit}=require('./arcade-attachments');
 async function editPlayMessage(session, message, payload) {
     if (!message) return null;
     try {
-        const editPayload = { ...payload };
+        const editPayload = normalizeArcadeEdit(payload,message);
         delete editPayload.flags;
         return await session.channel.messages.edit(message.id, editPayload);
     } catch (error) {
@@ -3904,7 +3905,7 @@ async function sendDevinePrivate(interaction,session,title,description,component
     // Double contrôle : aucun appel à un rendu secret pour un autre joueur.
     if(interaction.user.id!==session.state.mj)return privateResponse(interaction,'La carte secrète est réservée à la personne en charge du jeu.');
     await interaction.deferReply({flags:MessageFlags.Ephemeral});
-    return interaction.editReply(await devinePrivatePayload(session,title,description,components));
+    return interaction.editReply({attachments:[],...await devinePrivatePayload(session,title,description,components)});
 }
 
 async function rankingVictoryCanvas(...args) { return require('./render-limiter').limitRender(() => rankingVictoryCanvasUnbounded315(...args)); }
@@ -6962,7 +6963,7 @@ async function undercoverAction(interaction,session,op,argument){
         await interaction.deferReply({flags:MessageFlags.Ephemeral});
         const jpg=await undercoverPrivateCardCanvas(session,user);
         const page=embed('🃏 Ta carte · Undercover',gameColor('undercover')).setDescription('Garde cette carte pour toi. Ton rôle reste secret.').setImage('attachment://carte-undercover.jpg');
-        return interaction.editReply({embeds:[page],files:[new AttachmentBuilder(jpg,{name:'carte-undercover.jpg'})],allowedMentions:{parse:[]}});
+        return interaction.editReply({embeds:[page],attachments:[],files:[new AttachmentBuilder(jpg,{name:'carte-undercover.jpg'})],allowedMentions:{parse:[]}});
     }
     if(op==='undercoverHistory'||op==='undercoverHistoryPage'){
         const payload=undercoverHistoryPayload(session,op==='undercoverHistoryPage'?argument:0);
@@ -7086,7 +7087,7 @@ async function renderSocialBoard(session, attachment = undefined) {
             allowedMentions: { parse: [] }
         };
         if (attachment) {payload.attachments=[];payload.files=[attachment];}
-        else if (existingImage) {page.setImage(existingImage.url);payload.attachments=[{id:existingImage.id}];}
+        else if (existingImage) {payload.attachments=[{id:existingImage.id}];}
         if (session.board) {
             const updated = await editPlayMessage(session, session.board, payload);
             if (updated) session.board = updated;
@@ -7109,10 +7110,10 @@ async function renderSocialBoard(session, attachment = undefined) {
         allowedMentions:{parse:[]}
     };
     if (session.board) {
-        const updated = await editPlayMessage(session,session.board,payload);
+        const updated = await editPlayMessage(session,session.board,art&&!session.board.attachments?.some(a=>a.name===art.name)?{...payload,files:[art]}:payload);
         if (updated) session.board=updated;
         else session.board=null;
-        if (session.board && art && !session.board.attachments?.size) {
+        if (session.board && art && !session.board.attachments?.some(a=>a.name===art.name)) {
             session.board = await editPlayMessage(session,session.board,{...payload,files:[art]}) || session.board;
         }
     }
@@ -7306,7 +7307,7 @@ async function socialAction(interaction, session, op) {
     const panelUpdate = () => {
         const payload=socialPanel(session,slot);
         const image=interaction.message?.attachments?.find(a=>a.name==='mes-cartes.png');
-        if(slot.artAvailable&&image){payload.embeds[0].setImage(image.url);payload.attachments=[{id:image.id}];}
+        if(slot.artAvailable&&image){payload.embeds[0].setImage('attachment://'+image.name);payload.attachments=[{id:image.id}];}
         else if(!slot.artAvailable)payload.attachments=[];
         return payload;
     };
@@ -8133,7 +8134,7 @@ async function rankVoteInteraction(interaction, session, [rawLobby, presenterId,
         const payload={embeds:[page],components:rankVoteButtons(session,presenterId)};
         const image=message.attachments?.find(a=>a.name==='presentation.png');
         if(image){page.setImage('attachment://presentation.png');payload.attachments=[{id:image.id}];}
-        const updated=await session.channel.messages.edit(message.id,payload);
+        const updated=await session.channel.messages.edit(message.id,normalizeArcadeEdit(payload,message));
         if(updated)presentation.message=updated;
     }catch(error){console.warn('[PLAY] Actualisation du vote Classement :',error?.message||error);}
 

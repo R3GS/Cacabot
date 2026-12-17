@@ -12,3 +12,11 @@
 Définir CACABOT_STATE_DIR vers un dossier persistant existant, accessible uniquement au bot, sur un système de fichiers supportant fsync et rename atomique. Une copie locale vérifiée est alors écrite avant chaque publication Discord ; au redémarrage, la séquence la plus récente l'emporte. Utiliser le même volume pour le verrou partagé si plusieurs conteneurs sont possibles. Ne pas monter un dossier public. Ce mécanisme réduit la fenêtre de perte mais ne remplace pas une transaction ACID ni une sauvegarde externe.
 
 Les demandes de sauvegarde simultanées sont regroupées par lots. Chaque appel attend toujours une publication Discord réussie d'un snapshot créé après sa demande ; une demande arrivée pendant un envoi attend le lot suivant. Aucun acquittement économique anticipé sur la seule copie locale.
+
+## Étapes avant une migration transactionnelle
+
+- Vérifier le volume persistant Coolify, l'espace disponible et les permissions, sur une instance de test isolée.
+- Exporter et valider un JSON complet ; conserver l'empreinte et la séquence de référence hors du volume.
+- Importer dans une base de test, comparer les soldes, quantités, inventaires, échanges actifs et registres de récompenses, puis tester un arrêt brutal.
+- Conserver les exports JSON Discord et le format de restauration historique. Ne pas basculer le stockage avant validation et prévoir un retour arrière sans perdre de transactions.
+- Mesurer les acquittements, le temps de rendu et les durées des sauvegardes avant/après ; ne pas assimiler un acquittement rapide à une transaction déjà durable.
