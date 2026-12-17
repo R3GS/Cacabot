@@ -324,6 +324,7 @@ async function captureRestartPanel315(msg){
     const embeds=msg.embeds.map(e=>{const d=e.toJSON();if(d.image)d.image=media(d.image);if(d.thumbnail)d.thumbnail=media(d.thumbnail);delete d.provider;delete d.video;delete d.type;return d;});
     return {id:msg.id,content:msg.content||'',embeds,components:msg.components.map(c=>c.toJSON()),files};
 }
+const {PAUSE:RESTART_PAUSE315,RESUMED:RESTART_RESUMED315,shouldAnnounceRestart, isRestartNotice,cleanRestartNotices}=require('./arcade-restart-notices.js');
 async function prepareArcadeShutdown315(){
     arcadeShuttingDown315=true;playReady=false;clearInterval(schedulerTimer);
     const active=[...sessions.values()].filter(s=>s.phase!=='closed'&&!s.canvasPreview);
@@ -337,10 +338,14 @@ async function prepareArcadeShutdown315(){
             const remaining=session.deadline?Math.max(1000,session.deadline-Date.now()):0;
             session.restart315={remaining,pausedAt:Date.now(),panels:[]};
             checkpointArcade315(session,true);
-            if(!session.test){
-                const notice=await session.channel.send(silent({content:'🔧 **Cacabot va redémarrer pour une mise à jour.** La partie est mise en pause et reprendra automatiquement. Désolé pour le désagrément !'}));
-                session.restart315.noticeId=notice.id;checkpointArcade315(session,true);
-            }
+            // Keep the lobby checkpoint but never announce a restart before a game starts.
+            try{
+                await cleanRestartNotices(session.channel,session.channel.client.user.id);
+                if(shouldAnnounceRestart(session)){
+                    const notice=await session.channel.send(silent({content:RESTART_PAUSE315}));
+                    session.restart315.noticeId=notice.id;checkpointArcade315(session,true);
+                }
+            }catch(error){console.warn('[PLAY] Annonce de redémarrage ignorée :',error?.message||error);}
             const unique=new Map(restartRefs315(session).map(([obj,key])=>[obj[key].id,obj[key]]));
             for(const msg of unique.values()){
                 try{const fresh=await session.channel.messages.fetch({message:msg.id,force:true});const panel=await captureRestartPanel315(fresh);session.restart315.panels.push(panel);}catch(error){console.warn('[PLAY] Panneau conservé pendant le redémarrage :',error?.message||error);}
@@ -412,7 +417,7 @@ async function restoreArcade315(client){
             const cutoff=session.scheduled&&['lobby','ballot','continue','idle'].includes(session.phase)&&!session.stopVoteActive;
             const ms=cutoff?Math.min(remaining,Math.max(1,publicCutoff(session)-Date.now())):remaining;
             const oldDeadline=session.deadline;
-            session.deadline=action?Date.now()+ms+(session.restart315?5000:0):0;
+            session.deadline=action?Date.now()+ms+(session.restart315&&shouldAnnounceRestart(session)&&session.restart315.noticeId?5000:0):0;
             if(session.phase==='lobby'&&!session.scheduled){for(const k of ['lobbyHardDeadline','signupDeadline','lobbyOpenedAt'])if(Number.isFinite(session[k]))session[k]+=downtime;}
             if(session.state?.choiceDeadline&&session.state.step==='socialChoices')session.state.choiceDeadline=session.deadline;
             session.restoring315=true;sessions.set(id,session);
@@ -435,13 +440,18 @@ async function restoreArcade315(client){
             for(const [obj,key] of restartRefs315(session)){if(obj[key]?.missing315)throw Error('Panneau actif introuvable');}
             let notice=null;
             if(plannedRestart){
-                notice=plannedRestart.noticeId?await fetchRestartMessage315(channel,plannedRestart.noticeId):null;
-                if(!session.test){
-                    const content='✅ **Mise à jour terminée !** La partie reprend <t:'+Math.ceil((Date.now()+5000)/1000)+':R> (5 secondes).';
-                    if(notice)await notice.edit({content,allowedMentions:{parse:[]}});
-                    else {notice=await channel.send(silent({content,nonce:createHash('sha256').update(session.runId+':'+plannedRestart.pausedAt+':notice').digest('hex').slice(0,24),enforceNonce:true}));plannedRestart.noticeId=notice.id;activeSnapshots315[id]={version:1,savedAt:record.savedAt,data:encodeArcade315(session)};writeArcadeSnapshots315();}
-                    await new Promise(resolve=>setTimeout(resolve,5000));
-                }
+                // Only edit an existing, verified notice. Never create a new notice during recovery.
+                try{
+                    const saved=plannedRestart.noticeId?await fetchRestartMessage315(channel,plannedRestart.noticeId):null;
+                    if(saved&&isRestartNotice(saved,client.user.id)){
+                        if(shouldAnnounceRestart(session)){
+                            notice=saved;
+                            const content='✅ **Mise à jour terminée !** La partie reprend <t:'+Math.ceil((Date.now()+5000)/1000)+':R> (5 secondes).';
+                            await notice.edit({content,allowedMentions:{parse:[]}});
+                            await new Promise(resolve=>setTimeout(resolve,5000));
+                        }else await saved.delete();
+                    }
+                }catch(error){notice=null;console.warn('[PLAY] Reprise silencieuse :',error?.message||error);}
             }
             if(arcadeShuttingDown315)return;
             const resumeMs=cutoff?Math.min(ms,Math.max(1,publicCutoff(session)-Date.now())):ms;
@@ -452,7 +462,7 @@ async function restoreArcade315(client){
             if(notice)noticeCleanup315[id]={id:notice.id,at:Date.now()+10000};
             session.restoring315=false;session.restarting315=false;delete session.restart315;retryRestoreChannels315.delete(id);
             if(action)phaseTimer(session,resumeMs,action,session.resumeTimer315);else checkpointArcade315(session);
-            if(notice){await notice.edit({content:'✅ **La partie a repris !** Merci pour votre patience.',allowedMentions:{parse:[]}}).catch(()=>{});const timer=setTimeout(()=>cleanupRestartNotices315(client).catch(console.error),10000);timer.unref?.();}
+            if(notice){await notice.edit({content:RESTART_RESUMED315,allowedMentions:{parse:[]}}).catch(()=>{});const timer=setTimeout(()=>cleanupRestartNotices315(client).catch(console.error),10000);timer.unref?.();}
         }catch(error){console.error('[PLAY] Reprise de partie '+id+' :',error);retryRestoreChannels315.add(id);if(session){clearTimeout(session.timer);clearTimeout(session.botTimer);clearTimeout(session.qolReminder315);session.restoring315=true;sessions.set(id,session);}restoreRetryAt315=Date.now()+30000;}
     }
     }finally{restoreBusy315=false;}
@@ -461,7 +471,7 @@ let restartCleanupBusy315 = false;
 async function cleanupRestartNotices315(client){
     if(restartCleanupBusy315 || arcadeShuttingDown315)return;
     restartCleanupBusy315=true;
-    try { for(const [id,n] of Object.entries(noticeCleanup315)){if(Date.now()<n.at)continue;try{const channel=await client.channels.fetch(id);const msg=await fetchRestartMessage315(channel,n.id);if(msg&&msg.author?.id===client.user.id)await msg.delete();delete noticeCleanup315[id];writeArcadeSnapshots315();}catch(error){console.warn('[PLAY] Nettoyage annonce :',error.message);}}
+    try { for(const [id,n] of Object.entries(noticeCleanup315)){if(Date.now()<n.at)continue;try{const channel=await client.channels.fetch(id);const msg=await fetchRestartMessage315(channel,n.id);if(isRestartNotice(msg,client.user.id))await msg.delete();delete noticeCleanup315[id];writeArcadeSnapshots315();}catch(error){console.warn('[PLAY] Nettoyage annonce :',error.message);}}
     } finally { restartCleanupBusy315=false; }
 }
 
@@ -808,6 +818,13 @@ async function startPlayScheduler(client, storageBridge = null) {
     loadSnapshots315();
     await restoreArcade315(client);
     await cleanupRestartNotices315(client);
+    // Reconcile orphan notices even when no session or persisted notice exists.
+    for(const id of [PLAY_CHANNEL_ID,PLAY_TEST_CHANNEL_ID]){
+        try{
+            const channel=await client.channels.fetch(id);
+            if(channel?.isTextBased()&&channel.guildId===REGAIA_GUILD_ID)await cleanRestartNotices(channel,client.user.id,noticeCleanup315[id]?.id);
+        }catch(error){console.warn('[PLAY] Nettoyage des anciennes annonces :',error?.message||error);}
+    }
     playReady = true;
     void Promise.all([getPlayBgCanvas(true),getVitrineBg(false,true),getVitrineBg(true,true)]).catch(error=>console.warn('[PLAY] Préparation des fonds :',error));
     if (schedulerTimer) clearInterval(schedulerTimer);
