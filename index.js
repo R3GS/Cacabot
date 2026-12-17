@@ -477,7 +477,7 @@ async function arreterAvecSauvegarde(signal) {
     if (arretEnCours) return;
     arretEnCours = true;
     for(const entry of disambiguationCollectors.values())entry.collector?.stop('shutdown');
-    await require('./roulette.js').prepareRouletteCollectorsShutdown();
+    try{await require('./roulette.js').prepareRouletteCollectorsShutdown();}catch(error){console.error('[INDEX] Arrêt des collecteurs Roulette :',error);}
 
     console.log(`🛑 ${signal} reçu, sauvegarde avant arrêt...`);
 
@@ -485,6 +485,7 @@ async function arreterAvecSauvegarde(signal) {
         await Promise.allSettled([prepareBoosterShutdown(),prepareArcadeShutdown315()]);
     }
 
+    if(remoteBackupRetry315){clearTimeout(remoteBackupRetry315);remoteBackupRetry315=null;}
     if (saveEnAttente) {
         clearTimeout(saveEnAttente);
         saveEnAttente = null;
@@ -2770,7 +2771,7 @@ client.once('clientReady', async () => {
     // ou un échec de sauvegarde.
     let repriseRecompensesPenduEnCours = false;
     const repriseRecompensesPenduInterval = setInterval(async () => {
-        if (repriseRecompensesPenduEnCours) return;
+        if (arretEnCours || repriseRecompensesPenduEnCours) return;
         repriseRecompensesPenduEnCours = true;
         try {
             // La réconciliation doit précéder la reprise des gains.

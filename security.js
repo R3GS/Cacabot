@@ -55,6 +55,7 @@ const WARN_STEPS_DESC = [
 ];
 
 // --- GESTIONNAIRE D'ARCHIVES JUDICIAIRES (.TXT & JSON) ---
+const {writeDurableSync}=require('./durable-json.js');
 const ARCHIVES_DIR = path.join(__dirname, 'data', 'archives_tribunaux');
 const ARCHIVES_INDEX_FILE = path.join(__dirname, 'data', 'archives_tribunaux.json');
 const ITEMS_PER_PAGE = 10;
@@ -71,7 +72,9 @@ function chargerArchives() {
     try {
         if (fs.existsSync(ARCHIVES_INDEX_FILE)) {
             const raw = fs.readFileSync(ARCHIVES_INDEX_FILE, 'utf-8');
-            return JSON.parse(raw);
+            const archives=JSON.parse(raw);
+            if(!Array.isArray(archives))throw Error('Index des archives invalide');
+            return archives;
         }
     } catch (e) {
         console.warn('[Archives] Erreur lecture archives_tribunaux.json:', e);
@@ -83,7 +86,9 @@ function sauvegarderArchives(liste) {
     try {
         const dir = path.dirname(ARCHIVES_INDEX_FILE);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(ARCHIVES_INDEX_FILE, JSON.stringify(liste, null, 2), 'utf-8');
+        // Refuse to overwrite an unreadable historical index.
+        if(fs.existsSync(ARCHIVES_INDEX_FILE)){const old=JSON.parse(fs.readFileSync(ARCHIVES_INDEX_FILE,'utf8'));if(!Array.isArray(old))throw Error('Index des archives invalide');}
+        writeDurableSync(ARCHIVES_INDEX_FILE,JSON.stringify(liste,null,2));
     } catch (e) {
         console.error('[Archives] Erreur sauvegarde archives_tribunaux.json:', e);
     }
@@ -157,7 +162,7 @@ async function genererEtSauvegarderTranscript({
 
     // 1. Écriture du fichier .txt sur le disque
     try {
-        fs.writeFileSync(filePath, content, 'utf-8');
+        writeDurableSync(filePath,content);
     } catch (e) {
         console.error('[Archives] Erreur écriture fichier .txt:', e);
     }

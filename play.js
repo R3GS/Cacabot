@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomInt,createHash } = require('node:crypto');
 const { gzipSync,gunzipSync }=require('node:zlib');
+const {writeDurableSync}=require('./durable-json.js');
 const {
     ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder,
     MessageFlags, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder,
@@ -249,11 +250,9 @@ function writeArcadeSnapshots315(){
     snapshotStamp315=Math.max(Date.now(),snapshotStamp315+1);
     // Les snapshots sont atomiques et indépendants de la disponibilité de Discord.
     fs.mkdirSync(path.dirname(ACTIVE_PLAY_PATH315),{recursive:true});
-    const tmp=ACTIVE_PLAY_PATH315+'.tmp';
     const envelope=snapshotEnvelope315(),raw=JSON.stringify(envelope);
-    fs.writeFileSync(tmp,raw,{mode:0o600});
-    if(fs.existsSync(ACTIVE_PLAY_PATH315)){try{unpackSnapshots315(JSON.parse(fs.readFileSync(ACTIVE_PLAY_PATH315,'utf8')));fs.copyFileSync(ACTIVE_PLAY_PATH315,ACTIVE_PLAY_PATH315+'.bak');}catch(error){console.warn('[PLAY] Ancienne copie non répliquée :',error.message);}}
-    fs.renameSync(tmp,ACTIVE_PLAY_PATH315);
+    if(fs.existsSync(ACTIVE_PLAY_PATH315)){try{const old=fs.readFileSync(ACTIVE_PLAY_PATH315,'utf8');unpackSnapshots315(JSON.parse(old));writeDurableSync(ACTIVE_PLAY_PATH315+'.bak',old);}catch(error){console.warn('[PLAY] Ancienne copie non répliquée :',error.message);}}
+    writeDurableSync(ACTIVE_PLAY_PATH315,raw);
     const data=scheduleDataBridge?.getData?.();
     if(data){data.playActiveBackup315=gzipSync(raw).toString('base64');scheduleDataBridge.save?.();}
 }
@@ -584,11 +583,8 @@ function mondayOf(dateKey) {
 function saveScheduleState() {
     const previousStamp=scheduleState.updatedAt315;
     scheduleState.updatedAt315=Math.max(Date.now(),(Number.isSafeInteger(previousStamp)?previousStamp:0)+1);
-    const temp = STATE_PATH + '.tmp';
     try{
-        fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
-        fs.writeFileSync(temp, JSON.stringify(scheduleState), { mode: 0o600 });
-        fs.renameSync(temp, STATE_PATH);
+        writeDurableSync(STATE_PATH,JSON.stringify(scheduleState));
     }catch(error){scheduleState.updatedAt315=previousStamp;throw error;}
     try {
         const data = scheduleDataBridge?.getData?.();
@@ -4975,7 +4971,7 @@ async function rewardMinigameWinners(session, userIds, standings = null) {
     if (!arcadeRewardsEnabled315(session)) return [];
     const key = 'play-' + session.runId + '-' + session.lobbyId + '-' + session.game;
     session.rewardJobs315||=new Map();if(session.rewardJobs315.has(key))return session.rewardJobs315.get(key);
-    const job=rewardArcadeOnce315(session,userIds,standings,key).then(result=>{recordArcadeHistory315(session,key,userIds,standings);return result;});session.rewardJobs315.set(key,job);return job;
+    const job=rewardArcadeOnce315(session,userIds,standings,key).then(result=>{recordArcadeHistory315(session,key,userIds,standings);return result;}).catch(error=>{session.rewardJobs315.delete(key);throw error;});session.rewardJobs315.set(key,job);return job;
 }
 function recordArcadeHistory315(session,key,winners,standings){
     scheduleState.history315||={};const ranks=new Map((standings||[]).map(e=>[e.user??e.id,e]));
