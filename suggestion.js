@@ -23,6 +23,26 @@ function initSuggestionState(bridge) {
     suggestionBridge = { ...suggestionBridge, ...bridge };
 }
 
+function suggestionClosed(data) {
+    return Boolean(data.verrouille) || Boolean(data.statut && data.statut !== 'en_attente');
+}
+
+function quoteSuggestion(value, maxLength) {
+    const quoted = String(value).split(/\r\n|\n|\r/).map(line => '> ' + line).join('\n');
+    return quoted.length <= maxLength ? quoted : quoted.slice(0, maxLength - 1) + '…';
+}
+
+function newSuggestion(authorId, texte) {
+    return {
+        authorId,
+        texte: String(texte).slice(0,2500),
+        statut: 'en_attente',
+        verrouille: false,
+        pour: [],
+        contre: []
+    };
+}
+
 function buildSuggestionEmbed(data, authorMember) {
     const pourList = Array.isArray(data.pour) ? data.pour : [];
     const contreList = Array.isArray(data.contre) ? data.contre : [];
@@ -63,16 +83,16 @@ function buildSuggestionEmbed(data, authorMember) {
         .setTitle('💡 SUGGESTION DU SERVEUR')
         .setDescription(
             `${statutTexte}\n\n` +
-            `**Proposition :**\n> ${data.texte}\n\n` +
+            `**Proposition :**\n${quoteSuggestion(data.texte, 2850)}\n\n` +
             `**Auteur·rice :** <@${data.authorId}>\n\n` +
-            (data.justification?'**Justification du staff :**\n> '+String(data.justification).slice(0,600)+'\n\n':'') +
+            (data.justification?'**Justification du staff :**\n'+quoteSuggestion(String(data.justification).slice(0,600), 750)+'\n\n':'') +
             (data.modifiedAt?'*Proposition modifiée*\n\n':'') +
             `**Votes actuels :**\n` +
             `✅ **Pour :** ${pourCount} (${pourPct}%)\n` +
             `❌ **Contre :** ${contreCount} (${contrePct}%)\n\n` +
             `\`${barre}\``
         )
-        .setFooter({ text: data.verrouille ? 'Votes clôturés par le staff' : 'Clique sur un bouton pour voter ou modifier ton vote !' })
+        .setFooter({ text: suggestionClosed(data) ? 'Votes clôturés par le staff' : 'Clique sur un bouton pour voter ou modifier ton vote !' })
         .setTimestamp();
 
     if (avatarUrl) embed.setThumbnail(avatarUrl);
@@ -80,22 +100,20 @@ function buildSuggestionEmbed(data, authorMember) {
 }
 
 function buildSuggestionRow(data) {
-    // Les décisions du staff restent modifiables ; seul le vote est verrouillé.
+    // Les décisions du staff restent modifiables après la clôture.
 
     const rowVotes = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setCustomId('sugg_vote_pour')
             .setLabel(`Pour (${data.pour.length})`)
             .setEmoji('✅')
-            .setStyle(ButtonStyle.Success)
-            .setDisabled(Boolean(data.verrouille)),
+            .setStyle(ButtonStyle.Success),
         new ButtonBuilder()
             .setCustomId('sugg_vote_contre')
             .setLabel(`Contre (${data.contre.length})`)
             .setEmoji('❌')
-            .setStyle(ButtonStyle.Danger)
-            .setDisabled(Boolean(data.verrouille)),
-        new ButtonBuilder().setCustomId('sugg_edit').setLabel('Modifier').setStyle(ButtonStyle.Secondary).setDisabled(Boolean(data.verrouille))
+            .setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId('sugg_edit').setLabel('Modifier').setStyle(ButtonStyle.Secondary)
     );
 
     const rowAdmin = new ActionRowBuilder().addComponents(
@@ -105,7 +123,7 @@ function buildSuggestionRow(data) {
         new ButtonBuilder().setCustomId('sugg_adm_dev').setLabel('En développement').setEmoji('🛠️').setStyle(ButtonStyle.Primary)
     );
 
-    return [rowVotes, rowAdmin];
+    return suggestionClosed(data) ? [rowAdmin] : [rowVotes, rowAdmin];
 }
 
 // =========================
@@ -123,30 +141,32 @@ async function handleSuggestionMessage(message, response) {
         return true;
     }
 
-    const texte = raw.split(/\s+/).slice(1).join(" ");
+    const texte = raw.slice(raw.split(/\s+/)[0].length).trim();
     if (!texte) {
-        await message.reply("Usage : `!suggestion [ton idée/proposition]`\nExemple : `!suggestion Créer un salon Meubles IKEA`");
+        const row = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setCustomId(`sugg_create:${message.author.id}:${message.id}`)
+                .setLabel('Écrire ma suggestion')
+                .setEmoji('💡')
+                .setStyle(ButtonStyle.Primary)
+        );
+        await message.channel.send({
+            content: `<@${message.author.id}>, clique ici pour écrire ta suggestion !`,
+            components: [row],
+            allowedMentions: { parse: [] }
+        });
         return true;
     }
 
-    const data = {
-        authorId: message.author.id,
-        texte: String(texte).slice(0,2500),
-        statut: 'en_attente',
-        verrouille: false,
-        pour: [],
-        contre: []
-    };
-
-    const embed = buildSuggestionEmbed(data, message.member);
-    const rows = buildSuggestionRow(data);
-
-    await message.delete().catch(() => {});
-    const sent = await message.channel.send({ embeds: [embed], components: rows });
-
-    const suggestionsData = suggestionBridge.getSuggestionsData();
-    suggestionsData.set(sent.id, data);
+    const data = newSuggestion(message.author.id, texte);
+    const sent = await message.channel.send({
+        embeds: [buildSuggestionEmbed(data, message.member)],
+        components: buildSuggestionRow(data),
+        allowedMentions: { parse: [] }
+    });
+    suggestionBridge.getSuggestionsData().set(sent.id, data);
     suggestionBridge.demanderSauvegarde();
+    await message.delete().catch(() => {});
     return true;
 }
 
@@ -163,14 +183,7 @@ async function handleSuggestionSlash(interaction) {
     }
 
     const texte = interaction.options.getString('proposition');
-    const data = {
-        authorId: interaction.user.id,
-        texte: String(texte).slice(0,2500),
-        statut: 'en_attente',
-        verrouille: false,
-        pour: [],
-        contre: []
-    };
+    const data = newSuggestion(interaction.user.id, texte);
 
     const embed = buildSuggestionEmbed(data, interaction.member);
     const rows = buildSuggestionRow(data);
@@ -186,11 +199,72 @@ async function handleSuggestionSlash(interaction) {
 // =========================
 //  GESTION DES BOUTONS DE VOTE
 // =========================
+const publishingSuggestions = new Set();
+
+async function handleSuggestionCreation(interaction, parts) {
+    const [, ownerId, commandId] = parts;
+    const promptId = interaction.message?.id;
+    const suggestionsData = suggestionBridge.getSuggestionsData();
+    if (interaction.user.id !== ownerId) {
+        await interaction.reply({ content: 'Ce bouton est réservé à la personne qui a lancé la commande.', flags: 64 });
+        return true;
+    }
+    if (!promptId || suggestionsData.has(promptId) || publishingSuggestions.has(promptId)) {
+        await interaction.reply({ content: 'Cette suggestion est déjà publiée ou en cours de publication.', flags: 64 });
+        return true;
+    }
+    if (interaction.isButton()) {
+        const form = new ModalBuilder()
+            .setCustomId(interaction.customId)
+            .setTitle('Écrire ma suggestion');
+        const input = new TextInputBuilder()
+            .setCustomId('value')
+            .setLabel('Ta proposition')
+            .setStyle(TextInputStyle.Paragraph)
+            .setRequired(true)
+            .setMaxLength(2500);
+        form.addComponents(new ActionRowBuilder().addComponents(input));
+        await interaction.showModal(form);
+        return true;
+    }
+    if (!interaction.isFromMessage?.()) {
+        await interaction.reply({ content: 'Rouvre le formulaire depuis le bouton de la commande.', flags: 64 });
+        return true;
+    }
+    const texte = interaction.fields.getTextInputValue('value').trim();
+    if (!texte) {
+        await interaction.reply({ content: 'Merci de saisir une suggestion.', flags: 64 });
+        return true;
+    }
+
+    publishingSuggestions.add(promptId);
+    try {
+        await interaction.deferUpdate();
+        // Transformer le message du bouton en suggestion définitive : aucun doublon,
+        // aucune réponse à une commande qui sera ensuite supprimée.
+        const data = newSuggestion(ownerId, texte);
+        await interaction.editReply({
+            content: null,
+            embeds: [buildSuggestionEmbed(data, interaction.member)],
+            components: buildSuggestionRow(data),
+            allowedMentions: { parse: [] }
+        });
+        suggestionsData.set(promptId, data);
+        suggestionBridge.demanderSauvegarde();
+        // Ne supprimer la commande qu'une fois la publication réussie.
+        await interaction.channel.messages.delete(commandId).catch(() => {});
+    } finally {
+        publishingSuggestions.delete(promptId);
+    }
+    return true;
+}
+
 async function handleSuggestionButton(interaction) {
     const customId=interaction.customId||'';
     if(!customId.startsWith('sugg_')||(!interaction.isButton()&&!interaction.isModalSubmit()))return false;
     if(!SUGGESTION_CHANNEL_IDS.includes(interaction.channelId)){await interaction.reply({content:'Salon non autorisé.',flags:64});return true;}
     const modal=interaction.isModalSubmit(),parts=customId.split(':');
+    if(parts[0]==='sugg_create')return handleSuggestionCreation(interaction,parts);
     const msgId=modal?parts[1]:interaction.message?.id;
     const suggestionsData=suggestionBridge.getSuggestionsData(),data=suggestionsData.get(msgId);
     if(!data){await interaction.reply({content:'Cette suggestion est introuvable.',flags:64});return true;}
@@ -199,7 +273,7 @@ async function handleSuggestionButton(interaction) {
     const statuses={sugg_adm_accepter:'acceptee',sugg_adm_etude:'etude',sugg_adm_refuser:'refusee',sugg_adm_dev:'developpement'};
     const action=parts[0],authorEdit=action==='sugg_edit';
     if(authorEdit||statuses[action]){
-        if(authorEdit?(interaction.user.id!==data.authorId||data.verrouille):!staff){
+        if(authorEdit?(interaction.user.id!==data.authorId||suggestionClosed(data)):!staff){
             await interaction.reply({content:authorEdit?'Seul.e l’auteur.rice peut modifier une suggestion encore ouverte.':'Action réservée au staff.',flags:64});return true;
         }
         if(!modal){
@@ -215,7 +289,7 @@ async function handleSuggestionButton(interaction) {
         if(authorEdit){
             if(value===data.texte){await interaction.reply({content:'Aucun changement.',flags:64});return true;}
             data.texte=value.slice(0,2500);data.pour=[];data.contre=[];data.statut='en_attente';data.verrouille=false;delete data.justification;data.modifiedAt=Date.now();
-        }else{data.statut=statuses[action];data.verrouille=data.statut!=='etude';data.justification=value.slice(0,600);}
+        }else{data.statut=statuses[action];data.verrouille=true;data.justification=value.slice(0,600);}
         data.revision=revision+1;suggestionBridge.demanderSauvegarde();
         await interaction.deferUpdate();
         const author=interaction.guild.members.cache.get(data.authorId);
@@ -225,7 +299,7 @@ async function handleSuggestionButton(interaction) {
     if(modal||!['sugg_vote_pour','sugg_vote_contre'].includes(customId))return false;
 
     // 2. Votes des membres
-    if (data.verrouille) {
+    if (suggestionClosed(data)) {
         return interaction.reply({ content: "Les votes sont clos sur cette suggestion !", flags: 64 });
     }
 
