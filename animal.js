@@ -65,19 +65,19 @@ function getAnimalResponse(message, cibleUser, botUserId) {
     return `${base}\n**${animal} ${etat}**`;
 }
 
-// !chat — idée d'Arlie. Chaque GIF est associé à sa race ou sa robe.
+// !chat — idée d'Arlie. GIFs GIPHY sélectionnés par race/robe et couleur d'embed dédiée.
 const CHAT_TYPES = [
-    { nom: 'siamois', gifs: ['sQC0wOu7b2Lrtu0lEz', 'bZ8o00D6qPpQ5bHBuR'] },
-    { nom: 'maine coon', gifs: ['hz2A9dpgDpOtWON4Is', '3o7TKLEJwBX4xwdHCE'] },
-    { nom: 'sphynx', gifs: ['Gl1oO4P3JiceROYwH7', 'j4uYdHkbiXWcKWf8Q5'] },
-    { nom: 'ragdoll', gifs: ['UgvqvlxJMY24C8MfxE', 'Ygljbxtm5wb4eeHE4A'] },
-    { nom: 'british shorthair', gifs: ['udCvMtHNonr4YGHJik', '2ZlaaGXilTugQ0SAUG'] },
-    { nom: 'chat roux', gifs: ['1YgP4kqids68Bmq5Jo', 'tqj4m9BRURayxQAIW9'] },
-    { nom: 'chat noir', gifs: ['TJn5RoPddGuDJxmbUS', 'eiAGZVfhXgCO2opL8H'] },
-    { nom: 'chat blanc', gifs: ['l3vRbIXOu8QplSxck', 'iiE4JfK3mVdATsb2fx'] },
-    { nom: 'chat tigré', gifs: ['I1nwVpCaB4k36', 'C9NXANib5dtlbFCJVz'] },
-    { nom: 'chat calico', gifs: ['lrK0jAUe0m8dsnqCpn', 'mOh8CddAtS251WbhjS'] },
-    { nom: 'chat tuxedo', gifs: ['JQkKgxVpLBQYqZavkX', 'hbZyRIeRq28ACkCnjG'] }
+    { nom: "siamois", color: 0xe2c8a4, gifs: ["sQC0wOu7b2Lrtu0lEz","bZ8o00D6qPpQ5bHBuR","tjl447TLwkc2ZiLrvF","LRMNfBGt6EWRbVInDC","kqVtkQ7MLCaQlR0AVo","4qj93RyxWyZuVl0LeJ","lck0BfsWrHeFUU63u1"] },
+    { nom: "maine coon", color: 0x916748, gifs: ["hz2A9dpgDpOtWON4Is","3o7TKLEJwBX4xwdHCE","msHYYtIZOstdkHFYIU","uqtqZ344Ss23sguPIe"] },
+    { nom: "sphynx", color: 0xd7a0a9, gifs: ["Gl1oO4P3JiceROYwH7","j4uYdHkbiXWcKWf8Q5","KD3nirngLb9sY","wpPZD8bLFhHWQ1G8iJ","WD590nJdXGQ15yzdyP"] },
+    { nom: "ragdoll", color: 0xb7d4ee, gifs: ["UgvqvlxJMY24C8MfxE","Ygljbxtm5wb4eeHE4A","vgIlPyYsxiTcY"] },
+    { nom: "british shorthair", color: 0x8996ae, gifs: ["udCvMtHNonr4YGHJik","j0ud6DfYxhXKHbGiuH","1qyJfknU8SP2CL3LIs","8BeXS4iTqJaz1GAcJ8"] },
+    { nom: "chat roux", color: 0xe89a43, gifs: ["1YgP4kqids68Bmq5Jo","tqj4m9BRURayxQAIW9","QAviKXlqcDqc3TfV53","DF3lRT4KZ5udNJSnam","uSD8mRdwWHC7MpgxeA","GslAPiptF4I4gBBFnp","tvOLGZFBpMF3ls4vgZ","bOZUXZhW8UN8VuJ09U","kUImS4f4SIjPfkoQeh","tQk24uj0TxK4JQnP1L"] },
+    { nom: "chat noir", color: 0x34343e, gifs: ["TJn5RoPddGuDJxmbUS","BJa0a20ni8yYHrQXfl","iMVRL7tE5Esy4steKI","h7pMtrceqHWrUWeJud","hUFVvUdVMNRrbTQ6ZS","8UHRbwN7ZKuvyDXhur","szK7pbZtV1VZyBm0jf","AjBiEfs7ssif9w7gWp"] },
+    { nom: "chat blanc", color: 0xf5f2ea, gifs: ["5xYhyHDAMAsKPlLGzS","1yniLHvL3SPTSLuAxd","W2W77mCOdeC0O2hiE6","U8YnZV4sY66iKsx9Kv","ZDOkU46uVAwXiav418","ZEstBAhXtUK7Dw2ZFJ","cNTq0QLFaKuZEIJ0vL","vKR6yM2fqo9s36ZZH0","ibA1xRNO9SEm2u2DjH"] },
+    { nom: "chat tigré", color: 0xa58b68, gifs: ["I1nwVpCaB4k36","C9NXANib5dtlbFCJVz","3o85xoi6nNqJQJ95Qc","YRhZGRdL5emK6vrUZj","WQ5EKMLzzmwEnfdUJy","feAn7KnJ73YyJKvKWi","VzBuiFbBN61Mxktt5P"] },
+    { nom: "chat calico", color: 0xce8558, gifs: ["lrK0jAUe0m8dsnqCpn","mOh8CddAtS251WbhjS","VThThqyz3g0QTIQkh6","Af7J60LV3SjIqWXzzj","yXGSkJ1m9ntWn66BIp","40CDrke2T9WdvsX0Uw"] },
+    { nom: "chat tuxedo", color: 0x656571, gifs: ["JQkKgxVpLBQYqZavkX","hbZyRIeRq28ACkCnjG","65J8Dy5Y41AKvnkEkr","lnlod3CXPcnGJNXqnc","JHHq7oAfSNubjlwFmb","26XzXT01DWjssZqIJn","H4Z0WPaFqdeOvRrJHL","vJXrDJAfnmK0EIXXkb","gtvTBbYg4JwtDqxiro","l3vRfe8UTkNSTP1f2"] }
 ];
 const CHAT_MIAULEMENTS = [
     'meooow~', 'mreow', 'miaouuu~', 'rrraaawwrrr',
@@ -90,40 +90,18 @@ async function envoyerChat(message) {
     const chat = freshCommunity315(CHAT_TYPES, 'chat:type', x => x.nom);
     const gifId = freshCommunity315(chat.gifs, 'chat:gif:' + chat.nom);
     const cri = freshCommunity315(CHAT_MIAULEMENTS, 'chat:miaulement');
-    const base = 'https://media.giphy.com/media/' + gifId + '/';
-    const content = 'Tu es un **' + chat.nom + '** ! *' + cri + '*';
-    const allowedMentions = { parse: [], repliedUser: false };
-    let gif = null;
-    // Pièce jointe légère ; délai et taille bornés pour éviter les lenteurs.
-    try {
-        const response = await fetch(base + '200w.gif', { signal: AbortSignal.timeout(2500) });
-        const max = 1024 * 1024;
-        if (response.ok && response.body && Number(response.headers.get('content-length') || 0) <= max) {
-            const reader = response.body.getReader();
-            const morceaux = [];
-            let taille = 0;
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) {
-                    const buffer = Buffer.concat(morceaux, taille);
-                    if (/^GIF8[79]a$/.test(buffer.subarray(0, 6).toString('ascii'))) gif = buffer;
-                    break;
-                }
-                taille += value.byteLength;
-                if (taille > max) { await reader.cancel(); break; }
-                morceaux.push(Buffer.from(value));
-            }
-        } else if (response.body) {
-            await response.body.cancel();
-        }
-    } catch { /* En cas de problème réseau, utiliser le lien du même GIF. */ }
-    if (gif) {
-        try {
-            await message.reply({ content, files: [{ attachment: gif, name: 'chat.gif' }], allowedMentions });
-            return;
-        } catch { /* Par exemple si les pièces jointes sont interdites. */ }
-    }
-    await message.reply({ content: content + '\n' + base + 'giphy.gif', allowedMentions });
+    const url = 'https://media.giphy.com/media/' + gifId + '/giphy.gif';
+
+    // Discord charge directement le GIF dans l'embed : pas de téléchargement
+    // bloquant, de clé API, de pièce jointe ni de message supplémentaire.
+    await message.reply({
+        embeds: [{
+            color: chat.color,
+            description: 'Tu es un **' + chat.nom + '** ! *' + cri + '*',
+            image: { url }
+        }],
+        allowedMentions: { parse: [], repliedUser: false }
+    });
 }
 
 async function handleAnimalMessage(message, response, client, helpers) {
