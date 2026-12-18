@@ -98,7 +98,7 @@ const COMPLETION_MILESTONES = [
     { pct: 75, reward: 75 },
     { pct: 100, reward: 150 }
 ];
-const BOOSTER_GIF_DELAY_MS = 2000; // 2 secondes
+const BOOSTER_GIF_DELAY_MS = 3000; // Durée cible du GIF depuis sa publication
 const CARD_3_AUTO_RECAP_MS = 10 * 1000; // 10 secondes sur la carte 3 avant récap auto
 const TRADE_INACTIVITY_MS = 24 * 60 * 60 * 1000; // 24h
 const GOD_PACK_BASE_CHANCE = 0.001; // 0,1% de base
@@ -9761,6 +9761,7 @@ async function runBoosterOpening(
 
     let u = getOrCreateTcgUser(userId);
     let sentMsg = null;
+    let gifPublishedAt = null;
     let boosterPublished = false;
     let baseline = null;
     if (isFiveCard) {
@@ -9858,6 +9859,7 @@ async function runBoosterOpening(
                     attachments: [],
                     files
                 });
+                gifPublishedAt = performance.now();
                 cancelPanelAutoDelete(sentMsg.id);
             } else {
                 if (!targetResponder.channel) {
@@ -9866,6 +9868,7 @@ async function runBoosterOpening(
 
                 // Un récapitulatif ou un panneau éphémère ne doit jamais devenir le nouveau booster.
                 sentMsg = await sendSilent(targetResponder.channel, { embeds: [gifEmbed], files });
+                gifPublishedAt = performance.now();
 
                 if (isExistingRecap) {
                     disableBoosterOpenButtonOnMessage(targetResponder.message).catch(() => {});
@@ -9884,6 +9887,7 @@ async function runBoosterOpening(
                         files
                     })
                 );
+                gifPublishedAt = performance.now();
             } else {
                 await targetResponder.reply(
                     withSilent({
@@ -9891,6 +9895,7 @@ async function runBoosterOpening(
                         files
                     })
                 );
+                gifPublishedAt = performance.now();
                 sentMsg = await targetResponder.fetchReply();
             }
 
@@ -9901,6 +9906,7 @@ async function runBoosterOpening(
                     files
                 })
             );
+            gifPublishedAt = performance.now();
         }
 
         if (!sentMsg?.id) {
@@ -9915,7 +9921,12 @@ async function runBoosterOpening(
             data.pendingBoosterAnimations[sentMsg.id] = { userId, channelId: sentMsg.channelId };
             await tcgBridge.saveAll();
         }
-        if (!boosterShutdown) await new Promise(resolve => setTimeout(resolve, BOOSTER_GIF_DELAY_MS));
+        // Le GIF est déjà visible pendant le nettoyage et la sauvegarde du marqueur.
+        // Attendre uniquement le temps restant, sans contourner la sauvegarde.
+        const gifRemainingMs = Math.max(0, BOOSTER_GIF_DELAY_MS - (performance.now() - (gifPublishedAt ?? performance.now())));
+        if (!boosterShutdown && gifRemainingMs > 0) {
+            await new Promise(resolve => setTimeout(resolve, gifRemainingMs));
+        }
         if (boosterShutdown) throw new Error('Redémarrage en cours');
         const live = getOrCreateTcgUser(userId);
         if (isFiveCard ? (live.inventory?.fiveCardBooster || 0) <= 0 : getTotalAvailableBoosters(live) <= 0) {
