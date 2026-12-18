@@ -65,7 +65,72 @@ function getAnimalResponse(message, cibleUser, botUserId) {
     return `${base}\n**${animal} ${etat}**`;
 }
 
+// !chat — idée d'Arlie. Chaque GIF est associé à sa race ou sa robe.
+const CHAT_TYPES = [
+    { nom: 'siamois', gifs: ['sQC0wOu7b2Lrtu0lEz', 'bZ8o00D6qPpQ5bHBuR'] },
+    { nom: 'maine coon', gifs: ['hz2A9dpgDpOtWON4Is', '3o7TKLEJwBX4xwdHCE'] },
+    { nom: 'sphynx', gifs: ['Gl1oO4P3JiceROYwH7', 'j4uYdHkbiXWcKWf8Q5'] },
+    { nom: 'ragdoll', gifs: ['UgvqvlxJMY24C8MfxE', 'Ygljbxtm5wb4eeHE4A'] },
+    { nom: 'british shorthair', gifs: ['udCvMtHNonr4YGHJik', '2ZlaaGXilTugQ0SAUG'] },
+    { nom: 'chat roux', gifs: ['1YgP4kqids68Bmq5Jo', 'tqj4m9BRURayxQAIW9'] },
+    { nom: 'chat noir', gifs: ['TJn5RoPddGuDJxmbUS', 'eiAGZVfhXgCO2opL8H'] },
+    { nom: 'chat blanc', gifs: ['l3vRbIXOu8QplSxck', 'iiE4JfK3mVdATsb2fx'] },
+    { nom: 'chat tigré', gifs: ['I1nwVpCaB4k36', 'C9NXANib5dtlbFCJVz'] },
+    { nom: 'chat calico', gifs: ['lrK0jAUe0m8dsnqCpn', 'mOh8CddAtS251WbhjS'] },
+    { nom: 'chat tuxedo', gifs: ['JQkKgxVpLBQYqZavkX', 'hbZyRIeRq28ACkCnjG'] }
+];
+const CHAT_MIAULEMENTS = [
+    'meooow~', 'mreow', 'miaouuu~', 'rrraaawwrrr',
+    'mweoooooow', 'mweow', 'mrrp ?', 'miiiiaou~',
+    'mrrreow~', 'mew mew', 'meowww', 'mraou !', 'miaaaw~',
+    'mrrrow :3', 'mweeeow~', 'miiip !'
+];
+
+async function envoyerChat(message) {
+    const chat = freshCommunity315(CHAT_TYPES, 'chat:type', x => x.nom);
+    const gifId = freshCommunity315(chat.gifs, 'chat:gif:' + chat.nom);
+    const cri = freshCommunity315(CHAT_MIAULEMENTS, 'chat:miaulement');
+    const base = 'https://media.giphy.com/media/' + gifId + '/';
+    const content = 'Tu es un **' + chat.nom + '** ! *' + cri + '*';
+    const allowedMentions = { parse: [], repliedUser: false };
+    let gif = null;
+    // Pièce jointe légère ; délai et taille bornés pour éviter les lenteurs.
+    try {
+        const response = await fetch(base + '200w.gif', { signal: AbortSignal.timeout(2500) });
+        const max = 1024 * 1024;
+        if (response.ok && response.body && Number(response.headers.get('content-length') || 0) <= max) {
+            const reader = response.body.getReader();
+            const morceaux = [];
+            let taille = 0;
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) {
+                    const buffer = Buffer.concat(morceaux, taille);
+                    if (/^GIF8[79]a$/.test(buffer.subarray(0, 6).toString('ascii'))) gif = buffer;
+                    break;
+                }
+                taille += value.byteLength;
+                if (taille > max) { await reader.cancel(); break; }
+                morceaux.push(Buffer.from(value));
+            }
+        } else if (response.body) {
+            await response.body.cancel();
+        }
+    } catch { /* En cas de problème réseau, utiliser le lien du même GIF. */ }
+    if (gif) {
+        try {
+            await message.reply({ content, files: [{ attachment: gif, name: 'chat.gif' }], allowedMentions });
+            return;
+        } catch { /* Par exemple si les pièces jointes sont interdites. */ }
+    }
+    await message.reply({ content: content + '\n' + base + 'giphy.gif', allowedMentions });
+}
+
 async function handleAnimalMessage(message, response, client, helpers) {
+    if (message.content.trim().toLowerCase() === '!chat') {
+        await envoyerChat(message);
+        return true;
+    }
     if (!response?.needsMention) return false;
 
     const args = message.content.trim().split(/\s+/).slice(1).join(" ");
