@@ -862,6 +862,37 @@ const ROULETTE_NOMS_PSEUDO_LOCK = [
     "Oestrodose", "Puff goût paf"
 ];
 
+// Rotation commune aux malus de pseudo (semaine, mois et Prime).
+// Le cycle vit dans rouletteServerState, déjà inclus dans les sauvegardes JSON.
+function tirerPseudoMalus(member) {
+    const noms = [...new Set(ROULETTE_NOMS_PSEUDO_LOCK)];
+    const etat = rouletteServerState.get('pseudoRotation');
+    const dejaTires = new Set(Array.isArray(etat?.used) ? etat.used.filter(nom => noms.includes(nom)) : []);
+    if (dejaTires.size === noms.length) dejaTires.clear();
+
+    const restants = noms.filter(nom => !dejaTires.has(nom));
+    const dernier = etat?.last;
+    const actuel = roulettePseudoLock.get(member.id)?.pseudo ?? member.nickname;
+    const maintenant = Date.now();
+    const actifs = new Set([...roulettePseudoLock.values()]
+        .filter(lock => lock?.until > maintenant)
+        .map(lock => lock.pseudo));
+
+    // Pas de répétition à la frontière de deux cycles ; privilégier également
+    // les pseudos qui ne sont pas déjà portés par une personne sous malus.
+    const sansDernier = restants.filter(nom => nom !== dernier);
+    const choixCycle = sansDernier.length ? sansDernier : restants;
+    const sansActuel = choixCycle.filter(nom => nom !== actuel);
+    const choixMembre = sansActuel.length ? sansActuel : choixCycle;
+    const libres = choixMembre.filter(nom => !actifs.has(nom));
+    const candidats = libres.length ? libres : choixMembre;
+    const pseudo = candidats[require('node:crypto').randomInt(candidats.length)];
+
+    dejaTires.add(pseudo);
+    rouletteServerState.set('pseudoRotation', { used: [...dejaTires], last: pseudo });
+    return pseudo;
+}
+
 const ROULETTE_RANGS = [
     { id: '720080477926457476', label: 'Regaïen.ne' },
     { id: '720080749360971817', label: 'Regaïen.ne amateur.e' },
@@ -2532,20 +2563,22 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             rouletteCouronneUntil.set(member.id, Date.now() + 12 * 60 * 60 * 1000);
             return `👑 **${auteurNom}** est officiellement respecté·e par Cacabot pendant **12h** !`;
         case 'malus-pseudo-lock-semaine': {
-            const pseudo = ROULETTE_NOMS_PSEUDO_LOCK[Math.floor(Math.random() * ROULETTE_NOMS_PSEUDO_LOCK.length)];
+            const pseudo = tirerPseudoMalus(member);
             const lockExistant = roulettePseudoLock.get(member.id);
             const originalNickname = lockExistant?.originalNickname !== undefined ? lockExistant.originalNickname : (member.nickname ?? null);
             const dureeJours = 7 * multTemps;
             roulettePseudoLock.set(member.id, { until: Date.now() + dureeJours * 24 * 60 * 60 * 1000, pseudo, originalNickname });
+            bridge.demanderSauvegarde();
             await member.setNickname(pseudo).catch(() => {});
             return `<@${member.id}> est renommé·e en **${pseudo}**, verrouillé pendant **${dureeJours} jours** !${multTemps > 1 ? ' *(Durée x2 appliquée !)*' : ''}`;
         }
         case 'malus-pseudo-lock-mois': {
-            const pseudo = ROULETTE_NOMS_PSEUDO_LOCK[Math.floor(Math.random() * ROULETTE_NOMS_PSEUDO_LOCK.length)];
+            const pseudo = tirerPseudoMalus(member);
             const lockExistant = roulettePseudoLock.get(member.id);
             const originalNickname = lockExistant?.originalNickname !== undefined ? lockExistant.originalNickname : (member.nickname ?? null);
             const dureeJours = 30 * multTemps;
             roulettePseudoLock.set(member.id, { until: Date.now() + dureeJours * 24 * 60 * 60 * 1000, pseudo, originalNickname });
+            bridge.demanderSauvegarde();
             await member.setNickname(pseudo).catch(() => {});
             return `<@${member.id}> est renommé·e en **${pseudo}**, verrouillé pendant **${dureeJours} jours** !${multTemps > 1 ? ' *(Durée x2 appliquée !)*' : ''}`;
         }
@@ -2861,10 +2894,11 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             activerTransfo(member.id, 'censure', 2 * 60 * 60 * 1000);
 
             // Verrouillage d'un pseudo horrible pendant 24h
-            const pseudo = ROULETTE_NOMS_PSEUDO_LOCK[Math.floor(Math.random() * ROULETTE_NOMS_PSEUDO_LOCK.length)];
+            const pseudo = tirerPseudoMalus(member);
             const lockExistant = roulettePseudoLock.get(member.id);
             const originalNickname = lockExistant?.originalNickname !== undefined ? lockExistant.originalNickname : (member.nickname ?? null);
             roulettePseudoLock.set(member.id, { until: Date.now() + 24 * 60 * 60 * 1000, pseudo, originalNickname });
+            bridge.demanderSauvegarde();
             await member.setNickname(pseudo).catch(() => {});
 
             return `☠️☠️☠️ **${auteurNom}** subit le **MALUS PRIME** : TOUS les malus de texte et un pseudo horrible verrouillés en même temps !`;
