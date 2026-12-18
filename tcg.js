@@ -98,7 +98,7 @@ const COMPLETION_MILESTONES = [
     { pct: 75, reward: 75 },
     { pct: 100, reward: 150 }
 ];
-const BOOSTER_GIF_DELAY_MS = 3000; // 3 secondes
+const BOOSTER_GIF_DELAY_MS = 2000; // 2 secondes
 const CARD_3_AUTO_RECAP_MS = 10 * 1000; // 10 secondes sur la carte 3 avant récap auto
 const TRADE_INACTIVITY_MS = 24 * 60 * 60 * 1000; // 24h
 const GOD_PACK_BASE_CHANCE = 0.001; // 0,1% de base
