@@ -6,7 +6,7 @@ const {
     EmbedBuilder, ActionRowBuilder, ButtonBuilder,
     StringSelectMenuBuilder, UserSelectMenuBuilder, ButtonStyle, ChannelType,
     ModalBuilder, TextInputBuilder, TextInputStyle,
-    AttachmentBuilder, MessageFlags
+    AttachmentBuilder, MessageFlags, escapeMarkdown
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
 const {encodeCanvas,writeCacheAtomically}=require('./async-canvas.js');
@@ -859,8 +859,25 @@ const ROULETTE_FAILS = [
 const ROULETTE_NOMS_PSEUDO_LOCK = [
     "Caca boudin", "Diarrhée explosive", "_XxD4rkSasuk3xX_", "BardellaLover69", "Sam Gratlékouy", "CharlieKirkFanAccountV2",
     "Pierre Chabrier", "SansPlomb95", "Cherche une copine sur Maubeuge", "https://youtu.be/vCIG5VeP_I0",
-    "Oestrodose", "Puff goût paf"
+    "Oestrodose", "Puff goût paf",
+    "Skibidi-[ancien pseudo]", "Pet fulgurant", "F00Tf3t1SH", "**NoobMaster69**", "Mimie_Mathy_Fan84",
+    "🇫🇷 Vive ma France ⚜️", "Remontée Acide", "Comté 24mois Juraflore 28,85€/kg", "Pâté en Proûte"
 ];
+
+// Le pseudo dynamique compte comme une seule entrée dans la rotation.
+function resoudrePseudoMalus(modele, member) {
+    if (modele !== 'Skibidi-[ancien pseudo]') return modele;
+    const lock = roulettePseudoLock.get(member.id);
+    // Si un autre malus est déjà actif, repartir du pseudo d'avant ce malus.
+    const original = lock?.originalNickname !== undefined ? lock.originalNickname : member.nickname;
+    const base = original || member.user?.globalName || member.user?.username || member.displayName || 'Membre';
+    let pseudo = 'Skibidi-';
+    for (const caractere of base) {
+        if (pseudo.length + caractere.length > 32) break;
+        pseudo += caractere;
+    }
+    return pseudo;
+}
 
 // Rotation commune aux malus de pseudo (semaine, mois et Prime).
 // Le cycle vit dans rouletteServerState, déjà inclus dans les sauvegardes JSON.
@@ -882,15 +899,15 @@ function tirerPseudoMalus(member) {
     // les pseudos qui ne sont pas déjà portés par une personne sous malus.
     const sansDernier = restants.filter(nom => nom !== dernier);
     const choixCycle = sansDernier.length ? sansDernier : restants;
-    const sansActuel = choixCycle.filter(nom => nom !== actuel);
+    const sansActuel = choixCycle.filter(nom => resoudrePseudoMalus(nom, member) !== actuel);
     const choixMembre = sansActuel.length ? sansActuel : choixCycle;
-    const libres = choixMembre.filter(nom => !actifs.has(nom));
+    const libres = choixMembre.filter(nom => !actifs.has(resoudrePseudoMalus(nom, member)));
     const candidats = libres.length ? libres : choixMembre;
-    const pseudo = candidats[require('node:crypto').randomInt(candidats.length)];
+    const modele = candidats[require('node:crypto').randomInt(candidats.length)];
 
-    dejaTires.add(pseudo);
-    rouletteServerState.set('pseudoRotation', { used: [...dejaTires], last: pseudo });
-    return pseudo;
+    dejaTires.add(modele);
+    rouletteServerState.set('pseudoRotation', { used: [...dejaTires], last: modele });
+    return resoudrePseudoMalus(modele, member);
 }
 
 const ROULETTE_RANGS = [
@@ -2570,7 +2587,7 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             roulettePseudoLock.set(member.id, { until: Date.now() + dureeJours * 24 * 60 * 60 * 1000, pseudo, originalNickname });
             bridge.demanderSauvegarde();
             await member.setNickname(pseudo).catch(() => {});
-            return `<@${member.id}> est renommé·e en **${pseudo}**, verrouillé pendant **${dureeJours} jours** !${multTemps > 1 ? ' *(Durée x2 appliquée !)*' : ''}`;
+            return `<@${member.id}> est renommé·e en **${escapeMarkdown(pseudo)}**, verrouillé pendant **${dureeJours} jours** !${multTemps > 1 ? ' *(Durée x2 appliquée !)*' : ''}`;
         }
         case 'malus-pseudo-lock-mois': {
             const pseudo = tirerPseudoMalus(member);
@@ -2580,7 +2597,7 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             roulettePseudoLock.set(member.id, { until: Date.now() + dureeJours * 24 * 60 * 60 * 1000, pseudo, originalNickname });
             bridge.demanderSauvegarde();
             await member.setNickname(pseudo).catch(() => {});
-            return `<@${member.id}> est renommé·e en **${pseudo}**, verrouillé pendant **${dureeJours} jours** !${multTemps > 1 ? ' *(Durée x2 appliquée !)*' : ''}`;
+            return `<@${member.id}> est renommé·e en **${escapeMarkdown(pseudo)}**, verrouillé pendant **${dureeJours} jours** !${multTemps > 1 ? ' *(Durée x2 appliquée !)*' : ''}`;
         }
         case 'malus-uwu-24h': {
             const finUwu = rouletteUwuUntil.get(member.id);
