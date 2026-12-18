@@ -860,7 +860,7 @@ const ROULETTE_NOMS_PSEUDO_LOCK = [
     "Caca boudin", "Diarrhée explosive", "_XxD4rkSasuk3xX_", "BardellaLover69", "Sam Gratlékouy", "CharlieKirkFanAccountV2",
     "Pierre Chabrier", "SansPlomb95", "Cherche une copine sur Maubeuge", "https://youtu.be/vCIG5VeP_I0",
     "Oestrodose", "Puff goût paf",
-    "Skibidi-[ancien pseudo]", "Pet fulgurant", "F00Tf3t1SH", "**NoobMaster69**", "Mimie_Mathy_Fan84",
+    "Skibidi-[ancien pseudo]", "Pet fulgurant", "F00Tf3t1SH", "NoobMaster69", "Mimie_Mathy_Fan84",
     "🇫🇷 Vive ma France ⚜️", "Remontée Acide", "Comté 24mois Juraflore 28,85€/kg", "Pâté en Proûte"
 ];
 
