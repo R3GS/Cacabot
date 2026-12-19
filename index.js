@@ -2,6 +2,8 @@ const {closePersonalMenu}=require('./qol.js');
 const perf315=require('./performance315.js');
 const perfPanel315=require('./perf-dashboard.js');
 require('dotenv').config();
+const { startDashboardSync } = require('./dashboard-sync.js');
+let stopDashboardSync = () => {};
 const { validateBackup, computeBackupChecksum } = require('./backup-validator.js');
 const { acquireInstanceGuard } = require('./instance-guard.js');
 const {createLocalSnapshot,chooseSnapshot,sequence}=require('./local-snapshot.js');
@@ -476,6 +478,7 @@ async function restaurerAvertissementsRedemarrageMinijeux() {
 async function arreterAvecSauvegarde(signal) {
     if (arretEnCours) return;
     arretEnCours = true;
+    stopDashboardSync();
     for(const entry of disambiguationCollectors.values())entry.collector?.stop('shutdown');
     try{await require('./roulette.js').prepareRouletteCollectorsShutdown();}catch(error){console.error('[INDEX] Arrêt des collecteurs Roulette :',error);}
 
@@ -2501,6 +2504,7 @@ client.on('channelCreate', async (channel) => {
 });
 
 client.once('clientReady', async () => {
+    stopDashboardSync = startDashboardSync({ client, isOperational: () => donneesChargees && !arretEnCours });
     console.log(`✅ ${client.user.tag} est connecté`);
     void flushDiscordErrorReports();
 
