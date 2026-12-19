@@ -288,8 +288,11 @@ function startDashboardSync({
             const endpoint=new URL(config.url);endpoint.pathname=path;
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:controller.signal});
             if(path.endsWith('/claim')&&response.status===200){
-                const raw=await response.text();
-                if(raw.length>2048)throw Error('invalid action');
+                let raw='';
+                if(response.body?.getReader){
+                    const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0;
+                    try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2048){await reader.cancel();throw Error('invalid action');}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}finally{reader.releaseLock();}
+                }else{raw=await response.text();if(Buffer.byteLength(raw,'utf8')>2048)throw Error('invalid action');}
                 return {status:200,data:JSON.parse(raw)};
             }
             if(response.body)await response.body.cancel().catch(noop);
@@ -312,7 +315,7 @@ function startDashboardSync({
                 if(!isOperational())result={state:'rejected',result:'not_ready'};
                 else if(!Number.isSafeInteger(a.expiresAt)||now()>=a.expiresAt)result={state:'rejected',result:'expired'};
                 else try{result=await executeAction(a);}catch{result={state:'uncertain',result:'unknown'};}
-                reportPending={path:a.queue==='collection'?'/v1/collection/result':'/v1/actions/result',body:{id:a.id,...result}};
+                reportPending={path:a.queue==='collection'?'/v1/collection/result':'/v1/actions/result',body:{...result,id:a.id}};
 
             }
             if(stopped)return;
@@ -345,7 +348,7 @@ function startDashboardSync({
             void communityTick();
             const actionId=await actionTick();
             if(stopped)return;
-            if(actionId){pendingMembersAction=actionId;pendingSystemAction=actionId;}
+            if(actionId){pendingMembersAction=actionId;pendingSystemAction=actionId;nextMembersAt=0;nextSystemAt=0;}
             await Promise.all([membersTick(pendingMembersAction),systemTick(pendingSystemAction)]);
         }finally{polling=false;}
     };
