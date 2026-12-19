@@ -2533,9 +2533,11 @@ client.once('clientReady', async () => {
             const arcade=typeof a?.field==='string'&&/^config:arcade:\d{4}-\d{2}-\d{2}$/.test(a.field),roulette=typeof a?.field==='string'&&/^config:roulette:[a-z_]+$/.test(a.field);
             const collection=a?.field==='collection',cardId=typeof a?.field==='string'&&a.field.startsWith('card:')?a.field.slice(5):null;
             const inventoryKey=typeof a?.field==='string'&&a.field.startsWith('inventory:')?a.field.slice(10):null;
+            const rouletteItem=typeof a?.field==='string'&&a.field.startsWith('config:rouletteItem:')?a.field.slice(20):null;
+            const rouletteInventoryEdit=["bouclier_1","bouclier_5","freeRoll1Min","ticketSkip","trefle20","eponge","miniHH","pityBoost","coupTriple","superBouclier","redirectChoix5","redirectChoix","redirectBonusChoix","partageBonus","pseudoChoix","pseudoLockSemaine","echangeurPoison","diviseur","epingleSalon","palierUltime"].includes(rouletteItem);
             const timeout=a?.field==='timeout';
             const valid=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
-            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout||collection||arcade||roulette||backup||warn||(cardId&&/^[A-Za-z0-9_-]{1,64}$/.test(cardId)))||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
+            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout||collection||arcade||roulette||rouletteInventoryEdit||backup||warn||(cardId&&/^[A-Za-z0-9_-]{1,64}$/.test(cardId)))||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
                 !valid(a.expected,timeout?Date.now()+29*86400000:1000000000)||!valid(a.value,timeout?10080:1000000000))return reject('invalid');
             if(!Number.isSafeInteger(a.expiresAt)||Date.now()>=a.expiresAt)return reject('expired');
             const guild=client.guilds.cache.get('720057528351850547');
@@ -2548,6 +2550,14 @@ client.once('clientReady', async () => {
             const member=guild?.available!==false?guild?.members.cache.get(a.target):null;
             if(!member||member.user.bot)return reject('member_missing');
             if(warn){const [, ,id,stamp]=a.field.split(':');if(a.expected!==0||a.value!==1)return reject('invalid');return require('./security.js').dashboardRemoveWarn315(guild,member,Number(id),Number(stamp));}
+            if(rouletteInventoryEdit){
+                const inventory=require('./roulette.js').rouletteInventaire;
+                const inv=inventory.get(a.target)||{};
+                if((inv[rouletteItem]??0)!==a.expected)return reject('conflict');
+                if(a.value===0)delete inv[rouletteItem];else inv[rouletteItem]=a.value;
+                if(Object.keys(inv).length)inventory.set(a.target,inv);else inventory.delete(a.target);
+                try{await saveAll();return {state:'success',result:'config_saved'};}catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
+            }
             if(roulette){
                 const problem=require('./roulette.js').dashboardRouletteSet315(a.target,a.field.slice(16),a.expected,a.value);
                 if(problem)return reject(problem);
