@@ -2507,6 +2507,29 @@ client.on('channelCreate', async (channel) => {
 client.once('clientReady', async () => {
     stopDashboardSync = startDashboardSync({
         client, isOperational: () => donneesChargees && !arretEnCours,
+        getSystemData: () => {
+            if (!dashboardMembersReady) return null;
+            const h=perfOptions315().health(), memory=process.memoryUsage();
+            const sum=(values,key)=>Array.from(values).reduce((n,v)=>n+(Number.isSafeInteger(v?.[key])&&v[key]>=0?v[key]:0),0);
+            const warnings=Object.values(warnsData).filter(Array.isArray);
+            const guild=client.guilds.cache.get('720057528351850547');
+            const arcade=require('./play.js').arcadeHubData315('');
+            const plan=p=>({date:p.date,name:p.name,end:p.end,active:!!p.active,today:!!p.today,special:!!p.special});
+            return {metrics:{
+                rssMb:Math.round(memory.rss/1048576),heapMb:Math.round(memory.heapUsed/1048576),
+                healthScore:h.score,interactions:h.interactions,errors:h.errors,expired:h.expired,backupErrors:h.backupErrors,
+                renderRunning:h.render.running,renderQueued:h.render.queued,backupRunning:Number(h.backup.running),backupWaiting:h.backup.waiting,
+                lastSavedAt:lastsaveSaveTime?new Date(lastsaveSaveTime).getTime():null,localBackup:Number(!!localSnapshot315),
+                remoteRetry:Number(!!remoteBackupRetry315),sequence:snapshotSequence315,
+                rouletteRolls:sum(rouletteStats.values(),'tirages'),rouletteBonus:sum(rouletteStats.values(),'bonus'),
+                rouletteMalus:sum(rouletteStats.values(),'malus'),rouletteNothing:sum(rouletteStats.values(),'rien'),roulettePlayers:rouletteStats.size,
+                rouletteCooldowns:Array.from(ROULETTE_ETATS.cooldowns?.values()||[]).filter(v=>v>Date.now()).length,
+                warningCount:warnings.reduce((n,v)=>n+v.length,0),warnedMembers:warnings.filter(v=>v.length).length,
+                timeoutCount:guild?Array.from(guild.members.cache.values()).filter(m=>m.communicationDisabledUntilTimestamp>Date.now()).length:null,
+                catalogCards:getTcgCardsCount(),registeredAccounts:Object.keys(tcgData.users||{}).length,
+                activeTrades:Object.keys(tcgData.activeTrades||{}).length,arcadeReady:Number(!!arcade.ready)
+            },next:arcade.ready?plan(arcade.next):null,week:arcade.ready?arcade.week.slice(0,7).map(plan):[]};
+        },
         getMembersData: () => dashboardMembersReady ? {
             messages: topData.messages, today: dailyData[getTodayKey()] || {},
             tcg: tcgData.users, battle: battlePassData.joueurs,

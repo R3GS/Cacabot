@@ -96,7 +96,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
 }
 
 function startDashboardSync({
-    client, isOperational = () => true, getMembersData = null, env = process.env, fetchImpl = globalThis.fetch,
+    client, isOperational = () => true, getMembersData = null, getSystemData = null, env = process.env, fetchImpl = globalThis.fetch,
     logger = console, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval,
     now = Date.now, uptime = process.uptime
 }) {
@@ -119,6 +119,7 @@ function startDashboardSync({
     let lastFailure = -Infinity;
     let membersActive = null, nextMembersAt = 0, lastMembersFailure = -Infinity, membersConnected = false;
     let connected = false;
+    let systemActive=null, nextSystemAt=0, lastSystemFailure=-Infinity, systemConnected=false;
     const fail = (status) => {
         if (stopped) return;
         const at = now();
@@ -199,7 +200,39 @@ function startDashboardSync({
             if(membersActive===controller)membersActive=null;
         }
     }
-    const runTicks=()=>{void tick();void membersTick();};
+    async function systemTick(){
+        if(stopped||systemActive||typeof getSystemData!=='function'||now()<nextSystemAt)return;
+        let controller=null,timeout=null;
+        const failSystem=status=>{
+            if(stopped)return;
+            nextSystemAt=now()+60000;
+            if(systemConnected||now()-lastSystemFailure>=LOG_DELAY_MS){
+                log('warn','Synchronisation technique indisponible'+(status?' (HTTP '+status+')':'')+'. Nouvel essai automatique.');
+                lastSystemFailure=now();
+            }
+            systemConnected=false;
+        };
+        try{
+            if(!isOperational())return;
+            const data=getSystemData();if(!data)return;
+            const metrics={};
+            for(const key of ["rssMb","heapMb","healthScore","interactions","errors","expired","backupErrors","renderRunning","renderQueued","backupRunning","backupWaiting","lastSavedAt","localBackup","remoteRetry","sequence","rouletteRolls","rouletteBonus","rouletteMalus","rouletteNothing","roulettePlayers","rouletteCooldowns","warningCount","warnedMembers","timeoutCount","catalogCards","registeredAccounts","activeTrades","arcadeReady"])metrics[key]=bounded(data.metrics?.[key],key==='lastSavedAt'?now()+30000:1000000000000);
+            const body=JSON.stringify({version:1,observedAt:now(),metrics,next:data.next,week:data.week});
+            if(Buffer.byteLength(body,'utf8')>16000){failSystem();return;}
+            controller=new AbortController();systemActive=controller;
+            timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
+            const endpoint=new URL(config.url);endpoint.pathname='/v1/system';
+            const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
+            if(response.body)await response.body.cancel().catch(noop);
+            if(stopped)return;
+            if(response.status===204||response.status===409){
+                nextSystemAt=now()+60000;
+                if(response.status===204&&!systemConnected){systemConnected=true;log('info','Synchronisation technique connectée.');}
+            }else failSystem(response.status);
+        }catch{failSystem();}
+        finally{if(timeout)clearTimeout(timeout);if(systemActive===controller)systemActive=null;}
+    }
+    const runTicks=()=>{void tick();void membersTick();void systemTick();};
     const timer = setIntervalImpl(runTicks, INTERVAL_MS);
     timer.unref?.();
     runTicks();
@@ -209,6 +242,7 @@ function startDashboardSync({
         clearIntervalImpl(timer);
         active?.abort();
         membersActive?.abort();
+        systemActive?.abort();
     };
 }
 
