@@ -96,7 +96,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
 }
 
 function startDashboardSync({
-    client, isOperational = () => true, getMembersData = null, getSystemData = null, env = process.env, fetchImpl = globalThis.fetch,
+    client, isOperational = () => true, getMembersData = null, getSystemData = null, executeAction = null, env = process.env, fetchImpl = globalThis.fetch,
     logger = console, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval,
     now = Date.now, uptime = process.uptime
 }) {
@@ -119,6 +119,7 @@ function startDashboardSync({
     let lastFailure = -Infinity;
     let membersActive = null, nextMembersAt = 0, lastMembersFailure = -Infinity, membersConnected = false;
     let connected = false;
+    let actionActive=false, actionController=null, reportPending=null, lastActionFailure=-Infinity;
     let systemActive=null, nextSystemAt=0, lastSystemFailure=-Infinity, systemConnected=false;
     const fail = (status) => {
         if (stopped) return;
@@ -232,7 +233,50 @@ function startDashboardSync({
         }catch{failSystem();}
         finally{if(timeout)clearTimeout(timeout);if(systemActive===controller)systemActive=null;}
     }
-    const runTicks=()=>{void tick();void membersTick();void systemTick();};
+    async function actionRequest(path,payload){
+        const controller=new AbortController();actionController=controller;
+        const timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);timer.unref?.();
+        try{
+            const endpoint=new URL(config.url);endpoint.pathname=path;
+            const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:controller.signal});
+            if(path.endsWith('/claim')&&response.status===200){
+                const raw=await response.text();
+                if(raw.length>2048)throw Error('invalid action');
+                return {status:200,data:JSON.parse(raw)};
+            }
+            if(response.body)await response.body.cancel().catch(noop);
+            return {status:response.status};
+        }finally{clearTimeout(timer);if(actionController===controller)actionController=null;}
+    }
+    async function actionTick(){
+        if(stopped||actionActive||typeof executeAction!=='function')return;
+        actionActive=true;
+        try{
+            if(!reportPending){
+                if(!isOperational())return;
+                const r=await actionRequest('/v1/actions/claim',{version:1});
+                if(r.status===204)return;
+                if(r.status!==200)throw Error('claim failed');
+                const a=r.data;
+                if(!a||typeof a.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(a.id))return;
+                if(stopped)return;
+                let result;
+                if(!isOperational())result={state:'rejected',result:'not_ready'};
+                else if(!Number.isSafeInteger(a.expiresAt)||now()>=a.expiresAt)result={state:'rejected',result:'expired'};
+                else try{result=await executeAction(a);}catch{result={state:'uncertain',result:'unknown'};}
+                reportPending={id:a.id,...result};
+                // Refresh the roster after a successful or uncertain mutation.
+                nextMembersAt=0;
+            }
+            if(stopped)return;
+            const r=await actionRequest('/v1/actions/result',reportPending);
+            if(r.status===204||r.status===409){reportPending=null;return;}
+            throw Error('report failed');
+        }catch{
+            if(!stopped&&now()-lastActionFailure>=LOG_DELAY_MS){lastActionFailure=now();log('warn','Canal administratif indisponible. Aucune action réclamée ne sera rejouée automatiquement.');}
+        }finally{actionActive=false;}
+    }
+    const runTicks=()=>{void tick();void membersTick();void systemTick();void actionTick();};
     const timer = setIntervalImpl(runTicks, INTERVAL_MS);
     timer.unref?.();
     runTicks();
@@ -243,6 +287,7 @@ function startDashboardSync({
         active?.abort();
         membersActive?.abort();
         systemActive?.abort();
+        actionController?.abort();
     };
 }
 

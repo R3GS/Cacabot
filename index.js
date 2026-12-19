@@ -2507,6 +2507,23 @@ client.on('channelCreate', async (channel) => {
 client.once('clientReady', async () => {
     stopDashboardSync = startDashboardSync({
         client, isOperational: () => donneesChargees && !arretEnCours,
+        executeAction: async a => {
+            const reject=result=>({state:'rejected',result});
+            if(!donneesChargees||arretEnCours||!dashboardMembersReady||!client.isReady())return reject('not_ready');
+            if(!a||!['points','gems'].includes(a.field)||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
+                ![a.expected,a.value].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000000))return reject('invalid');
+            if(!Number.isSafeInteger(a.expiresAt)||Date.now()>=a.expiresAt)return reject('expired');
+            const guild=client.guilds.cache.get('720057528351850547');
+            const member=guild?.available!==false?guild?.members.cache.get(a.target):null;
+            if(!member||member.user.bot)return reject('member_missing');
+            const user=tcgData.users?.[a.target];
+            if(!user)return reject('account_missing');
+            if(user[a.field]!==a.expected)return reject('conflict');
+            // Same absolute assignment as !tcgadmin. No automatic replay, no reset, no creation.
+            user[a.field]=a.value;
+            try{await saveAll();return {state:'success',result:'saved'};}
+            catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
+        },
         getSystemData: () => {
             if (!dashboardMembersReady) return null;
             const h=perfOptions315().health(), memory=process.memoryUsage();
