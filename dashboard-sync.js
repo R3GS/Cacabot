@@ -258,7 +258,7 @@ function startDashboardSync({
         try{
             if(!reportPending){
                 if(!isOperational())return;
-                const r=await actionRequest('/v1/actions/claim',{version:2});
+                const r=await actionRequest('/v1/actions/claim',{version:3});
                 if(r.status===204)return;
                 if(r.status!==200)throw Error('claim failed');
                 const a=r.data;
@@ -268,12 +268,12 @@ function startDashboardSync({
                 if(!isOperational())result={state:'rejected',result:'not_ready'};
                 else if(!Number.isSafeInteger(a.expiresAt)||now()>=a.expiresAt)result={state:'rejected',result:'expired'};
                 else try{result=await executeAction(a);}catch{result={state:'uncertain',result:'unknown'};}
-                reportPending={id:a.id,...result};
+                reportPending={path:a.queue==='collection'?'/v1/collection/result':'/v1/actions/result',body:{id:a.id,...result}};
                 // Refresh the roster after a successful or uncertain mutation.
                 nextMembersAt=0;
             }
             if(stopped)return;
-            const r=await actionRequest('/v1/actions/result',reportPending);
+            const r=await actionRequest(reportPending.path,reportPending.body);
             if(r.status===204||r.status===409){reportPending=null;return;}
             throw Error('report failed');
         }catch{

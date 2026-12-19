@@ -2511,15 +2511,27 @@ client.once('clientReady', async () => {
             const reject=result=>({state:'rejected',result});
             if(!donneesChargees||arretEnCours||!dashboardMembersReady||!client.isReady())return reject('not_ready');
             const inventoryKeys=["booster","weeklyBooster","communityBooster","masterBooster","fiveCardBooster","luckyBooster","holoTransform","negativeTransform","halfCooldown","secondChance","godPackBoost","focus"];
+            const collection=a?.field==='collection',cardId=typeof a?.field==='string'&&a.field.startsWith('card:')?a.field.slice(5):null;
             const inventoryKey=typeof a?.field==='string'&&a.field.startsWith('inventory:')?a.field.slice(10):null;
             const timeout=a?.field==='timeout';
             const valid=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
-            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout)||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
+            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout||collection||(cardId&&/^[A-Za-z0-9_-]{1,64}$/.test(cardId)))||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
                 !valid(a.expected,timeout?Date.now()+29*86400000:1000000000)||!valid(a.value,timeout?10080:1000000000))return reject('invalid');
             if(!Number.isSafeInteger(a.expiresAt)||Date.now()>=a.expiresAt)return reject('expired');
             const guild=client.guilds.cache.get('720057528351850547');
             const member=guild?.available!==false?guild?.members.cache.get(a.target):null;
             if(!member||member.user.bot)return reject('member_missing');
+            if(collection||cardId){
+                const tcg=require('./tcg.js');
+                if(!tcgData.users?.[a.target])return reject('account_missing');
+                const before=tcg.dashboardCollection315(a.target);
+                if(!before)return reject('not_ready');
+                if(collection)return {state:'success',result:'collection_read',collection:before};
+                const problem=tcg.dashboardSetCard315(a.target,cardId,a.expected,a.value);
+                if(problem)return reject(problem);
+                try{await saveAll();const collection=tcg.dashboardCollection315(a.target);return collection?{state:'success',result:'saved',collection}:{state:'uncertain',result:'unknown'};}
+                catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
+            }
             if(timeout){
                 if(a.target===guild.ownerId||a.target===EPSYS_ID)return reject('permission');
                 let current;

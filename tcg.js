@@ -20091,7 +20091,37 @@ async function renderPlayBinder(viewer, requestedSet, page, theme, perPageMode =
     };
 }
 
+// Read-only collection export for the owner dashboard; no paths or image data.
+function dashboardCollection315(userId) {
+    const u=tcgBridge.getTcgData()?.users?.[userId];
+    if(!u||!u.cards||!cardCatalog.length)return null;
+    const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(id);
+    const entries=[...cardCatalog,...persoCatalog.filter(c=>Object.hasOwn(u.cards,c.id))];
+    if(entries.length>1200)return null;
+    const cards=[];
+    const seen=new Set();
+    const clean=(v,max)=>String(v||'').replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,max);
+    for(const c of entries){
+        if(!validId(c.id)||seen.has(c.id))continue;
+        seen.add(c.id);
+        const quantity=Object.hasOwn(u.cards,c.id)?u.cards[c.id]:0;
+        cards.push({id:c.id,name:clean(c.name,120)||c.id,rarity:clean(c.rarity,40)||'Non renseignée',set:Number.isSafeInteger(c.setNumber)&&c.setNumber>=1&&c.setNumber<=100?c.setNumber:0,
+          quantity:Number.isSafeInteger(quantity)&&quantity>=0&&quantity<=1000000000?quantity:null,editable:cardById.has(c.id)});
+    }
+    return {cards,unrecognized:Object.keys(u.cards).filter(k=>!seen.has(k)).length};
+}
+function dashboardSetCard315(userId,cardId,expected,value){
+    const u=tcgBridge.getTcgData()?.users?.[userId];
+    if(!u||!u.cards)return 'account_missing';
+    if(!cardById.has(cardId)||![expected,value].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000000))return 'invalid';
+    const current=Object.hasOwn(u.cards,cardId)?u.cards[cardId]:0;
+    if(current!==expected)return 'conflict';
+    if(value)u.cards[cardId]=value;else delete u.cards[cardId];
+    return null;
+}
+
 module.exports = {
+    dashboardCollection315, dashboardSetCard315,
     verifierRegaDex315, grantBattlePass315, migrateRegaDex315, prepareBoosterShutdown,
     buildMemberTcgAdmin: (member) => {
         if (!getStoreData().users[member.id]) return {content:'Ce membre ne possède pas de compte RegaDex.',embeds:[],components:[]};
