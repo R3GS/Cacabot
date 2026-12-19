@@ -33,7 +33,8 @@ test('no overlap, no redirects, cancellation on shutdown',async()=>{
             assert.equal(JSON.parse(opts.body).members,123);
             return new Promise(resolve=>{resolveFetch=resolve;});
         }});
-    at+=30000;tick();tick();assert.equal(calls,1);
+    await flush();at+=30000;tick();tick();assert.equal(calls,1);
+    await flush();
     resolveFetch({status:204});await flush();
     at+=29999;tick();await flush();assert.equal(calls,1);
     at++;tick();assert.equal(calls,2);
