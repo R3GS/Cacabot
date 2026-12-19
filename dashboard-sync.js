@@ -92,11 +92,12 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
             bpLevel:bp?metric(bp.niveau):null,
             inventory:u&&u.inventory&&statsKnown?INVENTORY_KEYS.map(k=>metric(u.inventory[k])):null,
             timeoutUntil:statsKnown?bounded(member.communicationDisabledUntilTimestamp>now?member.communicationDisabledUntilTimestamp:0,now+29*86400000):null,
-            canTimeout:statsKnown&&member.id!==guild.ownerId&&member.id!=='436218312574107658'&&member.moderatable===true
+            canTimeout:statsKnown&&member.id!==guild.ownerId&&member.id!=='436218312574107658'&&member.moderatable===true,
+            ...(typeof data.rouletteRules==='function'?{roulette:statsKnown?data.rouletteRules(id):null}:{})
         });
     }
     const complete=members.length===total&&guild.members.cache.size===total;
-    return {version:2,observedAt:now,total,complete,members};
+    return {version:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
 }
 
 function startDashboardSync({
@@ -222,7 +223,7 @@ function startDashboardSync({
             const data=getSystemData();if(!data)return;
             const metrics={};
             for(const key of ["rssMb","heapMb","healthScore","interactions","errors","expired","backupErrors","renderRunning","renderQueued","backupRunning","backupWaiting","lastSavedAt","localBackup","remoteRetry","sequence","rouletteRolls","rouletteBonus","rouletteMalus","rouletteNothing","roulettePlayers","rouletteCooldowns","warningCount","warnedMembers","timeoutCount","catalogCards","registeredAccounts","activeTrades","arcadeReady"])metrics[key]=bounded(data.metrics?.[key],key==='lastSavedAt'?now()+30000:1000000000000);
-            const body=JSON.stringify({version:1,observedAt:now(),metrics,next:data.next,week:data.week});
+            const body=JSON.stringify({version:data.settings?2:1,observedAt:now(),metrics,next:data.next,week:data.week,...(data.settings?{settings:data.settings}:{})});
             if(Buffer.byteLength(body,'utf8')>16000){failSystem();return;}
             controller=new AbortController();systemActive=controller;
             timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
@@ -270,7 +271,7 @@ function startDashboardSync({
                 else try{result=await executeAction(a);}catch{result={state:'uncertain',result:'unknown'};}
                 reportPending={path:a.queue==='collection'?'/v1/collection/result':'/v1/actions/result',body:{id:a.id,...result}};
                 // Refresh the roster after a successful or uncertain mutation.
-                nextMembersAt=0;
+                nextMembersAt=0;nextSystemAt=0;
             }
             if(stopped)return;
             const r=await actionRequest(reportPending.path,reportPending.body);

@@ -2511,16 +2511,23 @@ client.once('clientReady', async () => {
             const reject=result=>({state:'rejected',result});
             if(!donneesChargees||arretEnCours||!dashboardMembersReady||!client.isReady())return reject('not_ready');
             const inventoryKeys=["booster","weeklyBooster","communityBooster","masterBooster","fiveCardBooster","luckyBooster","holoTransform","negativeTransform","halfCooldown","secondChance","godPackBoost","focus"];
+            const arcade=typeof a?.field==='string'&&/^config:arcade:\d{4}-\d{2}-\d{2}$/.test(a.field),roulette=typeof a?.field==='string'&&/^config:roulette:[a-z_]+$/.test(a.field);
             const collection=a?.field==='collection',cardId=typeof a?.field==='string'&&a.field.startsWith('card:')?a.field.slice(5):null;
             const inventoryKey=typeof a?.field==='string'&&a.field.startsWith('inventory:')?a.field.slice(10):null;
             const timeout=a?.field==='timeout';
             const valid=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
-            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout||collection||(cardId&&/^[A-Za-z0-9_-]{1,64}$/.test(cardId)))||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
+            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout||collection||arcade||roulette||(cardId&&/^[A-Za-z0-9_-]{1,64}$/.test(cardId)))||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
                 !valid(a.expected,timeout?Date.now()+29*86400000:1000000000)||!valid(a.value,timeout?10080:1000000000))return reject('invalid');
             if(!Number.isSafeInteger(a.expiresAt)||Date.now()>=a.expiresAt)return reject('expired');
             const guild=client.guilds.cache.get('720057528351850547');
+            if(arcade){if(a.target!=='720057528351850547'||!guild||guild.available===false)return reject('invalid');return require('./play.js').dashboardArcadeSet315(a.field.slice(14),a.expected,a.value);}
             const member=guild?.available!==false?guild?.members.cache.get(a.target):null;
             if(!member||member.user.bot)return reject('member_missing');
+            if(roulette){
+                const problem=require('./roulette.js').dashboardRouletteSet315(a.target,a.field.slice(16),a.expected,a.value);
+                if(problem)return reject(problem);
+                try{await saveAll();return {state:'success',result:'config_saved'};}catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
+            }
             if(collection||cardId){
                 const tcg=require('./tcg.js');
                 if(!tcgData.users?.[a.target])return reject('account_missing');
@@ -2573,12 +2580,12 @@ client.once('clientReady', async () => {
                 timeoutCount:guild?Array.from(guild.members.cache.values()).filter(m=>m.communicationDisabledUntilTimestamp>Date.now()).length:null,
                 catalogCards:getTcgCardsCount(),registeredAccounts:Object.keys(tcgData.users||{}).length,
                 activeTrades:Object.keys(tcgData.activeTrades||{}).length,arcadeReady:Number(!!arcade.ready)
-            },next:arcade.ready?plan(arcade.next):null,week:arcade.ready?arcade.week.slice(0,7).map(plan):[]};
+            },next:arcade.ready?plan(arcade.next):null,week:arcade.ready?arcade.week.slice(0,7).map(plan):[],settings:require('./play.js').dashboardArcadeSettings315()};
         },
         getMembersData: () => dashboardMembersReady ? {
             messages: topData.messages, today: dailyData[getTodayKey()] || {},
             tcg: tcgData.users, battle: battlePassData.joueurs,
-            motus: motusStats, rebus: rebusStats, pendu: penduStats
+            motus: motusStats, rebus: rebusStats, pendu: penduStats, rouletteRules: uid=>require('./roulette.js').dashboardRouletteRules315(uid)
         } : null
     });
     console.log(`✅ ${client.user.tag} est connecté`);

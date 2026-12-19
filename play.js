@@ -9022,4 +9022,19 @@ async function playCanvasGallery315(channel,rawGame,rawView){
         components:[gameMenu,viewMenu,...originalRows],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}};
 }
 
-module.exports = { prepareArcadeShutdown315,handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315,arcadeHubData315,setArcadeHubPreference315,arcadeTextMalusSuspended315 };
+function dashboardArcadeSettings315(){
+ const today=localDateKey(localParisParts()),max=ArcadeAdmin315.addDays(today,90);
+ const options=["vitrine","cavale","undercover","devine","classement","fmk","vote"];
+ const overrides=Object.entries(ArcadeAdmin315.cleanOverrides(scheduleState.overrides315,GUIDES,today)).filter(([date])=>date<=max).map(([date,record])=>[date,options.indexOf(record.game)+1]).filter(x=>x[1]>0);
+ return {today,max,overrides,ready:playReady};
+}
+async function dashboardArcadeSet315(date,expected,value){
+ const options=["vitrine","cavale","undercover","devine","classement","fmk","vote"];
+ if(!Number.isSafeInteger(expected)||expected<0||expected>options.length||!Number.isSafeInteger(value)||value<0||value>options.length||!canChangeSpecial315(date))return {state:'rejected',result:'invalid'};
+ const actual=specialFor315(date),current=actual?options.indexOf(actual.game)+1:0;
+ if(current!==expected)return {state:'rejected',result:'conflict'};
+ if(current===value)return {state:'rejected',result:'invalid'};
+ try{const saved=await saveSpecial315(date,value?{game:options[value-1],endMinute:1290}:null);return saved?{state:'success',result:'config_saved'}:{state:'uncertain',result:'save_failed'};}
+ catch{return {state:'uncertain',result:'unknown'};}
+}
+module.exports = { dashboardArcadeSettings315,dashboardArcadeSet315,prepareArcadeShutdown315,handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315,arcadeHubData315,setArcadeHubPreference315,arcadeTextMalusSuspended315 };

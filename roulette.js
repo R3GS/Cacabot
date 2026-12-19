@@ -10704,7 +10704,26 @@ function restaurerNotifsRoulette(client) {
 }
 
 async function prepareRouletteCollectorsShutdown(){for(const entry of [...rouletteEpingleCollectors.values()])entry.collector.stop('shutdown');}
+function dashboardRouletteRules315(uid){
+ const rules=chanceRules315(uid).sort((a,b)=>a.scope.localeCompare(b.scope));
+ const token=require('node:crypto').createHash('sha256').update(JSON.stringify(rules)).digest().readUInt32BE(0)%1000000000;
+ return {token,rules:rules.map(x=>[x.scope,x.kind,x.once,x.until])};
+}
+function dashboardRouletteSet315(uid,scope,expected,value){
+ const kinds=["block","0.5","0.2","2","5"],durations=["next","12","24","168","720","forever"];
+ if(!chanceScopes315.some(x=>x[0]===scope)||!Number.isSafeInteger(expected)||!Number.isSafeInteger(value)||value<0||value>kinds.length*durations.length)return 'invalid';
+ if(dashboardRouletteRules315(uid).token!==expected)return 'conflict';
+ const saved=rouletteChanceModifiers.get(uid),rules=chanceRules315(uid).filter(x=>x.scope!==scope);
+ if(value){
+   const kind=kinds[Math.floor((value-1)/durations.length)],duration=durations[(value-1)%durations.length];
+   rules.push({scope,kind,once:duration==='next',until:['next','forever'].includes(duration)?null:Date.now()+Number(duration)*3600000});
+ }
+ if(!ROULETTE_TABLE_SANS_TCG.some(e=>chanceAllowed315(rules,e)))return 'invalid';
+ chanceStore315(uid,saved?.type?{type:saved.type,outcomeId:saved.outcomeId}:null,rules);
+ return null;
+}
 module.exports = {
+    dashboardRouletteRules315,dashboardRouletteSet315,
     prepareRouletteCollectorsShutdown,
     buildRouletteStatsSetEmbed, buildRouletteStatsSetComponents,
     ROULETTE_ETATS,
