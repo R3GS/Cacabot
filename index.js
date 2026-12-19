@@ -301,6 +301,19 @@ const fileSauvegardes=createSaveBatcher(async()=>{
     try{await writeBackup315();perf315.metrics.record('backup:success',0);}catch(error){perf315.metrics.record('error:backup',0);throw error;}finally{finish();}
 });
 function saveAll(){return fileSauvegardes.request();}
+// Acknowledge administrative edits only after a durable snapshot succeeds.
+async function persistDashboardEdit315(){
+    for(let attempt=0;attempt<3;attempt++){
+        try{await saveAll();return {state:'success',result:'config_saved'};}
+        catch(error){
+            console.error('[DASHBOARD] Sauvegarde administrative échouée',error?.message);
+            if(arretEnCours||attempt===2)break;
+            await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
+        }
+    }
+    demanderSauvegarde();
+    return {state:'uncertain',result:'save_failed'};
+}
 function perfOptions315(){return {owner:EPSYS_ID,health:()=>perf315.currentHealth(require('./render-limiter.js').limitRender.stats(),fileSauvegardes.stats(),lastsaveSaveTime),details:()=>perf315.summary(require('./render-limiter.js').limitRender.stats(),fileSauvegardes.stats())};}
 async function writeBackup315(){
             if (!donneesChargees) {
@@ -2566,7 +2579,7 @@ client.once('clientReady', async () => {
                 // Administrative adjustments do not grant rewards; retain all previous claims.
                 p.paliersIgnoresAdmin=[...new Set([...(p.paliersIgnoresAdmin||[]),...Array.from({length:level},(_,i)=>i+1).filter(n=>!p.paliersReclames.includes(n))])];
                 p.niveau=level;p.xp=xp;
-                try{await saveAll();return {state:'success',result:'config_saved'};}catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
+                return await persistDashboardEdit315();
             }
             if(rouletteInventoryEdit){
                 const inventory=require('./roulette.js').rouletteInventaire;
@@ -2574,7 +2587,7 @@ client.once('clientReady', async () => {
                 if((inv[rouletteItem]??0)!==a.expected)return reject('conflict');
                 if(a.value===0)delete inv[rouletteItem];else inv[rouletteItem]=a.value;
                 if(Object.keys(inv).length)inventory.set(a.target,inv);else inventory.delete(a.target);
-                try{await saveAll();return {state:'success',result:'config_saved'};}catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
+                return await persistDashboardEdit315();
             }
             if(roulette){
                 const problem=require('./roulette.js').dashboardRouletteSet315(a.target,a.field.slice(16),a.expected,a.value);
