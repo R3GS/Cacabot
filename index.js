@@ -2564,7 +2564,7 @@ client.once('clientReady', async () => {
                 if(a.value>12500)return reject('invalid');
                 const level=Math.min(25,Math.floor(a.value/500)+1),xp=a.value-(level-1)*500;
                 // Administrative adjustments do not grant rewards; retain all previous claims.
-                p.paliersReclames=[...new Set([...p.paliersReclames,...Array.from({length:level},(_,i)=>i+1)])];
+                p.paliersIgnoresAdmin=[...new Set([...(p.paliersIgnoresAdmin||[]),...Array.from({length:level},(_,i)=>i+1).filter(n=>!p.paliersReclames.includes(n))])];
                 p.niveau=level;p.xp=xp;
                 try{await saveAll();return {state:'success',result:'config_saved'};}catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
             }

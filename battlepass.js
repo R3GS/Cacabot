@@ -309,6 +309,7 @@ function getOuCreerProfilBP(userId, autoActif = false) {
             niveau: 1,
             xp: 0,
             paliersReclames: [],
+            paliersIgnoresAdmin: [],
             streak: 0,
             dernierJourStreak: null,
             dernierJourDate: null,
@@ -371,7 +372,7 @@ function getOuCreerProfilBP(userId, autoActif = false) {
     if (p.actif) {
         if (!p.paliersReclames) p.paliersReclames = [];
         for (let niv = 1; niv <= p.niveau; niv++) {
-            if (!p.paliersReclames.includes(niv)) {
+            if (!p.paliersReclames.includes(niv)&&!p.paliersIgnoresAdmin?.includes(niv)) {
                 p.paliersReclames.push(niv);
                 const reco = RECOMPENSES_PALIERS[niv];
                 if (reco) {
@@ -570,12 +571,12 @@ function ajouterXpEtMonteeDeNiveau(userId, p, xpBrut, titreQuete) {
     p.xp += xpGagne;
 
     const niveauAvant = p.niveau;
-    const ultimeDejaRecu=(p.paliersReclames||[]).includes(NIVEAU_MAX);
+    const ultimeDejaRecu=(p.paliersReclames||[]).includes(NIVEAU_MAX)||Boolean(p.paliersIgnoresAdmin?.includes(NIVEAU_MAX));
     const paliersDebloques = [];
     while (p.xp >= XP_PAR_NIVEAU && p.niveau < NIVEAU_MAX) {
         p.xp -= XP_PAR_NIVEAU;
         p.niveau++;
-        if(p.paliersReclames.includes(p.niveau))continue;
+        if(p.paliersReclames.includes(p.niveau)||p.paliersIgnoresAdmin?.includes(p.niveau))continue;
         p.paliersReclames.push(p.niveau);
         bpBridge.crediterRegaDex(userId,getMonthKey(),p.niveau);
         const reco = RECOMPENSES_PALIERS[p.niveau];
@@ -1272,7 +1273,7 @@ function reclamerRecompensesEtXP(membre) {
     }
 
     const niveauAvant = p.niveau;
-    const ultimeDejaRecu=(p.paliersReclames||[]).includes(NIVEAU_MAX);
+    const ultimeDejaRecu=(p.paliersReclames||[]).includes(NIVEAU_MAX)||Boolean(p.paliersIgnoresAdmin?.includes(NIVEAU_MAX));
     p.xp += xpGagne;
     const paliersDebloques = [];
 
@@ -1280,7 +1281,7 @@ function reclamerRecompensesEtXP(membre) {
     while (p.xp >= XP_PAR_NIVEAU && p.niveau < NIVEAU_MAX) {
         p.xp -= XP_PAR_NIVEAU;
         p.niveau++;
-        if(p.paliersReclames.includes(p.niveau))continue;
+        if(p.paliersReclames.includes(p.niveau)||p.paliersIgnoresAdmin?.includes(p.niveau))continue;
         p.paliersReclames.push(p.niveau);
         bpBridge.crediterRegaDex(membre.id,getMonthKey(),p.niveau);
         const reco = RECOMPENSES_PALIERS[p.niveau];
