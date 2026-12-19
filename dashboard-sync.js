@@ -71,12 +71,17 @@ function readRouletteInventory(inv){
     const entries=ROULETTE_INVENTORY_KEYS.map(k=>[k,metric(inv?.[k]??0)]);
     return entries.some(([,v])=>v===null)?null:Object.fromEntries(entries);
 }
+function readBattlePass(p){
+    if(!p||!Number.isSafeInteger(p.niveau)||p.niveau<1||p.niveau>25||!Number.isSafeInteger(p.xp)||p.xp<0||p.xp>(p.niveau===25?500:499)||!Array.isArray(p.paliersReclames)||!p.paliersReclames.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=25))return null;
+    return {level:p.niveau,xp:p.xp,claimed:[...new Set(p.paliersReclames)].sort((a,b)=>a-b)};
+}
 function buildMembersSnapshot(client,data,now=Date.now()) {
     const guild=client.guilds.cache.get(REGAIA_GUILD_ID);
     if(!data||!client.isReady()||!guild||guild.available===false||!guild.members?.cache)return null;
     const total=bounded(guild.memberCount,100000000);
     if(total===null)return null;
     const hasRouletteInventory=data.rouletteInventory instanceof Map&&['rouletteStats','rouletteRules','warns'].every(k=>typeof data[k]==='function');
+    const hasBattlePass=hasRouletteInventory&&data.battle&&typeof data.battle==='object';
     const members=[];
     for(const member of guild.members.cache.values()){
         if(members.length>=Math.min(total,MEMBERS_LIMIT))break;
@@ -96,6 +101,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
             rebus:statsKnown?metric(data.rebus?.[id]?.victoires??0):null,
             pendu:statsKnown?metric(data.pendu?.[id]?.victoires??0):null,
             bpLevel:bp?metric(bp.niveau):null,
+            ...(hasBattlePass?{battlePass:statsKnown?readBattlePass(bp):null}:{}),
             inventory:u&&u.inventory&&statsKnown?INVENTORY_KEYS.map(k=>metric(u.inventory[k])):null,
             timeoutUntil:statsKnown?bounded(member.communicationDisabledUntilTimestamp>now?member.communicationDisabledUntilTimestamp:0,now+29*86400000):null,
             canTimeout:statsKnown&&member.id!==guild.ownerId&&member.id!=='436218312574107658'&&member.moderatable===true,
@@ -106,7 +112,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
         });
     }
     const complete=members.length===total&&guild.members.cache.size===total;
-    return {version:hasRouletteInventory?6:typeof data.rouletteStats==='function'&&typeof data.rouletteRules==='function'&&typeof data.warns==='function'?5:typeof data.rouletteRules==='function'&&typeof data.warns==='function'?4:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
+    return {version:hasBattlePass?7:hasRouletteInventory?6:typeof data.rouletteStats==='function'&&typeof data.rouletteRules==='function'&&typeof data.warns==='function'?5:typeof data.rouletteRules==='function'&&typeof data.warns==='function'?4:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
 }
 
 function startDashboardSync({
