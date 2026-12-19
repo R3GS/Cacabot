@@ -4259,8 +4259,8 @@ async function applyWarning(message,info,raison,dashboard=false){
 async function dashboardSanction(guild,a,ready){
     const reject=result=>({state:'rejected',result});
     const uncertain={state:'uncertain',result:'discord_unknown'};
-    const success={state:'success',result:'config_saved'};
-    const kind=a.field.slice(11), reason=a.reason;
+    const success={state:'success',result:'discord_confirmed'};
+    const kind=a.field.slice(11), reason=typeof a.reason==='string'?a.reason.trim():a.reason;
     const titles={mute:'🔇 Mute',unmute:'🔊 Levée du mute',kick:'👢 Expulsion',ban:'🔨 Bannissement définitif',warn:'⚠️ Avertissement'};
     if(!Object.hasOwn(titles,kind)||!/^\d{17,20}$/.test(a.target)||typeof reason!=='string'||!reason.trim()||
        reason.length>250||/[\x00-\x1f\x7f]/.test(reason)||!Number.isSafeInteger(a.expected)||a.expected<0||
@@ -4299,8 +4299,8 @@ async function dashboardSanction(guild,a,ready){
     const embed=new EmbedBuilder().setColor(kind==='unmute'?0x2ecc71:0xe67e22)
         .setTitle(titles[kind]+duration+' · Dashboard')
         .setDescription('• **Cible** <@'+member.id+'> ('+member.id+')\n• **Modérateur** <@'+actor.id+'>')
-        .addFields({name:'📝 Motif',value:reason})
-        .setFooter({text:mp?'Membre prévenu en MP':'MP non remis'}).setTimestamp();
+        .addFields({name:'📝 Motif',value:reason},{name:'Origine',value:'Dashboard privé Cacabot'})
+        .setFooter({text:(mp?'Membre prévenu en MP':'MP non remis')+' · '+a.id}).setTimestamp();
     return await logModerationStaff(guild,embed)?success:uncertain;
 }
 
