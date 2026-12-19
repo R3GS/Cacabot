@@ -291,18 +291,31 @@ function startDashboardSync({
                 else if(!Number.isSafeInteger(a.expiresAt)||now()>=a.expiresAt)result={state:'rejected',result:'expired'};
                 else try{result=await executeAction(a);}catch{result={state:'uncertain',result:'unknown'};}
                 reportPending={path:a.queue==='collection'?'/v1/collection/result':'/v1/actions/result',body:{id:a.id,...result}};
-                // Refresh the roster after a successful or uncertain mutation.
-                nextMembersAt=0;nextSystemAt=0;
+
             }
             if(stopped)return;
             const r=await actionRequest(reportPending.path,reportPending.body);
-            if(r.status===204||r.status===409){reportPending=null;return;}
+            if(r.status===204||r.status===409){
+                if(reportPending.body.state!=='rejected'){
+                    nextMembersAt=0;
+                    nextSystemAt=0;
+                }
+                reportPending=null;
+                return;
+            }
             throw Error('report failed');
         }catch{
             if(!stopped&&now()-lastActionFailure>=LOG_DELAY_MS){lastActionFailure=now();log('warn','Canal administratif indisponible. Aucune action réclamée ne sera rejouée automatiquement.');}
         }finally{actionActive=false;}
     }
-    const runTicks=()=>{void tick();void membersTick();void systemTick();void actionTick();};
+    // Publish snapshots after the result, so an older in-flight upload
+    // cannot postpone the refresh for another five minutes.
+    const runTicks=async()=>{
+        void tick();
+        await actionTick();
+        if(stopped||actionActive)return;
+        await Promise.all([membersTick(),systemTick()]);
+    };
     const timer = setIntervalImpl(runTicks, INTERVAL_MS);
     timer.unref?.();
     runTicks();
