@@ -41,6 +41,7 @@ let welcomeData = { channelId: null, actif: true };
 let warnsData = {}; // userId -> [{ id, reason, modoId, modoTag, timestamp, expiredNotified }]
 let destitutionVotesData = {}; // messageId -> { targetId, targetTag, authorId, channelId, raison, pour: [], contre: [], endsAt, cloture }
 let dernierCommitSha = null;
+let dernierDeploiementDashboard = null;
 let numeroBuild = 0;
 let battlePassData = {};
 let tcgData = { users: {}, notifs: {}, activeTrades: {} };
@@ -238,6 +239,7 @@ async function loadAll() {
         warnsData = jsonRecord.warns ?? {};
         destitutionVotesData = jsonRecord.destitutionVotes ?? {};
         dernierCommitSha = jsonRecord.dernierCommitSha ?? null;
+        dernierDeploiementDashboard = typeof jsonRecord.dernierDeploiementDashboard === 'string' ? jsonRecord.dernierDeploiementDashboard : null;
         if (jsonRecord.versionMajor === 3 && typeof jsonRecord.numeroBuild === 'number') {
             numeroBuild = jsonRecord.numeroBuild;
         } else {
@@ -332,6 +334,7 @@ async function writeBackup315(){
             warns: warnsData,
             destitutionVotes: destitutionVotesData,
             dernierCommitSha: dernierCommitSha,
+            dernierDeploiementDashboard,
             versionMajor: 3,
             numeroBuild: numeroBuild,
             battlePassData: battlePassData,
@@ -3036,6 +3039,43 @@ client.once('clientReady', async () => {
     })();
 
     cleanOldData();
+
+    // Surveille les déploiements réellement actifs du Worker de production.
+    const dashboardCfAccount = process.env.CACABOT_CF_ACCOUNT_ID;
+    const dashboardCfToken = process.env.CACABOT_CF_READ_TOKEN;
+    if (/^[a-f0-9]{32}$/i.test(dashboardCfAccount || '') && dashboardCfToken) {
+        let dashboardDeployCheckRunning = false;
+        let dashboardDeployWarned = false;
+        const checkDashboardDeployment = async () => {
+            if (arretEnCours || dashboardDeployCheckRunning) return;
+            dashboardDeployCheckRunning = true;
+            try {
+                const response = await fetch('https://api.cloudflare.com/client/v4/accounts/' + dashboardCfAccount + '/workers/scripts/cacabot/deployments', {
+                    headers: { Authorization: 'Bearer ' + dashboardCfToken, Accept: 'application/json' },
+                    redirect: 'error', signal: AbortSignal.timeout(10000)
+                });
+                if (!response.ok) throw Error('HTTP ' + response.status);
+                const body = await response.json();
+                const deployments = body?.result?.deployments;
+                if (!body.success || !Array.isArray(deployments)) throw Error('Réponse invalide');
+                const latest = deployments.filter(d => typeof d?.id === 'string' && typeof d.created_on === 'string' && Number.isFinite(Date.parse(d.created_on))).sort((a,b) => Date.parse(b.created_on)-Date.parse(a.created_on))[0];
+                if (!latest || latest.versions?.length !== 1 || latest.versions[0].percentage !== 100) return;
+                if (dernierDeploiementDashboard === latest.id) return;
+                if (dernierDeploiementDashboard !== null) {
+                    const channel = await client.channels.fetch('1480756332373213275');
+                    await channel.send({content: '🌐 **Dashboard Cacabot mis à jour**\nLa nouvelle version du site est disponible. Vous pouvez actualiser la page.\nhttps://cacabot.sasha-d-dasilva.workers.dev', allowedMentions: {parse: []}});
+                }
+                dernierDeploiementDashboard = latest.id;
+                demanderSauvegarde();
+                dashboardDeployWarned = false;
+            } catch {
+                if (!dashboardDeployWarned) console.warn('[DASHBOARD] Vérification des déploiements Cloudflare indisponible.');
+                dashboardDeployWarned = true;
+            } finally { dashboardDeployCheckRunning = false; }
+        };
+        void checkDashboardDeployment();
+        setInterval(() => void checkDashboardDeployment(), 60000).unref();
+    }
 
     // Surveillance de l'activité en salon vocal pour le Battle Pass (chaque minute)
     setInterval(() => {
