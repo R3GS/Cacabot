@@ -66,11 +66,17 @@ function memberAvatar(member) {
     } catch {return null;}
 }
 const INVENTORY_KEYS=["booster","weeklyBooster","communityBooster","masterBooster","fiveCardBooster","luckyBooster","holoTransform","negativeTransform","halfCooldown","secondChance","godPackBoost","focus"];
+const ROULETTE_INVENTORY_KEYS=["bouclier_1","bouclier_5","freeRoll1Min","ticketSkip","trefle20","eponge","miniHH","pityBoost","coupTriple","superBouclier","redirectChoix5","redirectChoix","redirectBonusChoix","partageBonus","pseudoChoix","pseudoLockSemaine","echangeurPoison","diviseur","epingleSalon","palierUltime"];
+function readRouletteInventory(inv){
+    const entries=ROULETTE_INVENTORY_KEYS.map(k=>[k,metric(inv?.[k]??0)]);
+    return entries.some(([,v])=>v===null)?null:Object.fromEntries(entries);
+}
 function buildMembersSnapshot(client,data,now=Date.now()) {
     const guild=client.guilds.cache.get(REGAIA_GUILD_ID);
     if(!data||!client.isReady()||!guild||guild.available===false||!guild.members?.cache)return null;
     const total=bounded(guild.memberCount,100000000);
     if(total===null)return null;
+    const hasRouletteInventory=data.rouletteInventory instanceof Map&&['rouletteStats','rouletteRules','warns'].every(k=>typeof data[k]==='function');
     const members=[];
     for(const member of guild.members.cache.values()){
         if(members.length>=Math.min(total,MEMBERS_LIMIT))break;
@@ -94,12 +100,13 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
             timeoutUntil:statsKnown?bounded(member.communicationDisabledUntilTimestamp>now?member.communicationDisabledUntilTimestamp:0,now+29*86400000):null,
             canTimeout:statsKnown&&member.id!==guild.ownerId&&member.id!=='436218312574107658'&&member.moderatable===true,
             ...(typeof data.rouletteRules==='function'?{roulette:statsKnown?data.rouletteRules(id):null}:{}),
+            ...(hasRouletteInventory?{rouletteInventory:statsKnown?readRouletteInventory(data.rouletteInventory.get(id)):null}:{}),
             ...(typeof data.rouletteStats==='function'?{rouletteStats:statsKnown?data.rouletteStats(id):null}:{}),
             ...(typeof data.warns==='function'?{warns:statsKnown?data.warns(id).filter(x=>Number.isSafeInteger(x?.id)&&x.id>=0&&x.id<=999999999&&Number.isSafeInteger(x.timestamp)&&x.timestamp>0&&x.timestamp<=now+30000).slice(0,20).map(x=>[x.id,x.timestamp]):null}:{})
         });
     }
     const complete=members.length===total&&guild.members.cache.size===total;
-    return {version:typeof data.rouletteStats==='function'&&typeof data.rouletteRules==='function'&&typeof data.warns==='function'?5:typeof data.rouletteRules==='function'&&typeof data.warns==='function'?4:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
+    return {version:hasRouletteInventory?6:typeof data.rouletteStats==='function'&&typeof data.rouletteRules==='function'&&typeof data.warns==='function'?5:typeof data.rouletteRules==='function'&&typeof data.warns==='function'?4:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
 }
 
 function startDashboardSync({
