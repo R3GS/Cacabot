@@ -42,6 +42,29 @@ let warnsData = {}; // userId -> [{ id, reason, modoId, modoTag, timestamp, expi
 let destitutionVotesData = {}; // messageId -> { targetId, targetTag, authorId, channelId, raison, pour: [], contre: [], endsAt, cloture }
 let dernierCommitSha = null;
 let dernierDeploiementDashboard = null;
+let dernierMessageDashboard = null;
+
+const dashboardNotice = '🌐 **Dashboard Cacabot mis à jour**\nLa nouvelle version du site est disponible. Vous pouvez actualiser la page.\nhttps://cacabot.sasha-d-dasilva.workers.dev';
+async function sendDashboardNotice(channel, previousId) {
+    const sent = await channel.send({content: dashboardNotice, allowedMentions: {parse: []}});
+    try {
+        const isNotice = m => m.author.id === sent.author.id && m.id !== sent.id &&
+            m.content.replace(/\/$/, '') === dashboardNotice;
+        const previous = previousId
+            ? await channel.messages.fetch({message: previousId, force: true}).catch(() => null)
+            : null;
+        const older = previous && isNotice(previous) ? [previous] :
+            [...(await channel.messages.fetch({before: sent.id, limit: 100})).values()].filter(isNotice);
+        for (const message of older) {
+            const content = message.content.split('\n').map(line => '-# ' + line).join('\n');
+            await message.edit({content, allowedMentions: {parse: []}})
+                .catch(() => console.warn('[DASHBOARD] Ancienne annonce non modifiable.', message.id));
+        }
+    } catch {
+        console.warn('[DASHBOARD] Historique des annonces indisponible.');
+    }
+    return sent.id;
+}
 let numeroBuild = 0;
 let battlePassData = {};
 let tcgData = { users: {}, notifs: {}, activeTrades: {} };
@@ -239,6 +262,7 @@ async function loadAll() {
         warnsData = jsonRecord.warns ?? {};
         destitutionVotesData = jsonRecord.destitutionVotes ?? {};
         dernierCommitSha = jsonRecord.dernierCommitSha ?? null;
+        dernierMessageDashboard = typeof jsonRecord.dernierMessageDashboard === 'string' ? jsonRecord.dernierMessageDashboard : null;
         dernierDeploiementDashboard = typeof jsonRecord.dernierDeploiementDashboard === 'string' ? jsonRecord.dernierDeploiementDashboard : null;
         if (jsonRecord.versionMajor === 3 && typeof jsonRecord.numeroBuild === 'number') {
             numeroBuild = jsonRecord.numeroBuild;
@@ -348,6 +372,7 @@ async function writeBackup315(){
             destitutionVotes: destitutionVotesData,
             dernierCommitSha: dernierCommitSha,
             dernierDeploiementDashboard,
+            dernierMessageDashboard,
             versionMajor: 3,
             numeroBuild: numeroBuild,
             battlePassData: battlePassData,
@@ -3118,7 +3143,7 @@ client.once('clientReady', async () => {
                 if (dernierDeploiementDashboard === latest.id) return;
                 if (dernierDeploiementDashboard !== null) {
                     const channel = await client.channels.fetch('1480756332373213275');
-                    await channel.send({content: '🌐 **Dashboard Cacabot mis à jour**\nLa nouvelle version du site est disponible. Vous pouvez actualiser la page.\nhttps://cacabot.sasha-d-dasilva.workers.dev', allowedMentions: {parse: []}});
+                    dernierMessageDashboard = await sendDashboardNotice(channel, dernierMessageDashboard);
                 }
                 dernierDeploiementDashboard = latest.id;
                 demanderSauvegarde();
