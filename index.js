@@ -2566,6 +2566,10 @@ client.once('clientReady', async () => {
         executeAction: async a => {
             const reject=result=>({state:'rejected',result});
             if(!donneesChargees||arretEnCours||!dashboardMembersReady||!client.isReady())return reject('not_ready');
+            if(a?.queue==='collection' && typeof a.field==='string' && a.field.startsWith('config:mod:')){
+                const guild=client.guilds.cache.get('720057528351850547');
+                return require('./security.js').dashboardSanction(guild,a,()=>!arretEnCours&&client.isReady());
+            }
             const inventoryKeys=["booster","weeklyBooster","communityBooster","masterBooster","fiveCardBooster","luckyBooster","holoTransform","negativeTransform","halfCooldown","secondChance","godPackBoost","focus"];
             const backup=a?.field==='config:backup',warn=typeof a?.field==='string'&&/^config:warn:\d{1,9}:\d{10,16}$/.test(a.field);
             const arcade=typeof a?.field==='string'&&/^config:arcade:\d{4}-\d{2}-\d{2}$/.test(a.field),roulette=typeof a?.field==='string'&&/^config:roulette:[a-z_]+$/.test(a.field);

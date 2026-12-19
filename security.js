@@ -1680,156 +1680,7 @@ async function handleSecurityMessage(message) {
                 return true;
             }
 
-            const warns = getUserWarns(info.targetId);
-            const nextId = warns.reduce((max, w) => Math.max(max, Number(w.id) || 0), 0) + 1;
-            const newWarn = {
-                id: nextId,
-                reason: raison,
-                modoId: message.author.id,
-                modoTag: message.author.tag,
-                timestamp: Date.now(),
-                expiredNotified: false
-            };
-            warns.push(newWarn);
-            securityState.demanderSauvegarde();
-
-            const count = warns.length;
-            let sanctionLabel = 'Avertissement officiel enregistré *(aucun mute auto)*';
-            let color = 0xf1c40f;
-
-            // Application automatique selon le palier
-            if (count === 2) {
-                color = 0xf39c12;
-                if (info.targetMember) {
-                    const applied=await info.targetMember.timeout(30 * 60 * 1000, `2ème warn : ${raison}`).then(()=>true).catch(error=>{console.error('[SECURITY] Mute automatique échoué :',error);return false;});
-                    sanctionLabel = applied?'🔇 **Mute automatique de 30 minutes** *(Palier 2/6)*':'⚠️ **Mute automatique non appliqué** : vérifier les permissions du bot.';
-                } else {
-                    sanctionLabel = '⚠️ Palier 2/6 atteint *(membre hors serveur, mute ignoré)*';
-                }
-            } else if (count === 3) {
-                color = 0xe67e22;
-                if (info.targetMember) {
-                    const applied=await info.targetMember.timeout(6 * 60 * 60 * 1000, `3ème warn : ${raison}`).then(()=>true).catch(error=>{console.error('[SECURITY] Mute automatique échoué :',error);return false;});
-                    sanctionLabel = applied?'🔇 **Mute automatique de 6 heures** *(Palier 3/6)*':'⚠️ **Mute automatique non appliqué** : vérifier les permissions du bot.';
-                } else {
-                    sanctionLabel = '⚠️ Palier 3/6 atteint *(membre hors serveur, mute ignoré)*';
-                }
-            } else if (count === 4) {
-                color = 0xd35400;
-                if (info.targetMember) {
-                    const applied=await info.targetMember.timeout(24 * 60 * 60 * 1000, `4ème warn : ${raison}`).then(()=>true).catch(error=>{console.error('[SECURITY] Mute automatique échoué :',error);return false;});
-                    sanctionLabel = applied?'🔇 **Mute automatique de 24 heures** *(Palier 4/6)*':'⚠️ **Mute automatique non appliqué** : vérifier les permissions du bot.';
-                } else {
-                    sanctionLabel = '⚠️ Palier 4/6 atteint *(membre hors serveur, mute ignoré)*';
-                }
-            } else if (count === 5) {
-                color = 0xe74c3c;
-                sanctionLabel = `🚨 **Palier 5/6 atteint !** Décision envoyée à <@${message.author.id}> dans <#${MOD_CHANNEL_ID}>.`;
-            } else if (count >= 6) {
-                color = 0x992d22;
-                sanctionLabel = '🔨 **Bannissement définitif prévu** *(Palier 6/6)*';
-            }
-
-            // MP au membre (toujours envoyé AVANT le ban du palier 6)
-            const mpEmbed = new EmbedBuilder()
-                .setColor(color)
-                .setTitle(`⚠️ Tu as reçu un avertissement sur Regaïa (${count}/6)`)
-                .setDescription(
-                    `• **Raison :** \`${raison}\`\n` +
-                    `• **Conséquence :** ${sanctionLabel}\n\n` +
-                    `*Attention : les avertissements s'accumulent jusqu'au palier 6 (bannissement définitif).*`
-                )
-                .setTimestamp();
-            const mpOk = await envoyerMpSanction(info.targetMember || info.targetUser, mpEmbed);
-
-            // Exécution du ban automatique au 6ème warn
-            if (count >= 6) {
-                const applied=await message.guild.members.ban(info.targetId, {
-                    reason: `6ème avertissement atteint (${raison}) — par ${message.author.tag}`
-                }).then(()=>true).catch(error=>{console.error('[SECURITY] Ban automatique échoué :',error);return false;});
-                sanctionLabel=applied?'🔨 **Bannissement définitif appliqué** *(Palier 6/6)*':'⚠️ **Bannissement non appliqué** : intervention de la modération requise.';
-            }
-
-            // Échelle des paliers pour le recul immédiat
-            const echelleTxt = WARN_STEPS_DESC.map((ligne, idx) => {
-                const palier = idx + 1;
-                if (palier === count) return `👉 ${ligne} **(Actuel)**`;
-                if (palier < count) return `~~${ligne}~~`;
-                return ligne;
-            }).join('\n');
-
-            const warnEmbed = new EmbedBuilder()
-                .setColor(color)
-                .setTitle(`⚠️ Avertissement #${newWarn.id} — ${info.targetUser?.username || info.targetId} (${count}/6)`)
-                .setThumbnail(serverAvatarURL(info.targetMember||info.targetUser,{ dynamic: true },message.guild) || null)
-                .setDescription(
-                    `• **Membre :** <@${info.targetId}> (\`${info.targetId}\`)\n` +
-                    `• **Modérateur :** <@${message.author.id}>\n` +
-                    `• **Motif :** \`${raison}\`\n` +
-                    `• **Sanction appliquée :** ${sanctionLabel}`
-                )
-                .addFields(
-                    { name: `📜 Historique de ses warns (${count})`, value: formatWarnsListLines(warns, newWarn.id).slice(0, 1024), inline: false },
-                    { name: '📈 Échelle & Prochaines punitions', value: echelleTxt, inline: false }
-                )
-                .setFooter({ text: mpOk ? '📩 Membre prévenu en MP • Sauvegardé dans #json' : '⚠️ MP fermés • Sauvegardé dans #json' })
-                .setTimestamp();
-            await message.reply({ embeds: [warnEmbed] });
-
-            // Palier 5 : Embed spécial NON silencieux dans MOD_CHANNEL_ID utilisable uniquement par le modo auteur
-            if (count === 5) {
-                const alert5Embed = new EmbedBuilder()
-                    .setColor(0xe74c3c)
-                    .setTitle('🚨 PALIER 5/6 ATTEINT — Décision requise !')
-                    .setThumbnail(serverAvatarURL(info.targetMember||info.targetUser,{ dynamic: true },message.guild) || null)
-                    .setDescription(
-                        `<@${info.targetId}> vient de recevoir son **5ème avertissement** pour :\n` +
-                        `\`\`\`${raison}\`\`\`\n` +
-                        `<@${message.author.id}>, quelle sanction veux-tu appliquer *(tu es le/la seul(e) à pouvoir utiliser ces boutons)* ?`
-                    )
-                    .addFields({ name: '📜 Historique complet (5/6)', value: formatWarnsListLines(warns, newWarn.id).slice(0, 1024) })
-                    .setFooter({ text: 'Prochain avertissement (6/6) = Ban définitif automatique' })
-                    .setTimestamp();
-
-                const row5 = new ActionRowBuilder().addComponents(
-                    new ButtonBuilder()
-                        .setCustomId(`warn5_ban_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
-                        .setLabel('🔨 Bannir définitivement')
-                        .setStyle(ButtonStyle.Danger),
-                    new ButtonBuilder()
-                        .setCustomId(`warn5_kick_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
-                        .setLabel('👢 Expulser')
-                        .setStyle(ButtonStyle.Secondary),
-                    new ButtonBuilder()
-                        .setCustomId(`warn5_mute7d_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
-                        .setLabel('🔇 Mute 7 jours')
-                        .setStyle(ButtonStyle.Primary),
-                    new ButtonBuilder()
-                        .setCustomId(`warn5_ignore_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
-                        .setLabel('✅ Laisser passer')
-                        .setStyle(ButtonStyle.Success)
-                );
-
-                await logModerationStaff(message.guild, alert5Embed, {
-                    silent: false,
-                    content: `🔔 <@${message.author.id}> — Action requise suite au 5ème warn de <@${info.targetId}> !`,
-                    components: [row5]
-                });
-            } else {
-                const logEmbed = new EmbedBuilder()
-                    .setColor(color)
-                    .setTitle(`⚠️ Log — Warn #${newWarn.id} (${count}/6)`)
-                    .setDescription(
-                        `• **Cible :** <@${info.targetId}> (\`${info.targetId}\`)\n` +
-                        `• **Modérateur :** <@${message.author.id}>\n` +
-                        `• **Salon :** <#${message.channel.id}>\n` +
-                        `• **Raison :** \`${raison}\`\n` +
-                        `• **Sanction :** ${sanctionLabel}\n` +
-                        `• **MP remis :** ${mpOk ? 'Oui' : 'Non'}`
-                    )
-                    .setTimestamp();
-                await logModerationStaff(message.guild, logEmbed, { silent: true });
-            }
+            await applyWarning(message,info,raison);
             return true;
         }
 
@@ -4247,6 +4098,212 @@ async function handleSecurityReactionRemove(reaction, user) {
     }
 }
 
+async function applyWarning(message,info,raison,dashboard=false){
+            const warns = getUserWarns(info.targetId);
+            const nextId = warns.reduce((max, w) => Math.max(max, Number(w.id) || 0), 0) + 1;
+            const newWarn = {
+                id: nextId,
+                reason: raison,
+                modoId: message.author.id,
+                modoTag: message.author.tag,
+                timestamp: Date.now(),
+                expiredNotified: false
+            };
+            warns.push(newWarn);
+            securityState.demanderSauvegarde();
+
+            const count = warns.length;
+            let sanctionLabel = 'Avertissement officiel enregistré *(aucun mute auto)*';
+            let color = 0xf1c40f;
+
+            // Application automatique selon le palier
+            if (count === 2) {
+                color = 0xf39c12;
+                if (info.targetMember) {
+                    const applied=await info.targetMember.timeout(30 * 60 * 1000, `2ème warn : ${raison}`).then(()=>true).catch(error=>{console.error('[SECURITY] Mute automatique échoué :',error);return false;});
+                    sanctionLabel = applied?'🔇 **Mute automatique de 30 minutes** *(Palier 2/6)*':'⚠️ **Mute automatique non appliqué** : vérifier les permissions du bot.';
+                } else {
+                    sanctionLabel = '⚠️ Palier 2/6 atteint *(membre hors serveur, mute ignoré)*';
+                }
+            } else if (count === 3) {
+                color = 0xe67e22;
+                if (info.targetMember) {
+                    const applied=await info.targetMember.timeout(6 * 60 * 60 * 1000, `3ème warn : ${raison}`).then(()=>true).catch(error=>{console.error('[SECURITY] Mute automatique échoué :',error);return false;});
+                    sanctionLabel = applied?'🔇 **Mute automatique de 6 heures** *(Palier 3/6)*':'⚠️ **Mute automatique non appliqué** : vérifier les permissions du bot.';
+                } else {
+                    sanctionLabel = '⚠️ Palier 3/6 atteint *(membre hors serveur, mute ignoré)*';
+                }
+            } else if (count === 4) {
+                color = 0xd35400;
+                if (info.targetMember) {
+                    const applied=await info.targetMember.timeout(24 * 60 * 60 * 1000, `4ème warn : ${raison}`).then(()=>true).catch(error=>{console.error('[SECURITY] Mute automatique échoué :',error);return false;});
+                    sanctionLabel = applied?'🔇 **Mute automatique de 24 heures** *(Palier 4/6)*':'⚠️ **Mute automatique non appliqué** : vérifier les permissions du bot.';
+                } else {
+                    sanctionLabel = '⚠️ Palier 4/6 atteint *(membre hors serveur, mute ignoré)*';
+                }
+            } else if (count === 5) {
+                color = 0xe74c3c;
+                sanctionLabel = `🚨 **Palier 5/6 atteint !** Décision envoyée à <@${message.author.id}> dans <#${MOD_CHANNEL_ID}>.`;
+            } else if (count >= 6) {
+                color = 0x992d22;
+                sanctionLabel = '🔨 **Bannissement définitif prévu** *(Palier 6/6)*';
+            }
+
+            // MP au membre (toujours envoyé AVANT le ban du palier 6)
+            const mpEmbed = new EmbedBuilder()
+                .setColor(color)
+                .setTitle(`⚠️ Tu as reçu un avertissement sur Regaïa (${count}/6)`)
+                .setDescription(
+                    `• **Raison :** \`${raison}\`\n` +
+                    `• **Conséquence :** ${sanctionLabel}\n\n` +
+                    `*Attention : les avertissements s'accumulent jusqu'au palier 6 (bannissement définitif).*`
+                )
+                .setTimestamp();
+            const mpOk = await envoyerMpSanction(info.targetMember || info.targetUser, mpEmbed);
+
+            // Exécution du ban automatique au 6ème warn
+            if (count >= 6) {
+                const applied=await message.guild.members.ban(info.targetId, {
+                    reason: `6ème avertissement atteint (${raison}) — par ${message.author.tag}`
+                }).then(()=>true).catch(error=>{console.error('[SECURITY] Ban automatique échoué :',error);return false;});
+                sanctionLabel=applied?'🔨 **Bannissement définitif appliqué** *(Palier 6/6)*':'⚠️ **Bannissement non appliqué** : intervention de la modération requise.';
+            }
+
+            // Échelle des paliers pour le recul immédiat
+            const echelleTxt = WARN_STEPS_DESC.map((ligne, idx) => {
+                const palier = idx + 1;
+                if (palier === count) return `👉 ${ligne} **(Actuel)**`;
+                if (palier < count) return `~~${ligne}~~`;
+                return ligne;
+            }).join('\n');
+
+            if (!dashboard) {
+            const warnEmbed = new EmbedBuilder()
+                .setColor(color)
+                .setTitle(`⚠️ Avertissement #${newWarn.id} — ${info.targetUser?.username || info.targetId} (${count}/6)`)
+                .setThumbnail(serverAvatarURL(info.targetMember||info.targetUser,{ dynamic: true },message.guild) || null)
+                .setDescription(
+                    `• **Membre :** <@${info.targetId}> (\`${info.targetId}\`)\n` +
+                    `• **Modérateur :** <@${message.author.id}>\n` +
+                    `• **Motif :** \`${raison}\`\n` +
+                    `• **Sanction appliquée :** ${sanctionLabel}`
+                )
+                .addFields(
+                    { name: `📜 Historique de ses warns (${count})`, value: formatWarnsListLines(warns, newWarn.id).slice(0, 1024), inline: false },
+                    { name: '📈 Échelle & Prochaines punitions', value: echelleTxt, inline: false }
+                )
+                .setFooter({ text: mpOk ? '📩 Membre prévenu en MP • Sauvegardé dans #json' : '⚠️ MP fermés • Sauvegardé dans #json' })
+                .setTimestamp();
+            await message.reply({ embeds: [warnEmbed] });
+            }
+            let logged;
+
+            // Palier 5 : Embed spécial NON silencieux dans MOD_CHANNEL_ID utilisable uniquement par le modo auteur
+            if (count === 5) {
+                const alert5Embed = new EmbedBuilder()
+                    .setColor(0xe74c3c)
+                    .setTitle('🚨 PALIER 5/6 ATTEINT — Décision requise !'+(dashboard?' · Dashboard':''))
+                    .setThumbnail(serverAvatarURL(info.targetMember||info.targetUser,{ dynamic: true },message.guild) || null)
+                    .setDescription(
+                        `<@${info.targetId}> vient de recevoir son **5ème avertissement** pour :\n` +
+                        `\`\`\`${raison}\`\`\`\n` +
+                        `<@${message.author.id}>, quelle sanction veux-tu appliquer *(tu es le/la seul(e) à pouvoir utiliser ces boutons)* ?`
+                    )
+                    .addFields({ name: '📜 Historique complet (5/6)', value: formatWarnsListLines(warns, newWarn.id).slice(0, 1024) })
+                    .setFooter({ text: 'Prochain avertissement (6/6) = Ban définitif automatique' })
+                    .setTimestamp();
+
+                const row5 = new ActionRowBuilder().addComponents(
+                    new ButtonBuilder()
+                        .setCustomId(`warn5_ban_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
+                        .setLabel('🔨 Bannir définitivement')
+                        .setStyle(ButtonStyle.Danger),
+                    new ButtonBuilder()
+                        .setCustomId(`warn5_kick_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
+                        .setLabel('👢 Expulser')
+                        .setStyle(ButtonStyle.Secondary),
+                    new ButtonBuilder()
+                        .setCustomId(`warn5_mute7d_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
+                        .setLabel('🔇 Mute 7 jours')
+                        .setStyle(ButtonStyle.Primary),
+                    new ButtonBuilder()
+                        .setCustomId(`warn5_ignore_${message.author.id}_${info.targetId}_${newWarn.timestamp}`)
+                        .setLabel('✅ Laisser passer')
+                        .setStyle(ButtonStyle.Success)
+                );
+
+                logged = await logModerationStaff(message.guild, alert5Embed, {
+                    silent: false,
+                    content: `🔔 <@${message.author.id}> — Action requise suite au 5ème warn de <@${info.targetId}> !`,
+                    components: [row5]
+                });
+            } else {
+                const logEmbed = new EmbedBuilder()
+                    .setColor(color)
+                    .setTitle(`⚠️ Log — Warn #${newWarn.id} (${count}/6)`)
+                    .setDescription(
+                        `• **Cible :** <@${info.targetId}> (\`${info.targetId}\`)\n` +
+                        `• **Modérateur :** <@${message.author.id}>\n` +
+                        `• **Origine :** ${dashboard ? "Dashboard" : "<#"+message.channel.id+">"}\n` +
+                        `• **Raison :** \`${raison}\`\n` +
+                        `• **Sanction :** ${sanctionLabel}\n` +
+                        `• **MP remis :** ${mpOk ? 'Oui' : 'Non'}`
+                    )
+                    .setTimestamp();
+                logged = await logModerationStaff(message.guild, logEmbed, { silent: true });
+            }
+
+    return Boolean(logged) && !sanctionLabel.startsWith('⚠️');
+}
+
+async function dashboardSanction(guild,a,ready){
+    const reject=result=>({state:'rejected',result});
+    const uncertain={state:'uncertain',result:'discord_unknown'};
+    const success={state:'success',result:'config_saved'};
+    const kind=a.field.slice(11), reason=a.reason;
+    const titles={mute:'🔇 Mute',unmute:'🔊 Levée du mute',kick:'👢 Expulsion',ban:'🔨 Bannissement définitif',warn:'⚠️ Avertissement'};
+    if(!Object.hasOwn(titles,kind)||!/^\d{17,20}$/.test(a.target)||typeof reason!=='string'||!reason.trim()||
+       reason.length>250||/[\x00-\x1f\x7f]/.test(reason)||!Number.isSafeInteger(a.expected)||a.expected<0||
+       !Number.isSafeInteger(a.value)||(kind==='mute'?a.value<1||a.value>10080:a.value!==0))return reject('invalid');
+    if(!guild?.available||!securityState.EPSYS_ID)return reject('not_ready');
+    const member=await guild.members.fetch({user:a.target,force:true}).catch(()=>null);
+    const actor=await guild.members.fetch({user:securityState.EPSYS_ID,force:true}).catch(()=>null);
+    if(!actor||!member||member.user.bot||member.id===guild.ownerId||!member.moderatable||
+       verifierHierarchieSanction(actor,member,a.target,{checkAction:kind}))return reject('permission');
+    if(!ready()||!Number.isSafeInteger(a.expiresAt)||a.expiresAt<=Date.now())return reject('expired');
+    const actual=member.communicationDisabledUntilTimestamp>Date.now()?member.communicationDisabledUntilTimestamp:0;
+    if(kind==='warn'){
+        if(getUserWarns(a.target).length!==a.expected||a.expected>=6)return reject('conflict');
+        if(a.expected===5&&!member.bannable)return reject('permission');
+        const ok=await applyWarning({guild,author:actor.user},{targetMember:member,targetUser:member.user,targetId:a.target},reason,true);
+        try{await securityState.saveAll();}catch{return {state:'uncertain',result:'save_failed'};}
+        return ok?success:uncertain;
+    }
+    const audit=reason+' (Dashboard · '+actor.id+')';
+    const duration=kind==='mute'?' · '+a.value+' min':'';
+    const dm=new EmbedBuilder().setColor(0xe67e22).setTitle(titles[kind]+' sur Regaïa'+duration).setDescription(reason).setTimestamp();
+    let mp;
+    if(kind==='mute'||kind==='unmute'){
+        if(actual!==a.expected||(kind==='unmute'&&!actual))return reject('conflict');
+        try{await member.timeout(kind==='mute'?a.value*60000:null,audit);}catch{return uncertain;}
+        mp=await envoyerMpSanction(member,dm);
+    }else{
+        if(a.expected!==0||!(kind==='kick'?member.kickable:member.bannable))return reject('permission');
+        mp=await envoyerMpSanction(member,dm);
+        if(!ready()||Date.now()>=a.expiresAt)return reject('expired');
+        try{
+            if(kind==='kick')await member.kick(audit);
+            else await guild.members.ban(a.target,{reason:audit});
+        }catch{return uncertain;}
+    }
+    const embed=new EmbedBuilder().setColor(kind==='unmute'?0x2ecc71:0xe67e22)
+        .setTitle(titles[kind]+duration+' · Dashboard')
+        .setDescription('• **Cible** <@'+member.id+'> ('+member.id+')\n• **Modérateur** <@'+actor.id+'>')
+        .addFields({name:'📝 Motif',value:reason})
+        .setFooter({text:mp?'Membre prévenu en MP':'MP non remis'}).setTimestamp();
+    return await logModerationStaff(guild,embed)?success:uncertain;
+}
+
 async function dashboardRemoveWarn315(guild,member,id,timestamp){
     const map=getWarnsMap(),warns=map[member.id];
     if(!Array.isArray(warns)||warns.length>=5||member.id===guild.ownerId||member.id===securityState.EPSYS_ID)return {state:'rejected',result:'permission'};
@@ -4264,7 +4321,7 @@ async function dashboardRemoveWarn315(guild,member,id,timestamp){
     return saved?{state:'success',result:'config_saved'}:{state:'uncertain',result:'save_failed'};
 }
 module.exports = {
-    dashboardRemoveWarn315,
+    dashboardRemoveWarn315, dashboardSanction,
     serializeSecurity315,loadSecurity315,synchroniserTribunauxExistants,
     initSecurityState,
     estModo,
