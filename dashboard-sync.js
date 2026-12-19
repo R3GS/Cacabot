@@ -218,6 +218,7 @@ function startDashboardSync({
             if(response.body)await response.body.cancel().catch(noop);
             if(stopped)return;
             if(response.status===204){
+                if(actionId===pendingMembersAction)pendingMembersAction=null;
                 nextMembersAt=now()+MEMBERS_INTERVAL_MS;
                 if(!membersConnected){membersConnected=true;log('info','Synchronisation des membres connectée.');}
             }else if(response.status===409){nextMembersAt=now()+MEMBERS_RETRY_MS;}
@@ -273,7 +274,8 @@ function startDashboardSync({
             if(response.body)await response.body.cancel().catch(noop);
             if(stopped)return;
             if(response.status===204||response.status===409){
-                nextSystemAt=now()+60000;
+                if(response.status===204&&actionId===pendingSystemAction)pendingSystemAction=null;
+                nextSystemAt=now()+(response.status===409&&actionId?MEMBERS_RETRY_MS:60000);
                 if(response.status===204&&!systemConnected){systemConnected=true;log('info','Synchronisation technique connectée.');}
             }else failSystem(response.status);
         }catch{failSystem();}
@@ -331,7 +333,7 @@ function startDashboardSync({
     }
     // Publish snapshots after the result, so an older in-flight upload
     // cannot postpone the refresh for another five minutes.
-    let polling=false,nextHeartbeat=0;
+    let polling=false,nextHeartbeat=0, pendingMembersAction=null,pendingSystemAction=null;
     const runTicks=async()=>{
         if(stopped||polling)return;
         polling=true;
@@ -343,7 +345,8 @@ function startDashboardSync({
             void communityTick();
             const actionId=await actionTick();
             if(stopped)return;
-            await Promise.all([membersTick(actionId),systemTick(actionId)]);
+            if(actionId){pendingMembersAction=actionId;pendingSystemAction=actionId;}
+            await Promise.all([membersTick(pendingMembersAction),systemTick(pendingSystemAction)]);
         }finally{polling=false;}
     };
     const timer = setIntervalImpl(runTicks, typeof executeAction==='function'?5000:INTERVAL_MS);
