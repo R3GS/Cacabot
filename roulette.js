@@ -10723,7 +10723,7 @@ function dashboardRouletteSet315(uid,scope,expected,value){
  return null;
 }
 module.exports = {
-    dashboardRouletteRules315,dashboardRouletteSet315,
+    dashboardRouletteRules315,dashboardRouletteSet315,rouletteItemStatus,
     prepareRouletteCollectorsShutdown,
     buildRouletteStatsSetEmbed, buildRouletteStatsSetComponents,
     ROULETTE_ETATS,

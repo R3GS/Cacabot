@@ -2639,7 +2639,7 @@ client.once('clientReady', async () => {
         },
         getMembersData: () => dashboardMembersReady ? {
             messages: topData.messages, today: dailyData[getTodayKey()] || {},
-            tcg: tcgData.users, battle: battlePassData.mois===new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit'}).format(new Date())?battlePassData.joueurs:{}, rouletteInventory: require('./roulette.js').rouletteInventaire,
+            tcg: tcgData.users, battle: battlePassData.mois===new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit'}).format(new Date())?battlePassData.joueurs:{}, rouletteInventory: require('./roulette.js').rouletteInventaire, rouletteItemStatus: require('./roulette.js').rouletteItemStatus,
             motus: motusStats, rebus: rebusStats, pendu: penduStats, rouletteRules: uid=>require('./roulette.js').dashboardRouletteRules315(uid), rouletteStats:uid=>{const r=rouletteStats.get(uid);return r?['tirages','bonus','malus','rien'].map(k=>Number.isSafeInteger(r[k])&&r[k]>=0&&r[k]<=1000000000?r[k]:null):null;}, warns:uid=>Array.isArray(warnsData[uid])?warnsData[uid]:[], botActivity:{total:dashboardBotActivity.total,today:dashboardBotActivity.date===getTodayKey()?dashboardBotActivity.today:{}}
         } : null
     });
