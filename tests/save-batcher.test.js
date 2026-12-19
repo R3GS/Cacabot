@@ -12,3 +12,12 @@ test('failed batch rejects all its callers and subsequent save still runs',async
  let count=0;const b=createSaveBatcher(async()=>{if(++count===1)throw Error('offline');});
  const a=b.request(),c=b.request();await Promise.all([assert.rejects(a,/offline/),assert.rejects(c,/offline/)]);await b.request();assert.equal(count,2);
 });
+
+test('requests queued during a failed write are saved by a fresh write',async()=>{
+ const writes=[];const b=createSaveBatcher(()=>new Promise((resolve,reject)=>writes.push({resolve,reject})));
+ const first=b.request();const failure=assert.rejects(first,/disk/);await tick();
+ const second=b.request();let saved=false;second.then(()=>{saved=true;});
+ writes[0].reject(Error('disk'));await failure;await tick();
+ assert.equal(writes.length,2);assert.equal(saved,false);writes[1].resolve();await second;
+ assert.deepEqual(b.stats(),{running:false,waiting:0});
+});
