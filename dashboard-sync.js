@@ -94,11 +94,12 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
             timeoutUntil:statsKnown?bounded(member.communicationDisabledUntilTimestamp>now?member.communicationDisabledUntilTimestamp:0,now+29*86400000):null,
             canTimeout:statsKnown&&member.id!==guild.ownerId&&member.id!=='436218312574107658'&&member.moderatable===true,
             ...(typeof data.rouletteRules==='function'?{roulette:statsKnown?data.rouletteRules(id):null}:{}),
+            ...(typeof data.rouletteStats==='function'?{rouletteStats:statsKnown?data.rouletteStats(id):null}:{}),
             ...(typeof data.warns==='function'?{warns:statsKnown?data.warns(id).filter(x=>Number.isSafeInteger(x?.id)&&x.id>=0&&x.id<=999999999&&Number.isSafeInteger(x.timestamp)&&x.timestamp>0&&x.timestamp<=now+30000).slice(0,20).map(x=>[x.id,x.timestamp]):null}:{})
         });
     }
     const complete=members.length===total&&guild.members.cache.size===total;
-    return {version:typeof data.rouletteRules==='function'&&typeof data.warns==='function'?4:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
+    return {version:typeof data.rouletteStats==='function'&&typeof data.rouletteRules==='function'&&typeof data.warns==='function'?5:typeof data.rouletteRules==='function'&&typeof data.warns==='function'?4:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
 }
 
 function startDashboardSync({
