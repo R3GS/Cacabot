@@ -244,7 +244,7 @@ function startDashboardSync({
             const data=getSystemData();if(!data)return;
             const metrics={};
             for(const key of ["rssMb","heapMb","healthScore","interactions","errors","expired","backupErrors","renderRunning","renderQueued","backupRunning","backupWaiting","lastSavedAt","localBackup","remoteRetry","sequence","rouletteRolls","rouletteBonus","rouletteMalus","rouletteNothing","roulettePlayers","rouletteCooldowns","warningCount","warnedMembers","timeoutCount","catalogCards","registeredAccounts","activeTrades","arcadeReady"])metrics[key]=bounded(data.metrics?.[key],key==='lastSavedAt'?now()+30000:1000000000000);
-            const body=JSON.stringify({version:data.settings&&data.history?3:data.settings?2:1,observedAt:now(),metrics,next:data.next,week:data.week,...(data.settings?{settings:data.settings}:{}),...(data.settings&&data.history?{history:Object.fromEntries(['members','pingMs','messagesToday'].map(k=>[k,bounded(data.history[k],1000000000)]))}:{})});
+            const body=JSON.stringify({version:data.settings&&data.history?3:data.settings?2:1,observedAt:now(),metrics,next:data.next,week:data.week,...(data.settings?{settings:data.settings}:{}),...(data.settings&&data.history?{history:Object.fromEntries(['members','pingMs','messagesToday',...(Object.hasOwn(data.history,'boostersOpened')?['boostersOpened']:[])].map(k=>[k,bounded(data.history[k],1000000000)]))}:{})});
             if(Buffer.byteLength(body,'utf8')>16000){failSystem();return;}
             controller=new AbortController();systemActive=controller;
             timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();

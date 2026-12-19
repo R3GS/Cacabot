@@ -2689,7 +2689,7 @@ client.once('clientReady', async () => {
                 timeoutCount:guild?Array.from(guild.members.cache.values()).filter(m=>m.communicationDisabledUntilTimestamp>Date.now()).length:null,
                 catalogCards:getTcgCardsCount(),registeredAccounts:Object.keys(tcgData.users||{}).length,
                 activeTrades:Object.keys(tcgData.activeTrades||{}).length,arcadeReady:Number(!!arcade.ready)
-            },next:arcade.ready?plan(arcade.next):null,week:arcade.ready?arcade.week.slice(0,7).map(plan):[],settings:require('./play.js').dashboardArcadeSettings315(),history:{members:guild?.memberCount??null,pingMs:Math.round(client.ws.ping),messagesToday:Object.values(dailyData[getTodayKey()]||{}).reduce((n,v)=>n+(Number.isSafeInteger(v)&&v>=0?v:0),0)}};
+            },next:arcade.ready?plan(arcade.next):null,week:arcade.ready?arcade.week.slice(0,7).map(plan):[],settings:require('./play.js').dashboardArcadeSettings315(),history:{members:guild?.memberCount??null,pingMs:Math.round(client.ws.ping),boostersOpened:Object.values(tcgData.users||{}).reduce((n,u)=>{const v=u?.stats?.boostersOpened;return n+(Number.isSafeInteger(v)&&v>=0?v:0);},0),messagesToday:Object.values(dailyData[getTodayKey()]||{}).reduce((n,v)=>n+(Number.isSafeInteger(v)&&v>=0?v:0),0)}};
         },
         getMembersData: () => dashboardMembersReady ? {
             messages: topData.messages, today: dailyData[getTodayKey()] || {},
