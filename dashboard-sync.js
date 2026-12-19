@@ -16,7 +16,7 @@ function readConfig(env) {
     if (!raw && !secret) return null;
     if (typeof raw !== 'string' || !raw) throw new SyncConfigError('CACABOT_SYNC_URL absente.');
     if (typeof secret !== 'string' || !secret) throw new SyncConfigError('CACABOT_SYNC_SECRET absente.');
-    if (secret.length < 40) throw new SyncConfigError('CACABOT_SYNC_SECRET trop courte (minimum 40 caractères).');
+    if (secret.length < 40) throw new SyncConfigError('CACABOT_SYNC_SECRET trop courte (minimum 40 caractères ; ' + secret.length + ' reçu(s)' + (/^[*•]+$/.test(secret) ? ', valeur masquée détectée' : '') + ').');
     if (secret.length > 512) throw new SyncConfigError('CACABOT_SYNC_SECRET trop longue.');
     if (!/^[\x21-\x7e]+$/.test(secret)) throw new SyncConfigError('CACABOT_SYNC_SECRET contient un espace ou un caractère non ASCII.');
     let url;
