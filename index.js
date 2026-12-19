@@ -2548,10 +2548,11 @@ client.once('clientReady', async () => {
             const inventoryKey=typeof a?.field==='string'&&a.field.startsWith('inventory:')?a.field.slice(10):null;
             const rouletteItem=typeof a?.field==='string'&&a.field.startsWith('config:rouletteItem:')?a.field.slice(20):null;
             const rouletteInventoryEdit=["bouclier_1","bouclier_5","freeRoll1Min","ticketSkip","trefle20","eponge","miniHH","pityBoost","coupTriple","superBouclier","redirectChoix5","redirectChoix","redirectBonusChoix","partageBonus","pseudoChoix","pseudoLockSemaine","echangeurPoison","diviseur","epingleSalon","palierUltime"].includes(rouletteItem);
+            const rouletteBatch=typeof a?.field==='string'&&/^config:rouletteBatch:(?:\d{1,2},\d{1,10},\d{1,10};){0,19}\d{1,2},\d{1,10},\d{1,10}$/.test(a.field);
             const bpEdit=a?.field==='config:bpProgress';
             const timeout=a?.field==='timeout';
             const valid=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
-            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout||collection||arcade||roulette||rouletteInventoryEdit||bpEdit||backup||warn||(cardId&&/^[A-Za-z0-9_-]{1,64}$/.test(cardId)))||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
+            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout||collection||arcade||roulette||rouletteInventoryEdit||rouletteBatch||bpEdit||backup||warn||(cardId&&/^[A-Za-z0-9_-]{1,64}$/.test(cardId)))||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
                 !valid(a.expected,timeout?Date.now()+29*86400000:1000000000)||!valid(a.value,timeout?10080:1000000000))return reject('invalid');
             if(!Number.isSafeInteger(a.expiresAt)||Date.now()>=a.expiresAt)return reject('expired');
             const guild=client.guilds.cache.get('720057528351850547');
@@ -2579,6 +2580,17 @@ client.once('clientReady', async () => {
                 // Administrative adjustments do not grant rewards; retain all previous claims.
                 p.paliersIgnoresAdmin=[...new Set([...(p.paliersIgnoresAdmin||[]),...Array.from({length:level},(_,i)=>i+1).filter(n=>!p.paliersReclames.includes(n))])];
                 p.niveau=level;p.xp=xp;
+                return await persistDashboardEdit315();
+            }
+            if(rouletteBatch){
+                const keys=["bouclier_1","bouclier_5","freeRoll1Min","ticketSkip","trefle20","eponge","miniHH","pityBoost","coupTriple","superBouclier","redirectChoix5","redirectChoix","redirectBonusChoix","partageBonus","pseudoChoix","pseudoLockSemaine","echangeurPoison","diviseur","epingleSalon","palierUltime"];
+                const edits=a.field.slice(21).split(';').map(x=>x.split(',').map(Number));
+                if(a.expected!==0||a.value!==1||new Set(edits.map(x=>x[0])).size!==edits.length||edits.some(([i,e,v])=>!valid(i,19)||!valid(e,1000000000)||!valid(v,1000000000)||e===v))return reject('invalid');
+                const inventory=require('./roulette.js').rouletteInventaire,inv=inventory.get(a.target)||{};
+                if(edits.some(([i,e])=>(inv[keys[i]]??0)!==e))return reject('conflict');
+                const next={...inv};
+                for(const [i,e,v] of edits){if(v===0)delete next[keys[i]];else next[keys[i]]=v;}
+                if(Object.keys(next).length)inventory.set(a.target,next);else inventory.delete(a.target);
                 return await persistDashboardEdit315();
             }
             if(rouletteInventoryEdit){
