@@ -3192,10 +3192,86 @@ function buildRouletteInventairePayload(membre, ownerId = membre.id, { home = tr
     const components = [];
     if (row) components.push(row);
     const navRow = new ActionRowBuilder();
+    if (row && ownerId === membre.id) navRow.addComponents(giftButton('rlt_gift:'+ownerId+':new:start','Offrir des items',ButtonStyle.Success).setEmoji('🎁'));
     if (home) navRow.addComponents(buildRouletteAccueilButton(ownerId));
     if (close) navRow.addComponents(buildRouletteCloseButton(ownerId));
     if (navRow.components.length > 0) components.push(navRow);
     return { embeds: [embed], components };
+}
+
+const rouletteGiftSessions = new Map();
+const giftButton = (id,label,style=ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
+function giftStock(id) {
+    return Object.entries(rouletteInventaire.get(id) || {}).filter(([k,n])=>Object.hasOwn(ROULETTE_ITEMS_METADATA,k)&&Number.isSafeInteger(n)&&n>0);
+}
+function giftPayload(session, owner) {
+    const prefix='rlt_gift:'+owner+':'+session.token+':';
+    const stock=giftStock(owner), entries=stock.slice(session.page*25,session.page*25+25);
+    const embed=new EmbedBuilder().setColor(0xffd20a).setTitle('🎁 Offrir des récompenses');
+    const back=giftButton(prefix+'back','Retour à l’inventaire');
+    if(!session.target) return {embeds:[embed.setDescription('Recherche le pseudo du membre à qui tu souhaites offrir des items.')],components:[new ActionRowBuilder().addComponents(new UserSelectMenuBuilder().setCustomId(prefix+'member').setPlaceholder('Rechercher un membre…').setMinValues(1).setMaxValues(1)),new ActionRowBuilder().addComponents(back)]};
+    const lines=Object.entries(session.cart).filter(([,n])=>n>0).map(([k,n])=>ROULETTE_ITEMS_METADATA[k].label+' ×'+n);
+    embed.setDescription('Destinataire : <@'+session.target+'>\n\n'+(lines.length?lines.join('\n'):'*Aucun item sélectionné.*'));
+    const rows=[];
+    if(entries.length) rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(prefix+'item').setPlaceholder('Choisir un item…').addOptions(entries.map(([k,n])=>({label:(ROULETTE_ITEMS_METADATA[k].label+' ×'+n).slice(0,100),value:k,default:session.item===k})))));
+    if(session.item && stock.some(([k])=>k===session.item)){
+        const max=stock.find(([k])=>k===session.item)[1], n=session.cart[session.item]||0;
+        embed.addFields({name:ROULETTE_ITEMS_METADATA[session.item].label,value:'Quantité : **'+n+' / '+max+'**'});
+        rows.push(new ActionRowBuilder().addComponents(giftButton(prefix+'minus','−1').setDisabled(n===0),giftButton(prefix+'plus','+1').setDisabled(n>=max),giftButton(prefix+'all','Tout').setDisabled(n>=max),giftButton(prefix+'zero','Retirer').setDisabled(n===0)));
+    }
+    if(stock.length>25)rows.push(new ActionRowBuilder().addComponents(giftButton(prefix+'prev','Précédent').setDisabled(session.page===0),giftButton(prefix+'next','Suivant').setDisabled((session.page+1)*25>=stock.length)));
+    rows.push(new ActionRowBuilder().addComponents(giftButton(prefix+'confirm','Confirmer le don',ButtonStyle.Success).setDisabled(!lines.length),giftButton(prefix+'change','Changer de membre'),back));
+    return {embeds:[embed],components:rows,allowedMentions:{parse:[]}};
+}
+async function handleRouletteGift(interaction) {
+    const [,owner,token,action]=interaction.customId.split(':');
+    const fail=content=>interaction.reply({content,flags:64});
+    if(owner!==interaction.user.id||!interaction.guild)return fail('Ce menu ne t’appartient pas.');
+    const key=interaction.message.id;
+    if(action==='start'){
+        if(!giftStock(owner).length)return fail('Ton inventaire est vide.');
+        const now=Date.now();
+        for(const [id,x] of rouletteGiftSessions)if(x.expires<=now)rouletteGiftSessions.delete(id);
+        const session={owner,guild:interaction.guild.id,token:require('crypto').randomBytes(8).toString('hex'),expires:now+15*60000,target:null,cart:Object.create(null),page:0,item:null,home:!interaction.message.flags?.has?.(MessageFlags.Ephemeral)};
+        rouletteGiftSessions.set(key,session);
+        return interaction.update(giftPayload(session,owner));
+    }
+    const session=rouletteGiftSessions.get(key);
+    if(!session||session.owner!==owner||session.guild!==interaction.guild.id||session.token!==token||session.expires<=Date.now())return fail('Ce menu a expiré. Rouvre ton inventaire.');
+    if(session.busy)return fail('Une action est déjà en cours.');
+    session.busy=true;
+    try {
+        if(action==='back'){rouletteGiftSessions.delete(key);return await interaction.update(buildRouletteInventairePayload(interaction.member,owner,{home:session.home}));}
+        if(action==='member'){
+            const id=interaction.values?.[0];
+            if(!id||id===owner)return fail('Choisis un autre membre.');
+            const member=await interaction.guild.members.fetch({user:id,force:true}).catch(()=>null);
+            if(!member||member.user.bot)return fail('Choisis un membre humain du serveur.');
+            session.target=id;session.cart=Object.create(null);session.item=null;session.page=0;
+        }else if(action==='change'){session.target=null;session.cart=Object.create(null);session.item=null;session.page=0;}
+        else if(!session.target)return fail('Choisis d’abord un membre.');
+        else if(action==='item'){const item=interaction.values?.[0];if(!giftStock(owner).some(([k])=>k===item))return fail('Cet item n’est plus disponible.');session.item=item;}
+        else if(action==='prev'||action==='next'){session.page=Math.max(0,Math.min(Math.max(0,Math.ceil(giftStock(owner).length/25)-1),session.page+(action==='next'?1:-1)));session.item=null;}
+        else if(['minus','plus','all','zero'].includes(action)){
+            const max=giftStock(owner).find(([k])=>k===session.item)?.[1]||0,n=session.cart[session.item]||0;
+            if(!max)return fail('Cet item n’est plus disponible.');
+            session.cart[session.item]=Math.max(0,Math.min(max,action==='all'?max:action==='zero'?0:n+(action==='plus'?1:-1)));
+        }else if(action==='confirm'){
+            await interaction.deferUpdate();
+            const member=await interaction.guild.members.fetch({user:session.target,force:true}).catch(()=>null);
+            if(!member||member.user.bot||member.id===owner)return interaction.followUp({content:'Destinataire indisponible.',flags:64});
+            const items=Object.entries(session.cart).filter(([,n])=>n>0);
+            const from={...(rouletteInventaire.get(owner)||{})},to={...(rouletteInventaire.get(member.id)||{})};
+            if(!items.length||items.some(([k,n])=>!Object.hasOwn(ROULETTE_ITEMS_METADATA,k)||!Number.isSafeInteger(n)||!Number.isSafeInteger(from[k])||from[k]<n||!Number.isSafeInteger((to[k]||0)+n)))return interaction.followUp({content:'Ton stock a changé. Vérifie les quantités avant de confirmer.',flags:64});
+            for(const [k,n] of items){from[k]-=n;if(!from[k])delete from[k];to[k]=(to[k]||0)+n;}
+            if(Object.keys(from).length)rouletteInventaire.set(owner,from);else rouletteInventaire.delete(owner);
+            rouletteInventaire.set(member.id,to);rouletteGiftSessions.delete(key);bridge.demanderSauvegarde();
+            await interaction.editReply(buildRouletteInventairePayload(interaction.member,owner,{home:session.home}));
+            return interaction.followUp({content:'🎁 Don envoyé à <@'+member.id+'> !\n'+items.map(([k,n])=>ROULETTE_ITEMS_METADATA[k].label+' ×'+n).join('\n'),allowedMentions:{parse:[]},flags:64});
+        }else return fail('Action inconnue.');
+        session.expires=Date.now()+15*60000;
+        return await interaction.update(giftPayload(session,owner));
+    }finally{session.busy=false;}
 }
 
 const rouletteVoteCanvasPending = new Map(); // msgId -> { timer, dirty, client, guild }
@@ -8908,6 +8984,7 @@ async function handleRouletteButton(interaction, client) {
     const customId = interaction.customId;
     if (!customId) return false;
 
+    if (customId.startsWith('rlt_gift:')) { await handleRouletteGift(interaction); return true; }
     if (customId.startsWith('rchance:')) {
         return handleRouletteChanceInteraction(interaction);
     }
