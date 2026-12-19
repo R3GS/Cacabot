@@ -85,6 +85,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
     const hasRouletteInventory=data.rouletteInventory instanceof Map&&['rouletteStats','rouletteRules','warns'].every(k=>typeof data[k]==='function');
     const hasBattlePass=hasRouletteInventory&&data.battle&&typeof data.battle==='object';
     const hasItemOrder=hasBattlePass&&typeof data.rouletteItemStatus==='function';
+    const hasArcade=hasItemOrder&&typeof data.arcadeStats==='function';
     const members=[];
     for(const member of guild.members.cache.values()){
         if(members.length>=Math.min(total,MEMBERS_LIMIT))break;
@@ -104,6 +105,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
             rebus:statsKnown?metric(data.rebus?.[id]?.victoires??0):null,
             pendu:statsKnown?metric(data.pendu?.[id]?.victoires??0):null,
             bpLevel:bp?metric(bp.niveau):null,
+            ...(hasArcade?{arcadeStats:statsKnown?data.arcadeStats(id):null}:{}),
             ...(hasItemOrder?{rouletteItemOrder:statsKnown?[...new Set([...Object.keys(data.rouletteInventory.get(id)||{}).filter(k=>ROULETTE_INVENTORY_KEYS.includes(k)),...ROULETTE_INVENTORY_KEYS])].sort((a,b)=>data.rouletteItemStatus(id,a)-data.rouletteItemStatus(id,b)):null}:{}),
             ...(hasBattlePass?{battlePass:statsKnown?readBattlePass(bp):null}:{}),
             inventory:u&&u.inventory&&statsKnown?INVENTORY_KEYS.map(k=>metric(u.inventory[k])):null,
@@ -116,7 +118,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
         });
     }
     const complete=members.length===total&&guild.members.cache.size===total;
-    return {version:hasItemOrder?8:hasBattlePass?7:hasRouletteInventory?6:typeof data.rouletteStats==='function'&&typeof data.rouletteRules==='function'&&typeof data.warns==='function'?5:typeof data.rouletteRules==='function'&&typeof data.warns==='function'?4:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
+    return {version:hasArcade?9:hasItemOrder?8:hasBattlePass?7:hasRouletteInventory?6:typeof data.rouletteStats==='function'&&typeof data.rouletteRules==='function'&&typeof data.warns==='function'?5:typeof data.rouletteRules==='function'&&typeof data.warns==='function'?4:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
 }
 
 function startDashboardSync({

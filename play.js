@@ -9037,4 +9037,12 @@ async function dashboardArcadeSet315(date,expected,value){
  try{const saved=await saveSpecial315(date,value?{game:options[value-1],endMinute:1290}:null);return saved?{state:'success',result:'config_saved'}:{state:'uncertain',result:'save_failed'};}
  catch{return {state:'uncertain',result:'unknown'};}
 }
-module.exports = { dashboardArcadeSettings315,dashboardArcadeSet315,prepareArcadeShutdown315,handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315,arcadeHubData315,setArcadeHubPreference315,arcadeTextMalusSuspended315 };
+function dashboardArcadeStats315(uid){
+ if(!playReady)return null;
+ const games=['vitrine','cavale','classement','fmk','devine','undercover'];
+ const stats=games.map(()=>[0,0]);
+ const list=scheduleState.history315?.[uid];
+ if(Array.isArray(list))for(const record of list.slice(0,30)){const index=games.indexOf(record?.game);if(index<0)continue;stats[index][0]++;if(record.rank===1)stats[index][1]++;}
+ return stats;
+}
+module.exports = { dashboardArcadeStats315,dashboardArcadeSettings315,dashboardArcadeSet315,prepareArcadeShutdown315,handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315,arcadeHubData315,setArcadeHubPreference315,arcadeTextMalusSuspended315 };
