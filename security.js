@@ -4247,7 +4247,24 @@ async function handleSecurityReactionRemove(reaction, user) {
     }
 }
 
+async function dashboardRemoveWarn315(guild,member,id,timestamp){
+    const map=getWarnsMap(),warns=map[member.id];
+    if(!Array.isArray(warns)||warns.length>=5||member.id===guild.ownerId||member.id===securityState.EPSYS_ID)return {state:'rejected',result:'permission'};
+    const idx=warns.findIndex(w=>String(w.id)===String(id)&&w.timestamp===timestamp);
+    if(idx<0)return {state:'rejected',result:'conflict'};
+    const [removed]=warns.splice(idx,1);
+    if(warns.length===0)delete map[member.id];
+    securityState.demanderSauvegarde();
+    let saved=false;
+    try{await securityState.saveAll();saved=true;}catch{}
+    const mpEmbed=new EmbedBuilder().setColor(0x2ecc71).setTitle('Avertissement retiré sur Regaïa').setDescription('Un avertissement (#'+removed.id+') a été retiré de ton casier. Avertissements restants : '+warns.length+'/6.').setTimestamp();
+    await envoyerMpSanction(member,mpEmbed);
+    const logEmbed=new EmbedBuilder().setColor(0x2ecc71).setTitle('Log — Retrait d’avertissement (dashboard)').setDescription('Cible : <@'+member.id+'>\nAvertissement retiré : #'+removed.id+'\nModérateur : <@'+securityState.EPSYS_ID+'>\nRestants : '+warns.length+'/6').setTimestamp();
+    await logModerationStaff(guild,logEmbed,{silent:true});
+    return saved?{state:'success',result:'config_saved'}:{state:'uncertain',result:'save_failed'};
+}
 module.exports = {
+    dashboardRemoveWarn315,
     serializeSecurity315,loadSecurity315,synchroniserTribunauxExistants,
     initSecurityState,
     estModo,

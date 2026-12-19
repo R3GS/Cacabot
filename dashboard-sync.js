@@ -82,8 +82,8 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
         members.push({
             id,displayName:cleanName(member.displayName,username),username,bot:Boolean(member.user.bot),
             joinedAt:bounded(member.joinedTimestamp,now+30000),avatar:memberAvatar(member),
-            messages:statsKnown?metric(data.messages?.[id]??0):null,
-            today:statsKnown?metric(data.today?.[id]??0):null,
+            messages:statsKnown?metric(data.messages?.[id]??0):metric(data.botActivity?.total?.[id]),
+            today:statsKnown?metric(data.today?.[id]??0):Object.hasOwn(data.botActivity?.total||{},id)?metric(data.botActivity?.today?.[id]??0):null,
             points:u?metric(u.points):null,gems:u?metric(u.gems):null,
             cards:u&&u.cards&&typeof u.cards==='object'&&!Array.isArray(u.cards)?metric(Object.keys(u.cards).length):null,
             motus:statsKnown?metric(data.motus?.[id]?.victoires??0):null,
@@ -93,11 +93,12 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
             inventory:u&&u.inventory&&statsKnown?INVENTORY_KEYS.map(k=>metric(u.inventory[k])):null,
             timeoutUntil:statsKnown?bounded(member.communicationDisabledUntilTimestamp>now?member.communicationDisabledUntilTimestamp:0,now+29*86400000):null,
             canTimeout:statsKnown&&member.id!==guild.ownerId&&member.id!=='436218312574107658'&&member.moderatable===true,
-            ...(typeof data.rouletteRules==='function'?{roulette:statsKnown?data.rouletteRules(id):null}:{})
+            ...(typeof data.rouletteRules==='function'?{roulette:statsKnown?data.rouletteRules(id):null}:{}),
+            ...(typeof data.warns==='function'?{warns:statsKnown?data.warns(id).filter(x=>Number.isSafeInteger(x?.id)&&x.id>=0&&x.id<=999999999&&Number.isSafeInteger(x.timestamp)&&x.timestamp>0&&x.timestamp<=now+30000).slice(0,20).map(x=>[x.id,x.timestamp]):null}:{})
         });
     }
     const complete=members.length===total&&guild.members.cache.size===total;
-    return {version:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
+    return {version:typeof data.rouletteRules==='function'&&typeof data.warns==='function'?4:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
 }
 
 function startDashboardSync({
@@ -223,7 +224,7 @@ function startDashboardSync({
             const data=getSystemData();if(!data)return;
             const metrics={};
             for(const key of ["rssMb","heapMb","healthScore","interactions","errors","expired","backupErrors","renderRunning","renderQueued","backupRunning","backupWaiting","lastSavedAt","localBackup","remoteRetry","sequence","rouletteRolls","rouletteBonus","rouletteMalus","rouletteNothing","roulettePlayers","rouletteCooldowns","warningCount","warnedMembers","timeoutCount","catalogCards","registeredAccounts","activeTrades","arcadeReady"])metrics[key]=bounded(data.metrics?.[key],key==='lastSavedAt'?now()+30000:1000000000000);
-            const body=JSON.stringify({version:data.settings?2:1,observedAt:now(),metrics,next:data.next,week:data.week,...(data.settings?{settings:data.settings}:{})});
+            const body=JSON.stringify({version:data.settings&&data.history?3:data.settings?2:1,observedAt:now(),metrics,next:data.next,week:data.week,...(data.settings?{settings:data.settings}:{}),...(data.settings&&data.history?{history:Object.fromEntries(['members','pingMs','messagesToday'].map(k=>[k,bounded(data.history[k],1000000000)]))}:{})});
             if(Buffer.byteLength(body,'utf8')>16000){failSystem();return;}
             controller=new AbortController();systemActive=controller;
             timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
