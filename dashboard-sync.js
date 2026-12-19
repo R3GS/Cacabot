@@ -47,8 +47,56 @@ function buildSnapshot(client, operational, now = Date.now(), uptime = process.u
     };
 }
 
+const MEMBERS_INTERVAL_MS = 5 * 60_000;
+const MEMBERS_RETRY_MS = 60_000;
+const MEMBERS_LIMIT = 1000;
+const MEMBERS_MAX_BYTES = 768000;
+const metric = value => bounded(value, 1000000000);
+function cleanName(value,fallback) {
+    const cleaned=typeof value==='string'?value.replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,100):'';
+    return cleaned||fallback;
+}
+function memberAvatar(member) {
+    try {
+        const url=new URL(member.displayAvatarURL({size:64,extension:'webp',forceStatic:true}));
+        if(url.origin!=='https://cdn.discordapp.com'||url.username||url.password||url.hash||
+          !/^\/(?:avatars\/\d{17,20}\/|guilds\/\d{17,20}\/users\/\d{17,20}\/avatars\/|embed\/avatars\/)[\w-]+\.(?:png|webp|jpg|gif)$/.test(url.pathname)||
+          (url.search&&!/^\?size=\d{2,4}$/.test(url.search))||url.href.length>240)return null;
+        return url.href;
+    } catch {return null;}
+}
+function buildMembersSnapshot(client,data,now=Date.now()) {
+    const guild=client.guilds.cache.get(REGAIA_GUILD_ID);
+    if(!data||!client.isReady()||!guild||guild.available===false||!guild.members?.cache)return null;
+    const total=bounded(guild.memberCount,100000000);
+    if(total===null)return null;
+    const members=[];
+    for(const member of guild.members.cache.values()){
+        if(members.length>=Math.min(total,MEMBERS_LIMIT))break;
+        const id=member.id;
+        if(typeof id!=='string'||!/^\d{17,20}$/.test(id)||!member.user)continue;
+        const u=data.tcg?.[id],bp=data.battle?.[id];
+        const statsKnown=!member.user.bot;
+        const username=cleanName(member.user.username,id);
+        members.push({
+            id,displayName:cleanName(member.displayName,username),username,bot:Boolean(member.user.bot),
+            joinedAt:bounded(member.joinedTimestamp,now+30000),avatar:memberAvatar(member),
+            messages:statsKnown?metric(data.messages?.[id]??0):null,
+            today:statsKnown?metric(data.today?.[id]??0):null,
+            points:u?metric(u.points):null,gems:u?metric(u.gems):null,
+            cards:u&&u.cards&&typeof u.cards==='object'&&!Array.isArray(u.cards)?metric(Object.keys(u.cards).length):null,
+            motus:statsKnown?metric(data.motus?.[id]?.victoires??0):null,
+            rebus:statsKnown?metric(data.rebus?.[id]?.victoires??0):null,
+            pendu:statsKnown?metric(data.pendu?.[id]?.victoires??0):null,
+            bpLevel:bp?metric(bp.niveau):null
+        });
+    }
+    const complete=members.length===total&&guild.members.cache.size===total;
+    return {version:1,observedAt:now,total,complete,members};
+}
+
 function startDashboardSync({
-    client, isOperational = () => true, env = process.env, fetchImpl = globalThis.fetch,
+    client, isOperational = () => true, getMembersData = null, env = process.env, fetchImpl = globalThis.fetch,
     logger = console, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval,
     now = Date.now, uptime = process.uptime
 }) {
@@ -69,6 +117,7 @@ function startDashboardSync({
     let stopped = false;
     let active = null;
     let lastFailure = -Infinity;
+    let membersActive = null, nextMembersAt = 0, lastMembersFailure = -Infinity, membersConnected = false;
     let connected = false;
     const fail = (status) => {
         if (stopped) return;
@@ -110,15 +159,57 @@ function startDashboardSync({
             if (active === controller) active = null;
         }
     }
-    const timer = setIntervalImpl(() => { void tick(); }, INTERVAL_MS);
+    async function membersTick() {
+        if(stopped||membersActive||typeof getMembersData!=='function'||now()<nextMembersAt)return;
+        let controller=null;
+        let timeout=null;
+        const failMembers=(status)=>{
+            if(stopped)return;
+            const at=now();
+            nextMembersAt=at+MEMBERS_RETRY_MS;
+            if(membersConnected||at-lastMembersFailure>=LOG_DELAY_MS){
+                log('warn','Synchronisation des membres indisponible'+(status?' (HTTP '+status+')':'')+'. Nouvel essai automatique.');
+                lastMembersFailure=at;
+            }
+            membersConnected=false;
+        };
+        try {
+            if(!isOperational())return;
+            const payload=buildMembersSnapshot(client,getMembersData(),now());
+            if(!payload)return;
+            const body=JSON.stringify(payload);
+            if(Buffer.byteLength(body,'utf8')>MEMBERS_MAX_BYTES){failMembers();return;}
+            controller=new AbortController();membersActive=controller;
+            timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
+            const endpoint=new URL(config.url);endpoint.pathname='/v1/members';
+            const response=await fetchImpl(endpoint.href,{
+                method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},
+                body,redirect:'error',signal:controller.signal
+            });
+            if(response.body)await response.body.cancel().catch(noop);
+            if(stopped)return;
+            if(response.status===204){
+                nextMembersAt=now()+MEMBERS_INTERVAL_MS;
+                if(!membersConnected){membersConnected=true;log('info','Synchronisation des membres connectée.');}
+            }else if(response.status===409){nextMembersAt=now()+MEMBERS_RETRY_MS;}
+            else failMembers(response.status);
+        }catch{failMembers();}
+        finally{
+            if(timeout)clearTimeout(timeout);
+            if(membersActive===controller)membersActive=null;
+        }
+    }
+    const runTicks=()=>{void tick();void membersTick();};
+    const timer = setIntervalImpl(runTicks, INTERVAL_MS);
     timer.unref?.();
-    void tick();
+    runTicks();
     return () => {
         if (stopped) return;
         stopped = true;
         clearIntervalImpl(timer);
         active?.abort();
+        membersActive?.abort();
     };
 }
 
-module.exports = { startDashboardSync, buildSnapshot, readConfig };
+module.exports = { startDashboardSync, buildSnapshot, buildMembersSnapshot, readConfig };

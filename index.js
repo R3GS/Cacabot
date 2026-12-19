@@ -4,6 +4,7 @@ const perfPanel315=require('./perf-dashboard.js');
 require('dotenv').config();
 const { startDashboardSync } = require('./dashboard-sync.js');
 let stopDashboardSync = () => {};
+let dashboardMembersReady = false;
 const { validateBackup, computeBackupChecksum } = require('./backup-validator.js');
 const { acquireInstanceGuard } = require('./instance-guard.js');
 const {createLocalSnapshot,chooseSnapshot,sequence}=require('./local-snapshot.js');
@@ -2504,7 +2505,14 @@ client.on('channelCreate', async (channel) => {
 });
 
 client.once('clientReady', async () => {
-    stopDashboardSync = startDashboardSync({ client, isOperational: () => donneesChargees && !arretEnCours });
+    stopDashboardSync = startDashboardSync({
+        client, isOperational: () => donneesChargees && !arretEnCours,
+        getMembersData: () => dashboardMembersReady ? {
+            messages: topData.messages, today: dailyData[getTodayKey()] || {},
+            tcg: tcgData.users, battle: battlePassData.joueurs,
+            motus: motusStats, rebus: rebusStats, pendu: penduStats
+        } : null
+    });
     console.log(`✅ ${client.user.tag} est connecté`);
     void flushDiscordErrorReports();
 
@@ -3065,6 +3073,7 @@ client.once('clientReady', async () => {
     for (const guild of client.guilds.cache.values()) {
         await guild.members.fetch().catch(() => {});
     }
+    dashboardMembersReady = true;
     console.log(`✅ Membres fetchés`);
 
     for (const guild of client.guilds.cache.values()) {
