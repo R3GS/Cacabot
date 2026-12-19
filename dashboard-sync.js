@@ -73,7 +73,9 @@ function readRouletteInventory(inv){
 }
 function readBattlePass(p){
     if(!p||!Number.isSafeInteger(p.niveau)||p.niveau<1||p.niveau>25||!Number.isSafeInteger(p.xp)||p.xp<0||p.xp>(p.niveau===25?500:499)||!Array.isArray(p.paliersReclames)||!p.paliersReclames.every(n=>Number.isSafeInteger(n)&&n>=1&&n<=25))return null;
-    return {level:p.niveau,xp:p.xp,claimed:[...new Set(p.paliersReclames)].sort((a,b)=>a-b)};
+    const claimed=[...new Set(p.paliersReclames)].sort((a,b)=>a-b);
+    const skipped=[...new Set(Array.isArray(p.paliersIgnoresAdmin)?p.paliersIgnoresAdmin:[])].filter(n=>Number.isSafeInteger(n)&&n>=1&&n<=25&&!claimed.includes(n)).sort((a,b)=>a-b);
+    return {level:p.niveau,xp:p.xp,claimed,skipped};
 }
 function buildMembersSnapshot(client,data,now=Date.now()) {
     const guild=client.guilds.cache.get(REGAIA_GUILD_ID);
