@@ -51,3 +51,20 @@ test('missing variables never start a timer or fetch',()=>{
     const stop=startDashboardSync({client:mockClient,env:{},setIntervalImpl:()=>{throw Error('timer')},fetchImpl:()=>{throw Error('fetch')}});
     assert.doesNotThrow(stop);
 });
+
+test('configuration diagnostics identify the variable without leaking its contents',()=>{
+    for(const [vars,expected] of [
+        [{CACABOT_SYNC_SECRET:key},/CACABOT_SYNC_URL absente/],
+        [{CACABOT_SYNC_URL:env.CACABOT_SYNC_URL},/CACABOT_SYNC_SECRET absente/],
+        [{...env,CACABOT_SYNC_SECRET:'short'},/trop courte/],
+        [{...env,CACABOT_SYNC_SECRET:key+' '},/espace/],
+        [{...env,CACABOT_SYNC_URL:'https://test.example'},/se terminer par/],
+        [{...env,CACABOT_SYNC_URL:'not-a-url'},/mal formée/]
+    ]){
+        const logs=[];
+        startDashboardSync({client:mockClient,env:vars,logger:{warn:s=>logs.push(s)},setIntervalImpl:()=>{throw Error('timer')},fetchImpl:()=>{throw Error('fetch')}});
+        assert.equal(logs.length,1);assert.match(logs[0],expected);
+        assert.ok(!logs[0].includes(key));
+        assert.ok(!logs[0].includes('not-a-url'));
+    }
+});

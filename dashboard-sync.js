@@ -8,18 +8,24 @@ const TIMEOUT_MS = 5_000;
 const LOG_DELAY_MS = 10 * 60_000;
 const noop = () => {};
 
+class SyncConfigError extends Error {}
+
 function readConfig(env) {
     const raw = env?.CACABOT_SYNC_URL;
     const secret = env?.CACABOT_SYNC_SECRET;
     if (!raw && !secret) return null;
-    if (typeof raw !== 'string' || typeof secret !== 'string' ||
-        secret.length < 40 || secret.length > 512 || !/^[\x21-\x7e]+$/.test(secret)) {
-        throw new Error('Invalid sync configuration');
-    }
-    const url = new URL(raw);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search ||
-        url.hash || url.pathname !== '/v1/snapshot' || url.port) {
-        throw new Error('Invalid sync endpoint');
+    if (typeof raw !== 'string' || !raw) throw new SyncConfigError('CACABOT_SYNC_URL absente.');
+    if (typeof secret !== 'string' || !secret) throw new SyncConfigError('CACABOT_SYNC_SECRET absente.');
+    if (secret.length < 40) throw new SyncConfigError('CACABOT_SYNC_SECRET trop courte (minimum 40 caractères).');
+    if (secret.length > 512) throw new SyncConfigError('CACABOT_SYNC_SECRET trop longue.');
+    if (!/^[\x21-\x7e]+$/.test(secret)) throw new SyncConfigError('CACABOT_SYNC_SECRET contient un espace ou un caractère non ASCII.');
+    let url;
+    try { url = new URL(raw); }
+    catch { throw new SyncConfigError('CACABOT_SYNC_URL mal formée.'); }
+    if (url.protocol !== 'https:') throw new SyncConfigError('CACABOT_SYNC_URL doit commencer par HTTPS.');
+    if (url.pathname !== '/v1/snapshot') throw new SyncConfigError('CACABOT_SYNC_URL doit se terminer par /v1/snapshot.');
+    if (url.username || url.password || url.search || url.hash || url.port) {
+        throw new SyncConfigError('CACABOT_SYNC_URL contient un paramètre, un port ou des identifiants interdits.');
     }
     return { url: url.href, secret };
 }
@@ -51,8 +57,8 @@ function startDashboardSync({
         try { logger[level]?.('[DASHBOARD] ' + message); } catch {}
     };
     try { config = readConfig(env); }
-    catch {
-        log('warn', 'Synchronisation désactivée : variables invalides.');
+    catch (error) {
+        log('warn', 'Synchronisation désactivée : ' + (error instanceof SyncConfigError ? error.message : 'configuration invalide.'));
         return noop;
     }
     if (!config) return noop;
