@@ -22,8 +22,8 @@ test('configuration is opt-in and rejects insecure endpoints',()=>{
     assert.equal(readConfig(env).secret,key);
 });
 test('no overlap, no redirects, cancellation on shutdown',async()=>{
-    let tick,signal,calls=0,cleared=false,resolveFetch;
-    const stop=startDashboardSync({client:mockClient,env,logger:{},now:()=>1000,uptime:()=>10,
+    let tick,signal,calls=0,cleared=false,resolveFetch,at=1000;
+    const stop=startDashboardSync({client:mockClient,env,logger:{},now:()=>at,uptime:()=>10,
         setIntervalImpl:(fn,delay)=>{tick=fn;assert.equal(delay,30000);return {};},
         clearIntervalImpl:()=>{cleared=true;},
         fetchImpl:(url,opts)=>{
@@ -33,18 +33,20 @@ test('no overlap, no redirects, cancellation on shutdown',async()=>{
             assert.equal(JSON.parse(opts.body).members,123);
             return new Promise(resolve=>{resolveFetch=resolve;});
         }});
-    tick();tick();assert.equal(calls,1);
+    at+=30000;tick();tick();assert.equal(calls,1);
     resolveFetch({status:204});await flush();
-    tick();assert.equal(calls,2);
+    at+=29999;tick();await flush();assert.equal(calls,1);
+    at++;tick();assert.equal(calls,2);
     stop();assert.equal(signal.aborted,true);assert.equal(cleared,true);
     resolveFetch({status:204});await flush();tick();assert.equal(calls,2);
 });
 test('errors are isolated and logs do not disclose the secret',async()=>{
-    let tick;let count=0;const logs=[];
-    const stop=startDashboardSync({client:mockClient,env,logger:{warn:s=>logs.push(s)},now:()=>1000,
+    let tick;let count=0,at=1000;const logs=[];
+    const stop=startDashboardSync({client:mockClient,env,logger:{warn:s=>logs.push(s)},now:()=>at,
         setIntervalImpl:(fn)=>{tick=fn;return {};},clearIntervalImpl:()=>{},
         fetchImpl:async()=>{count++;throw Error(key);}});
-    await flush();tick();await flush();
+    await flush();at+=29999;tick();await flush();assert.equal(count,1);
+    at++;tick();await flush();
     assert.equal(count,2);assert.equal(logs.length,1);assert.ok(!logs[0].includes(key));stop();
 });
 test('missing variables never start a timer or fetch',()=>{
