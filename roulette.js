@@ -3266,8 +3266,17 @@ async function handleRouletteGift(interaction) {
             for(const [k,n] of items){from[k]-=n;if(!from[k])delete from[k];to[k]=(to[k]||0)+n;}
             if(Object.keys(from).length)rouletteInventaire.set(owner,from);else rouletteInventaire.delete(owner);
             rouletteInventaire.set(member.id,to);rouletteGiftSessions.delete(key);bridge.demanderSauvegarde();
+            const giftLines=items.map(([k,n])=>'• **'+ROULETTE_ITEMS_METADATA[k].label+' ×'+n+'**').join('\n');
+            const salon=interaction.guild.channels.cache.get(ROULETTE_SALON_ID)||await interaction.guild.channels.fetch(ROULETTE_SALON_ID).catch(()=>null);
+            let announced=false;
+            if(salon?.isTextBased()&&typeof salon.send==='function'){
+                try {
+                    await salon.send({content:'🎁 <@'+owner+'> vient d’offrir des récompenses de roulette à <@'+member.id+'> !',embeds:[new EmbedBuilder().setColor(0xffd20a).setTitle('🎁 Un petit cadeau !').setDescription(giftLines).setThumbnail(member.displayAvatarURL({size:128}))],allowedMentions:{parse:[],users:[owner,member.id]}});
+                    announced=true;
+                }catch(err){console.warn('[ROULETTE] Annonce du don impossible :',err?.message);}
+            }
             await interaction.editReply(buildRouletteInventairePayload(interaction.member,owner,{home:session.home}));
-            return interaction.followUp({content:'🎁 Don envoyé à <@'+member.id+'> !\n'+items.map(([k,n])=>ROULETTE_ITEMS_METADATA[k].label+' ×'+n).join('\n'),allowedMentions:{parse:[]},flags:64});
+            return interaction.followUp({content:'🎁 Don envoyé à <@'+member.id+'> !'+(announced?'':' (Annonce publique non envoyée.)')+'\n'+items.map(([k,n])=>ROULETTE_ITEMS_METADATA[k].label+' ×'+n).join('\n'),allowedMentions:{parse:[]},flags:64});
         }else return fail('Action inconnue.');
         session.expires=Date.now()+15*60000;
         return await interaction.update(giftPayload(session,owner));
