@@ -187,7 +187,7 @@ function startDashboardSync({
             if (active === controller) active = null;
         }
     }
-    async function membersTick() {
+    async function membersTick(actionId) {
         if(stopped||membersActive||typeof getMembersData!=='function'||now()<nextMembersAt)return;
         let controller=null;
         let timeout=null;
@@ -211,7 +211,7 @@ function startDashboardSync({
             timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
             const endpoint=new URL(config.url);endpoint.pathname='/v1/members';
             const response=await fetchImpl(endpoint.href,{
-                method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},
+                method:'POST',headers:{...(actionId?{'x-dashboard-action':actionId}:{}),authorization:'Bearer '+config.secret,'content-type':'application/json'},
                 body,redirect:'error',signal:controller.signal
             });
             if(response.body)await response.body.cancel().catch(noop);
@@ -227,7 +227,7 @@ function startDashboardSync({
             if(membersActive===controller)membersActive=null;
         }
     }
-    async function systemTick(){
+    async function systemTick(actionId){
         if(stopped||systemActive||typeof getSystemData!=='function'||now()<nextSystemAt)return;
         let controller=null,timeout=null;
         const failSystem=status=>{
@@ -249,7 +249,7 @@ function startDashboardSync({
             controller=new AbortController();systemActive=controller;
             timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
             const endpoint=new URL(config.url);endpoint.pathname='/v1/system';
-            const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
+            const response=await fetchImpl(endpoint.href,{method:'POST',headers:{...(actionId?{'x-dashboard-action':actionId}:{}),authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
             if(response.body)await response.body.cancel().catch(noop);
             if(stopped)return;
             if(response.status===204||response.status===409){
@@ -300,8 +300,9 @@ function startDashboardSync({
                     nextMembersAt=0;
                     nextSystemAt=0;
                 }
+                const actionId=reportPending.body.state==='success'?reportPending.body.id:null;
                 reportPending=null;
-                return;
+                return actionId;
             }
             throw Error('report failed');
         }catch{
@@ -310,13 +311,21 @@ function startDashboardSync({
     }
     // Publish snapshots after the result, so an older in-flight upload
     // cannot postpone the refresh for another five minutes.
+    let polling=false,nextHeartbeat=0;
     const runTicks=async()=>{
-        void tick();
-        await actionTick();
-        if(stopped||actionActive)return;
-        await Promise.all([membersTick(),systemTick()]);
+        if(stopped||polling)return;
+        polling=true;
+        try{
+            if(now()>=nextHeartbeat){
+                nextHeartbeat=now()+INTERVAL_MS;
+                void tick();
+            }
+            const actionId=await actionTick();
+            if(stopped)return;
+            await Promise.all([membersTick(actionId),systemTick(actionId)]);
+        }finally{polling=false;}
     };
-    const timer = setIntervalImpl(runTicks, INTERVAL_MS);
+    const timer = setIntervalImpl(runTicks, typeof executeAction==='function'?5000:INTERVAL_MS);
     timer.unref?.();
     runTicks();
     return () => {
