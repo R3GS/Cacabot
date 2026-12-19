@@ -77,7 +77,7 @@ test('member snapshot is whitelisted, scoped to Regaia and marks incomplete cach
     const data={messages:{[id]:12},today:{[id]:2},tcg:{[id]:{points:3,gems:5,cards:{a:2},private:'never'}},battle:{[id]:{niveau:4}},motus:{[id]:{victoires:1}}};
     const payload=buildMembersSnapshot(client,data,now);
     assert.equal(payload.complete,false);assert.equal(payload.total,2);assert.equal(payload.members.length,1);
-    assert.deepEqual(payload.members[0],{id,displayName:'Test',username:'test',bot:false,joinedAt:now-1000,avatar:'https://cdn.discordapp.com/avatars/'+id+'/abc.webp?size=64',messages:12,today:2,points:3,gems:5,cards:1,motus:1,rebus:0,pendu:0,bpLevel:4});
+    assert.deepEqual(payload.members[0],{id,displayName:'Test',username:'test',bot:false,joinedAt:now-1000,avatar:'https://cdn.discordapp.com/avatars/'+id+'/abc.webp?size=64',messages:12,today:2,points:3,gems:5,cards:1,motus:1,rebus:0,pendu:0,bpLevel:4,inventory:null,timeoutUntil:0,canTimeout:false});
     assert.ok(!JSON.stringify(payload).includes('never'));
     assert.equal(buildMembersSnapshot(client,null,now),null);
     member.displayAvatarURL=()=> 'https://evil.example/x';

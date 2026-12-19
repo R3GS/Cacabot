@@ -2510,17 +2510,33 @@ client.once('clientReady', async () => {
         executeAction: async a => {
             const reject=result=>({state:'rejected',result});
             if(!donneesChargees||arretEnCours||!dashboardMembersReady||!client.isReady())return reject('not_ready');
-            if(!a||!['points','gems'].includes(a.field)||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
-                ![a.expected,a.value].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000000))return reject('invalid');
+            const inventoryKeys=["booster","weeklyBooster","communityBooster","masterBooster","fiveCardBooster","luckyBooster","holoTransform","negativeTransform","halfCooldown","secondChance","godPackBoost","focus"];
+            const inventoryKey=typeof a?.field==='string'&&a.field.startsWith('inventory:')?a.field.slice(10):null;
+            const timeout=a?.field==='timeout';
+            const valid=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
+            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout)||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
+                !valid(a.expected,timeout?Date.now()+29*86400000:1000000000)||!valid(a.value,timeout?10080:1000000000))return reject('invalid');
             if(!Number.isSafeInteger(a.expiresAt)||Date.now()>=a.expiresAt)return reject('expired');
             const guild=client.guilds.cache.get('720057528351850547');
             const member=guild?.available!==false?guild?.members.cache.get(a.target):null;
             if(!member||member.user.bot)return reject('member_missing');
+            if(timeout){
+                if(a.target===guild.ownerId||a.target===EPSYS_ID)return reject('permission');
+                let current;
+                try{current=await guild.members.fetch({user:a.target,force:true});}catch{return reject('member_missing');}
+                if(arretEnCours||!client.isReady()||Date.now()>=a.expiresAt)return reject('expired');
+                if(!current?.moderatable||current.user.bot)return reject('permission');
+                const now=Date.now(),actual=current.communicationDisabledUntilTimestamp>now?current.communicationDisabledUntilTimestamp:0;
+                if(actual!==(a.expected>now?a.expected:0))return reject('conflict');
+                if(a.value===0&&actual===0)return reject('conflict');
+                try{await current.timeout(a.value===0?null:a.value*60000,'Administration privée Cacabot');return {state:'success',result:'discord_confirmed'};}
+                catch{return {state:'uncertain',result:'discord_unknown'};}
+            }
             const user=tcgData.users?.[a.target];
             if(!user)return reject('account_missing');
-            if(user[a.field]!==a.expected)return reject('conflict');
-            // Same absolute assignment as !tcgadmin. No automatic replay, no reset, no creation.
-            user[a.field]=a.value;
+            const container=inventoryKey?user.inventory:user,key=inventoryKey||a.field;
+            if(!container||!Object.hasOwn(container,key)||container[key]!==a.expected)return reject('conflict');
+            container[key]=a.value;
             try{await saveAll();return {state:'success',result:'saved'};}
             catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
         },

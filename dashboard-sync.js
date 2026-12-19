@@ -65,6 +65,7 @@ function memberAvatar(member) {
         return url.href;
     } catch {return null;}
 }
+const INVENTORY_KEYS=["booster","weeklyBooster","communityBooster","masterBooster","fiveCardBooster","luckyBooster","holoTransform","negativeTransform","halfCooldown","secondChance","godPackBoost","focus"];
 function buildMembersSnapshot(client,data,now=Date.now()) {
     const guild=client.guilds.cache.get(REGAIA_GUILD_ID);
     if(!data||!client.isReady()||!guild||guild.available===false||!guild.members?.cache)return null;
@@ -88,11 +89,14 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
             motus:statsKnown?metric(data.motus?.[id]?.victoires??0):null,
             rebus:statsKnown?metric(data.rebus?.[id]?.victoires??0):null,
             pendu:statsKnown?metric(data.pendu?.[id]?.victoires??0):null,
-            bpLevel:bp?metric(bp.niveau):null
+            bpLevel:bp?metric(bp.niveau):null,
+            inventory:u&&u.inventory&&statsKnown?INVENTORY_KEYS.map(k=>metric(u.inventory[k])):null,
+            timeoutUntil:statsKnown?bounded(member.communicationDisabledUntilTimestamp>now?member.communicationDisabledUntilTimestamp:0,now+29*86400000):null,
+            canTimeout:statsKnown&&member.id!==guild.ownerId&&member.id!=='436218312574107658'&&member.moderatable===true
         });
     }
     const complete=members.length===total&&guild.members.cache.size===total;
-    return {version:1,observedAt:now,total,complete,members};
+    return {version:2,observedAt:now,total,complete,members};
 }
 
 function startDashboardSync({
@@ -254,7 +258,7 @@ function startDashboardSync({
         try{
             if(!reportPending){
                 if(!isOperational())return;
-                const r=await actionRequest('/v1/actions/claim',{version:1});
+                const r=await actionRequest('/v1/actions/claim',{version:2});
                 if(r.status===204)return;
                 if(r.status!==200)throw Error('claim failed');
                 const a=r.data;
