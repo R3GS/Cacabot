@@ -27,12 +27,13 @@ function createLocalSnapshot(dir){
    const record=JSON.parse(raw),validation=validateBackup(record);
    if(!validation.valid||!record.integrity||!sequence(record))throw Error('Snapshot local non valide.');
    const temp=file+'.'+crypto.randomUUID()+'.tmp';
+   let created=false;
    try{
-    const handle=await fs.open(temp,'wx',0o600);
+    const handle=await fs.open(temp,'wx',0o600);created=true;
     try{await handle.writeFile(raw,'utf8');await handle.sync();}finally{await handle.close();}
     await fs.rename(temp,file);
     const directory=await fs.open(dir,'r');try{await directory.sync();}finally{await directory.close();}
-   }finally{await fs.unlink(temp).catch(e=>{if(e.code!=='ENOENT')throw e;});}
+   }finally{if(created)await fs.unlink(temp).catch(e=>{if(e.code!=='ENOENT')throw e;});}
   }
  };
 }
