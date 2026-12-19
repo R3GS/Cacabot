@@ -570,10 +570,12 @@ function ajouterXpEtMonteeDeNiveau(userId, p, xpBrut, titreQuete) {
     p.xp += xpGagne;
 
     const niveauAvant = p.niveau;
+    const ultimeDejaRecu=(p.paliersReclames||[]).includes(NIVEAU_MAX);
     const paliersDebloques = [];
     while (p.xp >= XP_PAR_NIVEAU && p.niveau < NIVEAU_MAX) {
         p.xp -= XP_PAR_NIVEAU;
         p.niveau++;
+        if(p.paliersReclames.includes(p.niveau))continue;
         p.paliersReclames.push(p.niveau);
         bpBridge.crediterRegaDex(userId,getMonthKey(),p.niveau);
         const reco = RECOMPENSES_PALIERS[p.niveau];
@@ -594,7 +596,7 @@ function ajouterXpEtMonteeDeNiveau(userId, p, xpBrut, titreQuete) {
 
     if (p.niveau >= NIVEAU_MAX) {
         p.xp = XP_PAR_NIVEAU;
-        if (niveauAvant < NIVEAU_MAX) {
+        if (niveauAvant < NIVEAU_MAX && !ultimeDejaRecu) {
             bpBridge.declencherHappyHourRoulette?.(30, `<@${userId}> vient d'atteindre le **Niveau ${NIVEAU_MAX} (Palier Ultime)** du Battle Pass !`);
         }
     }
@@ -1270,6 +1272,7 @@ function reclamerRecompensesEtXP(membre) {
     }
 
     const niveauAvant = p.niveau;
+    const ultimeDejaRecu=(p.paliersReclames||[]).includes(NIVEAU_MAX);
     p.xp += xpGagne;
     const paliersDebloques = [];
 
@@ -1277,6 +1280,7 @@ function reclamerRecompensesEtXP(membre) {
     while (p.xp >= XP_PAR_NIVEAU && p.niveau < NIVEAU_MAX) {
         p.xp -= XP_PAR_NIVEAU;
         p.niveau++;
+        if(p.paliersReclames.includes(p.niveau))continue;
         p.paliersReclames.push(p.niveau);
         bpBridge.crediterRegaDex(membre.id,getMonthKey(),p.niveau);
         const reco = RECOMPENSES_PALIERS[p.niveau];
@@ -1298,7 +1302,7 @@ function reclamerRecompensesEtXP(membre) {
 
     if (p.niveau >= NIVEAU_MAX) {
         p.xp = XP_PAR_NIVEAU; // Cap max
-        if (niveauAvant < NIVEAU_MAX) {
+        if (niveauAvant < NIVEAU_MAX && !ultimeDejaRecu) {
             bpBridge.declencherHappyHourRoulette?.(30, `<@${membre.id}> vient d'atteindre le **Niveau ${NIVEAU_MAX} (Palier Ultime)** du Battle Pass !`);
         }
     }

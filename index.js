@@ -2535,9 +2535,10 @@ client.once('clientReady', async () => {
             const inventoryKey=typeof a?.field==='string'&&a.field.startsWith('inventory:')?a.field.slice(10):null;
             const rouletteItem=typeof a?.field==='string'&&a.field.startsWith('config:rouletteItem:')?a.field.slice(20):null;
             const rouletteInventoryEdit=["bouclier_1","bouclier_5","freeRoll1Min","ticketSkip","trefle20","eponge","miniHH","pityBoost","coupTriple","superBouclier","redirectChoix5","redirectChoix","redirectBonusChoix","partageBonus","pseudoChoix","pseudoLockSemaine","echangeurPoison","diviseur","epingleSalon","palierUltime"].includes(rouletteItem);
+            const bpEdit=a?.field==='config:bpProgress';
             const timeout=a?.field==='timeout';
             const valid=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
-            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout||collection||arcade||roulette||rouletteInventoryEdit||backup||warn||(cardId&&/^[A-Za-z0-9_-]{1,64}$/.test(cardId)))||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
+            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout||collection||arcade||roulette||rouletteInventoryEdit||bpEdit||backup||warn||(cardId&&/^[A-Za-z0-9_-]{1,64}$/.test(cardId)))||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
                 !valid(a.expected,timeout?Date.now()+29*86400000:1000000000)||!valid(a.value,timeout?10080:1000000000))return reject('invalid');
             if(!Number.isSafeInteger(a.expiresAt)||Date.now()>=a.expiresAt)return reject('expired');
             const guild=client.guilds.cache.get('720057528351850547');
@@ -2550,6 +2551,17 @@ client.once('clientReady', async () => {
             const member=guild?.available!==false?guild?.members.cache.get(a.target):null;
             if(!member||member.user.bot)return reject('member_missing');
             if(warn){const [, ,id,stamp]=a.field.split(':');if(a.expected!==0||a.value!==1)return reject('invalid');return require('./security.js').dashboardRemoveWarn315(guild,member,Number(id),Number(stamp));}
+            if(bpEdit){
+                const p=battlePassData.joueurs?.[a.target];
+                if(!p||!Array.isArray(p.paliersReclames)||!Number.isSafeInteger(p.niveau)||!Number.isSafeInteger(p.xp))return reject('account_missing');
+                if((p.niveau-1)*500+p.xp!==a.expected)return reject('conflict');
+                if(a.value>12500)return reject('invalid');
+                const level=Math.min(25,Math.floor(a.value/500)+1),xp=a.value-(level-1)*500;
+                // Administrative adjustments do not grant rewards; retain all previous claims.
+                p.paliersReclames=[...new Set([...p.paliersReclames,...Array.from({length:level},(_,i)=>i+1)])];
+                p.niveau=level;p.xp=xp;
+                try{await saveAll();return {state:'success',result:'config_saved'};}catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
+            }
             if(rouletteInventoryEdit){
                 const inventory=require('./roulette.js').rouletteInventaire;
                 const inv=inventory.get(a.target)||{};
