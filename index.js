@@ -2552,6 +2552,12 @@ client.once('clientReady', async () => {
             if(!member||member.user.bot)return reject('member_missing');
             if(warn){const [, ,id,stamp]=a.field.split(':');if(a.expected!==0||a.value!==1)return reject('invalid');return require('./security.js').dashboardRemoveWarn315(guild,member,Number(id),Number(stamp));}
             if(bpEdit){
+                const currentMonth=new Intl.DateTimeFormat('fr-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit'}).formatToParts(new Date());
+                const month=currentMonth.find(x=>x.type==='year').value+'-'+currentMonth.find(x=>x.type==='month').value;
+                if(battlePassData.mois!==month)return reject('conflict');
+                const createdAt=a.expiresAt-180000;
+                const createdParts=new Intl.DateTimeFormat('fr-CA',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit'}).formatToParts(new Date(createdAt));
+                if(createdParts.find(x=>x.type==='year').value+'-'+createdParts.find(x=>x.type==='month').value!==month)return reject('conflict');
                 const p=battlePassData.joueurs?.[a.target];
                 if(!p||!Array.isArray(p.paliersReclames)||!Number.isSafeInteger(p.niveau)||!Number.isSafeInteger(p.xp))return reject('account_missing');
                 if((p.niveau-1)*500+p.xp!==a.expected)return reject('conflict');
@@ -2633,7 +2639,7 @@ client.once('clientReady', async () => {
         },
         getMembersData: () => dashboardMembersReady ? {
             messages: topData.messages, today: dailyData[getTodayKey()] || {},
-            tcg: tcgData.users, battle: battlePassData.joueurs, rouletteInventory: require('./roulette.js').rouletteInventaire,
+            tcg: tcgData.users, battle: battlePassData.mois===new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit'}).format(new Date())?battlePassData.joueurs:{}, rouletteInventory: require('./roulette.js').rouletteInventaire,
             motus: motusStats, rebus: rebusStats, pendu: penduStats, rouletteRules: uid=>require('./roulette.js').dashboardRouletteRules315(uid), rouletteStats:uid=>{const r=rouletteStats.get(uid);return r?['tirages','bonus','malus','rien'].map(k=>Number.isSafeInteger(r[k])&&r[k]>=0&&r[k]<=1000000000?r[k]:null):null;}, warns:uid=>Array.isArray(warnsData[uid])?warnsData[uid]:[], botActivity:{total:dashboardBotActivity.total,today:dashboardBotActivity.date===getTodayKey()?dashboardBotActivity.today:{}}
         } : null
     });
