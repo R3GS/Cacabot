@@ -2579,8 +2579,10 @@ client.once('clientReady', async () => {
             const user=tcgData.users?.[a.target];
             if(!user)return reject('account_missing');
             const container=inventoryKey?user.inventory:user,key=inventoryKey||a.field;
-            if(!container||!Object.hasOwn(container,key)||container[key]!==a.expected)return reject('conflict');
-            container[key]=a.value;
+            if(!container||!Object.hasOwn(container,key)||!valid(container[key],1000000000))return reject('conflict');
+            const next=container[key]+(a.value-a.expected);
+            if(!valid(next,1000000000))return reject('invalid');
+            container[key]=next;
             try{await saveAll();return {state:'success',result:'saved'};}
             catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
         },
