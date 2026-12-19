@@ -191,6 +191,7 @@ async function handleSuggestionSlash(interaction) {
     await interaction.reply({ embeds: [embed], components: rows });
     const sent = await interaction.fetchReply();
     const suggestionsData = suggestionBridge.getSuggestionsData();
+    data.channelId=interaction.channelId;
     suggestionsData.set(sent.id, data);
     suggestionBridge.demanderSauvegarde();
     return true;
@@ -249,6 +250,7 @@ async function handleSuggestionCreation(interaction, parts) {
             components: buildSuggestionRow(data),
             allowedMentions: { parse: [] }
         });
+        data.channelId=interaction.channelId;
         suggestionsData.set(promptId, data);
         suggestionBridge.demanderSauvegarde();
         // Ne supprimer la commande qu'une fois la publication réussie.
@@ -267,6 +269,7 @@ async function handleSuggestionButton(interaction) {
     if(parts[0]==='sugg_create')return handleSuggestionCreation(interaction,parts);
     const msgId=modal?parts[1]:interaction.message?.id;
     const suggestionsData=suggestionBridge.getSuggestionsData(),data=suggestionsData.get(msgId);
+    if(data&&!data.channelId)data.channelId=interaction.channelId;
     if(!data){await interaction.reply({content:'Cette suggestion est introuvable.',flags:64});return true;}
     const staff=interaction.member?.roles?.cache?.has('720081311716606004')||interaction.user.id==='436218312574107658';
     const revision=Number(data.revision)||0;

@@ -122,7 +122,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
 }
 
 function startDashboardSync({
-    client, isOperational = () => true, getMembersData = null, getSystemData = null, executeAction = null, env = process.env, fetchImpl = globalThis.fetch,
+    client, isOperational = () => true, getMembersData = null, getSystemData = null, getCommunityData = null, executeAction = null, env = process.env, fetchImpl = globalThis.fetch,
     logger = console, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval,
     now = Date.now, uptime = process.uptime
 }) {
@@ -146,6 +146,7 @@ function startDashboardSync({
     let membersActive = null, nextMembersAt = 0, lastMembersFailure = -Infinity, membersConnected = false;
     let connected = false;
     let actionActive=false, actionController=null, reportPending=null, lastActionFailure=-Infinity;
+    let communityActive=null,nextCommunityAt=0,lastCommunityFailure=-Infinity;
     let systemActive=null, nextSystemAt=0, lastSystemFailure=-Infinity, systemConnected=false;
     const fail = (status) => {
         if (stopped) return;
@@ -226,6 +227,25 @@ function startDashboardSync({
             if(timeout)clearTimeout(timeout);
             if(membersActive===controller)membersActive=null;
         }
+    }
+    async function communityTick(){
+        if(stopped||communityActive||typeof getCommunityData!=='function'||now()<nextCommunityAt)return;
+        nextCommunityAt=now()+60000;
+        let controller=null,timeout=null;
+        try{
+            if(!isOperational())return;
+            const data=getCommunityData();if(!data)return;
+            const body=JSON.stringify({...data,version:1,observedAt:now()});
+            if(Buffer.byteLength(body,'utf8')>1600000)throw Error('size');
+            controller=new AbortController();communityActive=controller;
+            timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
+            const endpoint=new URL(config.url);endpoint.pathname='/v1/community';
+            const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
+            if(response.body)await response.body.cancel().catch(noop);
+            if(response.status!==204&&response.status!==409)throw Error('HTTP '+response.status);
+        }catch{
+            if(!stopped&&now()-lastCommunityFailure>=LOG_DELAY_MS){lastCommunityFailure=now();log('warn','Synchronisation communautaire indisponible. Nouvel essai automatique.');}
+        }finally{if(timeout)clearTimeout(timeout);if(communityActive===controller)communityActive=null;}
     }
     async function systemTick(actionId){
         if(stopped||systemActive||typeof getSystemData!=='function'||now()<nextSystemAt)return;
@@ -320,6 +340,7 @@ function startDashboardSync({
                 nextHeartbeat=now()+INTERVAL_MS;
                 void tick();
             }
+            void communityTick();
             const actionId=await actionTick();
             if(stopped)return;
             await Promise.all([membersTick(actionId),systemTick(actionId)]);
@@ -335,6 +356,7 @@ function startDashboardSync({
         active?.abort();
         membersActive?.abort();
         systemActive?.abort();
+        communityActive?.abort();
         actionController?.abort();
     };
 }

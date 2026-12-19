@@ -3,6 +3,9 @@ const perf315=require('./performance315.js');
 const perfPanel315=require('./perf-dashboard.js');
 require('dotenv').config();
 const { startDashboardSync } = require('./dashboard-sync.js');
+const { GUILD_ID: dashboardGuildId, restoreCommunity, recordCommunityMessage, buildCommunitySnapshot } = require('./dashboard-community.js');
+let dashboardCommunity = restoreCommunity(null);
+let dashboardVoiceSample = null;
 let stopDashboardSync = () => {};
 let dashboardMembersReady = false;
 const { validateBackup, computeBackupChecksum } = require('./backup-validator.js');
@@ -231,6 +234,8 @@ async function loadAll() {
         
         Object.assign(dailyData, jsonRecord.daily ?? {});
         dashboardBotActivity=restoreDashboardBots(jsonRecord.dashboardBotActivity);
+        dashboardCommunity=restoreCommunity(jsonRecord.dashboardCommunity);
+        dashboardVoiceSample=null;
         Object.assign(weeklyData, jsonRecord.weekly ?? {});
         Object.assign(monthlyData, jsonRecord.monthly ?? {});
         youtubeWatchData = jsonRecord.youtubeWatch ?? {};
@@ -353,6 +358,7 @@ async function writeBackup315(){
             birthdayLastAnnouncements: birthdayData.lastAnnouncements ?? {},
             daily: dailyData,
             dashboardBotActivity,
+            dashboardCommunity,
             weekly: weeklyData,
             monthly: monthlyData,
             youtubeWatch: youtubeWatchData,
@@ -1597,6 +1603,7 @@ async function memberAdminInteractionInner315(i){
     client.on('messageCreate', async (message) => {
         if (!donneesChargees || arretEnCours) return;
 
+        recordCommunityMessage(dashboardCommunity,message);
         if(message.guildId==='720057528351850547'&&message.author.bot){
             const date=getTodayKey(),id=message.author.id;
             if(dashboardBotActivity.date!==date){dashboardBotActivity.date=date;dashboardBotActivity.today={};}
@@ -2667,6 +2674,13 @@ client.once('clientReady', async () => {
             container[key]=next;
             try{await saveAll();return {state:'success',result:'saved'};}
             catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
+        },
+        getCommunityData: () => {
+            if(!dashboardMembersReady||!client.isReady()){dashboardVoiceSample=null;return null;}
+            const result=buildCommunitySnapshot(dashboardCommunity,client.guilds.cache.get(dashboardGuildId),suggestionsData,dashboardVoiceSample);
+            if(!result){dashboardVoiceSample=null;return null;}
+            dashboardVoiceSample=result.sample;
+            return result.data;
         },
         getSystemData: () => {
             if (!dashboardMembersReady) return null;
