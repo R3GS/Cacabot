@@ -2681,10 +2681,11 @@ client.once('clientReady', async () => {
             if(!result){dashboardVoiceSample=null;return null;}
             dashboardVoiceSample=result.sample;
             const now=Date.now();
-            const word=d=>d?.mot&&!d.termine&&d.expireAt>now?{state:'active',answers:[d.mot]}:d?.prochainMotForce?{state:'next',answers:[d.prochainMotForce]}:{state:'unknown',answers:[]};
+            const planned=require('./minijeux.js').dashboardNextGames(motusData,penduData,rebusSessionData,now);
+            const word=(d,next)=>d?.mot&&!d.termine&&d.expireAt>now?{state:'active',answers:[d.mot]}:d?.prochainMotForce?{state:'next',answers:[d.prochainMotForce]}:{state:'next',answers:next};
             const r=rebusSessionData;
-            const rebus=r?.active&&r.limite16hTimestamp>now&&Array.isArray(r.items)?{state:'active',answers:r.items.slice(Math.max(0,(r.manche||1)-1)).map(x=>Array.isArray(x)?x.slice(1).filter(v=>typeof v==='string').join(' / '):'').filter(Boolean)}:{state:'unknown',answers:[]};
-            const games={motus:word(motusData),pendu:word(penduData),rebus};
+            const rebus=r?.active&&r.limite16hTimestamp>now&&Array.isArray(r.items)?{state:'active',answers:r.items.slice(Math.max(0,(r.manche||1)-1)).map(x=>Array.isArray(x)?x.slice(1).filter(v=>typeof v==='string').join(' / '):'').filter(Boolean)}:{state:'next',answers:planned.rebus};
+            const games={motus:word(motusData,planned.motus),pendu:word(penduData,planned.pendu),rebus};
             for(const g of Object.values(games))g.answers=g.answers.filter(x=>typeof x==='string'&&x.length>0).slice(0,20).map(x=>x.slice(0,500));
             return {...result.data,games};
         },

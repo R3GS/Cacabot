@@ -2007,7 +2007,7 @@ async function lancerSessionRebus(guild, force = false) {
     }
 }
 
-async function executerLancementRebus(guild, channel, dateKey, force = false) {
+function selectRebusPlan(dateKey,force=false){
     const theme = getRebusThemeDuJour(dateKey);
 
     let shuffled = [...theme.pool];
@@ -2023,8 +2023,38 @@ async function executerLancementRebus(guild, channel, dateKey, force = false) {
         const force = motusDataRef.prochainRebusForce;
         const autres = shuffled.filter(item => item[0] !== force[0] && normaliserRebus(item[1]) !== normaliserRebus(force[1]));
         itemsSession.splice(0, itemsSession.length, force, ...autres.slice(0, 6));
-        delete motusDataRef.prochainRebusForce;
+
     }
+
+    return itemsSession;
+}
+function prepareRebusPlan(dateKey){
+    const store=minijeuxBridge.getMotusData();
+    const signature=JSON.stringify(store.prochainRebusForce||null);
+    if(store.dashboardRebusPlan?.dateKey!==dateKey||store.dashboardRebusPlan.signature!==signature||!Array.isArray(store.dashboardRebusPlan.items)){
+        store.dashboardRebusPlan={dateKey,signature,items:selectRebusPlan(dateKey)};
+        minijeuxBridge.demanderSauvegarde();
+    }
+    return store.dashboardRebusPlan.items;
+}
+function dashboardNextGames(motus,pendu,rebus,now=Date.now()){
+    const paris=new Date(new Date(now).toLocaleString('en-US',{timeZone:'Europe/Paris'}));
+    const key=d=>d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
+    const next=(hour,used)=>{const d=new Date(paris);if(d.getHours()>=hour||used===key(d))d.setDate(d.getDate()+1);return key(d);};
+    const today=key(paris),tomorrow=new Date(paris);tomorrow.setDate(tomorrow.getDate()+1);
+    const hour=paris.getHours()<10?10:paris.getHours()<19?19:10;
+    const md=hour===10&&paris.getHours()>=19?key(tomorrow):today;
+    const mw=motus.prochainMotForce||(hour===19?pickSeven(md,'motus',1):getMotDuJour(md,6));
+    const pd=next(21,pendu.dateKey),pw=pickSeven(pd,'pendu',1);
+    const rd=next(15,rebus?.dateKey);
+    return {motus:[mw],pendu:[pw,pickSeven(pd,'pendu',2,[pw])],rebus:prepareRebusPlan(rd).map(x=>x.slice(1).join(' / '))};
+}
+async function executerLancementRebus(guild, channel, dateKey, force = false) {
+    const theme=getRebusThemeDuJour(dateKey);
+    const historyStore=minijeuxBridge.getMotusData()||{};
+    const itemsSession=force?selectRebusPlan(dateKey,true):prepareRebusPlan(dateKey);
+    delete historyStore.prochainRebusForce;
+    delete historyStore.dashboardRebusPlan;
     if(!force){historyStore.recentRebus315||={};require('./launch-qol.js').remember(historyStore.recentRebus315,theme.id,itemsSession.map(item=>normaliserRebus(item[1])),Math.min(70,Math.max(7,theme.pool.length-7)));minijeuxBridge.demanderSauvegarde();}
 
     if (rebusSession.timer) clearTimeout(rebusSession.timer);
@@ -3436,6 +3466,7 @@ function isRebusSessionActive() {
 }
 
 module.exports = {
+    dashboardNextGames,
     openDailyGameNotifications315,
     prepareMotusEmojis, rewardExpiredMotus315, formatMotusParticipation, dailyGameLaunchPing, sendDailyGameNotificationOverflow, verifierSuiteMotus315,
     buildDailyGameNotificationButton, buildDailyGameNotificationRow, dailyResultPayload315, dailyGameCanvasStyle315, cleanDailyGameName315, dailyIntroEmbed315,

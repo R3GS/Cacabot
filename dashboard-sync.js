@@ -35,7 +35,7 @@ function bounded(value, max) {
 }
 
 function buildSnapshot(client, operational, now = Date.now(), uptime = process.uptime()) {
-    const guild = client.guilds.cache.get(REGAIA_GUILD_ID);
+    const guild = client.guilds.cache.get('720057528351850547');
     const ready = Boolean(operational && client.isReady() && guild && guild.available !== false);
     return {
         version: 1,
@@ -339,7 +339,7 @@ function startDashboardSync({
     }
     let announcementReport=null;
     async function announcementTick(){
-        if(stopped||!isOperational()||!client.isReady())return;
+        if(stopped||typeof getCommunityData!=='function'||!isOperational()||!client.isReady())return;
         try{
             if(!announcementReport){
                 const r=await actionRequest('/v1/announcements/claim',{version:1});
