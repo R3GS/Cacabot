@@ -13,6 +13,7 @@ const {
     TextInputStyle
 } = require('discord.js');
 
+const {rewardBirthdays}=require('./birthday-rewards.js');
 const BIRTHDAY_CHANNEL_ID = '720057528867618909';
 const BIRTHDAY_GIF = 'https://cdn.discordapp.com/attachments/1128032964924670053/1505358556851863583/jdg-joueur-du-grenier.gif';
 
@@ -87,6 +88,7 @@ async function checkBirthdays(client) {
         const today = `${dateKey.slice(8, 10)}/${dateKey.slice(5, 7)}`;
         const data = birthdayState.getBirthdayData();
 
+        if (birthdayState.grantBirthdayBoosters) await rewardBirthdays(client,data,dateKey,birthdayState.grantBirthdayBoosters,birthdayState.saveBirthdays);
         if (!data.lastAnnouncements) {
             data.lastAnnouncements = {};
         }

@@ -232,6 +232,7 @@ async function loadAll() {
         birthdayData.birthdays = jsonRecord.birthdays ?? {};
         birthdayData.channels = jsonRecord.birthdayChannels ?? {};
         birthdayData.lastAnnouncements = jsonRecord.birthdayLastAnnouncements ?? {};
+        birthdayData.boosterRewards = jsonRecord.birthdayBoosterRewards ?? {};
         
         Object.assign(dailyData, jsonRecord.daily ?? {});
         dashboardBotActivity=restoreDashboardBots(jsonRecord.dashboardBotActivity);
@@ -357,6 +358,7 @@ async function writeBackup315(){
             birthdays: birthdayData.birthdays,
             birthdayChannels: birthdayData.channels,
             birthdayLastAnnouncements: birthdayData.lastAnnouncements ?? {},
+            birthdayBoosterRewards: birthdayData.boosterRewards ?? {},
             daily: dailyData,
             dashboardBotActivity,
             dashboardCommunity,
@@ -851,6 +853,7 @@ const {
 
 initBirthdayState({
     getBirthdayData: () => birthdayData,
+    grantBirthdayBoosters: (id,qty,member) => addTcgBoostersFromRoulette(id,qty,member),
     saveBirthdays: async () => saveAll(),
     findMemberByName,
     askDisambiguation,
