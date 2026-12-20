@@ -281,10 +281,10 @@ const RARITY_ORDER = {
 // Six raretés de base = 100 ; la Secrète garde son poids supplémentaire
 // de 0,03 uniquement dans un Set qui en contient. Le tirage normalise le pool.
 const RARITY_WEIGHTS = {
-    'Commune': 57.5,
-    'Rare': 25,
-    'Épique': 11.75,
-    'Légendaire': 5,
+    'Commune': 53,
+    'Rare': 26.75,
+    'Épique': 14,
+    'Légendaire': 5.5,
     'Full Art': 0.6,
     'Négative': 0.15,
     'Secrète': 0.03

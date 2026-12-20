@@ -7,7 +7,7 @@ const source=fs.readFileSync(require('node:path').join(__dirname,'../tcg.js'),'u
 const range=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return source.slice(i,j);};
 const context=vm.createContext({getRarityPunishmentFactor:()=>1,getCardPullMultiplier:()=>1,Math:Object.create(Math)});
 const engine=vm.runInContext(range('const RARITY_WEIGHTS = {','const FOCUS_CATEGORY_WEIGHTS = {')+range('function getEffectiveCardWeight(','function getRarityPullSummary(')+range('function pickWeightedCard(','function pickFocusCard(')+';({RARITY_WEIGHTS,FOCUS_RARITY_WEIGHTS,getEffectiveCardWeight,pickWeightedCard})',context);
-const weights={'Commune':57.5,'Rare':25,'Épique':11.75,'Légendaire':5,'Full Art':0.6,'Négative':0.15,'Secrète':0.03};
+const weights={'Commune':53,'Rare':26.75,'Épique':14,'Légendaire':5.5,'Full Art':0.6,'Négative':0.15,'Secrète':0.03};
 test('normal booster weights preserve requested six-rarity total and separate Set 2 secret',()=>{
  assert.deepEqual({...engine.RARITY_WEIGHTS},weights);
  assert.equal(Object.values(weights).slice(0,6).reduce((a,b)=>a+b,0),100);
