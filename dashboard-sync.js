@@ -146,7 +146,7 @@ function startDashboardSync({
     let membersActive = null, nextMembersAt = 0, lastMembersFailure = -Infinity, membersConnected = false;
     let connected = false;
     let actionActive=false, actionController=null, reportPending=null, lastActionFailure=-Infinity;
-    let communityActive=null,nextCommunityAt=0,lastCommunityFailure=-Infinity;
+    let communityActive=null,nextCommunityAt=0,lastCommunityFailure=-Infinity,communityConnected=false;
     let systemActive=null, nextSystemAt=0, lastSystemFailure=-Infinity, systemConnected=false;
     const fail = (status) => {
         if (stopped) return;
@@ -244,8 +244,11 @@ function startDashboardSync({
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
             if(response.body)await response.body.cancel().catch(noop);
             if(response.status!==204&&response.status!==409)throw Error('HTTP '+response.status);
-        }catch{
-            if(!stopped&&now()-lastCommunityFailure>=LOG_DELAY_MS){lastCommunityFailure=now();log('warn','Synchronisation communautaire indisponible. Nouvel essai automatique.');}
+            if(!communityConnected){communityConnected=true;log('info','Synchronisation communautaire connectée.');}
+        }catch(error){
+            const status=/^HTTP (\d{3})$/.exec(error?.message||'')?.[1];
+            if(!stopped&&(communityConnected||now()-lastCommunityFailure>=LOG_DELAY_MS)){lastCommunityFailure=now();log('warn','Synchronisation communautaire indisponible'+(status?' (HTTP '+status+')':'')+'. Nouvel essai automatique.');}
+            communityConnected=false;
         }finally{if(timeout)clearTimeout(timeout);if(communityActive===controller)communityActive=null;}
     }
     async function systemTick(actionId){

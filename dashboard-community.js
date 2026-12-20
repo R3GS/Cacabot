@@ -49,7 +49,7 @@ function buildCommunitySnapshot(state,guild,suggestions,previous,now=Date.now())
     const ids=new Set(selected.map(c=>c.id));
     const occupants=new Map();
     for(const v of guild.voiceStates.cache.values()){
-        if(!ids.has(v.channelId)||!v.member||v.member.user?.bot!==false)continue;
+        if(!ids.has(v.channelId)||!v.member||v.member.user?.bot!==false||![2,13].includes(guild.channels.cache.get(v.channelId)?.type))continue;
         occupants.set(v.channelId,(occupants.get(v.channelId)||0)+1);
     }
     // Estimate actual participant-seconds only over consecutive samples; never bridge an outage or midnight.
