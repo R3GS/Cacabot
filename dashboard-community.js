@@ -66,7 +66,7 @@ function buildCommunitySnapshot(state,guild,suggestions,previous,now=Date.now())
         yes:count(Array.isArray(v.pour)?v.pour.length:0),no:count(Array.isArray(v.contre)?v.contre.length:0)
     }));
     return {sample:{at:now,occupants},data:{since:state.since,dates,channelTotal:channels.length,
-        channels:selected.map(c=>({id:c.id,name:String(c.name||'Salon').slice(0,100),kind:[2,13].includes(c.type)?'voice':'text',online:occupants.get(c.id)||0,days:dates.map(d=>state.days[d][c.id]||[0,0,0])})),
+        channels:selected.map(c=>({id:c.id,name:String(c.name||'Salon').slice(0,100),kind:[2,13].includes(c.type)?'voice':'text',sendable:Boolean([0,5].includes(c.type)&&guild.members.me&&c.permissionsFor?.(guild.members.me)?.has(['ViewChannel','SendMessages','EmbedLinks'])),online:occupants.get(c.id)||0,days:dates.map(d=>state.days[d][c.id]||[0,0,0])})),
         suggestionTotal:entries.length,suggestions:items}};
 }
 module.exports={GUILD_ID,restoreCommunity,recordCommunityMessage,buildCommunitySnapshot};
