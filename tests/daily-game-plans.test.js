@@ -16,3 +16,11 @@ test('all rounds are stable, distinct and survive JSON round-trip',()=>{
  assert.equal(forced[0],'BANANE');assert.equal(new Set(forced).size,3);
  assert.deepEqual(remainingWords({mot:w[0],expireAt:200,manche:1,termine:true,nextRoundAt:150,vainqueurId:'x',totalManches:3},w,100),w.slice(1));
 });
+test('custom first word and legacy session cannot produce an incorrect next round length',()=>{
+ const {sessionMotusWords,validWordPlan}=require('../daily-game-plans.js');
+ const w=motusWords(20261220,19,'CHAT');
+ assert.equal(w[0],'CHAT');assert.deepEqual(w.slice(1).map(x=>x.length),[7,7]);
+ const restored={dateKey:'20261220_19h',heureSession:19,manche:2,mot:w[1],motsDeSession:w.slice(0,2),plannedWords315:['CHAT','ANCIEN','CHAT']};
+ assert.deepEqual(sessionMotusWords(restored),w);
+ assert.equal(validWordPlan(['CHAT','CHAT','BANANE'],3),false);
+});

@@ -15,7 +15,10 @@ function nextSlot(now,hours,used,format=(day,h)=>day){
 }
 function motusWords(day,hour,forced,existing=[]){
     const first=forced||existing[0]||(hour===19?pickSeven(day,'motus',1):six(day,6));
-    const len=first.length,words=existing.length?[...existing]:[first],dict=len===7?WORDS_7:WORDS_6;
+    // A custom first word may have a nonstandard length. The remaining
+    // rounds use the official session length in that case.
+    const len=[6,7].includes(first.length)?first.length:hour===19?7:6;
+    const words=existing.length?[...existing]:[first],dict=len===7?WORDS_7:WORDS_6;
     for(let i=words.length;i<3;i++){
         let word=len===7?pickSeven(day,'motus',i+1,words):six(day+5555*i,len);
         if(!word||words.includes(word))word=dict.find(w=>!words.includes(w));
@@ -27,8 +30,19 @@ function six(day,len){const dict=len===7?WORDS_7:WORDS_6;const x=Math.sin(day+(l
 function penduWords(day,existing=[]){const first=existing[0]||pickSeven(day,'pendu',1);return [first,pickSeven(day,'pendu',2,[first])];}
 function prepareWords(store,field,key,signature,create,count){
     const plan=store[field];
-    if(plan?.key===key&&plan.signature===signature&&Array.isArray(plan.words)&&plan.words.length===count&&plan.words.every(w=>typeof w==='string'&&w.length>0)&&new Set(plan.words).size===count)return [...plan.words];
+    if(plan?.key===key&&plan.signature===signature&&validWordPlan(plan.words,count))return [...plan.words];
     const words=create();store[field]={key,signature,words:[...words]};return words;
+}
+function validWordPlan(words,count,prefix=[]){
+    return Array.isArray(words)&&words.length===count&&words.every(w=>typeof w==='string'&&/^[A-Z]{3,64}$/.test(w))&&new Set(words).size===count&&prefix.every((w,i)=>w===words[i]);
+}
+function sessionMotusWords(s){
+    const used=Array.isArray(s.motsDeSession)&&s.motsDeSession.length?s.motsDeSession:[s.mot];
+    // Preserve the actual played words, not just a previously generated preview.
+    const prefix=used.slice(0,s.manche||1);
+    prefix[(s.manche||1)-1]=s.mot;
+    if(validWordPlan(s.plannedWords315,3,prefix))return [...s.plannedWords315];
+    return motusWords(Number(String(s.dateKey).split('_')[0]),s.heureSession,null,prefix);
 }
 function remainingWords(s,words,now){
     if(!s?.mot||!(s.expireAt>now))return null;
@@ -36,4 +50,4 @@ function remainingWords(s,words,now){
     if(s.termine&&!((s.nextRoundAt||s.enAttenteManche2||s.rewardPending315)&&round<(s.totalManches||words.length)&&s.vainqueurId))return null;
     return words.slice(s.termine?round:round-1);
 }
-module.exports={nextSlot,motusWords,penduWords,prepareWords,remainingWords};
+module.exports={nextSlot,motusWords,penduWords,prepareWords,remainingWords,sessionMotusWords,validWordPlan};

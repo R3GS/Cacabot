@@ -78,7 +78,7 @@ const initMotusState = initMinijeuxState;
 //               PARTIE MOTUS
 // ==========================================
 
-const {nextSlot,motusWords,penduWords,prepareWords,remainingWords}=require('./daily-game-plans.js');
+const {nextSlot,motusWords,penduWords,prepareWords,remainingWords,sessionMotusWords}=require('./daily-game-plans.js');
 const {WORDS_6: MOTUS_6_LETTRES, WORDS_7: MOTUS_7_LETTRES, pickSeven} = require('./daily-words.js');
 
 
@@ -414,7 +414,7 @@ async function envoyerMotusQuotidien(guild, heureSession = 10, force = false) {
     const sessionKey = `${dateKey}_${heureSession}h`;
     const motusData = minijeuxBridge.getMotusData() || {};
     void prepareMotusEmojis(guild.client);
-    if(motusTransitions315.has(motusData))return;
+    if(motusTransitions315.has(motusData)||motusData.publication315)return;
     if(motusData.rewardPending315||motusData.resultPending315){await verifierSuiteMotus315(guild);if(motusData.rewardPending315||motusData.resultPending315||motusTransitions315.has(motusData))return;}
     await rewardExpiredMotus315(motusData);
 
@@ -445,27 +445,48 @@ async function envoyerMotusQuotidien(guild, heureSession = 10, force = false) {
         vainqueurId: null,
         vainqueurs: [],
         tentatives: {},
-        messageId: null
+        messageId: null,
+        publication315: {token:require('node:crypto').randomUUID(),attemptedAt:0,round:1,notify:!force}
     };
 
     minijeuxBridge.setMotusData(nouvelleData);
-    await minijeuxBridge.saveNow();
+    motusTransitions315.add(nouvelleData);
+    try{await publierMotus315(guild,channel,nouvelleData);}
+    finally{motusTransitions315.delete(nouvelleData);}
+}
 
-    const embed = buildMotusEmbed(mot, dateKey, longueur, 1, nouvelleData.totalManches);
-    const ping=dailyGameLaunchPing(guild,heureSession===19?'motus-pm':'motus-am',channel,!force);
-
-    const texteAnnonce = motusLaunchContent315(heureSession,longueur,nouvelleData.totalManches);
-
-    const sent = await channel.send({ 
-        content: ping.prefix+texteAnnonce,
-        allowedMentions: ping.allowedMentions,
-        ...motusIntroPayload315(embed, longueur),
-        components: [buildMotusActionRow()]
-    });
-    nouvelleData.messageId = sent.id;
-    minijeuxBridge.setMotusData(nouvelleData);
-    minijeuxBridge.demanderSauvegarde();
+// The saved token identifies the same Discord publication after a failed send or restart.
+async function publierMotus315(guild,channel,s){
+    const pending=s.publication315;
+    if(!pending||pending.round!==1||s.termine||Date.now()>=motusSessionEnd315(s))return false;
+    const {markPayload,hasMarker,marker}=require('./daily-game-safety');
+    let sent=null;
+    if(s.messageId)sent=await channel.messages.fetch(s.messageId).catch(()=>null);
+    if(!sent&&pending.attemptedAt){
+        const messages=await channel.messages.fetch({limit:100});
+        sent=messages.find(msg=>msg.author?.id===guild.client.user?.id&&hasMarker(msg,'motus-launch',pending.token));
+        // Discord's nonce deduplication is short-lived; never blindly repeat an old uncertain send.
+        if(!sent&&Date.now()-pending.attemptedAt>=120000)return false;
+    }
+    const ping=dailyGameLaunchPing(guild,s.heureSession===19?'motus-pm':'motus-am',channel,pending.notify&&!pending.attemptedAt);
+    if(!sent){
+        if(!pending.attemptedAt)pending.attemptedAt=Date.now();
+        await minijeuxBridge.saveNow();
+        if(minijeuxBridge.getMotusData()!==s||s.termine||Date.now()>=motusSessionEnd315(s))return false;
+        const embed=buildMotusEmbed(s.mot,s.dateKey,s.longueur,1,s.totalManches);
+        sent=await channel.send({
+            content:ping.prefix+motusLaunchContent315(s.heureSession,s.longueur,s.totalManches),
+            allowedMentions:ping.allowedMentions,
+            ...markPayload(motusIntroPayload315(embed,s.longueur),'motus-launch',pending.token),
+            components:[buildMotusActionRow()],
+            nonce:marker('motus-launch',pending.token).slice(-24),enforceNonce:true
+        });
+    }
+    if(minijeuxBridge.getMotusData()!==s)return false;
+    s.messageId=sent.id;delete s.publication315;
+    try{await minijeuxBridge.saveNow();}catch(error){s.publication315=pending;throw error;}
     void sendDailyGameNotificationOverflow(channel,ping).catch(console.error);
+    return true;
 }
 
 function tempsAvantProchainMotus() {
@@ -1141,13 +1162,13 @@ async function handleMotusMessage(message, response, client, helpers) {
             .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
             .replace(/[^A-Z]/g, "");
 
-        if (!motChoisi || motChoisi.length < 3) {
-            await message.reply("Usage : `!motus set [mot]` (ex : `!motus set crocodile`). Minimum 3 lettres.");
+        if (!motChoisi || motChoisi.length < 3 || motChoisi.length > 64) {
+            await message.reply("Usage : `!motus set [mot]` (ex : `!motus set crocodile`). Entre 3 et 64 lettres.");
             return true;
         }
 
         motusData.prochainMotForce = motChoisi;
-        minijeuxBridge.demanderSauvegarde();
+        await minijeuxBridge.saveNow();
 
         let diffStr = "moyen";
         if (motChoisi.length <= 4) diffStr = "facile";
@@ -1258,7 +1279,7 @@ async function handleMotusMessage(message, response, client, helpers) {
         const now = Date.now();
         
         // Si aucune partie n'est chargée ou expirée
-        if (!motusData.mot) return false;
+        if (!motusData.mot||motusData.publication315) return false;
         if (motusData.termine) return false;
         if (now >= motusSessionEnd315(motusData)) {
             await verifierSuiteMotus315(message.guild);
@@ -1442,6 +1463,7 @@ async function handleMotusMessage(message, response, client, helpers) {
         const heureActuelle = nowParis.getHours();
         const heureSession = (heureActuelle >= 19) ? 19 : 10;
 
+        if(motusData.publication315){await message.reply("Publication Motus en attente de confirmation. Réessaie après la fin de la session.");return true;}
         // Annulation et fermeture de l'ancienne session
         motusData.termine = true;
         minijeuxBridge.demanderSauvegarde();
@@ -1456,7 +1478,7 @@ async function handleMotusMessage(message, response, client, helpers) {
     if (cmd === '!motus' || response?.needsMotus) {
         const { jourStr, heures, minutes, sessionNom, timestamp } = tempsAvantProchainMotus();
         const now = Date.now();
-        const enCours = motusData.mot && !motusData.termine && now < motusSessionEnd315(motusData);
+        const enCours = motusData.mot && !motusData.publication315 && !motusData.termine && now < motusSessionEnd315(motusData);
 
         if (enCours && message.channel.id === MOTUS_CHANNEL_ID) {
             if (motusData.messageId) {
@@ -2016,24 +2038,27 @@ function selectRebusPlan(dateKey,force=false){
     for(let i=shuffled.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}
     const historyStore=minijeuxBridge.getMotusData()||{};
     const recent=historyStore.recentRebus315||{};
-    if(!force)shuffled=require('./launch-qol.js').preferFresh(shuffled,recent[theme.id]||[],item=>normaliserRebus(item[1]));
-    const itemsSession = shuffled.slice(0, 7);
+    shuffled=require('./launch-qol.js').preferFresh(shuffled,Array.isArray(recent[theme.id])?recent[theme.id]:[],item=>normaliserRebus(item[1]));
+    const itemsSession = [];
 
     // Injection du rébus forcé par Epsys si configuré
     const motusDataRef = minijeuxBridge.getMotusData() || {};
-    if (motusDataRef.prochainRebusForce) {
-        const force = motusDataRef.prochainRebusForce;
-        const autres = shuffled.filter(item => item[0] !== force[0] && normaliserRebus(item[1]) !== normaliserRebus(force[1]));
-        itemsSession.splice(0, itemsSession.length, force, ...autres.slice(0, 6));
-
+    if(validRebusItem315(motusDataRef.prochainRebusForce))itemsSession.push(motusDataRef.prochainRebusForce);
+    const answers=new Set(itemsSession.flatMap(item=>item.slice(1).map(normaliserRebus)));
+    const clues=new Set(itemsSession.map(item=>item[0]));
+    for(const item of shuffled){
+        if(!validRebusItem315(item)||clues.has(item[0])||item.slice(1).some(v=>answers.has(normaliserRebus(v))))continue;
+        itemsSession.push(item);clues.add(item[0]);item.slice(1).forEach(v=>answers.add(normaliserRebus(v)));
+        if(itemsSession.length===7)break;
     }
-
+    if(itemsSession.length!==7)throw Error('Pool Rébus insuffisant');
     return itemsSession;
 }
+function validRebusItem315(item){return Array.isArray(item)&&item.length>=2&&item.every(v=>typeof v==='string'&&v.trim()&&v.length<=500)&&item.slice(1).every(v=>normaliserRebus(v));}
 function prepareRebusPlan(dateKey){
     const store=minijeuxBridge.getMotusData();
     const signature=JSON.stringify(store.prochainRebusForce||null);
-    if(store.dashboardRebusPlan?.dateKey!==dateKey||store.dashboardRebusPlan.signature!==signature||!Array.isArray(store.dashboardRebusPlan.items)||store.dashboardRebusPlan.items.length!==7||!store.dashboardRebusPlan.items.every(x=>Array.isArray(x)&&x.length>=2&&x.every(v=>typeof v==='string'&&v.trim()))){
+    if(store.dashboardRebusPlan?.dateKey!==dateKey||store.dashboardRebusPlan.signature!==signature||!Array.isArray(store.dashboardRebusPlan.items)||store.dashboardRebusPlan.items.length!==7||!store.dashboardRebusPlan.items.every(validRebusItem315)){
         store.dashboardRebusPlan={dateKey,signature,items:selectRebusPlan(dateKey)};
         minijeuxBridge.demanderSauvegarde();
     }
@@ -2043,14 +2068,15 @@ function dashboardNextGames(motus,pendu,rebus,now=Date.now(),rebusLastDateKey){
     const ms=nextSlot(now,[10,19],motus.dateKey,(day,h)=>day+'_'+h+'h');
     const ps=nextSlot(now,[21],pendu.dateKey);
     const rs=nextSlot(now,[15],rebusLastDateKey||rebus?.dateKey);
-    const activeMotus=motus.mot?remainingWords(motus,motus.plannedWords315||motusWords(Number(String(motus.dateKey).split('_')[0]),motus.heureSession,null,motus.motsDeSession||[motus.mot]),now):null;
+    const activeMotus=motus.mot?remainingWords(motus,sessionMotusWords(motus),now):null;
     const activePendu=pendu.mot&&pendu.expireAt>now?(!pendu.termine?(pendu.manche===2?[pendu.mot]:(pendu.plannedWords315||penduWords(pendu.dateKey,[pendu.mot]))):pendu.manche===1&&pendu.totalManches===2&&now+15000<pendu.expireAt?[(pendu.plannedWords315||penduWords(pendu.dateKey,[pendu.mot]))[1]]:null):null;
     const activeRebus=rebus?.active&&rebus.limite16hTimestamp>now&&Array.isArray(rebus.items);
     const mw=activeMotus||prepareWords(motus,'dashboardMotusPlan',ms.day+'_'+ms.hour+'h',motus.prochainMotForce||null,()=>motusWords(ms.day,ms.hour,motus.prochainMotForce),3);
     const pw=activePendu||prepareWords(pendu,'dashboardPenduPlan',ps.day,null,()=>penduWords(ps.day),2);
     const rw=(activeRebus?rebus.items.slice(Math.max(0,(rebus.manche||0)-(rebus.currentItem?1:0))):prepareRebusPlan(rs.day)).map(x=>x.slice(1).join(' / '));
     const game=(active,answers)=>({state:active?'active':'next',answers});
-    return {motus:game(activeMotus,mw),pendu:game(activePendu,pw),rebus:game(activeRebus,rw)};
+    const unknown={state:'unknown',answers:[]};
+    return {motus:motus.publication315?unknown:game(activeMotus,mw),pendu:game(activePendu,pw),rebus:rebus?.publicationPending315?unknown:game(activeRebus,rw)};
 }
 async function executerLancementRebus(guild, channel, dateKey, force = false) {
     // Calcul de la fin de session à 16h00 (heure de Paris)
@@ -2065,7 +2091,8 @@ async function executerLancementRebus(guild, channel, dateKey, force = false) {
     const itemsSession=force?selectRebusPlan(dateKey,true):prepareRebusPlan(dateKey);
     delete historyStore.prochainRebusForce;
     delete historyStore.dashboardRebusPlan;
-    if(!force){historyStore.recentRebus315||={};require('./launch-qol.js').remember(historyStore.recentRebus315,theme.id,itemsSession.map(item=>normaliserRebus(item[1])),Math.min(70,Math.max(7,theme.pool.length-7)));minijeuxBridge.demanderSauvegarde();}
+    if(!historyStore.recentRebus315||typeof historyStore.recentRebus315!=='object'||Array.isArray(historyStore.recentRebus315))historyStore.recentRebus315={};
+    require('./launch-qol.js').remember(historyStore.recentRebus315,theme.id,itemsSession.map(item=>normaliserRebus(item[1])),Math.min(70,Math.max(7,theme.pool.length-7)));minijeuxBridge.demanderSauvegarde();
 
     if (rebusSession.timer) clearTimeout(rebusSession.timer);
     if (rebusSession.limite16hTimer) clearTimeout(rebusSession.limite16hTimer);
@@ -2117,7 +2144,7 @@ async function executerLancementRebus(guild, channel, dateKey, force = false) {
         embeds: [embedAnnonceRebus],
         ...(intro?{files:[intro.attachment]}:{}),
         components: [buildDailyGameNotificationRow()]
-    });
+    }).catch(error=>console.error('[RÉBUS] Annonce de lancement :',error));
 
     void sendDailyGameNotificationOverflow(channel,ping).catch(console.error);
     const sessionLancee = rebusSession;
@@ -2206,7 +2233,7 @@ function verifierFin16hRebus(guild) {
 
 async function passerMancheSuivanteRebus(guild) {
     const channel = guild.channels.cache.get(REBUS_CHANNEL_ID);
-    if (!channel) return;
+    if (!channel||!rebusSession.active||rebusSession.currentItem||rebusSession.enPause) return;
 
     if (Date.now() >= rebusSession.limite16hTimestamp) {
         return verifierFin16hRebus(guild);
@@ -2231,11 +2258,25 @@ async function passerMancheSuivanteRebus(guild) {
 
     // Conserver la manche, son énigme et son échéance,
     // sans garder une ancienne transition en attente.
+    const sessionPubliee=rebusSession;
     sauvegarderEtatRebus();
-
+    try{await minijeuxBridge.saveNow();}
+    catch(error){
+        console.error('[RÉBUS] Manche reportée : sauvegarde impossible',error);
+        if(rebusSession===sessionPubliee&&rebusSession.active&&rebusSession.currentItem){
+            rebusSession.manche--;rebusSession.currentItem=null;rebusSession.expireAt=0;
+            rebusSession.transition='reprise_en_attente';rebusSession.prochaineTransitionAt=Date.now()+5000;
+            sauvegarderEtatRebus();
+            setTimeout(()=>{if(rebusSession===sessionPubliee&&rebusSession.active&&rebusSession.transition==='reprise_en_attente')passerMancheSuivanteRebus(guild).catch(console.error);},5000);
+        }
+        return;
+    }
+    if(rebusSession!==sessionPubliee||!rebusSession.active||!rebusSession.currentItem||Date.now()>=rebusSession.expireAt)return;
     const { MessageFlags } = require('discord.js');
     const embed = buildRebusEmbed(rebusSession.manche, item, rebusSession.expireAt);
-    await channel.send({ embeds: [embed], components: [buildDailyGameNotificationRow()], flags: [MessageFlags.SuppressNotifications] });
+    const nonce=require('node:crypto').createHash('sha256').update('rebus-round:'+rebusSession.dateKey+':'+rebusSession.limite16hTimestamp+':'+rebusSession.manche).digest('hex').slice(0,24);
+    await channel.send({ embeds: [embed], components: [buildDailyGameNotificationRow()], flags: [MessageFlags.SuppressNotifications],nonce,enforceNonce:true }).catch(error=>console.error('[RÉBUS] Publication de manche :',error));
+    if(rebusSession!==sessionPubliee||!rebusSession.active||!rebusSession.currentItem)return;
 
     const mancheEnCours = rebusSession.manche;
     const expireAtManche = rebusSession.expireAt;
@@ -2600,14 +2641,14 @@ async function handleRebusMessage(message, response, client, helpers) {
             itemChoisi = tousLesPools.find(item => item.slice(1).some(rep => normaliserRebus(rep) === queryNorm || rep.toLowerCase().includes(query.toLowerCase())));
         }
 
-        if (!itemChoisi) {
+        if (!validRebusItem315(itemChoisi)) {
             await message.reply(`❌ Aucun rébus trouvé pour **« ${query} »**. Tu peux aussi définir les emojis directement : \`!rebus force 🚢🧊💔 Titanic\``);
             return true;
         }
 
         const motusDataRef = minijeuxBridge.getMotusData() || {};
         motusDataRef.prochainRebusForce = itemChoisi;
-        minijeuxBridge.demanderSauvegarde();
+        await minijeuxBridge.saveNow();
 
         const titreAffiche = itemChoisi[1].charAt(0).toUpperCase() + itemChoisi[1].slice(1);
         await message.reply(`✅ Le prochain Rébus de la manche 1 sera : **${itemChoisi[0]}** (*${titreAffiche}*) !`);
@@ -3426,6 +3467,11 @@ async function verifierSuiteMotus315(guild){
         const end=motusSessionEnd315(s);
         if(!end)return false;
         s.sessionEndAt315=end;s.expireAt=end;
+        if(s.publication315){
+            if(Date.now()<end)return publierMotus315(guild,channel,s);
+            // Do not reward or announce an unconfirmed game.
+            s.termine=true;delete s.publication315;await minijeuxBridge.saveNow();return false;
+        }
         if(!s.termine&&Date.now()>=end){
             s.termine=true;s.vainqueurId=null;
             s.nextRoundAt=0;s.enAttenteManche2=false;s.rewardPending315=true;s.resultPending315=true;
@@ -3455,16 +3501,15 @@ async function verifierSuiteMotus315(guild){
             enregistrerBilanMotus315(s,winner,winners,participants);
         }
         if(Date.now()>=end){s.nextRoundAt=0;s.enAttenteManche2=false;s.resultPending315=true;await minijeuxBridge.saveNow();await publishMotusFinal315(guild,channel,s);return true;}
-        const longueur=s.longueur||(s.heureSession===19?7:6),next=manche+1;
-        const words=s.motsDeSession||[s.mot],dico=longueur===7?MOTUS_7_LETTRES:MOTUS_6_LETTRES;
-        let mot=longueur===7?pickSeven(s.dateKey,'motus',next,words):getMotDuJour(Number(String(s.dateKey).split('_')[0])+5555*manche,longueur);
-        if(words.includes(mot)||!mot)mot=dico.find(w=>!words.includes(w));
-        const planned=Array.isArray(s.plannedWords315)?s.plannedWords315:motusWords(Number(String(s.dateKey).split('_')[0]),s.heureSession,null,words);
-        if(typeof planned[next-1]==='string'&&!words.includes(planned[next-1]))mot=planned[next-1];
+        const next=manche+1,planned=sessionMotusWords(s);
+        const words=planned.slice(0,manche),mot=planned[next-1];
+        if(typeof mot!=='string'||words.includes(mot))throw Error('Plan Motus invalide');
+        const longueur=mot.length;
         s.plannedWords315=planned;
         await minijeuxBridge.saveNow();
         if(minijeuxBridge.getMotusData()!==s||Date.now()>=end)return false;
-        const sent=await channel.send({content:'📢 **C’EST PARTI POUR LA MANCHE '+next+'/'+total+' !**',...motusIntroPayload315(buildMotusEmbed(mot,s.dateKey,longueur,next,total),longueur),components:[buildMotusActionRow()]});
+        const nonce=require('node:crypto').createHash('sha256').update('motus-round:'+s.dateKey+':'+end+':'+next).digest('hex').slice(0,24);
+        const sent=await channel.send({content:'📢 **C’EST PARTI POUR LA MANCHE '+next+'/'+total+' !**',...motusIntroPayload315(buildMotusEmbed(mot,s.dateKey,longueur,next,total),longueur),components:[buildMotusActionRow()],nonce,enforceNonce:true});
         if(minijeuxBridge.getMotusData()!==s||Date.now()>=end){await sent.delete().catch(()=>{});return false;}
         Object.assign(s,{mot,longueur,manche:next,motsDeSession:[...words,mot],termine:false,vainqueurId:null,tentatives:{},expireAt:end,messageId:sent.id,nextRoundAt:0,enAttenteManche2:false});
         await minijeuxBridge.saveNow();return true;

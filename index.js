@@ -2685,7 +2685,12 @@ client.once('clientReady', async () => {
             const games=require('./minijeux.js').dashboardNextGames(motusData,penduData,rebusSessionData,now,rebusLastDateKey);
             if(penduPublicationPending)games.pendu={state:'unknown',answers:[]};
             const plans=JSON.stringify([motusData.dashboardMotusPlan,motusData.dashboardRebusPlan,penduData.dashboardPenduPlan]);
-            if(plans!==dashboardConfirmedPlans315){await saveAll();dashboardConfirmedPlans315=plans;}
+            if(plans!==dashboardConfirmedPlans315){
+                await saveAll();dashboardConfirmedPlans315=plans;
+                const current=require('./minijeux.js').dashboardNextGames(motusData,penduData,rebusSessionData,Date.now(),rebusLastDateKey);
+                if(penduPublicationPending)current.pendu={state:'unknown',answers:[]};
+                if(JSON.stringify(current)!==JSON.stringify(games)||plans!==JSON.stringify([motusData.dashboardMotusPlan,motusData.dashboardRebusPlan,penduData.dashboardPenduPlan]))return null;
+            }
             for(const g of Object.values(games))g.answers=g.answers.filter(x=>typeof x==='string'&&x.length>0).slice(0,20).map(x=>x.slice(0,500));
             return {...result.data,games};
         },
