@@ -69,4 +69,14 @@ function buildCommunitySnapshot(state,guild,suggestions,previous,now=Date.now())
         channels:selected.map(c=>({id:c.id,name:String(c.name||'Salon').slice(0,100),kind:[2,13].includes(c.type)?'voice':'text',sendable:Boolean([0,5].includes(c.type)&&guild.members.me&&c.permissionsFor?.(guild.members.me)?.has(['ViewChannel','SendMessages','EmbedLinks'])),online:occupants.get(c.id)||0,days:dates.map(d=>state.days[d][c.id]||[0,0,0])})),
         suggestionTotal:entries.length,suggestions:items}};
 }
-module.exports={GUILD_ID,restoreCommunity,recordCommunityMessage,buildCommunitySnapshot};
+// The activity snapshot must not depend on daily game plan persistence.
+async function attachCommunityGames(data,getGames){
+    try{
+        const games=await getGames();
+        if(games)return {...data,games};
+    }catch{}
+    // Omit answers entirely if they have not been durably confirmed.
+    return data;
+}
+module.exports={GUILD_ID,restoreCommunity,recordCommunityMessage,buildCommunitySnapshot,attachCommunityGames};
+

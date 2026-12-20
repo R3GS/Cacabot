@@ -3,7 +3,7 @@ const perf315=require('./performance315.js');
 const perfPanel315=require('./perf-dashboard.js');
 require('dotenv').config();
 const { startDashboardSync } = require('./dashboard-sync.js');
-const { GUILD_ID: dashboardGuildId, restoreCommunity, recordCommunityMessage, buildCommunitySnapshot } = require('./dashboard-community.js');
+const { GUILD_ID: dashboardGuildId, restoreCommunity, recordCommunityMessage, buildCommunitySnapshot, attachCommunityGames } = require('./dashboard-community.js');
 let dashboardCommunity = restoreCommunity(null);
 let dashboardVoiceSample = null;
 let stopDashboardSync = () => {};
@@ -2681,18 +2681,20 @@ client.once('clientReady', async () => {
             const result=buildCommunitySnapshot(dashboardCommunity,client.guilds.cache.get(dashboardGuildId),suggestionsData,dashboardVoiceSample);
             if(!result){dashboardVoiceSample=null;return null;}
             dashboardVoiceSample=result.sample;
-            const now=Date.now();
-            const games=require('./minijeux.js').dashboardNextGames(motusData,penduData,rebusSessionData,now,rebusLastDateKey);
-            if(penduPublicationPending)games.pendu={state:'unknown',answers:[]};
-            const plans=JSON.stringify([motusData.dashboardMotusPlan,motusData.dashboardRebusPlan,penduData.dashboardPenduPlan]);
-            if(plans!==dashboardConfirmedPlans315){
-                await saveAll();dashboardConfirmedPlans315=plans;
-                const current=require('./minijeux.js').dashboardNextGames(motusData,penduData,rebusSessionData,Date.now(),rebusLastDateKey);
-                if(penduPublicationPending)current.pendu={state:'unknown',answers:[]};
-                if(JSON.stringify(current)!==JSON.stringify(games)||plans!==JSON.stringify([motusData.dashboardMotusPlan,motusData.dashboardRebusPlan,penduData.dashboardPenduPlan]))return null;
-            }
-            for(const g of Object.values(games))g.answers=g.answers.filter(x=>typeof x==='string'&&x.length>0).slice(0,20).map(x=>x.slice(0,500));
-            return {...result.data,games};
+            return attachCommunityGames(result.data,async()=>{
+                const now=Date.now();
+                const games=require('./minijeux.js').dashboardNextGames(motusData,penduData,rebusSessionData,now,rebusLastDateKey);
+                if(penduPublicationPending)games.pendu={state:'unknown',answers:[]};
+                const plans=JSON.stringify([motusData.dashboardMotusPlan,motusData.dashboardRebusPlan,penduData.dashboardPenduPlan]);
+                if(plans!==dashboardConfirmedPlans315){
+                    await saveAll();dashboardConfirmedPlans315=plans;
+                    const current=require('./minijeux.js').dashboardNextGames(motusData,penduData,rebusSessionData,Date.now(),rebusLastDateKey);
+                    if(penduPublicationPending)current.pendu={state:'unknown',answers:[]};
+                    if(JSON.stringify(current)!==JSON.stringify(games)||plans!==JSON.stringify([motusData.dashboardMotusPlan,motusData.dashboardRebusPlan,penduData.dashboardPenduPlan]))return null;
+                }
+                for(const g of Object.values(games))g.answers=g.answers.filter(x=>typeof x==='string'&&x.trim().length>0).slice(0,20).map(x=>x.slice(0,500));
+                return games;
+            });
         },
         getSystemData: () => {
             if (!dashboardMembersReady) return null;

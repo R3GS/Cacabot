@@ -43,3 +43,13 @@ test('community transport is independent, authenticated and limited to one-minut
  assert.equal(calls.length,1);at+=59999;tick();await flush();assert.equal(calls.length,1);
  at++;tick();await flush();assert.equal(calls.length,2);stop();assert.equal(calls[1].observedAt,at);
 });
+
+
+test('community publication survives unavailable or unconfirmed game plans without exposing answers',async()=>{
+ const {attachCommunityGames}=require('../dashboard-community.js');
+ const data={channels:[],suggestions:[],dates:[]};
+ assert.deepEqual(await attachCommunityGames(data,async()=>{throw Error('save failed');}),data);
+ assert.deepEqual(await attachCommunityGames(data,async()=>null),data);
+ const games={motus:{state:'next',answers:['BANANE']},pendu:{state:'unknown',answers:[]},rebus:{state:'unknown',answers:[]}};
+ assert.deepEqual(await attachCommunityGames(data,async()=>games),{...data,games});
+});
