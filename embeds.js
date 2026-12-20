@@ -370,7 +370,8 @@ async function handleEmbedSlash(interaction, client) {
 
 async function handleEmbedInteraction(interaction, client) {
     const customId = interaction.customId;
-    if (!customId) return false;
+    if (!customId||!(customId.startsWith('embed_')||customId==='open_embed_modal')) return false;
+    if(interaction.user.id!==EPSYS_ID){await interaction.reply({content:'Ce panneau est réservé à Epsys.',flags:64});return true;}
 
     // 1. Bouton initial ouverture formulaire
     if (interaction.isButton() && customId === 'open_embed_modal') {
@@ -445,12 +446,13 @@ async function handleEmbedInteraction(interaction, client) {
         const messageId = parts[4];
         const idx = parseInt(parts[5], 10);
         const channel = interaction.guild?.channels.cache.get(channelId);
+        await interaction.deferUpdate();
         const targetMsg = await channel?.messages.fetch(messageId).catch(() => null);
-        if (!targetMsg) { await interaction.reply({ content: "❌ Message introuvable !", flags: 64 }); return true; }
+        if (!targetMsg) { await interaction.followUp({ content: "❌ Message introuvable !", flags: 64 }); return true; }
 
         const draft = rehydraterEmbedDepuisMessage(targetMsg, idx);
         embedDrafts.set(interaction.user.id, draft);
-        await interaction.update({
+        await interaction.editReply({
             content: `✏️ **Mode modification actif pour l'embed #${idx + 1} du message [${targetMsg.id}](${targetMsg.url}) !**`,
             embeds: [buildEmbedFromDraft(draft)],
             components: buildEmbedControlRows(draft)
@@ -469,16 +471,17 @@ async function handleEmbedInteraction(interaction, client) {
         const targetChannel = interaction.guild?.channels.cache.get(channelId);
         if (!targetChannel) { await interaction.reply({ content: "❌ Salon introuvable !", flags: 64 }); return true; }
 
+        await interaction.deferUpdate();
         const targetMsg = await targetChannel.messages.fetch(messageId).catch(() => null);
-        if (!targetMsg) { await interaction.reply({ content: "❌ Message introuvable !", flags: 64 }); return true; }
+        if (!targetMsg) { await interaction.followUp({ content: "❌ Message introuvable !", flags: 64 }); return true; }
 
         const embedFinal = buildEmbedFromDraft(draft);
         const tousLesEmbeds = [...targetMsg.embeds];
         tousLesEmbeds[embedIndex] = embedFinal;
-        await targetMsg.edit({ embeds: tousLesEmbeds }).catch(err => interaction.reply({ content: `❌ Erreur : ${err.message}`, flags: 64 }));
+        try{await targetMsg.edit({ embeds:tousLesEmbeds });}catch(err){await interaction.followUp({content:"❌ Impossible de modifier le message. Le brouillon est conservé.",flags:64});return true;}
 
         embedDrafts.delete(interaction.user.id);
-        await interaction.update({ content: `✅ **L'embed #${embedIndex + 1} a été mis à jour avec succès sur [le message original](${targetMsg.url}) !**`, embeds: [], components: [] });
+        await interaction.editReply({ content: `✅ **L'embed #${embedIndex + 1} a été mis à jour avec succès sur [le message original](${targetMsg.url}) !**`, embeds: [], components: [] });
         return true;
     }
 
@@ -531,12 +534,13 @@ async function handleEmbedInteraction(interaction, client) {
             await interaction.update({ content: "❌ Salon introuvable.", embeds: [], components: [] });
             return true;
         }
+        await interaction.deferUpdate();
         const embedFinal = buildEmbedFromDraft(draft);
-        await targetChannel.send({ embeds: [embedFinal] }).catch(err => {
-            return interaction.update({ content: `❌ Erreur : ${err.message}`, embeds: [], components: [] });
-        });
+        try{await targetChannel.send({embeds:[embedFinal]});}catch(err){
+            await interaction.followUp({content:"❌ Envoi non confirmé. Vérifie le salon avant de réessayer.",flags:64});return true;
+        }
         embedDrafts.delete(interaction.user.id);
-        await interaction.update({ content: `✅ **Embed complet envoyé avec succès dans <#${channelId}> !**`, embeds: [], components: [] });
+        await interaction.editReply({ content: `✅ **Embed complet envoyé avec succès dans <#${channelId}> !**`, embeds: [], components: [] });
         return true;
     }
 

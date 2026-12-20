@@ -1648,6 +1648,7 @@ async function handleBattlePassInteraction(interaction) {
             return interaction.reply({ content: "❌ Montant d'XP invalide. Saisis un nombre entier positif.", flags: 64 });
         }
 
+        await interaction.deferReply({flags:64});
         const p = getOuCreerProfilBP(cibleId);
         ajouterXpEtMonteeDeNiveau(cibleId, p, xpAmount, `[AJOUT ADMIN EPSYS]`);
         bpBridge.demanderSauvegarde();
@@ -1659,9 +1660,8 @@ async function handleBattlePassInteraction(interaction) {
             await interaction.message.edit({ embeds: [embedMaj], components: buildBPButtons(interaction.user.id, cibleId) }).catch(() => {});
         }
 
-        await interaction.reply({
-            content: `⚡ **+${xpAmount} XP ajoutés avec succès à <@${cibleId}> !**\nNiveau actuel : **Niv. ${p.niveau}** (${p.xp}/${XP_PAR_NIVEAU} XP).`,
-            flags: 64
+        await interaction.editReply({
+            content: `⚡ **+${xpAmount} XP ajoutés avec succès à <@${cibleId}> !**\nNiveau actuel : **Niv. ${p.niveau}** (${p.xp}/${XP_PAR_NIVEAU} XP).`
         });
         return true;
     }

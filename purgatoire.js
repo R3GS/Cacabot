@@ -110,15 +110,17 @@ async function handleInteraction(i) {
     if (i.user.id !== uid) { await i.reply({ content: 'Seule la personne condamnée peut faire appel.', ephemeral: true }); return true; }
     if (!p?.active) { await i.reply({ content: 'Cette condamnation est terminée.', ephemeral: true }); return true; }
     if (p.appealAvailableAt > now()) { await i.reply({ content: `Tu pourras refaire appel <t:${Math.floor(p.appealAvailableAt/1000)}:R>.`, ephemeral: true }); return true; }
-    await launchAppeal(uid); await i.reply({ content: 'Ton appel est lancé dans le salon de la roulette. Le vote restera ouvert 6 heures.', ephemeral: true }); return true;
+    await i.deferReply({flags:64}); await launchAppeal(uid); await i.editReply({ content: 'Ton appel est lancé dans le salon de la roulette. Le vote restera ouvert 6 heures.' }); return true;
   }
   if (action === 'vote') {
     const id = args[0], choice = args[1], a = state().appeals[id];
     if (!a || a.closed || a.endsAt <= now()) { await i.reply({ content: 'Ce vote est terminé.', ephemeral: true }); return true; }
+    await i.deferReply({flags:64});
     const ch = await fetchChannel(ROULETTE_CHANNEL_ID);
-    if (!ch?.permissionsFor(i.member)?.has('ViewChannel')) { await i.reply({ content: 'Ce vote est réservé aux membres ayant accès au salon de la roulette.', ephemeral: true }); return true; }
+    if (!ch?.permissionsFor(i.member)?.has('ViewChannel')) { await i.editReply({ content: 'Ce vote est réservé aux membres ayant accès au salon de la roulette.' }); return true; }
+    if(a.closed||a.endsAt<=now()){await i.editReply({content:'Ce vote est terminé.'});return true;}
     a.yes = a.yes.filter(x => x !== i.user.id); a.no = a.no.filter(x => x !== i.user.id); (choice === 'yes' ? a.yes : a.no).push(i.user.id); save();
-    await i.reply({ content: `Vote enregistré : **${choice === 'yes' ? 'Libérer' : 'Maintenir la condamnation'}**.`, ephemeral: true }); return true;
+    await i.editReply({ content: `Vote enregistré : **${choice === 'yes' ? 'Libérer' : 'Maintenir la condamnation'}**.` }); return true;
   }
   if (action === 'adminselect') {
     if (i.user.id !== EPSYS_ID) { await i.reply({ content: 'Réservé à Epsys.', ephemeral: true }); return true; }
@@ -131,9 +133,11 @@ async function handleInteraction(i) {
     if (i.user.id !== EPSYS_ID) { await i.reply({ content: 'Réservé à Epsys.', ephemeral: true }); return true; }
     const uid = args[0], person = state().damned[uid];
     if (!person?.active) { await i.reply({ content: 'Cette peine est déjà terminée.', ephemeral: true }); return true; }
+    await i.deferUpdate();
+    if(!person.active||person.releaseAt){await i.followUp({content:'Cette peine est terminée ou un retour a déjà été programmé.',flags:64});return true;}
     person.releaseAt = now() + 24 * 60 * 60 * 1000; save();
     const ch = await fetchChannel(PURGATORY_CHANNEL_ID); await ch?.send({ content: `<@${uid}> — Miracle ! Epsys a décidé de relever ta punition ! Tu reviendras parmi les vivant.es dans 24h.`, allowedMentions: { users: [uid] } });
-    await i.update({ content: 'Retour anticipé programmé dans 24 heures et annoncé dans le purgatoire.', components: [] }); return true;
+    await i.editReply({ content: 'Retour anticipé programmé dans 24 heures et annoncé dans le purgatoire.', components: [] }); return true;
   }
   if (action === 'admincancel') { await i.update({ content: 'Action annulée.', components: [] }); return true; }
   return false;
@@ -185,3 +189,4 @@ async function tick() {
 function initPurgatory(bridge) { ctx = bridge; }
 function startPurgatory() { setInterval(() => tick().catch(e => console.error('[PURGATOIRE]', e)), 60 * 1000).unref?.(); }
 module.exports = { initPurgatory, startPurgatory, appliquerPurgatoire, handleMessage, handleInteraction };
+

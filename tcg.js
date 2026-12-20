@@ -17130,8 +17130,9 @@ async function handleTcgInteractionInner(interaction) {
         }
 
         const wasNew = (u.cards[negCard.id] || 0) === 0;
+        await interaction.deferUpdate();
         if (!fresh315(interaction.message.id) || !receipt315(u,'confirm:'+action+':'+interaction.message.id)) {
-            await interaction.reply({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
+            await interaction.followUp({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
         }
         u.inventory.negativeTransform -= 1;
         auditEconomy315('transform',ownerId,{from:baseId,to:negCard.id});
@@ -17174,7 +17175,6 @@ async function handleTcgInteractionInner(interaction) {
             )
         ];
 
-        await interaction.deferUpdate();
         await interaction.editReply({ content: null, embeds: [embed], files, attachments: [], components: resultRows });
         envoyerTransfoNegativeTcg(client, interaction.member, baseCard, negCard, wasNew, interaction).catch(() => {});
         return true;
@@ -17204,8 +17204,9 @@ async function handleTcgInteractionInner(interaction) {
             return true;
         }
 
+        await interaction.deferUpdate();
         if (!fresh315(interaction.message.id) || !receipt315(u,'confirm:'+action+':'+interaction.message.id)) {
-            await interaction.reply({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
+            await interaction.followUp({content:'Cette confirmation a expiré ou a déjà été utilisée.',flags:64});return true;
         }
         u.inventory.holoTransform -= 1;
         auditEconomy315('transform',ownerId,{from:baseId,to:holoCard.id});
@@ -17240,7 +17241,6 @@ async function handleTcgInteractionInner(interaction) {
             )
         ];
 
-        await interaction.deferUpdate();
         await interaction.editReply({ content: null, embeds: [embed], files, attachments: [], components: resultRows });
         return true;
     }
@@ -17368,16 +17368,15 @@ async function handleTcgInteractionInner(interaction) {
             const fromHub = parts[5] === '1';
             if (!canControlTcgOwner(interaction.user.id, viewerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
 
+            if(fromHub)await interaction.deferUpdate();else await deferReplySilent(interaction);
             const ownerMember = isSandboxId(ownerId)
                 ? buildTcgMemberProxy(interaction.member, TCGX_SANDBOX_ID)
                 : await interaction.guild.members.fetch(ownerId).catch(() => interaction.member);
 
             if (fromHub) {
-                await interaction.deferUpdate();
                 const payload = await buildBinderReplyPayload(ownerMember, viewerId, { fromHub: true });
                 await interaction.editReply({ content: null, ...payload, attachments: [] });
             } else {
-                await deferReplySilent(interaction);
                 const payload = await buildBinderReplyPayload(ownerMember, viewerId, { fromHub: false });
                 await interaction.editReply(payload);
             }
@@ -17395,12 +17394,13 @@ async function handleTcgInteractionInner(interaction) {
             await interaction.reply({ content: '❌ Ce sélecteur de set n’est pas accessible ici.', flags: 64 });
             return true;
         }
+        await interaction.deferUpdate();
         if (sandboxAccess) tcgxBinderSetNumber = setNumber;
         const ownerMember = isSandboxId(ownerId)
             ? buildTcgMemberProxy(interaction.member, ownerId)
             : await interaction.guild.members.fetch(ownerId).catch(() => interaction.member);
         const payload = await buildBinderReplyPayload(ownerMember, viewerId, { setNumber, fromHub: parts[5]==='1' });
-        await interaction.update({ content: null, ...payload, attachments: [] });
+        await interaction.editReply({ content: null, ...payload, attachments: [] });
         return true;
     }
 

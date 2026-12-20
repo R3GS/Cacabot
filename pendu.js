@@ -2701,6 +2701,7 @@ async function handlePenduButton(interaction) {
     }
 
     if (customId === 'pendu_my_stats' || customId.startsWith('pendu_view_stats_')) {
+        await interaction.deferReply({flags:64});
         const utilisateur = interaction.user;
 
         // Récupérer un véritable GuildMember lorsque c'est possible.
@@ -2712,9 +2713,9 @@ async function handlePenduButton(interaction) {
                 displayName: utilisateur.globalName || utilisateur.username
             };
 
-        return interaction.reply({
+        return interaction.editReply({
             embeds: [buildPenduStatsEmbed(membre).addFields({name:'🎯 Tes essais restants',value:(()=>{const s=penduBridge.getPenduData();return s?.mot&&!s.termine&&s.expireAt>Date.now()?String(Math.max(0,3-(s.tentativesJoueurs?.[interaction.user.id]||0)))+'/3':'Aucune manche active';})()})],
-            components:[qolCloseRow('pendu_close_'+interaction.user.id)],flags: 64
+            components:[qolCloseRow('pendu_close_'+interaction.user.id)]
         });
     }
 

@@ -8988,6 +8988,7 @@ function transfererMalus(sourceId, destId, malusKey, guild) {
     return { nomMalus };
 }
 
+const claimRouletteControl315=require('./interaction-guard.js').createConsumedControls();
 async function handleRouletteButton(interaction, client) {
     client = client || interaction.client;
     const customId = interaction.customId;
@@ -9547,9 +9548,11 @@ async function handleRouletteButton(interaction, client) {
             return interaction.reply({ content: "Ce n'est pas ton cadeau 😌", flags: 64 });
         }
 
+        await interaction.deferUpdate();
+        if(!claimRouletteControl315(interaction.message?.id,'freeroll'))return interaction.followUp({content:'Ce cadeau a déjà été activé.',flags:64});
         const consomme = consommerInventaireRoulette(targetUserId, 'freeRoll1Min');
         if (!consomme) {
-            return interaction.reply({ content: "Tu n'as plus ce bonus en réserve ou il a déjà été activé !", flags: 64 });
+            return interaction.followUp({ content: "Tu n'as plus ce bonus en réserve ou il a déjà été activé !", flags: 64 });
         }
 
         const nowBtnFr = Date.now();
@@ -9569,10 +9572,10 @@ async function handleRouletteButton(interaction, client) {
         );
 
         if (interaction.message?.editable) {
-            await interaction.message.edit({ components: [rowDesactive] }).catch(() => {});
+            await interaction.editReply({ components: [rowDesactive] }).catch(() => {});
         }
 
-        await interaction.reply({
+        await interaction.followUp({
             content: `⚡ **C'EST PARTI !** <@${targetUserId}>, tu as **1 minute chrono** de tirages à volonté et sans aucun cooldown ! Fais péter \`!rlt go\` ou les boutons ! 🎰`,
             flags: 0
         });
@@ -9709,9 +9712,9 @@ async function handleRouletteButton(interaction, client) {
         if (type === 'stats' || type === 'state') {
             const [, , targetId, nextView, authorId, hubFlag = '0'] = parts;
             if (interaction.user.id !== authorId) return interaction.reply({ content: "Ce n'est pas ta commande !", flags: 64 });
-            const cible = interaction.guild?.members?.cache?.get(targetId) || await interaction.guild?.members?.fetch?.(targetId).catch(() => null);
-            if (!cible) return interaction.reply({ content: "Membre introuvable.", flags: 64 });
             await interaction.deferUpdate();
+            const cible = interaction.guild?.members?.cache?.get(targetId) || await interaction.guild?.members?.fetch?.(targetId).catch(() => null);
+            if (!cible) return interaction.followUp({ content: "Membre introuvable.", flags: 64 });
             const payload = type === 'stats'
                 ? await buildRouletteStatsPayload(cible, authorId, nextView, hubFlag === '1')
                 : await buildRouletteStatePayload(cible, interaction.guildId, authorId, nextView, hubFlag === '1');
@@ -9722,9 +9725,9 @@ async function handleRouletteButton(interaction, client) {
         if (type === 'succes') {
             const [, , targetId, nextView, pageStr, authorId, hubFlag = '0'] = parts;
             if (interaction.user.id !== authorId) return interaction.reply({ content: "Ce n'est pas ta commande !", flags: 64 });
-            const cible = interaction.guild?.members?.cache?.get(targetId) || await interaction.guild?.members?.fetch?.(targetId).catch(() => null);
-            if (!cible) return interaction.reply({ content: "Membre introuvable.", flags: 64 });
             await interaction.deferUpdate();
+            const cible = interaction.guild?.members?.cache?.get(targetId) || await interaction.guild?.members?.fetch?.(targetId).catch(() => null);
+            if (!cible) return interaction.followUp({ content: "Membre introuvable.", flags: 64 });
             const payload = await buildRouletteAchievementsPayload(cible, parseInt(pageStr, 10) || 0, authorId, nextView, hubFlag === '1');
             await interaction.editReply({ ...payload, files: payload.files ?? [], attachments: [] });
             return true;
@@ -9826,11 +9829,11 @@ async function handleRouletteButton(interaction, client) {
 
         const cibleId = interaction.values[0];
         if (cibleId === 'aucun') return interaction.reply({ content: "Aucun autre joueur éligible à inspecter.", flags: 64 });
-        const cible = interaction.guild.members.cache.get(cibleId) || await interaction.guild.members.fetch(cibleId).catch(() => null);
-        if (!cible) return interaction.reply({ content: "Membre introuvable sur le serveur.", flags: 64 });
-        if (cible.user?.bot) return interaction.reply({ content: "❌ Impossible d'inspecter un bot !", flags: 64 });
-
         await interaction.deferUpdate();
+        const cible = interaction.guild.members.cache.get(cibleId) || await interaction.guild.members.fetch(cibleId).catch(() => null);
+        if (!cible) return interaction.followUp({ content: "Membre introuvable sur le serveur.", flags: 64 });
+        if (cible.user?.bot) return interaction.followUp({ content: "❌ Impossible d'inspecter un bot !", flags: 64 });
+
         if (type === 'state') {
             const payload = await buildRouletteStatePayload(cible, interaction.guildId, authorId, view, fromHub);
             await interaction.editReply({ ...payload, files: payload.files ?? [], attachments: [] });
@@ -9854,9 +9857,10 @@ async function handleRouletteButton(interaction, client) {
         const view = parts[4] || 'img';
         const fromHub = parts[5] === '1';
         if (interaction.user.id !== authorId) return interaction.reply({ content: "Ce n'est pas ta commande !", flags: 64 });
+        await interaction.deferUpdate();
         const cible = interaction.guild.members.cache.get(cibleId) || await interaction.guild.members.fetch(cibleId).catch(() => null);
-        if (!cible) return interaction.reply({ content: "Membre introuvable.", flags: 64 });
-        await interaction.update(buildRouletteSecretAchievementsPayload(cible, authorId, view, fromHub));
+        if (!cible) return interaction.followUp({ content: "Membre introuvable.", flags: 64 });
+        await interaction.editReply(buildRouletteSecretAchievementsPayload(cible, authorId, view, fromHub));
         return true;
     }
 
@@ -9882,9 +9886,9 @@ async function handleRouletteButton(interaction, client) {
         const view = parts[5] || 'img';
         const fromHub = parts[6] === '1';
         if (interaction.user.id !== authorId) return interaction.reply({ content: "Ce n'est pas ta commande !", flags: 64 });
-        const cible = interaction.guild.members.cache.get(cibleId) || await interaction.guild.members.fetch(cibleId).catch(() => null);
-        if (!cible) return interaction.reply({ content: "Membre introuvable.", flags: 64 });
         await interaction.deferUpdate();
+        const cible = interaction.guild.members.cache.get(cibleId) || await interaction.guild.members.fetch(cibleId).catch(() => null);
+        if (!cible) return interaction.followUp({ content: "Membre introuvable.", flags: 64 });
         const payload = await buildRouletteAchievementsPayload(cible, page, authorId, view, fromHub);
         await interaction.editReply({ ...payload, files: payload.files ?? [], attachments: [] });
         return true;
@@ -9895,9 +9899,9 @@ async function handleRouletteButton(interaction, client) {
         const authorId = parts[4];
         const fromHub = parts[5] === '1';
         if (interaction.user.id !== authorId) return interaction.reply({ content: "Ce n'est pas ta commande !", flags: 64 });
-        const cible = interaction.guild.members.cache.get(cibleId) || await interaction.guild.members.fetch(cibleId).catch(() => null);
-        if (!cible) return interaction.reply({ content: "Membre introuvable.", flags: 64 });
         await interaction.deferUpdate();
+        const cible = interaction.guild.members.cache.get(cibleId) || await interaction.guild.members.fetch(cibleId).catch(() => null);
+        if (!cible) return interaction.followUp({ content: "Membre introuvable.", flags: 64 });
         const payload = await buildRouletteStatsPayload(cible, authorId, 'img', fromHub);
         await interaction.editReply({ ...payload, files: payload.files ?? [], attachments: [] });
         return true;
@@ -9926,13 +9930,15 @@ async function handleRouletteButton(interaction, client) {
     if (customId.startsWith('roulette_tenter_')) {
         const authorId = customId.split('_')[2];
         if (interaction.user.id !== authorId) return interaction.reply({ content: "C'est pas ton tirage 😌", flags: 64 });
+        await interaction.deferUpdate();
+        if(!claimRouletteControl315(interaction.message?.id,'spin'))return interaction.followUp({content:'Ce bouton a déjà servi pour un tirage.',flags:64});
         const res = await tirerEtConstruireResultatRoulette(authorId, interaction.guild, interaction.channel, client);
         if (res.cooldown) {
+            claimRouletteControl315.release(interaction.message?.id,'spin');
             const member = interaction.member || { id: authorId, displayName: interaction.user.username, user: interaction.user };
-            await interaction.reply({ ...buildCooldownQuickUsePayload(member, res.finCooldown), flags: 64 });
+            await interaction.followUp({ ...buildCooldownQuickUsePayload(member, res.finCooldown), flags: 64 });
             return true;
         }
-        await interaction.deferUpdate();
         await interaction.editReply({ content: null, embeds: res.embeds, components: res.components, files: res.files ?? [], attachments: [] });
         await envoyerPingRedirection(interaction.channel, res);
         memoriserResultatRoulette(interaction.message.id, res.embeds[0], res.outcomeId, res.gifOptions);
@@ -10141,16 +10147,21 @@ async function handleRouletteButton(interaction, client) {
         if (decision === 'no') {
             const ownerId = parts[2];
             if (interaction.user.id !== ownerId) return interaction.reply({ content: "Pas pour toi 😌", flags: 64 });
-            return interaction.update({ content: "👌 D'accord, ton objet reste dans ton inventaire !", components: [] });
+            await interaction.deferUpdate();
+            if(!claimRouletteControl315(interaction.message?.id,'quickskip'))return interaction.followUp({content:'Cette confirmation a déjà été utilisée.',flags:64});
+            return interaction.editReply({ content: "👌 D'accord, ton objet reste dans ton inventaire !", components: [] });
         }
 
         const itemKey = parts[2];
         const userId = parts[3];
         if (interaction.user.id !== userId) return interaction.reply({ content: "Pas pour toi 😌", flags: 64 });
 
+        if (!['ticketSkip','freeRoll1Min'].includes(itemKey)) return interaction.reply({content:'Objet invalide.',flags:64});
+        await interaction.deferUpdate();
+        if(!claimRouletteControl315(interaction.message?.id,'quickskip'))return interaction.followUp({content:'Cette confirmation a déjà été utilisée.',flags:64});
         const consomme = consommerInventaireRoulette(userId, itemKey);
         if (!consomme) {
-            return interaction.update({ content: "❌ Tu n'as plus cet objet dans ton inventaire.", components: [] });
+            return interaction.editReply({ content: "❌ Tu n'as plus cet objet dans ton inventaire.", components: [] });
         }
 
         if (itemKey === 'ticketSkip') {
@@ -10170,7 +10181,7 @@ async function handleRouletteButton(interaction, client) {
         const res = await tirerEtConstruireResultatRoulette(userId, interaction.guild, interaction.channel, client);
         if (res.cooldown) {
             crediterInventaireRoulette(userId, itemKey, 1);
-            return interaction.update({ content: "❌ Impossible de lancer le tirage maintenant, objet recrédité.", components: [] });
+            return interaction.editReply({ content: "❌ Impossible de lancer le tirage maintenant, objet recrédité.", components: [] });
         }
 
         const gifOptsMaj = {
@@ -10196,7 +10207,7 @@ async function handleRouletteButton(interaction, client) {
         }
         res.gifOptions = gifOptsMaj;
 
-        await interaction.update({
+        await interaction.editReply({
             content: itemKey === 'ticketSkip'
                 ? '🎟️ **Ticket coupe-file utilisé !** Ton tirage vient d\'être lancé dans le salon.'
                 : '⚡ **Tirage à volonté (1 min) activé !** Ton tirage vient d\'être lancé dans le salon.',
@@ -10233,16 +10244,14 @@ async function handleRouletteButton(interaction, client) {
 
     if (customId === 'roulette_tour') {
         const clickerId = interaction.user.id;
+        await interaction.deferReply({flags:64});
         const res = await tirerEtConstruireResultatRoulette(clickerId, interaction.guild, interaction.channel, client);
         if (res.cooldown) {
             const member = interaction.member || { id: clickerId, displayName: interaction.user.username, user: interaction.user };
-            return interaction.reply({
+            return interaction.editReply({
                 ...buildCooldownQuickUsePayload(member, res.finCooldown),
-                flags: 64
             });
         }
-
-        await interaction.reply({ content: "🎲 Tirage envoyé dans le salon !", flags: 64 }).catch(() => {});
 
         const envoye = await interaction.channel.send({
             embeds: res.embeds,
@@ -10250,7 +10259,8 @@ async function handleRouletteButton(interaction, client) {
             files: res.files ?? [],
             flags: [MessageFlags.SuppressNotifications]
         }).catch(() => null);
-        if (!envoye) return true;
+        if (!envoye){await interaction.editReply({content:"Tirage exécuté mais affichage non confirmé. Ne relance pas immédiatement."}).catch(()=>{});return true;}
+        await interaction.editReply({content:"🎲 Tirage envoyé dans le salon !"}).catch(()=>{});
 
         await envoyerPingRedirection(interaction.channel, res);
         memoriserResultatRoulette(envoye.id, res.embeds[0], res.outcomeId, res.gifOptions);
@@ -10524,11 +10534,12 @@ async function handleRouletteButton(interaction, client) {
     }
 
     if (customId.startsWith('rlt_result_state_')) {
+        await interaction.deferReply({flags:64});
         const membre = interaction.guild?.members.cache.get(interaction.user.id)
             || await interaction.guild?.members.fetch(interaction.user.id).catch(() => null);
-        if (!membre) return interaction.reply({ content: 'Impossible de charger ton état Roulette.', flags: 64 });
+        if (!membre) return interaction.editReply({ content: 'Impossible de charger ton état Roulette.' });
         const payload = await buildRouletteStatePayload(membre, interaction.guildId, interaction.user.id);
-        await interaction.reply({ ...payload, flags: 64 });
+        await interaction.editReply(payload);
         return true;
     }
     if (customId.startsWith('roulette_probas_res_')) {

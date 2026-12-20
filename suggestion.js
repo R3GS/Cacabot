@@ -335,11 +335,12 @@ async function handleSuggestionButton(interaction) {
     suggestionsData.set(msgId, data);
     suggestionBridge.demanderSauvegarde();
 
+    await interaction.deferUpdate();
     const authorMember = interaction.guild.members.cache.get(data.authorId) || await interaction.guild.members.fetch(data.authorId).catch(()=>null);
     const embed = buildSuggestionEmbed(data, authorMember);
     const rows = buildSuggestionRow(data);
 
-    await interaction.update({ embeds: [embed], components: rows });
+    await interaction.editReply({ embeds: [embed], components: rows });
     await interaction.followUp({ content: feedback, flags: 64 });
     return true;
 }

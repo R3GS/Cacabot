@@ -4276,15 +4276,16 @@ async function pickInteraction(interaction, session, action, parts) {
     if(action==='redrawdeck'){
         if(session.answers.has(id)||session.bmcRedrawn315?.has(id))return privateResponse(interaction,'Le changement de deck est indisponible.');
         const payload={embeds:[embed('🔄 Changer de deck ?',gameColor('vitrine')).setDescription('Cette action utilise ton unique changement de deck de la partie.')],attachments:[],components:[row(button(controlId(session,'redrawconfirm',session.lobbyId,session.round,id),'Confirmer',ButtonStyle.Danger),button(controlId(session,'redrawcancel',session.lobbyId,session.round,id),'Annuler',ButtonStyle.Secondary))]};
+        if(interaction.deferred||interaction.replied)return interaction.editReply(payload);
         return isEphemeralMsg?interaction.update(payload):interaction.reply({...payload,flags:MessageFlags.Ephemeral});
     }
-    if(action==='redrawcancel'){await interaction.deferUpdate();return interaction.editReply(await draftPayload(session,id,draft));}
+    if(action==='redrawcancel'){if(!interaction.deferred&&!interaction.replied)await interaction.deferUpdate();return interaction.editReply(await draftPayload(session,id,draft));}
     if(action==='redrawconfirm'){
         session.bmcRedrawn315 ||= new Set();
         if(session.answers.has(id)||session.bmcRedrawn315.has(id))return privateResponse(interaction,'Le changement de deck est indisponible.');
         const seen=bmcSeenSet(session,id),pool=playCatalog(session).filter(c=>c.rarity!=='Full Art'&&c.rarity!=='Négative');
         if(BMC_CATEGORIES.some(cat=>pool.filter(c=>c.category===cat&&!seen.has(c.id)&&!arcadeFnaf315(c)).length<BMC_DECK_SIZE))return privateResponse(interaction,'Il ne reste pas assez de nouvelles cartes pour renouveler ton deck.');
-        if(isEphemeralMsg)await interaction.deferUpdate();else await interaction.deferReply({flags:MessageFlags.Ephemeral});
+        if(!interaction.deferred&&!interaction.replied){if(isEphemeralMsg)await interaction.deferUpdate();else await interaction.deferReply({flags:MessageFlags.Ephemeral});}
         session.bmcRedrawn315.add(id);session.bmcDecks.set(id,{Personnages:[],Items:[]});
         await ensureBmcDecks(session,[id]);session.bmcDraftDeckImages?.delete(id);draft.cards=[];draft.query='';draft.page=0;
         checkpointArcade315(session);return interaction.editReply(await draftPayload(session,id,draft));
@@ -4326,6 +4327,11 @@ async function pickInteraction(interaction, session, action, parts) {
         const owned = playCardsFor(session, id);
         const selected = draft.cards.map(cardId => owned.find(card => card.id === cardId));
         if (selected.length !== session.holes || selected.some(card => !card) || new Set(draft.cards).size !== session.holes) return privateResponse(interaction, 'Choisis des cartes distinctes parmi les catégories autorisées pour cette phrase.');
+        if(!interaction.deferred&&!interaction.replied){
+            if(isEphemeralMsg)await interaction.deferUpdate();else await interaction.deferReply({flags:MessageFlags.Ephemeral});
+            fmkAcknowledgements.set(interaction,isEphemeralMsg?'update':'reply');
+        }
+        if(session.phase!=='pick'||Number(round)!==session.round||session.answers.has(id)||Date.now()>=session.deadline)return privateResponse(interaction,'Cette sélection est déjà terminée.');
         session.answers.set(id, { user: id, cards: selected, votes: new Map(), score: 0 });
         markArcadeActivity315(session,id);
         const hand = session.bmcDecks.get(id);
@@ -4333,15 +4339,15 @@ async function pickInteraction(interaction, session, action, parts) {
             const list = hand?.[card.category];
             if (list) { const at = list.findIndex(item => item.id === card.id); if (at >= 0) list.splice(at, 1); }
         }
-        const confirmImage = await phraseCanvas(session.prompt, selected);
+        const confirmImage = await phraseCanvas(session.prompt, selected).catch(error=>{console.warn('[PLAY] Confirmation BMC :',error);return null;});
         const confirmPayload = {
             embeds: [embed('✅ Réponse enregistrée (secrète)', gameColor('vitrine'))
                 .setDescription('Ta réponse est enregistrée et restera anonyme jusqu’au vote.')
-                .setImage('attachment://phrase.png')],
-            components: [], attachments: [], files: [new AttachmentBuilder(confirmImage, { name: 'phrase.png' })]
+                ],
+            components: [], attachments: [], files: []
         };
-        if (isEphemeralMsg) await interaction.update(confirmPayload);
-        else await interaction.reply({ ...confirmPayload, flags: MessageFlags.Ephemeral });
+        if(confirmImage){confirmPayload.embeds[0].setImage('attachment://phrase.png');confirmPayload.files=[new AttachmentBuilder(confirmImage,{name:'phrase.png'})];}
+        await interaction.editReply(confirmPayload).catch(error=>console.warn('[PLAY] Confirmation BMC :',error));
         if (ArcadeQol.allDone(session.roundPlayers,session.afk315,session.answers)) await startRatings(session);
         else await editPlayMessage(session, session.board, await pickPayload(session));
         return;
@@ -4614,8 +4620,14 @@ async function handlePlayInteraction315(interaction) {
                 let executed=false;
                 await enqueue(session,async()=>{executed=true;await sessionInteraction(interaction,session,action,parts);});
                 if(!executed)await privateResponse(interaction,'Cette partie n’est plus disponible.').catch(()=>{});
-            } else if(['redrawdeck','redrawconfirm','redrawcancel'].includes(action)) {
-                await enqueue(session,()=>sessionInteraction(interaction,session,action,parts));
+            } else if(['lock','redrawdeck','redrawconfirm','redrawcancel'].includes(action)&&session.game==='vitrine') {
+                const mode=interaction.message?.flags?.has(MessageFlags.Ephemeral)||action==='redrawcancel'?'update':'reply';
+                if(mode==='update')await interaction.deferUpdate();else await interaction.deferReply({flags:MessageFlags.Ephemeral});
+                fmkAcknowledgements.set(interaction,mode);
+                let executed=false;
+                await enqueue(session,async()=>{executed=true;await sessionInteraction(interaction,session,action,parts);});
+                if(!executed)await privateResponse(interaction,'Cette partie n’est plus disponible.').catch(()=>{});
+
             } else if(action==='rate') {
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});
                 await enqueue(session,()=>rateResponse(interaction,session,parts));

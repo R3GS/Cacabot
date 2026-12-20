@@ -2245,9 +2245,18 @@ function construireDiagnosticSpecialise(type, ownerId) {
     //     LISTENER INTERACTIONS
     // =========================
 
+const interactionGuard315=require('./interaction-guard.js').createInteractionGuard();
 client.on('interactionCreate', async (interaction) => {
+const reservation315=interactionGuard315.begin(interaction);
+if(reservation315.state==='replay'){perf315.metrics.record('error:duplicate',0);return;}
 const finishPerf315=perf315.observeInteraction(interaction);
+let failedInteraction315=false;
 try {
+    if(reservation315.state==='busy'){
+        perf315.metrics.record('error:duplicate',0);
+        if(interaction.isRepliable())await interaction.reply({content:'Cette action est déjà en cours. Attends sa fin avant de réessayer.',flags:MessageFlags.Ephemeral}).catch(()=>{});
+        return;
+    }
     if (arretEnCours) {
         if (interaction.isRepliable()) await interaction.reply({ content: 'Cacabot est en train de se mettre à jour, réessaie dans 30 secondes !', flags: MessageFlags.Ephemeral }).catch(() => {});
         return;
@@ -2271,6 +2280,10 @@ try {
     if (interaction.isButton() && /^tcg:(open|open5|setpick|focuspick|halfcdpick):/.test(interaction.customId)) {
         await handleTcgInteraction(interaction);
         return;
+    }
+    // Roulette draws and inventory shortcuts must acknowledge before other modules.
+    if(interaction.isButton()&&(/^(roulette_tenter_|rlt_quickskip:)/.test(interaction.customId)||interaction.customId==='roulette_tour')){
+        await handleRouletteButton(interaction,client);return;
     }
     if (await perfPanel315.handle(interaction,perfOptions315())) return;
     if (await ama315.handle(interaction)) return;
@@ -2540,6 +2553,7 @@ try {
 
     // question_new_ est géré par handleSocialInteraction
 } catch (err) {
+    failedInteraction315=true;
     if (err?.code === 10062 || err?.message?.includes('Unknown interaction') || err?.message?.includes('expired')) {
         perf315.metrics.record('error:expired-interaction',0);
         return; // Interaction expirée sur Discord, ignorer silencieusement
@@ -2549,11 +2563,21 @@ try {
     try {
         if (!interaction.replied && !interaction.deferred) {
             await interaction.reply({ content: "Une erreur est survenue lors de l'exécution.", flags: 64 }).catch(() => {});
+        } else if (interaction.deferred && !interaction.replied && finishPerf315.kind()==='deferReply') {
+            await interaction.editReply({content:"Une erreur est survenue lors de l’exécution.",embeds:[],components:[],attachments:[]}).catch(()=>{});
         } else if (interaction.deferred) {
             await interaction.followUp({ content: "Une erreur est survenue lors de l'exécution.", flags: 64 }).catch(() => {});
         }
     } catch (replyError) { console.warn('[INDEX] Notification d’erreur impossible :', replyError); }
-} finally { finishPerf315(); }
+} finally {
+    try{
+        // A retired component or forgotten route should return feedback rather
+        // than leaving Discord waiting. Never defer a modal opener globally.
+        if(!failedInteraction315&&reservation315.state==='accepted'&&finishPerf315.canFallback()&&(interaction.isMessageComponent?.()||interaction.isModalSubmit?.())){
+            await interaction.reply({content:'Ce bouton ou formulaire n’est plus disponible. Rouvre le menu correspondant.',flags:64}).catch(()=>{});
+        }
+    }finally{reservation315.finish?.();finishPerf315();}
+}
 });
 
 // =========================

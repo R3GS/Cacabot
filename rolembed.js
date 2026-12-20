@@ -206,10 +206,8 @@ async function handleRolembedInteraction(interaction) {
         await interaction.deferReply({ flags: 64 });
         const catKey = customId.replace('rolecat_', '');
         const payload = buildCategoryEphemeralPayload(interaction.member, catKey);
-        if (payload) {
-            await interaction.editReply(payload);
-            return true;
-        }
+        await interaction.editReply(payload||{content:"Cette catégorie n’existe plus."});
+        return true;
     }
 
     // 2. Clic sur un bouton de rôle à l'intérieur du panneau privé -> Toggle le rôle
@@ -218,25 +216,22 @@ async function handleRolembedInteraction(interaction) {
         const catKey = parts[1];
         const roleId = parts[2];
 
-        const role = interaction.guild?.roles.cache.get(roleId);
+        const role = ROLE_CATEGORIES[catKey]?.roles.some(r=>r.id===roleId)?interaction.guild?.roles.cache.get(roleId):null;
         if (!role) {
             await interaction.reply({ content: "❌ Ce rôle est introuvable !", flags: 64 });
             return true;
         }
 
+        await interaction.deferUpdate();
         const member = interaction.member;
         const hasRole = member.roles.cache.has(roleId);
 
-        if (hasRole) {
-            await member.roles.remove(roleId).catch(() => {});
-        } else {
-            await member.roles.add(roleId).catch(() => {});
-        }
-
-        // On rafraîchit immédiatement le panneau éphémère
-        await interaction.guild.members.fetch(member.id);
-        const updatedPayload = buildCategoryEphemeralPayload(member, catKey);
-        await interaction.update(updatedPayload);
+        try{
+            if(hasRole)await member.roles.remove(roleId);
+            else await member.roles.add(roleId);
+            const refreshed=await interaction.guild.members.fetch(member.id);
+            await interaction.editReply(buildCategoryEphemeralPayload(refreshed,catKey));
+        }catch(error){await interaction.followUp({content:"Impossible de modifier ou de vérifier ce rôle. Réessaie après actualisation.",flags:64});}
         return true;
     }
 

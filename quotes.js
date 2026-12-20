@@ -257,9 +257,10 @@ async function handleQuotesSlash(interaction) {
         }
     }
 
+    await interaction.deferReply();
     const quoteChoisie = chooseQuote315(pool,'quote:'+customFilterId,q=>String(q.id));
     const { embed, row } = await buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, customFilterId, interaction.guild);
-    await interaction.reply({ embeds: [embed], components: [row] });
+    await interaction.editReply({ embeds: [embed], components: [row] });
     return true;
 }
 
@@ -329,9 +330,10 @@ async function handleQuotesButton(interaction) {
         return true;
     }
 
+    await interaction.deferUpdate();
     const quoteChoisie = chooseQuote315(pool,'quote:'+filterId,q=>String(q.id));
     const { embed, row } = await buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, filterId, interaction.guild);
-    await interaction.update({ embeds: [embed], components: [row] });
+    await interaction.editReply({ embeds: [embed], components: [row] });
     return true;
 }
 
