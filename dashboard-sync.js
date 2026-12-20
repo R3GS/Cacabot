@@ -235,10 +235,10 @@ function startDashboardSync({
         let controller=null,timeout=null;
         try{
             if(!isOperational())return;
-            const data=getCommunityData();if(!data)return;
+            controller=new AbortController();communityActive=controller;
+            const data=await getCommunityData();if(!data||stopped)return;
             const body=JSON.stringify({...data,version:1,observedAt:now()});
             if(Buffer.byteLength(body,'utf8')>1600000)throw Error('size');
-            controller=new AbortController();communityActive=controller;
             timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
             const endpoint=new URL(config.url);endpoint.pathname='/v1/community';
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
@@ -351,7 +351,7 @@ function startDashboardSync({
                     const guild=client.guilds.cache.get(REGAIA_GUILD_ID);
                     const channel=guild?.channels.cache.get(a.channel);
                     if(channel&&[0,5].includes(channel.type)&&channel.permissionsFor(guild.members.me)?.has(['ViewChannel','SendMessages','EmbedLinks'])&&now()<a.expiresAt&&!stopped){
-                        try{await channel.send({embeds:[{...(a.title?{title:a.title}:{}),description:a.body,color:parseInt(a.color.slice(1),16),...(a.footer?{footer:{text:a.footer}}:{})}],allowedMentions:{parse:[]}});state='success';}catch{state='uncertain';}
+                        try{await channel.send({embeds:[{...(a.title?{title:a.title}:{}),description:a.body,color:parseInt(a.color.slice(1),16),...(a.footer?{footer:{text:a.footer}}:{})}],allowedMentions:{parse:[]},nonce:a.id.replace(/-/g,'').slice(0,24),enforceNonce:true});state='success';}catch{state='uncertain';}
                     }
                 }
                 announcementReport={id:a.id,state};

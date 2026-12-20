@@ -26,6 +26,7 @@ let weeklyData = {};
 let monthlyData = {};
 let youtubeWatchData = {};
 let reactionRolesData = {}; // messageId -> { channelId, roles: { emojiKey: roleId } }
+let dashboardConfirmedPlans315=null;
 let motusData = { dateKey: 0, mot: '', termine: false, vainqueurId: null, tentatives: {}, messageId: null };
 let motusStats = {}; // userId -> { victoires: number, parties: number }
 let rebusStats = {};
@@ -2675,17 +2676,16 @@ client.once('clientReady', async () => {
             try{await saveAll();return {state:'success',result:'saved'};}
             catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
         },
-        getCommunityData: () => {
+        getCommunityData: async () => {
             if(!dashboardMembersReady||!client.isReady()){dashboardVoiceSample=null;return null;}
             const result=buildCommunitySnapshot(dashboardCommunity,client.guilds.cache.get(dashboardGuildId),suggestionsData,dashboardVoiceSample);
             if(!result){dashboardVoiceSample=null;return null;}
             dashboardVoiceSample=result.sample;
             const now=Date.now();
-            const planned=require('./minijeux.js').dashboardNextGames(motusData,penduData,rebusSessionData,now);
-            const word=(d,next)=>d?.mot&&!d.termine&&d.expireAt>now?{state:'active',answers:[d.mot]}:d?.prochainMotForce?{state:'next',answers:[d.prochainMotForce]}:{state:'next',answers:next};
-            const r=rebusSessionData;
-            const rebus=r?.active&&r.limite16hTimestamp>now&&Array.isArray(r.items)?{state:'active',answers:r.items.slice(Math.max(0,(r.manche||1)-1)).map(x=>Array.isArray(x)?x.slice(1).filter(v=>typeof v==='string').join(' / '):'').filter(Boolean)}:{state:'next',answers:planned.rebus};
-            const games={motus:word(motusData,planned.motus),pendu:word(penduData,planned.pendu),rebus};
+            const games=require('./minijeux.js').dashboardNextGames(motusData,penduData,rebusSessionData,now,rebusLastDateKey);
+            if(penduPublicationPending)games.pendu={state:'unknown',answers:[]};
+            const plans=JSON.stringify([motusData.dashboardMotusPlan,motusData.dashboardRebusPlan,penduData.dashboardPenduPlan]);
+            if(plans!==dashboardConfirmedPlans315){await saveAll();dashboardConfirmedPlans315=plans;}
             for(const g of Object.values(games))g.answers=g.answers.filter(x=>typeof x==='string'&&x.length>0).slice(0,20).map(x=>x.slice(0,500));
             return {...result.data,games};
         },

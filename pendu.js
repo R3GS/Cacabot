@@ -40,6 +40,7 @@ const PENDU_DESSINS = [
     "```\n  +---+\n  |   |\n  O   |\n /|\\  |\n / \\  |\n      |\n=========\n```"
 ];
 
+const {penduWords,prepareWords}=require('./daily-game-plans.js');
 const {WORDS_7: PENDU_DICTIONNAIRE, pickSeven} = require('./daily-words.js');
 
 let penduBridge = {
@@ -646,7 +647,10 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
         }
 
         const manche = mancheSuivante ? 2 : 1;
-        const mot = pickSeven(dateKey,'pendu',manche,mancheSuivante?[sessionActuelle.mot]:[]);
+        const plannedWords315 = mancheSuivante
+            ? (sessionActuelle.plannedWords315||penduWords(dateKey,[sessionActuelle.mot]))
+            : prepareWords(sessionActuelle,'dashboardPenduPlan',dateKey,null,()=>penduWords(dateKey),2);
+        const mot=plannedWords315[manche-1];
         const expireAt = force?Date.now()+3600000:cutoff;
         if(Date.now()>=expireAt)return false;
 
@@ -655,6 +659,7 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
             forceSession315:force,
             manche,
             totalManches: 2,
+            plannedWords315,
             bilanManches: mancheSuivante ? [...(sessionActuelle.bilanManches||[])] : [],
             mot,
             lettresTrouvees: [],

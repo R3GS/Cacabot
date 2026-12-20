@@ -78,6 +78,7 @@ const initMotusState = initMinijeuxState;
 //               PARTIE MOTUS
 // ==========================================
 
+const {nextSlot,motusWords,penduWords,prepareWords,remainingWords}=require('./daily-game-plans.js');
 const {WORDS_6: MOTUS_6_LETTRES, WORDS_7: MOTUS_7_LETTRES, pickSeven} = require('./daily-words.js');
 
 
@@ -417,18 +418,14 @@ async function envoyerMotusQuotidien(guild, heureSession = 10, force = false) {
     if(motusData.rewardPending315||motusData.resultPending315){await verifierSuiteMotus315(guild);if(motusData.rewardPending315||motusData.resultPending315||motusTransitions315.has(motusData))return;}
     await rewardExpiredMotus315(motusData);
 
-    let mot;
-    let longueur;
-    if (motusData.prochainMotForce) {
-        mot = motusData.prochainMotForce;
-        longueur = mot.length;
-        delete motusData.prochainMotForce;
-    } else {
-        longueur = heureSession === 19 ? 7 : 6;
-        mot = longueur === 7 ? pickSeven(dateKey,'motus',1) : getMotDuJour(dateKey, longueur);
-    }
     const expireAt = force?Date.now()+3600000:motusSessionEnd315({dateKey:sessionKey});
-    if(expireAt<=Date.now())return;
+    if(expireAt<=Date.now()||(!force&&motusData.dateKey===sessionKey))return;
+    if(minijeuxBridge.getMotusData()!==motusData)return;
+    const forced=motusData.prochainMotForce||null;
+    const plannedWords315=prepareWords(motusData,'dashboardMotusPlan',sessionKey,forced,()=>motusWords(dateKey,heureSession,forced),3);
+    await minijeuxBridge.saveNow();
+    if(minijeuxBridge.getMotusData()!==motusData||forced!==(motusData.prochainMotForce||null)||Date.now()>=expireAt)return;
+    const mot=plannedWords315[0],longueur=mot.length;
 
     const nouvelleData = {
         dateKey: sessionKey,
@@ -440,6 +437,10 @@ async function envoyerMotusQuotidien(guild, heureSession = 10, force = false) {
         manche: 1,
         totalManches: 3,
         motsDeSession: [mot],
+        plannedWords315,
+        recentRebus315: motusData.recentRebus315,
+        dashboardRebusPlan: motusData.dashboardRebusPlan,
+        prochainRebusForce: motusData.prochainRebusForce,
         enAttenteManche2: false,
         vainqueurId: null,
         vainqueurs: [],
@@ -448,6 +449,7 @@ async function envoyerMotusQuotidien(guild, heureSession = 10, force = false) {
     };
 
     minijeuxBridge.setMotusData(nouvelleData);
+    await minijeuxBridge.saveNow();
 
     const embed = buildMotusEmbed(mot, dateKey, longueur, 1, nouvelleData.totalManches);
     const ping=dailyGameLaunchPing(guild,heureSession===19?'motus-pm':'motus-am',channel,!force);
@@ -2031,25 +2033,33 @@ function selectRebusPlan(dateKey,force=false){
 function prepareRebusPlan(dateKey){
     const store=minijeuxBridge.getMotusData();
     const signature=JSON.stringify(store.prochainRebusForce||null);
-    if(store.dashboardRebusPlan?.dateKey!==dateKey||store.dashboardRebusPlan.signature!==signature||!Array.isArray(store.dashboardRebusPlan.items)){
+    if(store.dashboardRebusPlan?.dateKey!==dateKey||store.dashboardRebusPlan.signature!==signature||!Array.isArray(store.dashboardRebusPlan.items)||store.dashboardRebusPlan.items.length!==7||!store.dashboardRebusPlan.items.every(x=>Array.isArray(x)&&x.length>=2&&x.every(v=>typeof v==='string'&&v.trim()))){
         store.dashboardRebusPlan={dateKey,signature,items:selectRebusPlan(dateKey)};
         minijeuxBridge.demanderSauvegarde();
     }
     return store.dashboardRebusPlan.items;
 }
-function dashboardNextGames(motus,pendu,rebus,now=Date.now()){
-    const paris=new Date(new Date(now).toLocaleString('en-US',{timeZone:'Europe/Paris'}));
-    const key=d=>d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
-    const next=(hour,used)=>{const d=new Date(paris);if(d.getHours()>=hour||used===key(d))d.setDate(d.getDate()+1);return key(d);};
-    const today=key(paris),tomorrow=new Date(paris);tomorrow.setDate(tomorrow.getDate()+1);
-    const hour=paris.getHours()<10?10:paris.getHours()<19?19:10;
-    const md=hour===10&&paris.getHours()>=19?key(tomorrow):today;
-    const mw=motus.prochainMotForce||(hour===19?pickSeven(md,'motus',1):getMotDuJour(md,6));
-    const pd=next(21,pendu.dateKey),pw=pickSeven(pd,'pendu',1);
-    const rd=next(15,rebus?.dateKey);
-    return {motus:[mw],pendu:[pw,pickSeven(pd,'pendu',2,[pw])],rebus:prepareRebusPlan(rd).map(x=>x.slice(1).join(' / '))};
+function dashboardNextGames(motus,pendu,rebus,now=Date.now(),rebusLastDateKey){
+    const ms=nextSlot(now,[10,19],motus.dateKey,(day,h)=>day+'_'+h+'h');
+    const ps=nextSlot(now,[21],pendu.dateKey);
+    const rs=nextSlot(now,[15],rebusLastDateKey||rebus?.dateKey);
+    const activeMotus=motus.mot?remainingWords(motus,motus.plannedWords315||motusWords(Number(String(motus.dateKey).split('_')[0]),motus.heureSession,null,motus.motsDeSession||[motus.mot]),now):null;
+    const activePendu=pendu.mot&&pendu.expireAt>now?(!pendu.termine?(pendu.manche===2?[pendu.mot]:(pendu.plannedWords315||penduWords(pendu.dateKey,[pendu.mot]))):pendu.manche===1&&pendu.totalManches===2&&now+15000<pendu.expireAt?[(pendu.plannedWords315||penduWords(pendu.dateKey,[pendu.mot]))[1]]:null):null;
+    const activeRebus=rebus?.active&&rebus.limite16hTimestamp>now&&Array.isArray(rebus.items);
+    const mw=activeMotus||prepareWords(motus,'dashboardMotusPlan',ms.day+'_'+ms.hour+'h',motus.prochainMotForce||null,()=>motusWords(ms.day,ms.hour,motus.prochainMotForce),3);
+    const pw=activePendu||prepareWords(pendu,'dashboardPenduPlan',ps.day,null,()=>penduWords(ps.day),2);
+    const rw=(activeRebus?rebus.items.slice(Math.max(0,(rebus.manche||0)-(rebus.currentItem?1:0))):prepareRebusPlan(rs.day)).map(x=>x.slice(1).join(' / '));
+    const game=(active,answers)=>({state:active?'active':'next',answers});
+    return {motus:game(activeMotus,mw),pendu:game(activePendu,pw),rebus:game(activeRebus,rw)};
 }
 async function executerLancementRebus(guild, channel, dateKey, force = false) {
+    // Calcul de la fin de session à 16h00 (heure de Paris)
+    const now = new Date();
+    const parisNow = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
+    const cible16h = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
+    cible16h.setHours(16, 0, 0, 0);
+    let msAvant16h = cible16h.getTime() - parisNow.getTime();
+    if (msAvant16h <= 0) { if(!force)return; msAvant16h = 60 * 60 * 1000; }
     const theme=getRebusThemeDuJour(dateKey);
     const historyStore=minijeuxBridge.getMotusData()||{};
     const itemsSession=force?selectRebusPlan(dateKey,true):prepareRebusPlan(dateKey);
@@ -2060,13 +2070,6 @@ async function executerLancementRebus(guild, channel, dateKey, force = false) {
     if (rebusSession.timer) clearTimeout(rebusSession.timer);
     if (rebusSession.limite16hTimer) clearTimeout(rebusSession.limite16hTimer);
 
-    // Calcul de la fin de session à 16h00 (heure de Paris)
-    const now = new Date();
-    const parisNow = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
-    const cible16h = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
-    cible16h.setHours(16, 0, 0, 0);
-    let msAvant16h = cible16h.getTime() - parisNow.getTime();
-    if (msAvant16h <= 0) { if(!force)return; msAvant16h = 60 * 60 * 1000; }
 
     rebusSession = {
         dateKey,
@@ -2092,6 +2095,7 @@ async function executerLancementRebus(guild, channel, dateKey, force = false) {
     // Enregistrer les sept énigmes et l'heure exacte
     // du lancement de la première manche.
     sauvegarderEtatRebus();
+    await minijeuxBridge.saveNow();
 
     const embedAnnonceRebus = new EmbedBuilder()
         .setColor(theme.couleur || 0xf39c12)
@@ -3455,6 +3459,11 @@ async function verifierSuiteMotus315(guild){
         const words=s.motsDeSession||[s.mot],dico=longueur===7?MOTUS_7_LETTRES:MOTUS_6_LETTRES;
         let mot=longueur===7?pickSeven(s.dateKey,'motus',next,words):getMotDuJour(Number(String(s.dateKey).split('_')[0])+5555*manche,longueur);
         if(words.includes(mot)||!mot)mot=dico.find(w=>!words.includes(w));
+        const planned=Array.isArray(s.plannedWords315)?s.plannedWords315:motusWords(Number(String(s.dateKey).split('_')[0]),s.heureSession,null,words);
+        if(typeof planned[next-1]==='string'&&!words.includes(planned[next-1]))mot=planned[next-1];
+        s.plannedWords315=planned;
+        await minijeuxBridge.saveNow();
+        if(minijeuxBridge.getMotusData()!==s||Date.now()>=end)return false;
         const sent=await channel.send({content:'📢 **C’EST PARTI POUR LA MANCHE '+next+'/'+total+' !**',...motusIntroPayload315(buildMotusEmbed(mot,s.dateKey,longueur,next,total),longueur),components:[buildMotusActionRow()]});
         if(minijeuxBridge.getMotusData()!==s||Date.now()>=end){await sent.delete().catch(()=>{});return false;}
         Object.assign(s,{mot,longueur,manche:next,motsDeSession:[...words,mot],termine:false,vainqueurId:null,tentatives:{},expireAt:end,messageId:sent.id,nextRoundAt:0,enAttenteManche2:false});
