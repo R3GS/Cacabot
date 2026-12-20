@@ -278,11 +278,13 @@ const RARITY_ORDER = {
     'Secrète': 6,
     'Personnalisée': 7
 };
+// Six raretés de base = 100 ; la Secrète garde son poids supplémentaire
+// de 0,03 uniquement dans un Set qui en contient. Le tirage normalise le pool.
 const RARITY_WEIGHTS = {
-    'Commune': 52.79,
-    'Rare': 30.96,
-    'Épique': 10,
-    'Légendaire': 5.5,
+    'Commune': 57.5,
+    'Rare': 25,
+    'Épique': 11.75,
+    'Légendaire': 5,
     'Full Art': 0.6,
     'Négative': 0.15,
     'Secrète': 0.03
@@ -12884,6 +12886,9 @@ function buildPullChancePayload(sessionId, session, guild) {
             `• **Carte :** ${cardLabel}\n` +
             `• **Multiplicateur :** ${multLabel}\n` +
             `────────────────────────────────────────\n` +
+            `### Taux de base par carte (hors bonus)\n` +
+            RARITY_LIST.filter(r=>r!=='Secrète').map(r=>`${r} : **${RARITY_WEIGHTS[r].toLocaleString('fr-FR',{maximumFractionDigits:2})} %**`).join(' · ') + '\n' +
+            `Secrète : **${RARITY_WEIGHTS['Secrète'].toLocaleString('fr-FR')} %** de poids supplémentaire au Set 2 (normalisation à 100 %, aucune au Set 1).\n\n` +
             `### 📌 Boosts actifs actuellement\n` +
             (activeLines.length > 0 ? activeLines.join('\n').slice(0, 1800) : '*Aucun boost actif (taux normaux à 100%).*')
         )
