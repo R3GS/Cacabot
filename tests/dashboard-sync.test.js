@@ -99,3 +99,33 @@ test('member transmission runs only when ready, no more than every five minutes'
     at+=299999;tick();await flush();assert.equal(urls.filter(u=>u.endsWith('/members')).length,1);
     at++;tick();await flush();assert.equal(urls.filter(u=>u.endsWith('/members')).length,2);stop();
 });
+
+
+test('announcements recheck readiness and do not resend when reporting fails',async()=>{
+    for(const mode of ['report-failure','lost-readiness','expired','no-permission']){
+        let tick,at=100000,operational=true,claims=0;
+        const sends=[],reports=[];
+        const channelId='123456789012345678',id='12345678-1234-4234-8234-123456789abc';
+        const channel={type:0,permissionsFor:()=>({has:()=>mode!=='no-permission'}),send:async payload=>sends.push(payload)};
+        const client={...mockClient,guilds:{cache:new Map([['720057528351850547',{available:true,memberCount:1,members:{me:{}},channels:{cache:new Map([[channelId,channel]])}}]])}};
+        const stop=startDashboardSync({client,env,logger:{},now:()=>at,isOperational:()=>operational,getCommunityData:()=>null,setIntervalImpl:fn=>{tick=fn;return{}},clearIntervalImpl:()=>{},
+            fetchImpl:async(url,opts)=>{
+                if(url.endsWith('/announcements/claim')){
+                    if(claims++)return{status:204};
+                    if(mode==='lost-readiness')operational=false;
+                    return{status:200,text:async()=>JSON.stringify({id,channel:channelId,title:'Test',body:'@everyone Test',footer:'',color:'#ffd943',confirm:true,expiresAt:mode==='expired'?at-1:at+60000})};
+                }
+                if(url.endsWith('/announcements/result')){
+                    reports.push(JSON.parse(opts.body));
+                    if(mode==='report-failure'&&reports.length===1)return{status:503};
+                }
+                return{status:204};
+            }});
+        await flush();operational=true;at+=5000;tick();await flush();
+        stop();
+        assert.equal(sends.length,mode==='report-failure'?1:0,mode);
+        assert.equal(reports.length,mode==='report-failure'?2:1,mode);
+        assert.ok(reports.every(r=>r.id===id&&r.state===(mode==='report-failure'?'success':'rejected')),mode);
+        if(sends.length){assert.deepEqual(sends[0].allowedMentions,{parse:[]});assert.equal(sends[0].enforceNonce,true);}
+    }
+});

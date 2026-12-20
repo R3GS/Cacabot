@@ -350,7 +350,7 @@ function startDashboardSync({
                 if(a.confirm===true&&Number.isSafeInteger(a.expiresAt)&&now()<a.expiresAt&&typeof a.channel==='string'&&/^\d{17,20}$/.test(a.channel)&&typeof a.title==='string'&&a.title.length<=256&&typeof a.body==='string'&&a.body.trim()&&a.body.length<=4096&&typeof a.footer==='string'&&a.footer.length<=2048&&a.title.length+a.body.length+a.footer.length<=6000&&typeof a.color==='string'&&/^#[0-9a-f]{6}$/i.test(a.color)){
                     const guild=client.guilds.cache.get(REGAIA_GUILD_ID);
                     const channel=guild?.channels.cache.get(a.channel);
-                    if(channel&&[0,5].includes(channel.type)&&channel.permissionsFor(guild.members.me)?.has(['ViewChannel','SendMessages','EmbedLinks'])&&now()<a.expiresAt&&!stopped){
+                    if(guild?.available!==false&&channel&&[0,5].includes(channel.type)&&guild.members?.me&&channel.permissionsFor?.(guild.members.me)?.has(['ViewChannel','SendMessages','EmbedLinks'])&&now()<a.expiresAt&&!stopped&&isOperational()&&client.isReady()){
                         try{await channel.send({embeds:[{...(a.title?{title:a.title}:{}),description:a.body,color:parseInt(a.color.slice(1),16),...(a.footer?{footer:{text:a.footer}}:{})}],allowedMentions:{parse:[]},nonce:a.id.replace(/-/g,'').slice(0,24),enforceNonce:true});state='success';}catch{state='uncertain';}
                     }
                 }
@@ -395,3 +395,4 @@ function startDashboardSync({
 }
 
 module.exports = { startDashboardSync, buildSnapshot, buildMembersSnapshot, readConfig };
+
