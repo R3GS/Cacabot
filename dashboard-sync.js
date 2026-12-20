@@ -294,8 +294,8 @@ function startDashboardSync({
                 let raw='';
                 if(response.body?.getReader){
                     const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0;
-                    try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2048){await reader.cancel();throw Error('invalid action');}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}finally{reader.releaseLock();}
-                }else{raw=await response.text();if(Buffer.byteLength(raw,'utf8')>2048)throw Error('invalid action');}
+                    try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>(path==='/v1/announcements/claim'?32000:2048)){await reader.cancel();throw Error('invalid action');}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}finally{reader.releaseLock();}
+                }else{raw=await response.text();if(Buffer.byteLength(raw,'utf8')>(path==='/v1/announcements/claim'?32000:2048))throw Error('invalid action');}
                 return {status:200,data:JSON.parse(raw)};
             }
             if(response.body)await response.body.cancel().catch(noop);
@@ -337,6 +337,29 @@ function startDashboardSync({
             if(!stopped&&now()-lastActionFailure>=LOG_DELAY_MS){lastActionFailure=now();log('warn','Canal administratif indisponible. Aucune action réclamée ne sera rejouée automatiquement.');}
         }finally{actionActive=false;}
     }
+    let announcementReport=null;
+    async function announcementTick(){
+        if(stopped||!isOperational()||!client.isReady())return;
+        try{
+            if(!announcementReport){
+                const r=await actionRequest('/v1/announcements/claim',{version:1});
+                if(r.status!==200)return;
+                const a=r.data;
+                if(!a||typeof a.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(a.id))return;
+                let state='rejected';
+                if(a.confirm===true&&Number.isSafeInteger(a.expiresAt)&&now()<a.expiresAt&&typeof a.channel==='string'&&/^\d{17,20}$/.test(a.channel)&&typeof a.title==='string'&&a.title.length<=256&&typeof a.body==='string'&&a.body.trim()&&a.body.length<=4096&&typeof a.footer==='string'&&a.footer.length<=2048&&a.title.length+a.body.length+a.footer.length<=6000&&typeof a.color==='string'&&/^#[0-9a-f]{6}$/i.test(a.color)){
+                    const guild=client.guilds.cache.get(REGAIA_GUILD_ID);
+                    const channel=guild?.channels.cache.get(a.channel);
+                    if(channel&&[0,5].includes(channel.type)&&channel.permissionsFor(guild.members.me)?.has(['ViewChannel','SendMessages','EmbedLinks'])&&now()<a.expiresAt&&!stopped){
+                        try{await channel.send({embeds:[{...(a.title?{title:a.title}:{}),description:a.body,color:parseInt(a.color.slice(1),16),...(a.footer?{footer:{text:a.footer}}:{})}],allowedMentions:{parse:[]}});state='success';}catch{state='uncertain';}
+                    }
+                }
+                announcementReport={id:a.id,state};
+            }
+            const result=await actionRequest('/v1/announcements/result',announcementReport);
+            if(result.status===204||result.status===409)announcementReport=null;
+        }catch{}
+    }
     // Publish snapshots after the result, so an older in-flight upload
     // cannot postpone the refresh for another five minutes.
     let polling=false,nextHeartbeat=0, pendingMembersAction=null,pendingSystemAction=null;
@@ -350,6 +373,7 @@ function startDashboardSync({
             }
             void communityTick();
             const actionId=await actionTick();
+            await announcementTick();
             if(stopped)return;
             if(actionId){pendingMembersAction=actionId;pendingSystemAction=actionId;nextMembersAt=0;nextSystemAt=0;}
             await Promise.all([membersTick(pendingMembersAction),systemTick(pendingSystemAction)]);
