@@ -343,13 +343,14 @@ function startDashboardSync({
         try{
             if(!announcementReport){
                 const r=await actionRequest('/v1/announcements/claim',{version:1});
-                if(r.status!==200)return;
+                if(r.status===204)return;
+                if(r.status!==200)throw Error('announcement claim HTTP '+r.status);
                 const a=r.data;
                 if(!a||typeof a.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(a.id))return;
                 let state='rejected';
                 if(a.confirm===true&&Number.isSafeInteger(a.expiresAt)&&now()<a.expiresAt&&typeof a.channel==='string'&&/^\d{17,20}$/.test(a.channel)&&typeof a.title==='string'&&a.title.length<=256&&typeof a.body==='string'&&a.body.trim()&&a.body.length<=4096&&typeof a.footer==='string'&&a.footer.length<=2048&&a.title.length+a.body.length+a.footer.length<=6000&&typeof a.color==='string'&&/^#[0-9a-f]{6}$/i.test(a.color)){
                     const guild=client.guilds.cache.get(REGAIA_GUILD_ID);
-                    const channel=guild?.channels.cache.get(a.channel);
+                    const channel=guild?.channels.cache.get(a.channel)||await guild?.channels.fetch(a.channel).catch(()=>null);
                     if(guild?.available!==false&&channel&&[0,5].includes(channel.type)&&guild.members?.me&&channel.permissionsFor?.(guild.members.me)?.has(['ViewChannel','SendMessages','EmbedLinks'])&&now()<a.expiresAt&&!stopped&&isOperational()&&client.isReady()){
                         try{await channel.send({embeds:[{...(a.title?{title:a.title}:{}),description:a.body,color:parseInt(a.color.slice(1),16),...(a.footer?{footer:{text:a.footer}}:{})}],allowedMentions:{parse:[]},nonce:a.id.replace(/-/g,'').slice(0,24),enforceNonce:true});state='success';}catch{state='uncertain';}
                     }
@@ -358,7 +359,8 @@ function startDashboardSync({
             }
             const result=await actionRequest('/v1/announcements/result',announcementReport);
             if(result.status===204||result.status===409)announcementReport=null;
-        }catch{}
+            else throw Error('announcement result HTTP '+result.status);
+        }catch(error){if(!stopped&&now()-lastActionFailure>=LOG_DELAY_MS){lastActionFailure=now();log('warn','Publication Discord : '+error.message);}}
     }
     // Publish snapshots after the result, so an older in-flight upload
     // cannot postpone the refresh for another five minutes.
