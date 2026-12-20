@@ -9,3 +9,5 @@ test('birthday reward is granted once per year, only to collectors, and retries 
  await rewardBirthdays(client,data,'2026-12-20',grant,save);await rewardBirthdays(client,data,'2026-12-20',grant,save);
  assert.equal(count,2);assert.equal(sends,1);await rewardBirthdays(client,data,'2027-12-20',grant,save);assert.equal(count,4);
 });
+
+test('retroactivity starts on 20 December 2026 inclusive',()=>{const {dueBirthdays}=require('../birthday-rewards');assert.deepEqual(dueBirthdays('19/12','2026-12-31'),[]);assert.deepEqual(dueBirthdays('20/12','2026-12-23'),['2026-12-20']);assert.deepEqual(dueBirthdays('31/12','2027-01-03'),['2026-12-31']);assert.deepEqual(dueBirthdays('20/12','2027-12-21'),['2026-12-20','2027-12-20']);assert.deepEqual(dueBirthdays('29/02','2028-03-01'),['2028-02-29']);});
