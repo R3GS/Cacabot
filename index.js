@@ -1067,8 +1067,8 @@ async function flushDiscordErrorReports() {
             await channel.send({
                 embeds: [
                     new EmbedBuilder()
-                        .setColor(0xe74c3c)
-                        .setTitle('🚨 Cacabot a rencontré un problème')
+                        .setColor(report.recovered ? 0x2ecc71 : 0xe74c3c)
+                        .setTitle(report.recovered ? 'Connexion Discord rétablie' : '🚨 Cacabot a rencontré un problème')
                         .addFields(
                             { name: 'Problème', value: report.title.slice(0, 1024) || 'Erreur inconnue' },
                             { name: 'Détail', value: report.detail.slice(0, 1024) || 'Aucun détail disponible' },
@@ -1076,7 +1076,7 @@ async function flushDiscordErrorReports() {
                         )
                         .setTimestamp()
                 ],
-                components: [buildErrorReportRepairRow()],
+                components: report.recovered ? [] : [buildErrorReportRepairRow()],
                 allowedMentions: { parse: [] }
             });
             errorReportQueue.shift();
@@ -1122,7 +1122,15 @@ errorReportClient = client;
 
 // Les erreurs de connexion Discord passent aussi dans le salon de diagnostic.
 client.on('error', err => console.error('[DISCORD] Erreur du client :', err));
-client.on('shardError', err => console.error('[DISCORD] Erreur de connexion :', err));
+require('./discord-connection-alerts').monitorDiscordConnection(client,{
+    log:originalConsoleError,
+    report:(id,count,error)=>queueDiscordErrorReport(['[DISCORD] Connexion interrompue depuis au moins 30 s (shard '+id+', '+count+' événements)',error]),
+    recovered:(id,count,ms)=>{
+        if(errorReportQueue.length>=30)errorReportQueue.shift();
+        errorReportQueue.push({recovered:true,title:'Connexion Discord rétablie (shard '+id+')',detail:count+' événements regroupés · '+Math.round(ms/1000)+' s',location:'Passerelle Discord'});
+        void flushDiscordErrorReports();
+    }
+});
 
 initToolsState({
     client,
