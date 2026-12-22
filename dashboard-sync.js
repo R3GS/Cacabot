@@ -141,6 +141,30 @@ function startDashboardSync({
         return noop;
     }
     let stopped = false;
+    const movementQueue=[];
+    let movementActive=null,lastMovementFailure=-Infinity;
+    function recordMovement(member,kind){
+        if(stopped||member.guild?.id!==REGAIA_GUILD_ID||member.user?.bot||!/^\d{17,20}$/.test(member.id))return;
+        const at=now();
+        if(movementQueue.length>=10000){log('warn','Historique des mouvements saturé.');return;}
+        movementQueue.push({id:require('node:crypto').randomUUID(),memberId:member.id,name:cleanName(member.displayName||member.user?.username,member.id),kind,at,joinedAt:Number.isSafeInteger(member.joinedTimestamp)&&member.joinedTimestamp<=at?member.joinedTimestamp:null});
+        void movementTick();
+    }
+    const onJoin=m=>recordMovement(m,'join'),onLeave=m=>recordMovement(m,'leave');
+    client.on?.('guildMemberAdd',onJoin);client.on?.('guildMemberRemove',onLeave);
+    async function movementTick(){
+        if(stopped||movementActive||!movementQueue.length)return;
+        const controller=new AbortController();movementActive=controller;
+        const timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
+        try{
+            const endpoint=new URL(config.url);endpoint.pathname='/v1/member-movements';
+            const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(movementQueue[0]),redirect:'error',signal:controller.signal});
+            if(response.body)await response.body.cancel().catch(noop);
+            if(response.status!==204)throw Error('HTTP '+response.status);
+            movementQueue.shift();
+        }catch{if(!stopped&&now()-lastMovementFailure>=LOG_DELAY_MS){lastMovementFailure=now();log('warn','Historique des mouvements indisponible, nouvel essai automatique.');}}
+        finally{clearTimeout(timeout);movementActive=null;}
+    }
     let active = null;
     let lastFailure = -Infinity;
     let membersActive = null, nextMembersAt = 0, lastMembersFailure = -Infinity, membersConnected = false;
@@ -374,6 +398,7 @@ function startDashboardSync({
                 void tick();
             }
             void communityTick();
+            void movementTick();
             const actionId=await actionTick();
             await announcementTick();
             if(stopped)return;
@@ -388,6 +413,7 @@ function startDashboardSync({
         if (stopped) return;
         stopped = true;
         clearIntervalImpl(timer);
+        client.removeListener?.('guildMemberAdd',onJoin);client.removeListener?.('guildMemberRemove',onLeave);movementActive?.abort();
         active?.abort();
         membersActive?.abort();
         systemActive?.abort();
