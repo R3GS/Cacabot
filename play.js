@@ -5111,9 +5111,10 @@ function validArcadeRewardRecord315(key,record){
 }
 async function retryArcadeRewards315(client){
     if(rewardRetryBusy315)return;rewardRetryBusy315=true;
-    try{for(const [key,record] of Object.entries(scheduleState.pendingRewards315||{})){if(liveRewardKeys315.has(key)||!validArcadeRewardRecord315(key,record))continue;try{for(const group of record.groups||[])if(group.ids.length)await grantMinigameTcgPoints(client,group.ids,group.points,key,group.gems);delete scheduleState.pendingRewards315[key];saveScheduleState();}catch(error){console.warn('[PLAY] Reprise récompenses :',key,error?.message||error);}}}finally{rewardRetryBusy315=false;}
+    try{for(const [key,record] of Object.entries(scheduleState.pendingRewards315||{})){if(liveRewardKeys315.has(key)||!validArcadeRewardRecord315(key,record))continue;liveRewardKeys315.add(key);try{for(const group of record.groups||[])if(group.ids.length)await grantMinigameTcgPoints(client,group.ids,group.points,key,group.gems);delete scheduleState.pendingRewards315[key];saveScheduleState();}catch(error){console.warn('[PLAY] Reprise récompenses :',key,error?.message||error);}finally{liveRewardKeys315.delete(key);}}}finally{rewardRetryBusy315=false;}
 }
 async function rewardArcadeOnce315(session,userIds,standings,key){
+    if(liveRewardKeys315.has(key))throw Error('Distribution Arcade déjà en cours ; reprise nécessaire.');
     const winnersRewarded = [];
     const lines = [], recipients = [];
     session.qolRewards ||= new Map();
