@@ -9,7 +9,7 @@ function shouldAnnounceRestart(session){
 function isRestartNotice(message,botId){
  if(!botId||message?.author?.id!==botId)return false;
  const c=message.content;
- return c===PAUSE||c===RESUMED||/^✅ \*\*Mise à jour terminée !\*\* La partie reprend <t:\d+:R> \(5 secondes\)\.$/.test(c);
+ return c===PAUSE||c===RESUMED||c==='🔄 **Redémarrage imminent de Cacabot !** Veuillez patienter quelques secondes avant de reprendre la partie.'||/^✅ \*\*Mise à jour terminée !\*\* La partie reprend <t:\d+:R> \(5 secondes\)\.$/.test(c);
 }
 async function cleanRestartNotices(channel,botId,keepId=null){
  let before;
