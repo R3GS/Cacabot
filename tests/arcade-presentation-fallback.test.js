@@ -24,3 +24,14 @@ test('restart capture reuses exact cached bytes with numeric string size',async(
  const message={attachments:new Map([['1',{name:file.name,size:String(file.attachment.length),url:'invalid-url'}]])};
  assert.deepEqual(await downloadFiles(message,[file]),[file]);
 });
+
+test('shared Canvas retry recovers from an empty first render',async()=>{
+ const {retryRender}=require('../arcade-visuals');let attempts=0;
+ const result=await retryRender(async()=>++attempts===1?Buffer.alloc(0):Buffer.from('canvas'));
+ assert.equal(attempts,2);assert.equal(result.toString(),'canvas');
+});
+test('shared Canvas retry stops after two failures',async()=>{
+ const {retryRender}=require('../arcade-visuals');let attempts=0;
+ await assert.rejects(retryRender(async()=>{attempts++;throw Error('render failed');}),/render failed/);
+ assert.equal(attempts,2);
+});
