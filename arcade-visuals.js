@@ -3,6 +3,11 @@
 // silently publish an embed whose local attachment cannot be resolved.
 const {createHash,randomUUID}=require('node:crypto');
 const json=x=>typeof x?.toJSON==='function'?x.toJSON():x;
+const attachmentUrl=name=>'attachment://'+name;
+function outboundEmbeds(embeds=[],attachments=[],files=[]){
+ const names=new Set([...attachments.map(a=>a.name),...bytes(files).map(f=>f.name)]);
+ return embeds.map(b=>{const e={...json(b)};for(const k of ['image','thumbnail']){const media=e[k];if(!media?.url)continue;const name=localName(media.url,attachments);e[k]={url:name&&(media.url.startsWith('attachment://')||names.has(name))?attachmentUrl(name):media.url};}delete e.provider;delete e.video;delete e.type;return e;});
+}
 const atts=m=>[...(m?.attachments?.values?.()||[])].map(a=>a.name? a : {...a,name:a.filename});
 const visualError=message=>Object.assign(Error(message),{code:'ARCADE_VISUAL_INVALID'});
 const strip=url=>String(url||'').split('?')[0];
@@ -19,7 +24,7 @@ function canonicalEmbeds(embeds=[],attachments=[]){
  return embeds.map(b=>{const e={...json(b)};for(const k of ['image','thumbnail']){const media=e[k];if(!media?.url)continue;const name=localName(media.url,attachments);e[k]={url:name?'attachment://'+name:media.url};}delete e.provider;delete e.video;delete e.type;return e;});
 }
 function requiredMedia(embeds=[]){
- return embeds.flatMap((e,index)=>['image','thumbnail'].flatMap(key=>{const name=localName(json(e)?.[key]?.url);return name?[{index,key,name}]:[];}));
+ return embeds.flatMap((e,index)=>['image','thumbnail'].flatMap(key=>{const url=json(e)?.[key]?.url;const name=typeof url==='string'&&url.startsWith('attachment://')?url.slice(13):null;return name?[{index,key,name}]:[];}));
 }
 function bytes(files=[]){
  return files.map(f=>({name:f.name,attachment:f.attachment??f.data,description:f.description})).filter(f=>typeof f.name==='string'&&Buffer.isBuffer(f.attachment)&&f.attachment.length>0);
@@ -99,7 +104,7 @@ function acceptUploaded(session,result,payload,old=[]){
 }
 async function sendVisual(session,payload){
  if(session.canvasPreview)return session.channel.send(payload);
- const out={...payload,embeds:payload.embeds?canonicalEmbeds(payload.embeds):undefined};
+ const out={...payload,embeds:payload.embeds?outboundEmbeds(payload.embeds,[],payload.files):undefined};
  if(!payload.embeds)delete out.embeds;
  delete out.attachments;
  assertComplete(out);
@@ -146,7 +151,7 @@ async function editVisual(session,message,payload,normalize){
  if(session.canvasPreview)return session.channel.messages.edit(message.id,payload);
  const known=cachedFiles(session,message.id);
  const oldEmbeds=cachedEmbeds(session,message);
- const embeds=payload.embeds?canonicalEmbeds(payload.embeds,atts(message)):oldEmbeds;
+ const embeds=payload.embeds?outboundEmbeds(payload.embeds,atts(message),payload.files):oldEmbeds;
  const required=requiredMedia(embeds);
  const fresh=bytes(payload.files);
  // A footer/deadline refresh must not discard the accompanying full FMK reasons.
@@ -189,4 +194,4 @@ async function editVisual(session,message,payload,normalize){
   return sendVisual(session,{content:payload.content??message.content??undefined,components:payload.components??(message.components||[]).map(json),...out});
  }
 }
-module.exports={cachedEmbeds,canonicalEmbeds,requiredMedia,assertComplete,verified,sendVisual,editVisual,cachedFiles,snapshotFiles,restoreFiles,downloadFiles,retryRender};
+module.exports={outboundEmbeds,cachedEmbeds,canonicalEmbeds,requiredMedia,assertComplete,verified,sendVisual,editVisual,cachedFiles,snapshotFiles,restoreFiles,downloadFiles,retryRender};
