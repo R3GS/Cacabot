@@ -49,3 +49,23 @@ test('suggestion dashboard action preserves votes, publishes multiline justifica
  assert.equal(await api.dashboardSuggestionAction(f.client,{...j,id:crypto.randomUUID()},async()=>{}),'conflict');
  assert.equal(model.validJob({...j,data:{status:'refusee',reason:''}}),false);
 });
+test('AMA lifecycle preserves archived answers, refuses stale/live deletion and survives retries/restart',async()=>{
+ const source=read('index.js'),start=source.indexOf('const ama315 = (() => {'),end=source.indexOf('\n})();',start)+6;
+ const f=fixtures();let fail=false;
+ const api=new Function('require','client','saveAll','dashboardConsultations','setInterval','demanderSauvegarde',source.slice(start,end)+';return ama315;')(name=>name==='discord.js'?D:require(name),f.client,async()=>{if(fail)throw Error('disk');},model,()=>({unref(){}}),()=>{});
+ const id=crypto.randomUUID(),base={id,guild:model.guild,title:'Titre',text:'Question',anon:true,open:false,channel:channelId,message:messageId,answers:[]};
+ const job=op=>({id:crypto.randomUUID(),listId:id,op:'ama:'+op,expected:api.dashboardSnapshot()[0].revision,data:{}});
+ api.load({[id]:{...base,open:true}});assert.equal(await api.dashboardAction(job('delete')),'invalid');assert.equal(await api.dashboardAction(job('archive')),'invalid');
+ api.load({[id]:{...base,pending:true}});assert.equal(await api.dashboardAction(job('delete')),'invalid');
+ api.load({[id]:{...base,answers:[]}});const stale=job('delete');
+ api.serialize()[id].answers.push({text:'Réponse tardive',user:author,key:'secret',at:1});
+ assert.equal(await api.dashboardAction(stale),'conflict');
+ const archive=job('archive');assert.equal(await api.dashboardAction(archive),'success');assert.equal(await api.dashboardAction(archive),'success');
+ assert.equal(api.dashboardSnapshot()[0].state,'archived');assert.deepEqual(api.dashboardSnapshot()[0].answers,[{text:'Réponse tardive'}]);
+ assert.equal(await api.dashboardAction(job('open')),'invalid');assert.equal(await api.dashboardAction(job('delete')),'conflict');
+ api.load(JSON.parse(JSON.stringify(api.serialize())));assert.equal(await api.dashboardAction(job('restore')),'success');assert.equal(api.dashboardSnapshot()[0].state,'closed');assert.equal(await api.dashboardAction(stale),'conflict');
+ api.load({[id]:{...base,answers:[]}});const remove=job('delete');fail=true;
+ await assert.rejects(api.dashboardAction(remove),/disk/);fail=false;
+ assert.equal(await api.dashboardAction(remove),'success');assert.deepEqual(api.dashboardSnapshot(),[]);
+ api.load(JSON.parse(JSON.stringify(api.serialize())));assert.equal(await api.dashboardAction(remove),'success');assert.equal(api.serialize()[id].deleted,true);assert.equal(Object.hasOwn(api.serialize()[id],'text'),false);
+});
