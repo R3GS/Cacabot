@@ -920,7 +920,7 @@ function phaseTimer(session, ms, action, resumeKey=null) {
     session.resumeTimer315=resumeKey||session.resumeTimer315;
     if(!session.test&&ms>15000){
         session.qolReminder315=setTimeout(()=>{
-            if(sessions.get(session.channel.id)!==session||session.timerRevision!==revision||session.phase==='closed')return;
+            if(sessions.get(session.channel.id)!==session||session.timerRevision!==revision||session.phase==='closed'||session.restarting315||session.restoring315||arcadeShuttingDown315)return;
             const ids=arcadeWaiting315(session).filter(id=>(scheduleState.reminderGames315?.[id]||Object.keys(GUIDES)).includes(session.game));
             if(ids.length)sendArcadeVisual(session,{content:'⏳ Plus que 15 secondes pour jouer : '+ids.map(id=>'<@'+id+'>').join(' ')+(session.phase==='pick'?' — pense à valider ta réponse, même si les cartes sont déjà sélectionnées.':''),allowedMentions:{parse:[],users:ids}}).then(msg=>{const timer=setTimeout(()=>msg.delete().catch(()=>{}),15000);timer.unref?.();}).catch(()=>{});
         },ms-15000);session.qolReminder315.unref?.();
@@ -4923,6 +4923,7 @@ function gameSelect(session, action, options, label) {
 function gameStep(session, step) {
     clearTimeout(session.timer);
     clearTimeout(session.botTimer);
+    clearTimeout(session.qolReminder315);
     session.timerRevision = (session.timerRevision || 0) + 1;
     session.phase = 'game';
     session.state.step = step;
@@ -4944,13 +4945,15 @@ async function gameBoard(session, text, components = [], attachment = null, ment
     if (opts.contentPrefix) payload.content = opts.contentPrefix;
     else if (realMentions.length) payload.content = realMentions.map(id => playerRef(session, id)).join(' ');
     if (attachment) payload.files = [attachment];
-    if (opts.inPlace && session.board) {
-        payload.attachments = [];
-        const updated = await editPlayMessage(session, session.board, payload);
-        if (updated) { session.board = updated; return; }
-    }
-    if (session.board) await editPlayMessage(session, session.board, { components: [] });
-    session.board = await sendArcadeVisual(session,(realMentions.length || opts.contentPrefix) ? payload : silent(payload));
+    const publishBoard=async(p,inPlace)=>{
+        if(inPlace&&session.board){const updated=await editPlayMessage(session,session.board,{...p,attachments:[]});if(updated){session.board=updated;return updated;}}
+        if(session.board)await editPlayMessage(session,session.board,{components:[]});
+        session.board=await sendArcadeVisual(session,(realMentions.length||opts.contentPrefix)?p:silent(p));return session.board;
+    };
+    return ArcadeVisuals.publishWithTextFallback(()=>publishBoard(payload,opts.inPlace),()=>{
+        if(!attachment)throw Object.assign(Error('Arcade : panneau sans illustration non publié'),{code:'ARCADE_VISUAL_INVALID'});
+        page.setImage(null);const fallback={...payload,embeds:[page]};delete fallback.files;return publishBoard(fallback,opts.inPlace);
+    });
 }
 
 async function sessionVoters(session, includePending = false) {
