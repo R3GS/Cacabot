@@ -8345,7 +8345,7 @@ async function presentRankingNext(session) {
         cardW: 220,
         numbered: true,
         accent: '#1abc9c'
-    }),v=>Buffer.isBuffer(v)&&v.length>0);
+    }),v=>Buffer.isBuffer(v)&&v.length>0).catch(error=>{console.warn('[PLAY] Classement : rendu indisponible',error?.message||error);return null;});
     const page = embed('📋 Classement impossible · Présentation ' + state.presentIndex + '/' + state.presenters.length, gameColor(session.game))
         .setAuthor({ name: 'RegaDex Arcade · À vous de voter' })
         .setDescription('🎙️ **' + escapeText(playerName) + '**\n\n' +
@@ -8353,11 +8353,13 @@ async function presentRankingNext(session) {
             'Es-tu d’accord avec ce classement ? Prochaine présentation ' + expiry(session.deadline) + '.')
         .setFooter({ text: 'Classement de ' + cleanCanvasText(playerName) + ' • 15 secondes' });
     if (art) page.setImage('attachment://presentation.png');
-    const sent = await sendArcadeVisual(session,silent({
-        embeds: [page],
-        files: art ? [new AttachmentBuilder(art, { name: 'presentation.png' })] : [],
-        components: rankVoteButtons(session, presenter)
-    }));
+    const sent = await ArcadeVisuals.publishWithTextFallback(
+        ()=>sendArcadeVisual(session,silent({
+            embeds:[page],files:art?[new AttachmentBuilder(art,{name:'presentation.png'})]:[],
+            components:rankVoteButtons(session,presenter)
+        })),
+        ()=>{page.setImage(null);return sendArcadeVisual(session,silent({embeds:[page],components:rankVoteButtons(session,presenter)}));}
+    );
     if (sent) state.presentationMsgs.push({ presenter, message: sent });
     phaseTimer(session, RANKING_PRESENT_MS, () => presentRankingNext(session),'rankingPresent');
 }
