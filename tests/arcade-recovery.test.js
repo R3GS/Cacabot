@@ -1,0 +1,80 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const recovery=require('../arcade-recovery'),visuals=require('../arcade-visuals');
+const source=fs.readFileSync(require.resolve('../play.js'),'utf8');
+test('force command responds during startup and active restart; never resets a healthy session',()=>{
+ const active={phase:'game',resumeTimer315:'fmkPresent'};
+ assert.equal(recovery.forceDecision({ready:false,active}),'starting');
+ assert.equal(recovery.forceDecision({ready:true,restoreBusy:true,retrying:true,active,reset:true}),'restoring');
+ assert.equal(recovery.forceDecision({ready:true,active,reset:true}),'active');
+ assert.equal(recovery.forceDecision({ready:true,retrying:true,active}),'retry');
+ assert.equal(recovery.forceDecision({ready:true,retrying:true,active,reset:true}),'reset');
+ assert.equal(recovery.forceDecision({ready:true}),'launch');
+});
+test('stalled transition is distinguishable from a renderer still performing work',()=>{
+ const active={phase:'game',transitionAt315:1,working315:true};
+ assert.equal(recovery.forceDecision({ready:true,active,now:65000,reset:true}),'active');
+ active.working315=false;
+ assert.equal(recovery.forceDecision({ready:true,active,now:65000}),'stalled');
+ assert.equal(recovery.forceDecision({ready:true,active,now:65000,reset:true}),'reset');
+ assert(recovery.needsTransitionRecovery(active));
+ active.resumeTimer315='fmkPresent';assert(!recovery.needsTransitionRecovery(active));
+});
+test('force command is dispatched before restart guard and restricted to Epsys',async()=>{
+ const start=source.indexOf('async function handlePlayMessage('),end=source.indexOf('    if(/^!up$/i.test(trimmed)',start);
+ const f=source.slice(start,end)+'return false;}';
+ let called=0;
+ const ctx={sessions:new Map(),retryRestoreChannels315:new Set(['channel']),arcadeShuttingDown315:false,handleArcadeForce315:async(m)=>{called++;return m.author.id==='owner';}};
+ vm.createContext(ctx);vm.runInContext(f,ctx);
+ assert.equal(await ctx.handlePlayMessage({content:'!tcgforce fmk',author:{id:'owner'},channelId:'channel'}),true);
+ assert.equal(called,1);
+ assert.equal(await ctx.handlePlayMessage({content:'!tcgforce fmk',author:{id:'other'},channelId:'channel'}),false);
+ const command=source.slice(source.indexOf('async function handleArcadeForce315'),start);
+ assert.match(command,/message\.author\.id!==PLAY_TEST_OWNER_ID/);
+});
+test('planned FMK recovery recognizes old and journaled message IDs, also missing view',()=>{
+ const session={phase:'game',board:{id:'old'},state:{kind:'fmk',step:'presenting'}};
+ assert(recovery.isCurrentFmkPanel(session,{id:'old'}));
+ session.state.fmkPresentationView={message:{id:'new'}};
+ assert(recovery.isCurrentFmkPanel(session,{id:'old',restoredId:'new'}));
+ assert(!recovery.isCurrentFmkPanel(session,{id:'unrelated'}));
+});
+class Embed {
+ constructor(){this.data={};}
+ setColor(v){this.data.color=v;return this;}setTitle(v){this.data.title=v;return this;}setDescription(v){this.data.description=v;return this;}setFooter(v){this.data.footer=v;return this;}setImage(v){this.data.image={url:v};return this;}toJSON(){return this.data;}
+}
+function fmkHarness({renderFails=false,uploadFails=false}={}){
+ let renders=0,sends=0,armed=[];
+ const ctx={Buffer,EmbedBuilder:Embed,ArcadeVisuals:visuals,FMK_LABELS:['Fuck','Marry','Kill'],FMK_PRESENT_MS:300000,
+ fmkQuote:v=>v,socialTag:(_,i)=>['Fuck','Marry','Kill'][i],escapeText:v=>v,playerRef:()=> 'Epsys',socialLines:()=> 'Fuck A\nMarry B\nKill C',cut:(v,n)=>v.slice(0,n),fmkFullReasonsAttachment:()=>({attachment:Buffer.from('reasons'),name:'justifications.txt'}),
+ fmkPresenterCanvas:async()=>{renders++;if(renderFails)throw Error('renderer unavailable');return {image:Buffer.from('rendered'),archivedImage:Buffer.from('archived')};},
+ fmkContinueComponents:()=>[{vote:true}],silent:p=>p,sendArcadeVisual:async(_,p)=>{sends++;if(uploadFails&&p.files.some(f=>f.name.endsWith('.jpg')))throw Object.assign(Error('missing confirmed'),{code:'ARCADE_VISUAL_INVALID'});return {id:'new',embeds:p.embeds.map(e=>e.toJSON()),attachments:new Map(p.files.map(f=>[f.name,{name:f.name,size:f.attachment.length}]))};},
+ editPlayMessage:async(s,m,p)=>ctx.sendArcadeVisual(s,p),console:{warn(){}},archiveFmkPresentation:async()=>{},gameStep:()=>{},phaseTimer:(_,ms,fn,key)=>armed.push({ms,key}),
+ session:null};
+ const start=source.indexOf('function fmkTextView315('),end=source.indexOf('async function refreshFmkContinue(',start);
+ const present=source.slice(source.indexOf('async function presentNext('),source.indexOf('function rankVoteButtons(',source.indexOf('async function presentNext(')));
+ vm.createContext(ctx);vm.runInContext(source.slice(start,end)+present,ctx);
+ const slot={reasons:['reason1','reason2','reason3']},session={phase:'game',state:{kind:'fmk',step:'presenting',presenter:'a',presenters:['a','b'],presentIndex:1,slots:new Map([['a',slot],['b',slot]])}};
+ return {ctx,session,counts:()=>({renders,sends,armed})};
+}
+test('legacy FMK panel with no files is regenerated using the same presenter and index',async()=>{
+ const h=fmkHarness();h.session.state.fmkPresentationView={message:{id:'old',missing315:true},page:new Embed(),files:[]};
+ await h.ctx.restoreFmkPresentation315(h.session,'nonce');
+ assert.equal(h.session.state.presentIndex,1);assert.equal(h.session.state.presenter,'a');assert.equal(h.session.board.id,'new');
+ assert.equal(h.session.state.fmkPresentationView.files[0].name,'fmk-presentation-1.jpg');
+ assert.equal(h.counts().renders,1);
+});
+test('renderer failure still publishes complete textual choices and arms the discussion timer',async()=>{
+ const h=fmkHarness({renderFails:true});await h.ctx.presentNext(h.session);
+ assert.equal(h.counts().renders,2);assert.equal(h.session.state.presenter,'b');
+ assert.match(h.session.board.embeds[0].description,/Fuck A.*\nMarry B\nKill C/);
+ assert.equal(h.counts().armed[0].key,'fmkPresent');assert.equal(h.counts().armed[0].ms,300000);
+});
+test('confirmed upload failure switches to playable text rather than cancelling timer',async()=>{
+ const h=fmkHarness({uploadFails:true});await h.ctx.presentNext(h.session);
+ assert.equal(h.counts().sends,2);assert(h.session.state.fmkPresentationView.fallback315);assert.equal(h.counts().armed[0].key,'fmkPresent');
+});
+test('an ambiguous network failure is not treated as an invalid image',async()=>{
+ const h=fmkHarness();let calls=0;h.ctx.sendArcadeVisual=async()=>{calls++;throw Error('timeout');};
+ await assert.rejects(h.ctx.presentNext(h.session),/timeout/);assert.equal(calls,1);assert.equal(h.counts().armed.length,0);
+});

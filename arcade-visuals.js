@@ -4,6 +4,7 @@
 const {createHash,randomUUID}=require('node:crypto');
 const json=x=>typeof x?.toJSON==='function'?x.toJSON():x;
 const atts=m=>[...(m?.attachments?.values?.()||[])];
+const visualError=message=>Object.assign(Error(message),{code:'ARCADE_VISUAL_INVALID'});
 const strip=url=>String(url||'').split('?')[0];
 function localName(url,attachments=[]){
  if(typeof url!=='string')return null;
@@ -26,7 +27,7 @@ function bytes(files=[]){
 function mergeFiles(...groups){return [...new Map(groups.flatMap(g=>bytes(g).map(f=>[f.name,f]))).values()];}
 function assertComplete(payload,existing=[]){
  const names=new Set([...existing.map(f=>f.name),...bytes(payload.files).map(f=>f.name)]);
- for(const e of requiredMedia(payload.embeds))if(!names.has(e.name))throw Error('Arcade : visuel introuvable ('+e.name+')');
+ for(const e of requiredMedia(payload.embeds))if(!names.has(e.name))throw visualError('Arcade : visuel introuvable ('+e.name+')');
 }
 function verified(message,payload){
  const actual=atts(message);
@@ -82,10 +83,10 @@ async function sendVisual(session,payload){
   message=await session.channel.messages.edit(message.id,{embeds:out.embeds,components:out.components,attachments:[],files:out.files});
   const fixed=await confirm(session.channel,message,out);
   if(fixed){remember(session,fixed,out);return fixed;}
-  await message.delete().catch(()=>{});
+  try{await message.delete();}catch(error){if(error?.code!==10008)throw error;}
   break;
  }
- throw Error('Arcade : Discord n’a pas confirmé le visuel publié');
+ throw visualError('Arcade : Discord n’a pas confirmé le visuel publié');
 }
 async function downloadFiles(message,known=[]){
  const existing=atts(message);
@@ -133,7 +134,7 @@ async function editVisual(session,message,payload,normalize){
   edited=await session.channel.messages.edit(message.id,normalize(p,message));
   let ok=await confirm(session.channel,edited,expected);
   if(!ok){const out=await repair();uploaded=out.files;edited=await session.channel.messages.edit(message.id,out);ok=await confirm(session.channel,edited,out);}
-  if(!ok)throw Error('Arcade : visuel absent après modification');
+  if(!ok)throw visualError('Arcade : visuel absent après modification');
   remember(session,ok,{...expected,files:uploaded},known);return ok;
  }catch(error){
   if(error?.code!==10008)throw error;
