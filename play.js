@@ -193,6 +193,7 @@ const launchingChannels315=new Set();
 let playBgCache = null;
 const ACTIVE_PLAY_PATH315=STATE_PATH+'.active.json';
 const restoredVisualEmbeds315=new WeakMap();
+const restoredSocialChoiceSessions315=new WeakSet();
 const runtimeKeys315=new Set(['channel','queue','timer','botTimer','curfewTimer','lobbyReminderTimer','qolReminder315','advancePhase','choose','canFinishEarly','rewardJobs315','bmcInteractions','bmcDraftDeckImages','privateCanvases','secretCanvasPromise','fmkPresentationCache','privatePanels315']);
 function encodeArcade315(value,key='',ancestors=new Set()){
     if(runtimeKeys315.has(key)||value===undefined||typeof value==='function'||(key==='image'&&value&&typeof value==='object'&&!value.url&&!value.proxy_url&&!value.proxyURL))return undefined;
@@ -363,6 +364,13 @@ async function restoreRestartPanels315(session,oldDeadline){
         let msg=await fetchRestartMessage315(channel,panel.restoredId||panel.id);
         if(!msg&&panel.restoredId&&panel.restoredId!==panel.id)msg=await fetchRestartMessage315(channel,panel.id);
         const adjust=v=>typeof v==='string'&&oldDeadline&&session.deadline?v.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):v;
+        if(ArcadeRecovery.isCurrentSocialChoicePanel(session,panel)){
+            const previousId=panel.restoredId;
+            msg=await restoreSocialChoices315(session,msg||{id:previousId||panel.id,missing315:true},panel,createHash('sha256').update(session.runId+':'+restart.pausedAt+':'+panel.id).digest('hex').slice(0,24));
+            replaceRestartRef315(session,panel.id,msg);if(previousId)replaceRestartRef315(session,previousId,msg);panel.restoredId=msg.id;
+            activeSnapshots315[channel.id]={version:1,savedAt:restart.pausedAt,data:encodeArcade315(session),visuals:ArcadeVisuals.snapshotFiles(session,restartRefs315(session).map(([obj,key])=>obj[key].id))};writeArcadeSnapshots315();
+            continue;
+        }
         if(ArcadeRecovery.isCurrentFmkPanel(session,panel)){
             const previousId=panel.restoredId;
             const view=session.state.fmkPresentationView||={};
@@ -373,6 +381,7 @@ async function restoreRestartPanels315(session,oldDeadline){
             activeSnapshots315[channel.id]={version:1,savedAt:restart.pausedAt,data:encodeArcade315(session),visuals:ArcadeVisuals.snapshotFiles(session,restartRefs315(session).map(([obj,key])=>obj[key].id))};writeArcadeSnapshots315();
             continue;
         }
+        if((panel.embeds||[]).some(e=>ArcadeVisuals.requiredMedia([e]).some(r=>['tirage.png','tirage-commun.png'].includes(r.name)))&&(session.state?.kind==='fmk'&&session.state.step==='presenting'||!restartRefs315(session).some(([obj,key])=>[panel.id,panel.restoredId].includes(obj[key].id))))continue;
         const embeds=panel.embeds.map(e=>({...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{}),...(e.footer?{footer:{...e.footer,text:adjust(e.footer.text)}}:{})}));
         if(!msg){
             msg=await sendArcadeVisual(session,silent({nonce:createHash('sha256').update(session.runId+':'+restart.pausedAt+':'+panel.id).digest('hex').slice(0,24),enforceNonce:true,content:panel.content||undefined,embeds,components:panel.components,files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description})),allowedMentions:{parse:[]}}));
@@ -437,11 +446,12 @@ async function restoreArcade315(client){
             else if(session.phase==='rating'&&session.ratingPage&&session.board){session.ratingPage.setDescription(bmcRatingDescription(session,session.entries[session.voteIndex]));await editPlayMessage(session,session.board,{embeds:[session.ratingPage]});}
             if(session.phase==='game'&&session.state?.step==='guess'&&session.game==='cavale'&&session.board?.missing315){session.board=null;await cavaleZoom(session,ms);}
             if(session.phase==='pick'&&session.board?.missing315){session.board=await sendArcadeVisual(session,await pickPayload(session));}
-            if(session.phase==='game'&&session.state?.step==='socialChoices'&&(session.board?.missing315||!session.board?.embeds?.some(e=>e.image?.url))){if(session.board?.missing315)session.board=null;await renderSocialBoard(session);}
+            if(session.phase==='game'&&session.state?.step==='socialChoices')await restoreSocialChoices315(session,session.board);
             if(session.phase==='game'&&session.state?.step==='presenting'&&session.state.kind==='fmk')await restoreFmkPresentation315(session);
             // Restore a saved image even when Discord returns an existing but degraded panel.
             for(const [obj,key] of restartRefs315(session)){
                 const msg=obj[key],embeds=restoredVisualEmbeds315.get(msg);
+                if(session.state?.step==='socialChoices'&&session.phase==='game'&&[session.board?.id,session.state.statusMessage?.id].includes(msg.id))continue;
                 if(msg.missing315||!embeds?.length||!ArcadeVisuals.requiredMedia(embeds).length||ArcadeVisuals.verified(msg,{embeds}))continue;
                 const files=ArcadeVisuals.cachedFiles(session,msg.id);
                 obj[key]=await editPlayMessage(session,msg,files.length?{embeds,files,attachments:[]}:{embeds});
@@ -7127,15 +7137,50 @@ function fmkChoiceProgress(session) {
 
 async function socialChoiceArt315(session){
     const state=session.state,kind=state.kind;
-    if(!state.common)return null;
+    if(!ArcadeRecovery.socialChoiceName(state))return null;
     const common=state.slots.values().next().value?.cards;
     if(!common?.length)throw Error('Tirage Arcade absent');
     const art=await ArcadeVisuals.retryRender(()=>drawVoteCards(common,{header:kind==='fmk'?'FUCK • MARRY • KILL  —  '+state.fmkRound+'/'+FMK_ROUNDS:'TIRAGE · '+(state.rankingCategory||'PERSONNAGES').toUpperCase(),subtitle:kind==='classement'?state.prompt:'',ranking315:kind==='classement',compactHeader:false,cardW:kind==='fmk'?212:190,accent:kind==='fmk'?'#e91e63':'#1abc9c'}),v=>Buffer.isBuffer(v)&&v.length>0);
     return new AttachmentBuilder(art,{name:kind==='classement'?'tirage-commun.png':'tirage.png'});
 }
-async function renderSocialBoard(session, attachment = undefined) {
-    const state = session.state;
-    if(state.common&&!attachment&&!session.board?.attachments?.some(a=>a.name===(state.kind==='classement'?'tirage-commun.png':'tirage.png')))attachment=state.fmkChoiceArt||await socialChoiceArt315(session);
+// A restart can contain attachment://tirage.png but no corresponding bytes.
+// Recover from the saved round, never from a fresh random draw.
+async function restoreSocialChoices315(session,message=session.board,panel=null,nonce=null){
+    const state=session.state,name=ArcadeRecovery.socialChoiceName(state);
+    const oldId=message?.id||session.board?.id;
+    const valid=Boolean(name&&message&&!message.missing315&&ArcadeVisuals.verified(message,{embeds:[{image:{url:'attachment://'+name}}]}));
+    if(valid&&!panel){session.board=message;if(state.kind==='classement')state.statusMessage=message;return message;}
+    if(!panel&&restoredSocialChoiceSessions315.has(session)&&state.socialChoiceFallback315&&message&&!message.missing315&&message.embeds?.some(e=>e.description?.includes('Illustration indisponible. Tirage :'))){session.board=message;return message;}
+    let art=name?ArcadeRecovery.savedSocialChoiceArt(name,state.fmkChoiceArt||[],ArcadeVisuals.cachedFiles(session,oldId),ArcadeVisuals.cachedFiles(session,panel?.id),panel?.files||[]):null;
+    if(name&&!art&&(!valid||panel)){
+        try{art=await socialChoiceArt315(session);}catch(error){console.warn('[PLAY] Reprise du tirage : rendu indisponible, affichage textuel :',error);}
+    }
+    session.board=message&&!message.missing315?message:null;
+    const options={forceUpload:Boolean(art),nonce,textFallback:Boolean(name&&!art&&!valid)};
+    try{await renderSocialBoard(session,art||undefined,options);}
+    catch(error){
+        if(error?.code!=='ARCADE_VISUAL_INVALID'||options.textFallback)throw error;
+        console.warn('[PLAY] Reprise du tirage : fichier rejeté, affichage textuel.');
+        await renderSocialBoard(session,null,{textFallback:true});
+    }
+    if(!session.board)throw Error('Tirage Arcade non publié après reprise');
+    // Update aliases even if the previous message no longer exists.
+    if(oldId)replaceRestartRef315(session,oldId,session.board);
+    restoredSocialChoiceSessions315.add(session);return session.board;
+}
+async function renderSocialBoard(session, attachment = undefined, options={}) {
+    const state=session.state,name=ArcadeRecovery.socialChoiceName(state);
+    const existing=name&&[...(session.board?.attachments?.values?.()||[])].find(a=>a.name===name&&a.size>0);
+    if(name&&!options.textFallback&&!attachment&&!existing){
+        attachment=ArcadeRecovery.savedSocialChoiceArt(name,state.fmkChoiceArt||[],ArcadeVisuals.cachedFiles(session,session.board?.id));
+        if(!attachment&&!state.socialChoiceFallback315)try{attachment=await socialChoiceArt315(session);}catch(error){console.warn('[PLAY] Tirage Arcade indisponible :',error);}
+    }
+    if(options.textFallback)attachment=null;
+    const fallback=Boolean(name&&(options.textFallback||(!attachment&&!existing)));
+    state.socialChoiceFallback315=fallback;
+    const choices=fallback?'\n\n⚠️ Illustration indisponible. Tirage : **'+state.slots.values().next().value.cards.map(c=>escapeText(c.name)).join(' • ')+'**.':'';
+    const send=payload=>sendArcadeVisual(session,silent({...payload,...(options.nonce?{nonce:options.nonce,enforceNonce:true}:{})}));
+
     if (state.kind === 'classement') {
         const readyCount = [...state.slots.values()].filter(slot => isSlotReady(state, slot)).length;
         const people = state.members.map(id => {
@@ -7150,47 +7195,48 @@ async function renderSocialBoard(session, attachment = undefined) {
                 'Les choix des autres restent cachés jusqu’au tour de présentation.\n\n' + SEP + '\n' +
                 '📊 **Avancée · ' + readyCount + '/' + state.members.length + ' verrouillé(s)**\n' +
                 progressBar(readyCount, state.members.length) + '\n' + people + '\n\n' +
-                '⏱️ Fin des choix ' + expiry(state.choiceDeadline))
+                '⏱️ Fin des choix ' + expiry(state.choiceDeadline)+choices)
             .setFooter({ text: 'Clique sur « Faire mon classement » pour choisir l’ordre en privé.' });
-        const existingImage = session.board?.attachments?.find(a=>a.name==='tirage-commun.png');
-        if (attachment || existingImage) page.setImage('attachment://tirage-commun.png');
+        const existingImage = !fallback&&existing;
+        if (!fallback&&(attachment || existingImage)) page.setImage('attachment://tirage-commun.png');
         const payload = {
             embeds: [page],
             components: withLateJoin(session, [row(gameButton(session, 'socialPanel', 'Faire mon classement', ButtonStyle.Primary, '', '📋'))]),
             allowedMentions: { parse: [] }
         };
-        if (attachment) {payload.attachments=[];payload.files=[attachment];}
+        if (!fallback&&attachment) {payload.attachments=[];payload.files=[attachment];}
         else if (existingImage) {payload.attachments=[{id:existingImage.id}];}
         if (session.board) {
             const updated = await editPlayMessage(session, session.board, payload);
             if (updated) session.board = updated;
-            else session.board = await sendArcadeVisual(session,silent(payload));
-        } else session.board = await sendArcadeVisual(session,silent(payload));
+            else session.board = await send(payload);
+        } else session.board = await send(payload);
         state.statusMessage = session.board;
         return;
     }
-    if (attachment !== undefined) state.fmkChoiceArt = attachment;
+    if (attachment !== undefined) state.fmkChoiceArt=attachment;
+    if(fallback)state.fmkChoiceArt=null;
     const page = embed('💌 Fuck, Marry, Kill · Manche '+state.fmkRound+'/'+FMK_ROUNDS, gameColor('fmk'))
         .setAuthor({name:'RegaDex Arcade • Choix des cartes'})
-        .setDescription('Répartis secrètement ces 3 cartes Personnage entre **💖 Fuck**, **💍 Marry** et **💀 Kill**.\nClique sur **Faire mes choix** pour répondre en privé.')
+        .setDescription('Répartis secrètement ces 3 cartes Personnage entre **💖 Fuck**, **💍 Marry** et **💀 Kill**.\nClique sur **Faire mes choix** pour répondre en privé.'+choices)
         .addFields(fmkChoiceProgress(session))
         .setFooter({text:'Place les trois cartes, valide et justifie tes choix.'});
-    const art = state.fmkChoiceArt;
-    if (art) page.setImage('attachment://' + art.name);
+    const art=fallback?null:state.fmkChoiceArt;
+    if (!fallback&&(art||existing))page.setImage('attachment://'+name);
     const payload = {
         embeds:[page],
         components:withLateJoin(session,[row(gameButton(session,'socialPanel','Faire mes choix',ButtonStyle.Primary,'','💌'))]),
         allowedMentions:{parse:[]}
     };
     if (session.board) {
-        const updated = await editPlayMessage(session,session.board,art&&!session.board.attachments?.some(a=>a.name===art.name)?{...payload,files:[art]}:payload);
+        const updated = await editPlayMessage(session,session.board,art&&(options.forceUpload||!existing)?{...payload,attachments:[],files:[art]}:payload);
         if (updated) session.board=updated;
         else session.board=null;
-        if (session.board && art && !session.board.attachments?.some(a=>a.name===art.name)) {
+        if (session.board && art && ![...(session.board.attachments?.values?.()||[])].some(a=>a.name===art.name&&a.size>0)) {
             session.board = await editPlayMessage(session,session.board,{...payload,files:[art]}) || session.board;
         }
     }
-    if (!session.board) session.board = await sendArcadeVisual(session,silent({...payload,files:art?[art]:[]}));
+    if (!session.board)session.board=await send({...payload,files:art?[art]:[]});
     state.statusMessage=null;
 }
 
@@ -7202,7 +7248,7 @@ async function startSocialChoices(session, kind, mode = 'common') {
         await editPlayMessage(session, session.board, { components: [] }).catch(() => {});
         session.board = null;
     }
-    state.statusMessage = null;
+    state.statusMessage = null;state.socialChoiceFallback315=false;
     if(kind==='fmk'){
         state.fmkRound=(state.fmkRound||0)+1;
         state.fmkHistory ||= [];
@@ -7225,9 +7271,9 @@ async function startSocialChoices(session, kind, mode = 'common') {
     arcadeRemember315(session,kind+':cards',[...state.slots.values()].flatMap(slot=>slot.cards),c=>c.id);
     gameStep(session, 'socialChoices');
     const ms = kind === 'fmk' ? 270_000 : 150_000;
-    const art=await socialChoiceArt315(session);
+    let art=null;try{art=await socialChoiceArt315(session);}catch(error){console.warn('[PLAY] Tirage Arcade indisponible :',error);}
     state.choiceDeadline = Date.now() + ms;
-    await renderSocialBoard(session,art);
+    try{await renderSocialBoard(session,art,{textFallback:Boolean(ArcadeRecovery.socialChoiceName(state)&&!art)});}catch(error){if(error?.code!=='ARCADE_VISUAL_INVALID')throw error;await renderSocialBoard(session,null,{textFallback:true});}
     phaseTimer(session, Math.max(1, state.choiceDeadline - Date.now()), () => finishSocialChoices(session),'socialChoices');
 }
 

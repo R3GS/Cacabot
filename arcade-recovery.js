@@ -22,4 +22,23 @@ function isCurrentFmkPanel(session,panel){
  const st=session.state,view=st?.fmkPresentationView;
  return Boolean(session.phase==='game'&&st?.kind==='fmk'&&st.step==='presenting'&&[panel.id,panel.restoredId].filter(Boolean).includes(view?.message?.id||session.board?.id));
 }
-module.exports={forceDecision,needsTransitionRecovery,isCurrentFmkPanel};
+function socialChoiceName(state){
+ if(!state||!['fmk','classement'].includes(state.kind)||state.common===false)return null;
+ return state.kind==='fmk'?'tirage.png':'tirage-commun.png';
+}
+function isCurrentSocialChoicePanel(session,panel){
+ const st=session.state;
+ if(session.phase!=='game'||st?.step!=='socialChoices'||!socialChoiceName(st))return false;
+ const ids=[panel.id,panel.restoredId].filter(Boolean);
+ if([session.board?.id,st.statusMessage?.id].some(id=>id&&ids.includes(id)))return true;
+ return !session.board?.id&&(panel.embeds||[]).some(e=>e.image?.url?.split('?')[0].endsWith('/'+socialChoiceName(st))||e.image?.url==='attachment://'+socialChoiceName(st));
+}
+function savedSocialChoiceArt(name,...candidates){
+ for(const candidate of candidates.flat()){
+  if(candidate?.name!==name)continue;
+  const attachment=candidate.attachment??candidate.data;
+  if(Buffer.isBuffer(attachment)&&attachment.length)return {name,attachment};
+ }
+ return null;
+}
+module.exports={forceDecision,needsTransitionRecovery,isCurrentFmkPanel,socialChoiceName,isCurrentSocialChoicePanel,savedSocialChoiceArt};
