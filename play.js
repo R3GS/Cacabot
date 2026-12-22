@@ -2212,7 +2212,7 @@ async function pickPayload(session, joined = []) {
         const pName = escapeText(session.people.get(uid)?.name || 'Membre');
         return (session.answers.has(uid) ? '✅ ' : '⏳ ') + pName;
     }).join('  •  ');
-    const phraseImage = await phraseCanvas(session.prompt);
+    const phraseImage = await ArcadeVisuals.retryRender(()=>phraseCanvas(session.prompt)).catch(error=>{console.warn('[PLAY] Phrase BMC :',error);return null;});
 
     const botAvatar = serverAvatarURL(session.channel.guild?.members.me||session.channel.client.user,{ extension: 'png', size: 64 });
     const page = embed('🎭 Manche ' + session.round + '/' + ROUND_COUNT + ' · À vous de jouer', gameColor('vitrine'))
@@ -2222,7 +2222,7 @@ async function pickPayload(session, joined = []) {
         })
         .setDescription(
             '## ✍️ La phrase à compléter\n' +
-            'La phrase est affichée dans le visuel ci-dessous. Choisis tes cartes dans le classeur : ' +
+            (phraseImage?'La phrase est affichée dans le visuel ci-dessous. ':'**'+escapeText(session.prompt)+'**\n\n')+'Choisis tes cartes dans le classeur : ' +
             '**' + session.holes + '** carte' + (session.holes > 1 ? 's' : '') +
             ' à placer pour composer ta réponse.\n' +
             '🗂️ **Cartes autorisées :** ' + bmcPromptCategories(session).join(' et ') + '\n' +
@@ -2230,7 +2230,6 @@ async function pickPayload(session, joined = []) {
             '📥 **Réponses reçues**\n' + progressBar(done, total, 14) + '  **' + done + '/' + total + '**' +
             '   ·   ⏳ **' + expiry(session.deadline) + '**'
         )
-        .setImage('attachment://phrase.png')
         .addFields({
             name: '👥 Joueur.euses de cette manche',
             value: cut(statusLines || '*Personne*', 900),
@@ -2241,6 +2240,7 @@ async function pickPayload(session, joined = []) {
                 session.round + ' sur ' + ROUND_COUNT
         });
 
+    if(phraseImage)page.setImage('attachment://phrase.png');
     const components = withLateJoin(session, [
         row(button(controlId(session, 'pick', session.lobbyId, session.round), 'Choisir ma réponse', ButtonStyle.Primary, '🃏'))
     ]);
@@ -2249,14 +2249,14 @@ async function pickPayload(session, joined = []) {
         return {
             content: '🔔 Nouvelle manche ! ' + realJoined.map(id => playerRef(session, id)).join(' ') + ' rejoint la partie !',
             embeds: [page],
-            files: [new AttachmentBuilder(phraseImage, { name: 'phrase.png' })],
+            files: phraseImage?[new AttachmentBuilder(phraseImage, { name: 'phrase.png' })]:[],
             components,
             allowedMentions: { parse: [], users: realJoined }
         };
     }
     return silent({
         embeds: [page],
-        files: [new AttachmentBuilder(phraseImage, { name: 'phrase.png' })],
+        files: phraseImage?[new AttachmentBuilder(phraseImage, { name: 'phrase.png' })]:[],
         components
     });
 }
@@ -2427,7 +2427,7 @@ async function draftPayload(session, user, draft) {
     const queryText = String(draft.query || '').trim();
     const chosenLine = cards.length ? '\n🃏 **Sélection :** ' + cards.map(c => '**' + escapeText(c.name) + '**').join(' · ') : '';
     const filterLine = queryText ? '\n🔎 **Filtre actif :** `' + escapeText(cut(queryText, 60)) + '` (' + available.length + ' résultat' + (available.length > 1 ? 's' : '') + ')' : '';
-    const phraseImage = await bmcPrivateQuestionCanvas(session,user,cards);
+    const phraseImage = await ArcadeVisuals.retryRender(()=>bmcPrivateQuestionCanvas(session,user,cards)).catch(error=>{console.warn('[PLAY] Choix BMC :',error);return null;});
     const preview = embed('🃏 Ta réponse • Manche ' + session.round + '/' + ROUND_COUNT, gameColor('vitrine'))
         .setDescription(
             'Ta phrase et ton deck privé sont réunis dans le visuel ci-dessous.\nTu peux changer de deck une seule fois par partie. '+(session.bmcRedrawn315?.has(user)?'**Déjà utilisé.**':'**Disponible.**')+'\n\n' +
@@ -2437,9 +2437,9 @@ async function draftPayload(session, user, draft) {
             filterLine +
             (session.answers.has(user) ? '\n✅ *Ta réponse précédente est déjà enregistrée.*' : '')
         )
-        .setImage('attachment://phrase.png')
         .setFooter({ text: 'Page ' + (draft.page + 1) + '/' + pages + ' • ' + available.length + ' carte' + (available.length > 1 ? 's' : '') + ' disponible' + (available.length > 1 ? 's' : '') });
 
+    if(phraseImage)preview.setImage('attachment://phrase.png');else preview.setDescription(cut('**'+escapeText(session.prompt)+'**\n\n'+preview.data.description,4096));
     const controls = [
         button(controlId(session, 'query', ...key), 'Rechercher', ButtonStyle.Secondary, '🔎'),
         button(controlId(session, 'clearfilter', ...key), 'Effacer filtre', ButtonStyle.Secondary, '✖️').setDisabled(!queryText),
@@ -2478,7 +2478,7 @@ async function draftPayload(session, user, draft) {
     navButtons.push(button(controlId(session, 'pbinder', ...key), 'Classeur', ButtonStyle.Secondary, '📖'),button(controlId(session,'redrawdeck',...key),'Changer de deck',ButtonStyle.Primary,'🔄').setDisabled(Boolean(session.bmcRedrawn315?.has(user)||session.answers.has(user))));
     components.push(row(...navButtons));
     // Un seul embed et une seule pièce jointe, exclusivement éphémères.
-    return {embeds:[preview],attachments:[],files:[new AttachmentBuilder(phraseImage,{name:'phrase.png'})],components};
+    return {embeds:[preview],attachments:[],files:phraseImage?[new AttachmentBuilder(phraseImage,{name:'phrase.png'})]:[],components};
 }
 
 async function applySlowmode() {}
@@ -6395,7 +6395,7 @@ async function startUndercover(session) {
     state.finalTieRound=0;state.startedAt=Date.now();state.privateCanvases=new Map();state.testSpeed='fast';
     state.teamCards={civil:civilCard,undercover:undercoverCard};
     gameStep(session,'undercoverIntro');
-    await undercoverBoard(session,'**La partie commence !** Chaque joueur.euse dispose d’une carte secrète. Aucun rôle n’est indiqué. Consulte ta carte via le bouton ci-dessous : aucun MP ne sera envoyé.',[],[],'🎮 Undercover · Distribution',[], '', '', await undercoverIntroCanvas(session));
+    await undercoverBoard(session,'**La partie commence !** Chaque joueur.euse dispose d’une carte secrète. Aucun rôle n’est indiqué. Consulte ta carte via le bouton ci-dessous : aucun MP ne sera envoyé.',[],[],'🎮 Undercover · Distribution',[], '', '', await ArcadeVisuals.retryRender(()=>undercoverIntroCanvas(session)).catch(error=>{console.warn('[PLAY] Introduction Undercover :',error);return null;}));
     return startUndercoverRound(session);
 }
 
