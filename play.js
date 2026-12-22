@@ -1686,7 +1686,12 @@ function sessionButtons(session, joinLabel = 'Rejoindre') {
 
 async function lobbyVisual315(session, payload){
     try{
-        const players=[...session.players.values()],shown=players.slice(0,100),W=1200,cols=8,H=124+Math.max(1,Math.ceil(shown.length/cols))*112;
+        return await ArcadeVisuals.retryRender(()=>renderLobbyVisual315(session,payload),p=>Array.isArray(p?.files)&&p.files.some(f=>f.name==='arcade-lobby-members.png'&&Buffer.isBuffer(f.attachment)&&f.attachment.length>0));
+    }catch(error){console.warn('[PLAY] Lobby visuel :',error?.message||error);return payload;}
+}
+async function renderLobbyVisual315(session,payload){
+    {
+        const players=[...session.players.values()],shown=players.slice(0,100),W=1200,cols=8,H=160+Math.max(1,Math.ceil(shown.length/cols))*112;
         const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
         cavaleArcadeBackground(ctx,W,H,'#FFD700',{minimal:true});
         drawGlassCard(ctx,18,18,W-36,H-36,{radius:22,fill:'rgba(12,14,30,.76)',border:'#FFD700',lineWidth:2});
@@ -1704,11 +1709,8 @@ async function lobbyVisual315(session, payload){
         if(!Buffer.isBuffer(image)||!image.length)throw Error('Canvas lobby vide');
         const file=new AttachmentBuilder(image,{name});
         const panel=new EmbedBuilder().setColor(0xFFD700).setImage('attachment://'+name);
-        payload.embeds.push(panel);
-        payload.files=[...(payload.files||[]),file];
-        payload.attachments=[];
-    }catch(error){console.warn('[PLAY] Lobby visuel :',error?.message||error);}
-    return payload;
+        return {...payload,embeds:[...payload.embeds,panel],files:[...(payload.files||[]),file],attachments:[]};
+    }
 }
 function lobbyPayload(session, joined = [], textOnly = false) {
     const [name, desc, icon] = GUIDES[session.game];
