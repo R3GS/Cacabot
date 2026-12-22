@@ -60,12 +60,12 @@ function remember(session,message,payload,old=[],uncertain=false){
  const files=fresh.filter(f=>actual.some(a=>a.name===f.name&&Number(a.size)===f.attachment.length)||uncertain&&bytes(payload.files).some(p=>p.name===f.name));
  const m=cache(session);if(files.length){m.delete(message.id);m.set(message.id,files);}else m.delete(message.id);
  let media=mediaCaches.get(session);if(!media){media=new Map();mediaCaches.set(session,media);}
- media.delete(message.id);media.set(message.id,canonicalEmbeds(payload.embeds||[]));
+ media.delete(message.id);media.set(message.id,outboundEmbeds(payload.embeds||[],actual,payload.files));
  while(m.size>24)m.delete(m.keys().next().value);
  while(media.size>24)media.delete(media.keys().next().value);
 }
 function cachedEmbeds(session,message){
- const embeds=canonicalEmbeds(message.embeds||[],atts(message));
+ const embeds=outboundEmbeds(message.embeds||[],atts(message));
  const expected=mediaCaches.get(session)?.get(message.id);
  if(!expected)return embeds;
  // Discord may omit an entire image-only embed, shifting subsequent indexes.
