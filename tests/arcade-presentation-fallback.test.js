@@ -17,3 +17,10 @@ test('legacy restart spam is recognized only for bot messages',()=>{
  assert.equal(isRestartNotice({author:{id:'user'},content},'bot'),false);
  for(const phase of ['lobby','starting','closed','continue'])assert.equal(shouldAnnounceRestart({phase}),false);
 });
+
+test('restart capture reuses exact cached bytes with numeric string size',async()=>{
+ const {downloadFiles}=require('../arcade-visuals');
+ const file={name:'lobby.png',attachment:Buffer.from('canvas')};
+ const message={attachments:new Map([['1',{name:file.name,size:String(file.attachment.length),url:'invalid-url'}]])};
+ assert.deepEqual(await downloadFiles(message,[file]),[file]);
+});
