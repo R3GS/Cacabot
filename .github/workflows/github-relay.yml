@@ -1,0 +1,31 @@
+name: Dashboard GitHub relay
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Tests de securite Cacabot]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '37 */4 * * *'
+permissions:
+  contents: read
+  actions: read
+  deployments: read
+concurrency:
+  group: dashboard-github-relay
+  cancel-in-progress: false
+jobs:
+  relay:
+    if: vars.CACABOT_GITHUB_RELAY_ENABLED == 'true' && (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Send read-only report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CACABOT_GITHUB_RELAY_SECRET: ${{ secrets.CACABOT_GITHUB_RELAY_SECRET }}
+        run: node scripts/github-relay.mjs
