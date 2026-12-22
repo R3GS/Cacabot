@@ -1261,17 +1261,19 @@ const dernierMessageParUtilisateur = new Map();
 const EPSYS_ID = '436218312574107658';
 
 /* AMA — consultations communautaires persistantes */
+const dashboardConsultations=require('./dashboard-consultations.js');
 const ama315 = (() => {
  const D=require('discord.js'), crypto=require('node:crypto');
  const owner='436218312574107658', inbox='1573191389062365224';
  const safe={parse:[]}; let records={}; let queue=Promise.resolve();
+ const logAma=(context,e)=>console.error('[AMA] '+context,typeof e?.code==='number'?'Discord '+e.code:'opération indisponible');
  const serial=fn=>{const p=queue.catch(()=>{}).then(fn);queue=p;return p;};
  const cut=(s,n)=>String(s||'').slice(0,n);
  const btn=(a,act,label,style=2,disabled=false)=>new D.ButtonBuilder().setCustomId('ama315:'+a.id+':'+act).setLabel(label).setStyle(style).setDisabled(disabled);
  const row=(...b)=>new D.ActionRowBuilder().addComponents(b);
  const embed=a=>{const e=new D.EmbedBuilder().setColor(a.color).setTitle(a.title).setDescription(a.text+'\n\n'+(a.open?'Les réponses ne sont pas visibles publiquement.'+(a.anon?' Elles sont anonymes pour Epsys.':''):'Cette consultation est clôturée.')).setFooter({text:'AMA • '+a.id});if(a.image)e.setImage(a.image);return e;};
  const publicPayload=a=>({embeds:[embed(a)],components:[row(btn(a,'answer',a.label,1,!a.open))],allowedMentions:safe});
- const admin=(a,notice='',mode='')=>({content:notice||null,embeds:[new D.EmbedBuilder().setColor(a.color).setTitle('Configuration AMA').setDescription('**'+a.title+'**\n'+cut(a.text,3500)).setImage(a.image||null).addFields({name:'Salon',value:a.channel?'<#'+a.channel+'>':'Non sélectionné',inline:true},{name:'Statut',value:a.message?(a.open?'Publié':'Clôturé'):'Brouillon',inline:true},{name:'Réponses',value:String(a.answers.length),inline:true},{name:'Options',value:(a.anon?'Anonyme':'Identifié')+' • '+(a.single?'Une réponse':'Réponses multiples')})],components:[row(btn(a,'edit','Titre & texte'),btn(a,'style','Image / couleur'),btn(a,'channel','Choisir le salon'),btn(a,'preview','Aperçu'),btn(a,'publish',a.message?'Actualiser':'Publier',3,!a.channel)),row(btn(a,'anon',a.anon?'Anonymat : ON':'Anonymat : OFF',a.anon?3:2,!!a.message),btn(a,'single',a.single?'Une réponse : ON':'Une réponse : OFF',a.single?3:2),btn(a,'toggle',a.open?'Clôturer':'Réouvrir',a.open?4:3),btn(a,'export','Exporter'),btn(a,'list','Retour')),...(mode==='channel'?[row(new D.ChannelSelectMenuBuilder().setCustomId('ama315:'+a.id+':setchannel').setPlaceholder('Sélectionnez un salon').setChannelTypes(D.ChannelType.GuildText,D.ChannelType.GuildAnnouncement,D.ChannelType.GuildVoice,D.ChannelType.GuildStageVoice,D.ChannelType.PublicThread,D.ChannelType.PrivateThread,D.ChannelType.AnnouncementThread,D.ChannelType.GuildForum,D.ChannelType.GuildMedia))]:[])],allowedMentions:safe});
+ const admin=(a,notice='',mode='')=>({content:notice||null,embeds:[new D.EmbedBuilder().setColor(a.color).setTitle('Configuration AMA').setDescription('**'+a.title+'**\n'+cut(a.text,3500)).setImage(a.image||null).addFields({name:'Salon',value:a.channel?'<#'+a.channel+'>':'Non sélectionné',inline:true},{name:'Statut',value:a.message?(a.open?'Publié':'Clôturé'):'Brouillon',inline:true},{name:'Réponses',value:String(a.answers.length),inline:true},{name:'Options',value:(a.anon?'Anonyme':'Identifié')+' • '+(a.single?'Une réponse':'Réponses multiples')})],components:[row(btn(a,'edit','Titre & texte'),btn(a,'style','Image / couleur'),btn(a,'channel','Choisir le salon'),btn(a,'preview','Aperçu'),btn(a,'publish',a.message?'Actualiser':'Publier',3,!a.channel)),row(btn(a,'anon',a.anon?'Anonymat : ON':'Anonymat : OFF',a.anon?3:2,!!a.message||!!a.pending||a.answers.length>0),btn(a,'single',a.single?'Une réponse : ON':'Une réponse : OFF',a.single?3:2),btn(a,'toggle',a.open?'Clôturer':'Réouvrir',a.open?4:3),btn(a,'export','Exporter'),btn(a,'list','Retour')),...(mode==='channel'?[row(new D.ChannelSelectMenuBuilder().setCustomId('ama315:'+a.id+':setchannel').setPlaceholder('Sélectionnez un salon').setChannelTypes(D.ChannelType.GuildText,D.ChannelType.GuildAnnouncement,D.ChannelType.GuildVoice,D.ChannelType.GuildStageVoice,D.ChannelType.PublicThread,D.ChannelType.PrivateThread,D.ChannelType.AnnouncementThread,D.ChannelType.GuildForum,D.ChannelType.GuildMedia))]:[])],allowedMentions:safe});
  const home=(g,page=0)=>{const all=Object.values(records).filter(a=>a.guild===g).reverse();const count=Math.max(1,Math.ceil(all.length/25));page=Math.max(0,Math.min(Number(page)||0,count-1));return {content:null,embeds:[new D.EmbedBuilder().setColor(0x5865f2).setTitle('Gestion des AMA').setDescription(all.length+' consultation(s) enregistrée(s). • Page '+(page+1)+'/'+count)],components:[row(new D.ButtonBuilder().setCustomId('ama315:new:new').setLabel('Créer un AMA').setStyle(3)),...(all.length?[row(new D.StringSelectMenuBuilder().setCustomId('ama315:new:select').setPlaceholder('Retrouver un AMA').addOptions(all.slice(page*25,page*25+25).map(a=>({label:cut(a.title,100),value:a.id,description:a.open?'Ouvert':'Clôturé'}))))]:[]),...(count>1?[row(new D.ButtonBuilder().setCustomId('ama315:new:home'+Math.max(0,page-1)).setLabel('Précédent').setStyle(2).setDisabled(page===0),new D.ButtonBuilder().setCustomId('ama315:new:home'+Math.min(count-1,page+1)).setLabel('Suivant').setStyle(2).setDisabled(page===count-1))]:[])],allowedMentions:safe};};
  const modal=(a,act,title,fields)=>new D.ModalBuilder().setCustomId('ama315:'+a.id+':'+act).setTitle(title).addComponents(fields.map(([id,label,value,max,style,required])=>{const input=new D.TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setMaxLength(max).setRequired(required!==false);if(value)input.setValue(value);return row(input);}));
  const forum=c=>[D.ChannelType.GuildForum,D.ChannelType.GuildMedia].includes(c.type); const fetchChannel=async(id,guild)=>{const c=await client.channels.fetch(id,{force:true});if(!c||c.guildId!==guild||(!forum(c)&&(!c.isTextBased?.()||typeof c.send!=='function')))throw Error('Ce salon ne permet pas de publier des messages.');const me=c.guild.members.me||await c.guild.members.fetchMe();const p=c.permissionsFor(me);if(!p?.has([D.PermissionFlagsBits.ViewChannel,D.PermissionFlagsBits.ReadMessageHistory,D.PermissionFlagsBits.EmbedLinks,c.isThread?.()?D.PermissionFlagsBits.SendMessagesInThreads:D.PermissionFlagsBits.SendMessages]))throw Error('Permissions de publication ou de lecture manquantes dans ce salon.');if(c.isThread?.()&&(c.archived||c.locked))throw Error('Ce fil est archivé ou verrouillé.');return c;};
@@ -1284,7 +1286,7 @@ const ama315 = (() => {
  async function syncReport(a){const c=await privateChannel(a);const p=a.followLatest===false?Math.max(0,Math.min(a.reportPage||0,pages(a)-1)):pages(a)-1;const m=await upsert(c,a.report,report(a,p),'AMA '+a.id+' •');a.report=m.id;a.reportPage=p;}
  async function syncPublic(a){let c=await fetchChannel(a.channel,a.guild);if(forum(c)){if(!a.post){const active=await c.threads.fetchActive();let thread=active.threads.find(t=>t.ownerId===client.user.id&&t.name.endsWith(' [AMA '+a.id+']'));if(!thread){thread=await c.threads.create({name:cut(a.title,75)+' [AMA '+a.id+']',message:publicPayload(a)});}a.post=thread.id;await persist();}c=await fetchChannel(a.post,a.guild);if(!a.message){const starter=await c.fetchStarterMessage();if(starter)a.message=starter.id;}}const m=await upsert(c,a.message,publicPayload(a),'AMA • '+a.id);a.message=m.id;}
  const persist=()=>saveAll();
- async function deliver(a){try{await syncReport(a);if(a.answers.length>(a.notifiedCount??0)){const c=await privateChannel(a);const previous=a.ping;const m=await c.send({content:'<@'+owner+'> — '+(a.answers.length-(a.notifiedCount??0))+' nouvelle(s) réponse(s) à **'+cut(a.title,200)+'**',allowedMentions:{parse:[],users:[owner]}});a.ping=m.id;a.notifiedCount=a.answers.length;if(previous)await c.messages.delete(previous).catch(()=>{});}a.deliveryPending=false;await persist();return true;}catch(e){a.deliveryPending=true;demanderSauvegarde();if(!e.amaPrivacy)console.error('[AMA] Réception différée',e);return false;}}
+ async function deliver(a){try{await syncReport(a);if(a.answers.length>(a.notifiedCount??0)){const c=await privateChannel(a);const previous=a.ping;const m=await c.send({content:'<@'+owner+'> — '+(a.answers.length-(a.notifiedCount??0))+' nouvelle(s) réponse(s) à **'+cut(a.title,200)+'**',allowedMentions:{parse:[],users:[owner]}});a.ping=m.id;a.notifiedCount=a.answers.length;if(previous)await c.messages.delete(previous).catch(()=>{});}a.deliveryPending=false;await persist();return true;}catch(e){a.deliveryPending=true;demanderSauvegarde();if(!e.amaPrivacy)logAma('Réception différée',e);return false;}}
  async function handleMessage(m){if(m.content.trim()!=='!ama')return false;if(m.author.id===owner&&m.guild){await m.reply(home(m.guild.id));}return true;}
  async function handle(i){if(!i.customId?.startsWith('ama315:'))return false;const [,id,act]=i.customId.split(':');let a=records[id];const answer=act==='answer'||act==='submit';const reply=content=>i.reply({content,flags:64,allowedMentions:safe});
  try{
@@ -1320,10 +1322,11 @@ const ama315 = (() => {
  if(act==='select'){a=records[i.values[0]];if(!a||a.guild!==i.guildId)throw Error('AMA introuvable.');return i.editReply(admin(a));}
  if(act==='manage'||act==='back')return render(admin(a));
  if(/^page(?:-?\d+|last)$/.test(act)){if(i.channelId!==inbox||i.message?.id!==a.report)throw Error('Message de réception incorrect.');await privateChannel(a);const p=act==='pagelast'?pages(a)-1:Math.max(0,Math.min(Number(act.slice(4)),pages(a)-1));a.reportPage=p;a.followLatest=p===pages(a)-1;await render(report(a,p));demanderSauvegarde();return;}
+ if(['saveedit','savestyle','setchannel','anon','single','toggle','publish'].includes(act))delete a.dashboardJob;
  if(act==='saveedit'){const title=i.fields.getTextInputValue('title').trim(),t=i.fields.getTextInputValue('text').trim(),label=i.fields.getTextInputValue('label').trim();if(!title||!t||!label)throw Error('Champs obligatoires.');Object.assign(a,{title,text:t,label});}
  else if(act==='savestyle'){const color=i.fields.getTextInputValue('color').replace(/^#/,'');const image=i.fields.getTextInputValue('image').trim();if(!/^[a-f0-9]{6}$/i.test(color)||image&&!/^https:\/\/[^\s]+$/i.test(image))throw Error('Couleur ou URL invalide.');Object.assign(a,{color:parseInt(color,16),image});}
  else if(act==='setchannel'){if(a.message&&a.channel!==i.values[0])throw Error('Un AMA publié conserve son salon.');await fetchChannel(i.values[0],a.guild);if(i.values[0]===inbox)throw Error('Le salon privé ne peut pas servir de publication.');a.channel=i.values[0];}
- else if(act==='anon'){if(a.message)throw Error('Anonymat verrouillé après publication.');a.anon=!a.anon;}
+ else if(act==='anon'){if(a.message||a.pending||a.answers.length)throw Error('Anonymat verrouillé après publication.');a.anon=!a.anon;}
  else if(act==='single')a.single=!a.single;
  else if(act==='toggle')a.open=!a.open;
  else if(act==='publish'){if(!a.channel)throw Error('Choisissez un salon.');a.pending=true;await persist();await syncPublic(a);a.pending=false;await persist();await deliver(a);}
@@ -1333,11 +1336,38 @@ const ama315 = (() => {
  const notices={anon:a.anon?'Anonymat activé.':'Anonymat désactivé.',single:a.single?'Une seule réponse par membre.':'Réponses multiples autorisées.',toggle:a.open?'AMA réouvert.':'AMA clôturé.',setchannel:'Salon sélectionné.',publish:'Publication actualisée.',saveedit:'Texte enregistré.',savestyle:'Apparence enregistrée.'};
  return render(admin(a,(notices[act]||'')+(a.deliveryPending?' ⚠️ Réception différée : vérifiez les permissions du salon '+inbox+'. Les réponses restent sauvegardées.':'')));
  });
- }catch(e){console.error('[AMA]',e);const content='Impossible de terminer cette action : '+cut(e.message,300);if(i.deferred||i.replied){if(answer||act==='export')await i.editReply({content,embeds:[],components:[]}).catch(()=>{});else if(a&&!/^page/.test(act))await i.editReply(admin(a,content)).catch(()=>{});else await i.followUp({content,flags:64,allowedMentions:safe}).catch(()=>{});}else await reply(content).catch(()=>{});}
+ }catch(e){logAma('Action',e);const content='Impossible de terminer cette action : '+cut(e.message,300);if(i.deferred||i.replied){if(answer||act==='export')await i.editReply({content,embeds:[],components:[]}).catch(()=>{});else if(a&&!/^page/.test(act))await i.editReply(admin(a,content)).catch(()=>{});else await i.followUp({content,flags:64,allowedMentions:safe}).catch(()=>{});}else await reply(content).catch(()=>{});}
  return true;}
- async function restore(){for(const a of Object.values(records)){if(!a.message&&!a.pending)continue;try{await serial(async()=>{if(a.notifiedCount===undefined)a.notifiedCount=a.answers.length;await syncPublic(a);a.pending=false;await persist();await deliver(a);});}catch(e){console.error('[AMA] Restauration',a.id,e);}}}
- const retry=setInterval(()=>{if(!donneesChargees||arretEnCours)return;void serial(async()=>{for(const a of Object.values(records)){if(a.pending&&a.channel){try{await syncPublic(a);a.pending=false;await persist();}catch(e){console.error('[AMA] Publication différée',e);continue;}}if(a.message&&a.deliveryPending)await deliver(a);}}).catch(e=>console.error('[AMA] Réessai',e));},60000);retry.unref();
- return {handleMessage,handle,restore,load(v){if(v!==undefined&&(!v||typeof v!=='object'||Array.isArray(v)))throw Error('Sauvegarde AMA invalide');records=v||{};},serialize:()=>records};
+ async function restore(){for(const a of Object.values(records)){if(!a.message&&!a.pending)continue;try{await serial(async()=>{if(a.notifiedCount===undefined)a.notifiedCount=a.answers.length;await syncPublic(a);a.pending=false;await persist();await deliver(a);});}catch(e){logAma('Restauration',e);}}}
+ const retry=setInterval(()=>{if(!donneesChargees||arretEnCours)return;void serial(async()=>{for(const a of Object.values(records)){if(a.pending&&a.channel){try{await syncPublic(a);a.pending=false;await persist();}catch(e){logAma('Publication différée',e);continue;}}if(a.message&&a.deliveryPending)await deliver(a);}}).catch(e=>logAma('Réessai',e));},60000);retry.unref();
+ async function dashboardAction(job){
+  if(!dashboardConsultations.validJob(job)||!job.op.startsWith('ama:'))return 'invalid';
+  return serial(async()=>{
+   let a=records[job.listId];
+   if(job.op==='ama:create'){
+    if(a)return a.dashboardJob===job.id?'success':'conflict';
+    const d=job.data;
+    const c=await fetchChannel(d.channel,dashboardConsultations.guild);
+    if(c.id===inbox||forum(c)||c.type!==D.ChannelType.GuildText&&c.type!==D.ChannelType.GuildAnnouncement)return 'invalid';
+    a={id:job.listId,guild:dashboardConsultations.guild,title:d.title.trim(),text:d.text.trim(),label:'Poser une question',color:0x5865f2,image:'',open:false,anon:true,single:d.single,channel:d.channel,answers:[],dashboardJob:job.id};
+    records[a.id]=a;await persist();return 'success';
+   }
+   if(!a||a.guild!==dashboardConsultations.guild)return 'invalid';
+   const open=job.op==='ama:open';
+   if(a.dashboardJob===job.id){if(a.open!==open)return 'conflict';}
+   else{
+    if(dashboardConsultations.amaRevision(a)!==job.expected)return 'conflict';
+    if(!a.channel||a.channel===inbox||(!open&&!a.message))return 'invalid';
+    await fetchChannel(a.post||a.channel,a.guild);
+    a.open=open;a.pending=true;a.dashboardJob=job.id;
+   }
+   // Existing upsert uses the stable AMA marker and edits the original message on retry.
+   if(a.pending||!a.message){await persist();await syncPublic(a);a.pending=false;await persist();}
+   // The existing private report mechanism is independent of action success.
+   await deliver(a);return 'success';
+  });
+ }
+ return {handleMessage,handle,restore,dashboardAction,dashboardSnapshot:()=>dashboardConsultations.amaSnapshot(records),load(v){if(v!==undefined&&(!v||typeof v!=='object'||Array.isArray(v)))throw Error('Sauvegarde AMA invalide');records=v||{};},serialize:()=>records};
 })();
 
 
@@ -2606,8 +2636,18 @@ client.on('channelCreate', async (channel) => {
 client.once('clientReady', async () => {
     stopDashboardSync = startDashboardSync({
         client, isOperational: () => donneesChargees && !arretEnCours,
-        getToolsData: require("./tools.js").getDashboardTools,
-        executeToolsAction: job => require("./tools.js").applyDashboardTools(job,saveAll),
+        getToolsData: () => {
+            const base=require('./tools.js').getDashboardTools();
+            const guild=client.guilds.cache.get(dashboardConsultations.guild);
+            if(!guild||guild.available===false||!guild.members.me)return base;
+            try{const channels=[...guild.channels.cache.values()].filter(c=>[0,5].includes(c.type)&&c.id!==dashboardConsultations.inbox&&c.permissionsFor?.(guild.members.me)?.has(['ViewChannel','SendMessages','ReadMessageHistory','EmbedLinks'])).map(c=>({id:c.id,name:String(c.name).slice(0,100)}));
+            return {...base,consultations:{amas:ama315.dashboardSnapshot(),suggestions:dashboardConsultations.suggestionsSnapshot(suggestionsData,guild.members.cache),channels}};}catch{return base;}
+        },
+        executeToolsAction: job => require("./tools.js").applyDashboardTools(job,saveAll,async j=>{
+            if(!dashboardConsultations.validJob(j))return 'invalid';
+            if(j.op.startsWith('ama:'))return ama315.dashboardAction(j);
+            return require('./suggestion.js').dashboardSuggestionAction(client,j,saveAll);
+        }),
         executeAction: async a => {
             const reject=result=>({state:'rejected',result});
             if(!donneesChargees||arretEnCours||!dashboardMembersReady||!client.isReady())return reject('not_ready');
@@ -3004,7 +3044,7 @@ client.once('clientReady', async () => {
         process.exit(1);
         return;
     }
-    void ama315.restore().catch(e=>console.error('[AMA]',e));
+    void ama315.restore().catch(()=>console.error('[AMA] Restauration indisponible'));
     void prepareMotusEmojis(client).catch(error=>console.error('[MOTUS] Initialisation des emojis :',error));
 
     // Retrouver d'abord une éventuelle publication Discord

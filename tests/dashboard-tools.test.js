@@ -42,3 +42,15 @@ test('tools transport retries the receipt without executing the job twice',async
  await flush();at+=30000;tick();await flush();at+=30000;tick();await flush();stop();
  assert.equal(executed,1);assert.deepEqual(receipts,[null,{id:'j1',state:'success'},{id:'j1',state:'success'}]);
 });
+test('invalid optional community projection falls back to personal tools and retries a deferred action',async()=>{
+ const {startDashboardSync}=require('../dashboard-sync');
+ let at=100000,tick,attempt=0,executed=0,posted=[];
+ const client={isReady:()=>true,guilds:{cache:new Map()},ws:{ping:1}};
+ const stop=startDashboardSync({client,env:{CACABOT_SYNC_URL:'https://test.example/v1/snapshot',CACABOT_SYNC_SECRET:'x'.repeat(48)},now:()=>at,logger:{},setIntervalImpl:fn=>{tick=fn;return{};},clearIntervalImpl:()=>{},getToolsData:()=>({lists:[],bugs:[],consultations:{amas:[]}}),executeToolsAction:async()=>{executed++;throw Error('Discord unavailable');},fetchImpl:async(url,opts)=>{
+  if(!url.endsWith('/v1/tools'))return {status:204};
+  attempt++;posted.push(JSON.parse(opts.body));if(attempt===1)return {ok:false,status:400};
+  return {ok:true,json:async()=>({job:{id:'j1'}})};
+ }});
+ const flush=()=>new Promise(r=>setImmediate(r));await flush();at+=30000;tick();await flush();stop();
+ assert.equal(executed,1);assert.equal('consultations' in posted[0],true);assert.equal('consultations' in posted[1],false);assert.equal(posted.length,3);
+});

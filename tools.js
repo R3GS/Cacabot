@@ -2223,10 +2223,11 @@ module.exports = {
         }
     },
     getDashboardTools: () => dashboardTools.snapshot(getUserChecklists(EPSYS_ID),[...bugsList,...archivedBugs]),
-    applyDashboardTools: async (job,save) => {
+    applyDashboardTools: async (job,save,communityAction) => {
         if(!job||typeof job.id!=='string')throw Error('invalid job');
         if(toolsReceipt?.id!==job.id){
-            toolsReceipt={id:job.id,state:dashboardTools.apply(getUserChecklists(EPSYS_ID),job)};
+            const state=/^(ama|suggestion):/.test(job.op||"")&&communityAction?await communityAction(job):dashboardTools.apply(getUserChecklists(EPSYS_ID),job);
+            toolsReceipt={id:job.id,state};
         }
         // Persist the receipt together with the checklist before acknowledging.
         await save();

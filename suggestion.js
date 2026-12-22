@@ -164,6 +164,7 @@ async function handleSuggestionMessage(message, response) {
         components: buildSuggestionRow(data),
         allowedMentions: { parse: [] }
     });
+    data.channelId=message.channel.id;
     suggestionBridge.getSuggestionsData().set(sent.id, data);
     suggestionBridge.demanderSauvegarde();
     await message.delete().catch(() => {});
@@ -261,7 +262,20 @@ async function handleSuggestionCreation(interaction, parts) {
     return true;
 }
 
-async function handleSuggestionButton(interaction) {
+const suggestionLocks=new Set();
+function applyDecision(data,status,value){
+    data.statut=status;data.verrouille=true;data.justification=value.slice(0,600);
+}
+async function handleSuggestionButton(interaction){
+    const customId=interaction.customId||'';
+    if(!customId.startsWith('sugg_')||customId.startsWith('sugg_create'))return handleSuggestionButtonUnlocked(interaction);
+    const id=interaction.isModalSubmit()?customId.split(':')[1]:interaction.message?.id;
+    if(!id)return handleSuggestionButtonUnlocked(interaction);
+    if(suggestionLocks.has(id)){await interaction.reply({content:'Une modification est en cours. Réessaie dans un instant.',flags:64});return true;}
+    suggestionLocks.add(id);
+    try{return await handleSuggestionButtonUnlocked(interaction);}finally{suggestionLocks.delete(id);}
+}
+async function handleSuggestionButtonUnlocked(interaction) {
     const customId=interaction.customId||'';
     if(!customId.startsWith('sugg_')||(!interaction.isButton()&&!interaction.isModalSubmit()))return false;
     if(!SUGGESTION_CHANNEL_IDS.includes(interaction.channelId)){await interaction.reply({content:'Salon non autorisé.',flags:64});return true;}
@@ -292,7 +306,8 @@ async function handleSuggestionButton(interaction) {
         if(authorEdit){
             if(value===data.texte){await interaction.reply({content:'Aucun changement.',flags:64});return true;}
             data.texte=value.slice(0,2500);data.pour=[];data.contre=[];data.statut='en_attente';data.verrouille=false;delete data.justification;data.modifiedAt=Date.now();
-        }else{data.statut=statuses[action];data.verrouille=true;data.justification=value.slice(0,600);}
+        }else{applyDecision(data,statuses[action],value);}
+        delete data.dashboardJob;
         data.revision=revision+1;suggestionBridge.demanderSauvegarde();
         await interaction.deferUpdate();
         const author=interaction.guild.members.cache.get(data.authorId);
@@ -345,8 +360,46 @@ async function handleSuggestionButton(interaction) {
     return true;
 }
 
+// Use exactly the same embed, component rows, and staff decision rules as Discord.
+async function dashboardSuggestionAction(client,job,save){
+    const model=require('./dashboard-consultations.js');
+    if(!model.validJob(job)||job.op!=='suggestion:status')return 'invalid';
+    const id=job.listId;
+    if(suggestionLocks.has(id))throw Error('suggestion busy');
+    suggestionLocks.add(id);
+    try{
+        const data=suggestionBridge.getSuggestionsData().get(id);
+        if(!data)return 'invalid';
+        const retry=data.dashboardJob===job.id;
+        if(!retry&&model.suggestionRevision(data)!==job.expected)return 'conflict';
+        const guild=client.guilds.cache.get(model.guild);
+        if(!guild||guild.available===false)throw Error('guild unavailable');
+        let message;
+        const channels=SUGGESTION_CHANNEL_IDS.includes(data.channelId)?[data.channelId]:SUGGESTION_CHANNEL_IDS;
+        for(const channelId of channels){
+            try{
+                const c=await client.channels.fetch(channelId);
+                if(c?.guildId!==model.guild||!c.messages)continue;
+                message=await c.messages.fetch(id);
+                if(message)break;
+            }catch(e){if(e.code!==10008&&e.code!==10003)throw e;}
+        }
+        if(!message||message.author.id!==client.user.id)return 'invalid';
+        if(!retry){
+            applyDecision(data,job.data.status,job.data.reason.trim());
+            data.revision=(Number(data.revision)||0)+1;data.dashboardJob=job.id;data.channelId=message.channelId;
+        }else if(data.statut!==job.data.status||data.justification!==job.data.reason.trim())return 'conflict';
+        await save();
+        const author=guild.members.cache.get(data.authorId);
+        await message.edit({embeds:[buildSuggestionEmbed(data,author)],components:buildSuggestionRow(data),allowedMentions:{parse:[]}});
+        await save();
+        return 'success';
+    }finally{suggestionLocks.delete(id);}
+}
+
 module.exports = {
     initSuggestionState,
+    dashboardSuggestionAction,
     buildSuggestionEmbed,
     buildSuggestionRow,
     handleSuggestionMessage,

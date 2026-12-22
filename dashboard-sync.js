@@ -266,18 +266,31 @@ function startDashboardSync({
         if(stopped||toolsActive||!getToolsData||!executeToolsAction||!isOperational()||now()<nextToolsAt)return;
         nextToolsAt=now()+30000;
         const controller=new AbortController();toolsActive=controller;
-        const timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
+        let timeout,actionFailed=false;
         try{
-            if(toolsJob){toolsReceipt=await executeToolsAction(toolsJob);toolsJob=null;}
+            if(toolsJob){
+                try{toolsReceipt=await executeToolsAction(toolsJob);toolsJob=null;}
+                catch{actionFailed=true;if(now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Action des outils différée ; nouvel essai automatique.');}}
+            }
             if(stopped)return;
+            timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
             const endpoint=new URL(config.url);endpoint.pathname='/v1/tools';
-            const body=JSON.stringify({version:1,observedAt:now(),...getToolsData(),receipt:toolsReceipt});
+            const payload={version:1,observedAt:now(),...getToolsData(),receipt:toolsReceipt};
+            const request=body=>fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
+            let body=JSON.stringify(payload);
+            if(Buffer.byteLength(body,'utf8')>1500000&&payload.consultations){delete payload.consultations;body=JSON.stringify(payload);if(now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Instantané communautaire trop volumineux ; outils personnels conservés.');}}
             if(Buffer.byteLength(body,'utf8')>1500000)throw Error('size');
-            const r=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
+            let r=await request(body);
+            // Old Sync versions or an invalid optional community projection must not interrupt personal tools.
+            if([400,413].includes(r.status)&&payload.consultations){
+                if(r.body)await r.body.cancel().catch(noop);
+                delete payload.consultations;r=await request(JSON.stringify(payload));
+                if(now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Instantané communautaire refusé ; outils personnels conservés.');}
+            }
             if(!r.ok)throw Error('HTTP '+r.status);
             const response=await r.json();if(!response||!Object.hasOwn(response,'job'))throw Error('invalid response');
             toolsReceipt=null;toolsJob=response.job;
-            if(toolsJob)nextToolsAt=0;
+            if(toolsJob&&!actionFailed)nextToolsAt=0;
         }catch{if(!stopped&&now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Synchronisation des outils indisponible ; nouvel essai automatique.');}}
         finally{clearTimeout(timeout);toolsActive=null;}
     }
