@@ -26,3 +26,34 @@ test('an absent required attachment cannot be sent as a text-only embed',async()
 test('flood capture uses original bytes, not signed CDN URLs',async()=>{const h=harness();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});const files=await V.downloadFiles(m,V.cachedFiles(h.session,m.id));const moved=await V.sendVisual(h.session,{embeds:V.canonicalEmbeds(m.embeds,[...m.attachments.values()]),files});assert(V.verified(moved,{embeds:[page]}));assert.notEqual(moved.id,m.id);});
 test('renderer retries an empty or failed canvas once, then fails explicitly',async()=>{let calls=0;assert.equal(await V.retryRender(async()=>++calls===1?null:pic.attachment),pic.attachment);assert.equal(calls,2);await assert.rejects(V.retryRender(async()=>null),/Canvas vide/);});
 test('two image panels and a standalone text attachment are verified independently',async()=>{const h=harness();const files=[pic,{name:'members.png',attachment:Buffer.from('members')},{name:'justifications.txt',attachment:Buffer.from('notes')}];const embeds=[page,{thumbnail:{url:'attachment://members.png'}}];const m=await V.sendVisual(h.session,{embeds,files});assert(V.verified(m,{embeds,files}));assert.equal(V.cachedFiles(h.session,m.id).length,3);});
+test('persistent missing image metadata does not delete a successfully uploaded panel',async()=>{
+ const h=harness();h.dropSend();h.dropEdit();
+ const m=await V.sendVisual(h.session,{embeds:[page],files:[pic],components:[{id:'join'}]});
+ assert.equal(h.messages.has(m.id),true);assert.deepEqual(h.counts(),{sendCount:1,editCount:1,deleted:0});
+ assert.deepEqual(m.components,[{id:'join'}]);assert.equal(V.cachedFiles(h.session,m.id)[0].name,pic.name);
+ assert.equal(V.cachedEmbeds(h.session,m)[0].image.url,'attachment://fmk.jpg');
+});
+test('Discord proxy metadata is accepted without requiring the original image URL',()=>{
+ const message={embeds:[{image:{proxy_url:'https://media.discordapp.net/attachments/1/2/fmk.jpg?width=600'}}],attachments:[{filename:'fmk.jpg',size:pic.attachment.length}]};
+ assert(V.verified(message,{embeds:[page],files:[pic]}));
+});
+test('a verification GET timeout cannot abort an already accepted message',async()=>{
+ const h=harness();h.dropSend();h.dropEdit();h.session.channel.messages.fetch=async()=>{throw Error('timeout');};
+ const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
+ assert.equal(h.messages.has(m.id),true);assert.equal(h.counts().deleted,0);
+});
+test('a genuinely missing upload after repair is still rejected and removed',async()=>{
+ const h=harness();const send=h.session.channel.send,edit=h.session.channel.messages.edit;
+ h.session.channel.send=async p=>{const m=await send(p);m.attachments.clear();return m;};
+ h.session.channel.messages.edit=async(i,p)=>{const m=await edit(i,p);m.attachments.clear();return m;};
+ await assert.rejects(V.sendVisual(h.session,{embeds:[page],files:[pic]}),/n’a pas confirmé/);
+ assert.equal(h.counts().deleted,1);
+});
+test('flood capture reconstructs an entire image-only embed omitted from the response',async()=>{
+ const h=harness();h.dropSend();h.dropEdit();
+ const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
+ m.embeds=[];
+ assert.equal(V.cachedEmbeds(h.session,m)[0].image.url,'attachment://fmk.jpg');
+ const moved=await V.sendVisual(h.session,{embeds:V.cachedEmbeds(h.session,m),files:V.cachedFiles(h.session,m.id)});
+ assert(V.verified(moved,{embeds:[page],files:[pic]}));
+});

@@ -3,7 +3,7 @@
 // silently publish an embed whose local attachment cannot be resolved.
 const {createHash,randomUUID}=require('node:crypto');
 const json=x=>typeof x?.toJSON==='function'?x.toJSON():x;
-const atts=m=>[...(m?.attachments?.values?.()||[])];
+const atts=m=>[...(m?.attachments?.values?.()||[])].map(a=>a.name? a : {...a,name:a.filename});
 const visualError=message=>Object.assign(Error(message),{code:'ARCADE_VISUAL_INVALID'});
 const strip=url=>String(url||'').split('?')[0];
 function localName(url,attachments=[]){
@@ -29,12 +29,16 @@ function assertComplete(payload,existing=[]){
  const names=new Set([...existing.map(f=>f.name),...bytes(payload.files).map(f=>f.name)]);
  for(const e of requiredMedia(payload.embeds))if(!names.has(e.name))throw visualError('Arcade : visuel introuvable ('+e.name+')');
 }
+function filesConfirmed(message,payload){
+ const actual=atts(message);
+ return bytes(payload.files).every(f=>actual.some(a=>a.name===f.name&&Number(a.size)===f.attachment.length))&&requiredMedia(payload.embeds).every(r=>actual.some(a=>a.name===r.name&&Number(a.size)>0));
+}
 function verified(message,payload){
  const actual=atts(message);
- for(const f of bytes(payload.files))if(!actual.some(a=>a.name===f.name&&a.size===f.attachment.length))return false;
+ if(!filesConfirmed(message,payload))return false;
  for(const {index,key,name} of requiredMedia(payload.embeds)){
   const media=json(message?.embeds?.[index])?.[key];
-  if(!actual.some(a=>a.name===name&&a.size>0)||localName(media?.url,actual)!==name)return false;
+  if(!actual.some(a=>a.name===name&&a.size>0)||![media?.url,media?.proxy_url,media?.proxyURL].some(url=>localName(url,actual)===name))return false;
  }
  return true;
 }
@@ -43,14 +47,28 @@ async function retryRender(render,valid=v=>Buffer.isBuffer(v)&&v.length>0){
  for(let i=0;i<2;i++)try{const result=await render();if(valid(result))return result;throw Error('Canvas vide');}catch(e){error=e;}
  throw error;
 }
-const caches=new WeakMap();
+const caches=new WeakMap(),mediaCaches=new WeakMap();
 function cache(session){let m=caches.get(session);if(!m){m=new Map();caches.set(session,m);}return m;}
-function remember(session,message,payload,old=[]){
+function remember(session,message,payload,old=[],uncertain=false){
  if(!message?.id)return;
  const fresh=mergeFiles(old,payload.files||[]),actual=atts(message);
- const files=fresh.filter(f=>actual.some(a=>a.name===f.name&&a.size===f.attachment.length));
+ const files=fresh.filter(f=>actual.some(a=>a.name===f.name&&Number(a.size)===f.attachment.length)||uncertain&&bytes(payload.files).some(p=>p.name===f.name));
  const m=cache(session);if(files.length){m.delete(message.id);m.set(message.id,files);}else m.delete(message.id);
+ let media=mediaCaches.get(session);if(!media){media=new Map();mediaCaches.set(session,media);}
+ media.delete(message.id);media.set(message.id,canonicalEmbeds(payload.embeds||[]));
  while(m.size>24)m.delete(m.keys().next().value);
+ while(media.size>24)media.delete(media.keys().next().value);
+}
+function cachedEmbeds(session,message){
+ const embeds=canonicalEmbeds(message.embeds||[],atts(message));
+ const expected=mediaCaches.get(session)?.get(message.id);
+ if(!expected)return embeds;
+ // Discord may omit an entire image-only embed, shifting subsequent indexes.
+ if(embeds.length!==expected.length)return expected;
+ for(const {index,key,name} of requiredMedia(expected)){
+  if(embeds[index]&&!embeds[index][key]?.url)embeds[index][key]={url:'attachment://'+name};
+ }
+ return embeds;
 }
 function cachedFiles(session,id){return cache(session).get(id)||[];}
 function snapshotFiles(session,ids){
@@ -60,9 +78,24 @@ function restoreFiles(session,record={}){
  for(const [id,files] of Object.entries(record||{}))cache(session).set(id,files.map(f=>({...f,attachment:Buffer.from(f.attachment,'base64')})));
 }
 async function confirm(channel,message,payload){
- if(verified(message,payload))return message;
- const fresh=await channel.messages.fetch({message:message.id,force:true});
- return verified(fresh,payload)?fresh:null;
+ if(verified(message,payload))return {message,complete:true};
+ try{
+  const fresh=await channel.messages.fetch({message:message.id,force:true});
+  // Embed image metadata can lag behind the actual upload. Keep the freshest
+  // message, but do not discard evidence from the successful POST/PATCH.
+  if(verified(fresh,payload))return {message:fresh,complete:true};
+  return {message:filesConfirmed(fresh,payload)||!filesConfirmed(message,payload)?fresh:message,complete:false};
+ }catch(error){
+  if(error?.code===10008)throw error;
+  console.warn('[PLAY] Lecture de confirmation du visuel différée :',error?.code||error?.message);
+  return {message,complete:false,uncertain:true};
+ }
+}
+function acceptUploaded(session,result,payload,old=[]){
+ if(!result.complete&&!filesConfirmed(result.message,payload)&&!result.uncertain)return null;
+ if(!result.complete)console.warn('[PLAY] Visuel Discord : métadonnées différées, panneau conservé',result.message.id);
+ remember(session,result.message,payload,old,result.uncertain);
+ return result.message;
 }
 async function sendVisual(session,payload){
  if(session.canvasPreview)return session.channel.send(payload);
@@ -77,12 +110,21 @@ async function sendVisual(session,payload){
  let message;
  for(let i=0;i<2;i++){
   try{message=await session.channel.send(out);}catch(error){if(i===0&&(!error?.status||error.status>=500))continue;throw error;}
-  const ok=await confirm(session.channel,message,out);
-  if(ok){remember(session,ok,out);return ok;}
-  // Retry on the same message rather than publishing a second live panel.
-  message=await session.channel.messages.edit(message.id,{embeds:out.embeds,components:out.components,attachments:[],files:out.files});
-  const fixed=await confirm(session.channel,message,out);
-  if(fixed){remember(session,fixed,out);return fixed;}
+  const first=await confirm(session.channel,message,out);
+  if(first.complete)return acceptUploaded(session,first,out);
+  // Repair in place once. Discord can omit image proxy metadata even when
+  // the uploaded files are present; never delete an otherwise playable panel.
+  let fixed;
+  try{
+   message=await session.channel.messages.edit(message.id,{embeds:out.embeds,components:out.components,attachments:[],files:out.files});
+   fixed=await confirm(session.channel,message,out);
+  }catch(error){
+   if(error?.code===10008)throw error;
+   if(filesConfirmed(first.message,out)||first.uncertain)return acceptUploaded(session,first,out);
+   throw error;
+  }
+  const accepted=acceptUploaded(session,fixed,out);
+  if(accepted)return accepted;
   try{await message.delete();}catch(error){if(error?.code!==10008)throw error;}
   break;
  }
@@ -103,7 +145,7 @@ async function downloadFiles(message,known=[]){
 async function editVisual(session,message,payload,normalize){
  if(session.canvasPreview)return session.channel.messages.edit(message.id,payload);
  const known=cachedFiles(session,message.id);
- const oldEmbeds=canonicalEmbeds(message.embeds||[],atts(message));
+ const oldEmbeds=cachedEmbeds(session,message);
  const embeds=payload.embeds?canonicalEmbeds(payload.embeds,atts(message)):oldEmbeds;
  const required=requiredMedia(embeds);
  const fresh=bytes(payload.files);
@@ -132,10 +174,14 @@ async function editVisual(session,message,payload,normalize){
   const existing=atts(message).filter(a=>!Array.isArray(payload.attachments)||payload.attachments.some(k=>String(k.id)===String(a.id)));
   try{assertComplete(expected,existing);}catch{p=await repair();uploaded=p.files;}
   edited=await session.channel.messages.edit(message.id,normalize(p,message));
-  let ok=await confirm(session.channel,edited,expected);
-  if(!ok){const out=await repair();uploaded=out.files;edited=await session.channel.messages.edit(message.id,out);ok=await confirm(session.channel,edited,out);}
-  if(!ok)throw visualError('Arcade : visuel absent après modification');
-  remember(session,ok,{...expected,files:uploaded},known);return ok;
+  const first=await confirm(session.channel,edited,expected);
+  if(first.complete)return acceptUploaded(session,first,{...expected,files:uploaded},known);
+  let fixed,out;
+  try{out=await repair();uploaded=out.files;edited=await session.channel.messages.edit(message.id,out);fixed=await confirm(session.channel,edited,out);}
+  catch(error){if(error?.code===10008)throw error;if(filesConfirmed(first.message,expected)||first.uncertain)return acceptUploaded(session,first,expected,known);throw error;}
+  const accepted=acceptUploaded(session,fixed,out,known);
+  if(!accepted)throw visualError('Arcade : visuel absent après modification');
+  return accepted;
  }catch(error){
   if(error?.code!==10008)throw error;
   if(!payload.embeds&&!payload.content&&!payload.components?.length)return null;
@@ -143,4 +189,4 @@ async function editVisual(session,message,payload,normalize){
   return sendVisual(session,{content:payload.content??message.content??undefined,components:payload.components??(message.components||[]).map(json),...out});
  }
 }
-module.exports={canonicalEmbeds,requiredMedia,assertComplete,verified,sendVisual,editVisual,cachedFiles,snapshotFiles,restoreFiles,downloadFiles,retryRender};
+module.exports={cachedEmbeds,canonicalEmbeds,requiredMedia,assertComplete,verified,sendVisual,editVisual,cachedFiles,snapshotFiles,restoreFiles,downloadFiles,retryRender};

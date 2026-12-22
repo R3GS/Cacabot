@@ -310,9 +310,8 @@ function replaceRestartRef315(session,id,msg){
     for(const [obj,key] of refs)if(obj?.[key]?.id===id)obj[key]=msg;
 }
 async function captureRestartPanel315(msg,session,original=msg){
-    const attachments=[...msg.attachments.values()];
     const cached=ArcadeVisuals.cachedFiles(session,msg.id);
-    const embeds=ArcadeVisuals.canonicalEmbeds(original.embeds||msg.embeds,[...attachments,...(original.attachments?.values?.()||[])]);
+    const embeds=ArcadeVisuals.cachedEmbeds(session,original);
     const downloaded=await ArcadeVisuals.downloadFiles(msg,cached);
     const files=[...new Map([...cached,...downloaded].map(f=>[f.name,f])).values()];
     ArcadeVisuals.assertComplete({embeds,files});
@@ -364,6 +363,13 @@ async function restoreRestartPanels315(session,oldDeadline){
         let msg=await fetchRestartMessage315(channel,panel.restoredId||panel.id);
         if(!msg&&panel.restoredId&&panel.restoredId!==panel.id)msg=await fetchRestartMessage315(channel,panel.id);
         const adjust=v=>typeof v==='string'&&oldDeadline&&session.deadline?v.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):v;
+        if(session.phase==='lobby'&&[panel.id,panel.restoredId].includes(session.lobby?.id)){
+            const previousId=panel.restoredId;
+            msg=await publishLobby315(session,[],msg);
+            replaceRestartRef315(session,panel.id,msg);if(previousId)replaceRestartRef315(session,previousId,msg);panel.restoredId=msg.id;
+            activeSnapshots315[channel.id]={version:1,savedAt:restart.pausedAt,data:encodeArcade315(session),visuals:ArcadeVisuals.snapshotFiles(session,restartRefs315(session).map(([obj,key])=>obj[key].id))};writeArcadeSnapshots315();
+            continue;
+        }
         if(ArcadeRecovery.isCurrentSocialChoicePanel(session,panel)){
             const previousId=panel.restoredId;
             msg=await restoreSocialChoices315(session,msg||{id:previousId||panel.id,missing315:true},panel,createHash('sha256').update(session.runId+':'+restart.pausedAt+':'+panel.id).digest('hex').slice(0,24));
@@ -440,7 +446,7 @@ async function restoreArcade315(client){
             if(plannedRestart)await restoreRestartPanels315(session,oldDeadline);
             if(cutoff&&!publicWindowOpen(session)){session.restoring315=false;session.restarting315=false;delete session.restart315;retryRestoreChannels315.delete(id);await closeSession(session,publicClosedReason315(session));continue;}
             if(session.phase==='idle'){session.idleMessage315=await editPlayMessage(session,session.idleMessage315,idlePayload315(session))||await channel.send(idlePayload315(session));}
-            else if(session.phase==='lobby'){if(session.lobby)session.lobby=await editPlayMessage(session,session.lobby,await lobbyVisual315(session,lobbyPayload(session)))||session.lobby;else {const payload=await lobbyVisual315(session,lobbyPayload(session));delete payload.attachments;session.lobby=await sendArcadeVisual(session,payload);}}
+            else if(session.phase==='lobby'){if(session.lobby)session.lobby=await publishLobby315(session,[],session.lobby)||session.lobby;else {session.lobby=await publishLobby315(session);}}
             else if(session.phase==='ballot'&&session.ballot){session.ballot.message=await editPlayMessage(session,session.ballot.message,ballotPayload(session,session.ballot))||session.ballot.message;}
             else if(session.phase==='continue'&&session.continueMessage)session.continueMessage=await editPlayMessage(session,session.continueMessage,continuePayload(session))||session.continueMessage;
             else if(session.phase==='rating'&&session.ratingPage&&session.board){session.ratingPage.setDescription(bmcRatingDescription(session,session.entries[session.voteIndex]));await editPlayMessage(session,session.board,{embeds:[session.ratingPage]});}
@@ -1114,9 +1120,7 @@ function arcadeTrackChat315(session,message,manual=false){
             try{old=await session.channel.messages.fetch({message:current.id,force:true});}
             catch(error){
                 if(error?.code!==10008||quoted||session.phase!=='lobby'||session.lobby?.id!==current.id)throw error;
-                const payload=await lobbyVisual315(session,lobbyPayload(session));delete payload.attachments;
-                payload.allowedMentions={parse:[],repliedUser:false};
-                const replacement=await sendArcadeVisual(session,payload);
+                const replacement=await publishLobby315(session);
                 session.lobby=replacement;traffic.id=replacement.id;traffic.count=0;traffic.last=Date.now();
                 checkpointArcade315(session);return;
             }
@@ -1193,7 +1197,7 @@ async function handleArcadeForce315(message,force,active){
         session=await makeSession(message.channel,{host:message.author.id,game,forced:true,sunday});
         if(!session){await reply('Une ouverture est déjà en cours.');return true;}
         if(sunday){session.publicCutoffAt=Date.now()+60*60*1000;await openPublicGameVote(session,true);}else await openLobby(session);
-        await reply('🎮 Session publique forcée : **'+(sunday?'Dimanche (vote communautaire)':GUIDES[game][0])+'**.');
+        await reply('🎮 Session publique forcée : **'+(sunday?'Dimanche (vote communautaire)':GUIDES[game][0])+'**.').catch(error=>console.warn('[PLAY] Confirmation du lancement :',error?.message||error));
     }catch(error){
         console.error('[PLAY] Lancement forcé :',error);
         if(session){session.transitionError315=true;await recoverSession(session,error);}
@@ -1696,13 +1700,17 @@ async function lobbyVisual315(session, payload){
         if(!shown.length)cavaleText(ctx,'EN ATTENTE DES INSCRIPTIONS',W/2,150,22,'#C3BAD7',W-100);
         if(players.length>shown.length)cavaleText(ctx,'+'+(players.length-shown.length)+' AUTRES MEMBRES',W/2,H-25,14,'#FFFFFF',W-100);
         const name='arcade-lobby-members.png';
-        payload.embeds.push(new EmbedBuilder().setColor(0xFFD700).setImage('attachment://'+name));
-        payload.files=[...(payload.files||[]),new AttachmentBuilder(exportPng(canvas),{name})];
+        const image=exportPng(canvas);
+        if(!Buffer.isBuffer(image)||!image.length)throw Error('Canvas lobby vide');
+        const file=new AttachmentBuilder(image,{name});
+        const panel=new EmbedBuilder().setColor(0xFFD700).setImage('attachment://'+name);
+        payload.embeds.push(panel);
+        payload.files=[...(payload.files||[]),file];
         payload.attachments=[];
     }catch(error){console.warn('[PLAY] Lobby visuel :',error?.message||error);}
     return payload;
 }
-function lobbyPayload(session, joined = []) {
+function lobbyPayload(session, joined = [], textOnly = false) {
     const [name, desc, icon] = GUIDES[session.game];
     const minP = MIN_PLAYERS[session.game];
     const isUndercover = session.game === 'undercover';
@@ -1743,7 +1751,7 @@ function lobbyPayload(session, joined = []) {
         .setFooter({ text: 'RegaDex Arcade • ' + name });
     if (!session.test) page.addFields({ name: '⏳ Départ', value: isPublic ? '5 min maximum après avoir atteint le minimum. Les inscriptions ferment à '+sessionEndLabel315(session)+'.' : '5 min maximum après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
     page.addFields({name:'🎁 Récompenses RegaDex',value:session.test?'🧪 Partie de test : aucune récompense.':arcadeRewardText315(session.game),inline:false});
-    const art = arcadeLobbyArt315(page,session.game);
+    const art = textOnly ? {} : arcadeLobbyArt315(page,session.game);
     if(!art.files)page.addFields({name:'📘 Comment jouer',value:arcadeShortRules(session.game),inline:false});
     const realJoined = joined.filter(id => !session.bots.has(id));
     if (realJoined.length && !session.test) {
@@ -1757,6 +1765,20 @@ function lobbyPayload(session, joined = []) {
     return silent({ embeds: [page], ...art, components: sessionButtons(session) });
 }
 
+async function publishLobby315(session,joined=[],message=null){
+    const publish=async(textOnly)=>{
+        const payload=textOnly?lobbyPayload(session,joined,true):await lobbyVisual315(session,lobbyPayload(session,joined));
+        if(message&&!message.missing315)return editPlayMessage(session,message,{...payload,attachments:[]});
+        delete payload.attachments;
+        return sendArcadeVisual(session,payload);
+    };
+    try{return await publish(false);}
+    catch(error){
+        if(error?.code!=='ARCADE_VISUAL_INVALID')throw error;
+        console.warn('[PLAY] Lobby : visuel indisponible, inscriptions maintenues.');
+        return publish(true);
+    }
+}
 async function openLobby(session) {
     if (!publicWindowOpen(session)) return closeSession(session, publicClosedReason315(session));
     clearTimeout(session.lobbyReminderTimer);
@@ -1785,9 +1807,7 @@ async function openLobby(session) {
     session.lobbyCountdownStarted = false;
     session.quickVotes315=new Set();session.quickAccepted315=false;session.lastSessionNotice315=false;
     session.deadline = session.test ? openedAt + 1_000 : session.signupDeadline;
-    const lobby = await lobbyVisual315(session,lobbyPayload(session, joined));
-    delete lobby.attachments;
-    session.lobby = await sendArcadeVisual(session,lobby);
+    session.lobby = await publishLobby315(session,joined);
     void notifyPlaySubscribers(session);
     if (session.test) {
         phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => startSelectedGame(session),'startSelected');
@@ -1895,7 +1915,7 @@ async function prepareGameStart(session) {
 
 async function updateLobby(session) {
     if (session.phase === 'lobby') {
-        const updated = await editPlayMessage(session, session.lobby, await lobbyVisual315(session,lobbyPayload(session)));
+        const updated = await publishLobby315(session,[],session.lobby);
         if (updated) session.lobby = updated;
     } else if (session.phase !== 'closed') {
         const [name, , icon] = GUIDES[session.game];
@@ -6570,8 +6590,11 @@ function arcadeLobbyArt315(page,game){
             }finally{canvas.width=canvas.height=0;}
         }
         const name='arcade-lobby-'+game+'.png';
+        const image=arcadeLobbyBanners315.get(game);
+        if(!Buffer.isBuffer(image)||!image.length){arcadeLobbyBanners315.delete(game);throw Error('Canvas bannière vide');}
+        const file=new AttachmentBuilder(image,{name});
         page.setImage('attachment://'+name);
-        return {files:[new AttachmentBuilder(arcadeLobbyBanners315.get(game),{name})],attachments:[]};
+        return {files:[file],attachments:[]};
     }catch(error){console.warn('[PLAY] Canvas inscriptions '+game+' :',error?.message||error);return {};}
 }
 

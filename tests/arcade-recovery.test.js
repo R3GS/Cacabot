@@ -78,3 +78,21 @@ test('an ambiguous network failure is not treated as an invalid image',async()=>
  const h=fmkHarness();let calls=0;h.ctx.sendArcadeVisual=async()=>{calls++;throw Error('timeout');};
  await assert.rejects(h.ctx.presentNext(h.session),/timeout/);assert.equal(calls,1);assert.equal(h.counts().armed.length,0);
 });
+test('lobby retries with playable text after a genuine image failure, for launch and edit',async()=>{
+ const calls=[];const ctx={lobbyPayload:(_,joined,textOnly)=>({embeds:[{textOnly,joined}],components:[{join:true}],...(!textOnly?{files:[{name:'lobby.png'}]}:{})}),lobbyVisual315:async(_,p)=>p,
+ sendArcadeVisual:async(_,p)=>{calls.push(p);if(p.files)throw Object.assign(Error('no image'),{code:'ARCADE_VISUAL_INVALID'});return {id:'lobby',...p};},
+ editPlayMessage:async(s,m,p)=>{const result=await ctx.sendArcadeVisual(s,p);return {...result,id:m.id};},console:{warn(){}}};
+ vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('async function publishLobby315('),source.indexOf('async function openLobby(')),ctx);
+ for(const message of [null,{id:'existing'}]){
+  const m=await ctx.publishLobby315({},['player'],message);
+  assert(m.embeds[0].textOnly);assert(m.components[0].join);assert.equal(m.id,message?.id||'lobby');
+ }
+ assert.equal(calls.length,4);
+});
+test('lobby Canvas export failure does not introduce a dangling image reference',async()=>{
+ const ctx={Buffer,createCanvas:()=>({getContext:()=>({})}),cavaleArcadeBackground(){},drawGlassCard(){},cavaleText(){},loadAvatar(){},exportPng(){throw Error('canvas failure');},console:{warn(){}}};
+ vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('async function lobbyVisual315('),source.indexOf('function lobbyPayload(')),ctx);
+ const p={embeds:[{title:'rules'}],files:[]};
+ await ctx.lobbyVisual315({players:new Map()},p);
+ assert.equal(p.embeds.length,1);assert.equal(p.files.length,0);
+});
