@@ -53,6 +53,12 @@ const MEMBERS_RETRY_MS = 60_000;
 const MEMBERS_LIMIT = 1000;
 const MEMBERS_MAX_BYTES = 768000;
 const metric = value => bounded(value, 1000000000);
+// An absent entry in a loaded sparse counter means zero, not an absent source.
+const counterMetric=(source,id,key)=>{
+    if(!source||typeof source!=='object'||Array.isArray(source))return null;
+    if(!Object.hasOwn(source,id))return 0;
+    return metric(key===undefined?source[id]:source[id]?.[key]);
+};
 function cleanName(value,fallback) {
     const cleaned=typeof value==='string'?value.replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,100):'';
     return cleaned||fallback;
@@ -98,13 +104,13 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
         members.push({
             id,displayName:cleanName(member.displayName,username),username,bot:Boolean(member.user.bot),
             joinedAt:bounded(member.joinedTimestamp,now+30000),avatar:memberAvatar(member),
-            messages:statsKnown?metric(data.messages?.[id]??0):metric(data.botActivity?.total?.[id]),
-            today:statsKnown?metric(data.today?.[id]??0):Object.hasOwn(data.botActivity?.total||{},id)?metric(data.botActivity?.today?.[id]??0):null,
+            messages:statsKnown?counterMetric(data.messages,id):metric(data.botActivity?.total?.[id]),
+            today:statsKnown?counterMetric(data.today,id):Object.hasOwn(data.botActivity?.total||{},id)?counterMetric(data.botActivity?.today,id):null,
             points:u?metric(u.points):null,gems:u?metric(u.gems):null,
             cards:u&&u.cards&&typeof u.cards==='object'&&!Array.isArray(u.cards)?metric(Object.keys(u.cards).length):null,
-            motus:statsKnown?metric(data.motus?.[id]?.victoires??0):null,
-            rebus:statsKnown?metric(data.rebus?.[id]?.victoires??0):null,
-            pendu:statsKnown?metric(data.pendu?.[id]?.victoires??0):null,
+            motus:statsKnown?counterMetric(data.motus,id,"victoires"):null,
+            rebus:statsKnown?counterMetric(data.rebus,id,"victoires"):null,
+            pendu:statsKnown?counterMetric(data.pendu,id,"victoires"):null,
             bpLevel:bp?metric(bp.niveau):null,
             ...(hasArcade?{arcadeStats:statsKnown?data.arcadeStats(id):null}:{}),
             ...(hasItemOrder?{rouletteItemOrder:statsKnown?[...new Set([...Object.keys(data.rouletteInventory.get(id)||{}).filter(k=>ROULETTE_INVENTORY_KEYS.includes(k)),...ROULETTE_INVENTORY_KEYS])].sort((a,b)=>data.rouletteItemStatus(id,a)-data.rouletteItemStatus(id,b)):null}:{}),
