@@ -122,7 +122,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
 }
 
 function startDashboardSync({
-    client, isOperational = () => true, getMembersData = null, getSystemData = null, getCommunityData = null, getToolsData = null, executeToolsAction = null, executeAction = null, env = process.env, fetchImpl = globalThis.fetch,
+    client, isOperational = () => true, getMembersData = null, getSystemData = null, acknowledgeTechnical = null, getCommunityData = null, getToolsData = null, executeToolsAction = null, executeAction = null, env = process.env, fetchImpl = globalThis.fetch,
     logger = console, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval,
     now = Date.now, uptime = process.uptime
 }) {
@@ -333,13 +333,17 @@ function startDashboardSync({
             const data=getSystemData();if(!data)return;
             const metrics={};
             for(const key of ["rssMb","heapMb","healthScore","interactions","errors","expired","backupErrors","renderRunning","renderQueued","backupRunning","backupWaiting","lastSavedAt","localBackup","remoteRetry","sequence","rouletteRolls","rouletteBonus","rouletteMalus","rouletteNothing","roulettePlayers","rouletteCooldowns","warningCount","warnedMembers","timeoutCount","catalogCards","registeredAccounts","activeTrades","arcadeReady"])metrics[key]=bounded(data.metrics?.[key],key==='lastSavedAt'?now()+30000:1000000000000);
-            const body=JSON.stringify({version:data.settings&&data.history?3:data.settings?2:1,observedAt:now(),metrics,next:data.next,week:data.week,...(data.settings?{settings:data.settings}:{}),...(data.settings&&data.history?{history:Object.fromEntries(['members','pingMs','messagesToday',...(Object.hasOwn(data.history,'boostersOpened')?['boostersOpened']:[])].map(k=>[k,bounded(data.history[k],1000000000)]))}:{})});
+            const basePayload={version:data.settings&&data.history?3:data.settings?2:1,observedAt:now(),metrics,next:data.next,week:data.week,...(data.settings?{settings:data.settings}:{}),...(data.settings&&data.history?{history:Object.fromEntries(['members','pingMs','messagesToday',...(Object.hasOwn(data.history,'boostersOpened')?['boostersOpened']:[])].map(k=>[k,bounded(data.history[k],1000000000)]))}:{})};
+            let body=JSON.stringify({...basePayload,...(data.technical?{technical:data.technical}:{})});
             if(Buffer.byteLength(body,'utf8')>16000){failSystem();return;}
             controller=new AbortController();systemActive=controller;
             timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
             const endpoint=new URL(config.url);endpoint.pathname='/v1/system';
-            const response=await fetchImpl(endpoint.href,{method:'POST',headers:{...(actionId?{'x-dashboard-action':actionId}:{}),authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
+            const send=body=>fetchImpl(endpoint.href,{method:'POST',headers:{...(actionId?{'x-dashboard-action':actionId}:{}),authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
+            let response=await send(body);
+            if(response.status===400&&data.technical){if(response.body)await response.body.cancel().catch(noop);response=await send(JSON.stringify(basePayload));}
             if(response.body)await response.body.cancel().catch(noop);
+            if(response.status===204&&response.headers?.get('x-cacabot-technical')==='stored'&&data.technical)acknowledgeTechnical?.(data.technical);
             if(stopped)return;
             if(response.status===204||response.status===409){
                 if(response.status===204&&actionId===pendingSystemAction)pendingSystemAction=null;

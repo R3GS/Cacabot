@@ -8,9 +8,11 @@ function createMetrics({clock=()=>performance.now(),capacity=256,maxKeys=128}={}
  const api={begin,record,snapshot};return api;
 }
 const metrics=createMetrics();
+const {createTechnical}=require('./dashboard-technical');
+const technical=createTechnical({file:process.env.CACABOT_STATE_DIR?require('node:path').join(process.env.CACABOT_STATE_DIR,'dashboard-technical.json'):null});
 const recent=require('./perf-health.js').createRecentMetrics();
 const originalRecord=metrics.record;
-metrics.record=(key,ms)=>{originalRecord(key,ms);recent.record(key,ms);};
+metrics.record=(key,ms)=>{originalRecord(key,ms);recent.record(key,ms);if(typeof key==='string'&&key.startsWith('error:'))technical.error(({'error:interaction':'interaction','error:expired-interaction':'expired','error:backup':'backup','error:backup-remote':'backup_remote','error:duplicate':'duplicate'})[key]||'other');};
 const loop=monitorEventLoopDelay({resolution:20});loop.enable();
 const loopTimer=setInterval(()=>{if(loop.count>0)recent.record('loop',loop.percentile(95)/1e6);loop.reset();},30000);loopTimer.unref();
 function currentHealth(render,backup,lastSaved){const memory=process.memoryUsage(),s=metrics.snapshot();return require('./perf-health.js').assessHealth({recent:recent.snapshot(),render,backup,lastSaved,interactions:s.interactions,rss:Math.round(memory.rss/1048576),uptime:process.uptime(),loopNow:loop.count>0?loop.percentile(95)/1e6:null});}
@@ -28,5 +30,5 @@ function observeInteraction(i){const key=interactionKey(i),finish=metrics.begin(
 }
 function summary(render,backup={running:false,waiting:0}){const m=process.memoryUsage(),s=metrics.snapshot();const rows=s.groups.filter(g=>g.key!=='unacknowledged').sort((a,b)=>b.p95-a.p95).slice(0,10).map(g=>g.key+' : '+Math.round(g.p95)+' ms (p95, '+g.count+' mesures)');
  return ['RAM RSS : '+Math.round(m.rss/1048576)+' Mo • Heap : '+Math.round(m.heapUsed/1048576)+' Mo','Interactions en cours : '+s.interactions,'Retard boucle Node (p95) : '+Math.round(loop.percentile(95)/1e6)+' ms','Rendus actifs : '+render.running+' • En attente : '+render.queued,'Sauvegarde : '+(backup.running?'en cours':'inactive')+' • Demandes en attente : '+backup.waiting,'Interactions sans acquittement observé : '+(s.groups.find(g=>g.key==='unacknowledged')?.count||0),'Interactions expirées (routeur) : '+(s.groups.find(g=>g.key==='error:expired-interaction')?.count||0),'Alertes répétitives regroupées : '+(s.groups.find(g=>g.key==='error:duplicate')?.count||0),'','**Temps les plus élevés (depuis le démarrage, p95 sur les 256 dernières mesures)**',...rows].join('\n').slice(0,3900);}
-module.exports={createMetrics,metrics,observeInteraction,summary,interactionKey,currentHealth};
+module.exports={createMetrics,metrics,observeInteraction,summary,interactionKey,currentHealth,technical};
 

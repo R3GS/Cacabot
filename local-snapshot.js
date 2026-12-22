@@ -15,14 +15,17 @@ function createLocalSnapshot(dir){
  if(!dir)return null;
  if(!path.isAbsolute(dir))throw Error('CACABOT_STATE_DIR doit être absolu.');
  const file=path.join(dir,'cacabot-snapshot.json');
+ let readMetadata=null;
  return {
   async read(){
    let raw;
    try{raw=await fs.readFile(file,'utf8');}catch(e){if(e.code==='ENOENT'){await fs.access(dir);return null;}throw e;}
    const record=JSON.parse(raw),validation=validateBackup(record);
    if(!validation.valid||!record.integrity||!sequence(record))throw Error('Snapshot local invalide : '+validation.reason);
+   const stat=await fs.stat(file).catch(()=>null);readMetadata=stat?{bytes:Buffer.byteLength(raw,'utf8'),at:Math.floor(stat.mtimeMs),sequence:sequence(record)}:null;
    return record;
   },
+  metadata:()=>readMetadata,
   async write(raw){
    const record=JSON.parse(raw),validation=validateBackup(record);
    if(!validation.valid||!record.integrity||!sequence(record))throw Error('Snapshot local non valide.');

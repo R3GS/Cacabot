@@ -1,0 +1,17 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {createTechnical}=require('../dashboard-technical');
+test('CPU, bounded event categories, immutable snapshots, acknowledgement and persistent retries',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tech-')),file=path.join(dir,'queue.json');let now=Date.now(),ticks=0n,used=0;
+ try{
+  const args={clock:()=>now,monotonic:()=>ticks,cpu:()=>({user:used,system:0}),file};
+  const t=createTechnical(args);
+  t.error('SECRET');t.error('SECRET');t.backup('local','success',123,5,'verified');ticks=2000000000n;used=1000000;
+  const sent=t.snapshot();assert.equal(sent.cpuTenths,500);assert.equal(sent.events[0].count,2);assert.equal(sent.events[0].category,'other');assert.equal(JSON.stringify(sent).includes('SECRET'),false);
+  t.error('SECRET');t.acknowledge(sent);const restarted=createTechnical(args);assert.equal(restarted.snapshot().events[0].count,3);assert.equal(restarted.snapshot().events.length,1);
+  restarted.acknowledge(restarted.snapshot());assert.equal(createTechnical(args).snapshot().events.length,0);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('bounded outage queue reports losses without fabricating events',()=>{
+ const t=createTechnical({limit:2});t.error('runtime');t.error('discord');t.error('node');assert.equal(t.snapshot().dropped,1);assert.equal(t.snapshot().events.length,2);
+});

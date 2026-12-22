@@ -13,6 +13,7 @@ assert.ok(start >= 0 && end > start, 'Reporter de diagnostic présent');
 function createReporter() {
     const messages = [];
     const warnings = [];
+    const technicalEvents = [];
     class EmbedBuilder {
         constructor() { this.data = { fields: [] }; }
         setColor(value) { this.data.color = value; return this; }
@@ -33,13 +34,14 @@ function createReporter() {
         console: { error: (...args) => warnings.push(args) },
         process: { env: { TOKEN: 'super-secret-test-token' }, on: () => {} },
         Date, Error, String, Map, Array, Math,
+        perf315: {technical:{error: category => technicalEvents.push(category)}},
         setTimeout: (fn) => { fn(); return 1; },
         EmbedBuilder, ActionRowBuilder, ButtonBuilder,
         ButtonStyle: { Secondary: 2, Success: 3 }, MessageFlags: { Ephemeral: 64 }, EPSYS_ID: 'owner'
     });
     vm.runInContext(indexSource.slice(start, end), context);
     const channel = { send: async payload => { messages.push(payload); } };
-    return { context, messages, warnings, channel };
+    return { context, messages, warnings, channel, technicalEvents };
 }
 
 test('diagnostic : 300 erreurs identiques ne produisent pas 300 alertes', async () => {
@@ -117,3 +119,5 @@ test('diagnostic : seul le propriétaire peut signaler une alerte comme réparé
     assert.equal(updates[0].components[0].components[0].disabled, true);
     assert.equal(updates[0].components[0].components[0].style, 3);
 });
+
+test('dashboard technique : seules les catégories fixes sont collectées',()=>{const {context,technicalEvents}=createReporter();vm.runInContext("console.error('un secret non transmis')",context);assert.deepEqual(technicalEvents,['runtime']);});

@@ -1,7 +1,7 @@
+require('dotenv').config();
 const {closePersonalMenu}=require('./qol.js');
 const perf315=require('./performance315.js');
 const perfPanel315=require('./perf-dashboard.js');
-require('dotenv').config();
 const { startDashboardSync } = require('./dashboard-sync.js');
 const { GUILD_ID: dashboardGuildId, restoreCommunity, recordCommunityMessage, buildCommunitySnapshot, attachCommunityGames } = require('./dashboard-community.js');
 let dashboardCommunity = restoreCommunity(null);
@@ -172,16 +172,18 @@ async function loadAll() {
                         error.backupTransportFailure=true;
                         throw error;
                     }
-                    const parsed = JSON.parse(raw);
+                    let parsed;try{parsed=JSON.parse(raw);}catch{perf315.technical.backup('discord','failed',Buffer.byteLength(raw,'utf8'),null,'invalid',backupMsg.createdTimestamp);throw Error('JSON de sauvegarde invalide.');}
 
                     const validation = validateBackup(parsed);
                     if (!validation.valid) {
+                        perf315.technical.backup('discord','failed',Buffer.byteLength(raw,'utf8'),sequence(parsed)||null,'invalid',backupMsg.createdTimestamp);
                         throw new Error(
                             'Structure de sauvegarde invalide : ' + validation.reason
                         );
                     }
 
                     jsonRecord = parsed;
+                    perf315.technical.backup('discord','success',Buffer.byteLength(raw,'utf8'),sequence(parsed)||null,parsed.integrity?'verified':'legacy',backupMsg.createdTimestamp);
 
                     console.log(
                         '✅ Données chargées depuis le salon de backup Discord !'
@@ -200,7 +202,8 @@ async function loadAll() {
 
         // Compare uniquement des copies validées, sans retour vers un état plus ancien.
         if(localSnapshot315){
-            const local=await localSnapshot315.read();
+            let local;try{local=await localSnapshot315.read();}catch(e){perf315.technical.backup('local','failed',null,null,'unknown');throw e;}
+            const meta=localSnapshot315.metadata();if(local&&meta)perf315.technical.backup('local','success',meta.bytes,meta.sequence,'verified',meta.at);
             jsonRecord=chooseSnapshot(jsonRecord,local);
         }
         snapshotSequence315=sequence(jsonRecord);
@@ -404,10 +407,12 @@ async function writeBackup315(){
 
         const jsonStr = JSON.stringify(payload, null, 2);
         const verification = validateBackup(JSON.parse(jsonStr));
+        const bytes=Buffer.byteLength(jsonStr,'utf8'),backupSeq=payload.snapshotSequence315;
+        perf315.technical.backup('validation',verification.valid?'success':'failed',bytes,backupSeq,verification.valid?'verified':'invalid');
         if (!verification.valid) throw Error('Sauvegarde refusée avant publication : ' + verification.reason);
         if(localSnapshot315){
             const finish=perf315.metrics.begin('backup:local');
-            try{await localSnapshot315.write(jsonStr);}finally{finish();}
+            try{await localSnapshot315.write(jsonStr);perf315.technical.backup('local','success',bytes,backupSeq,'verified');}catch(e){perf315.technical.backup('local','failed',bytes,backupSeq,'unknown');throw e;}finally{finish();}
         }
         if(localSnapshot315)lastsaveSaveTime=new Date();
         const buffer = Buffer.from(jsonStr, 'utf-8');
@@ -426,14 +431,16 @@ async function writeBackup315(){
 
         lastsaveSaveTime = new Date();
         console.log(`💾 Nouvelle sauvegarde postée dans #${channel.name}`);
+        perf315.technical.backup('discord','success',bytes,backupSeq,'verified');
         perf315.metrics.record('backup:remote-success',0);
         if(remoteBackupRetry315){clearTimeout(remoteBackupRetry315);remoteBackupRetry315=null;}
         } catch(error) {
             // A successful durable local write must not trigger caller rollback.
             // Without a configured local store, Discord remains mandatory.
+            perf315.technical.backup('discord','failed',bytes,backupSeq,'unknown');
             if(!localSnapshot315)throw error;
             perf315.metrics.record('error:backup-remote',0);
-            console.error('[BACKUP] Copie locale validée ; export Discord différé :',error);
+            console.error('[BACKUP] Copie locale validée ; export Discord différé.');
             if(!arretEnCours&&!remoteBackupRetry315){
                 remoteBackupRetry315=setTimeout(()=>{remoteBackupRetry315=null;saveAll().catch(e=>{console.error('[BACKUP] Réessai :',e);demanderSauvegarde();});},60000);
                 remoteBackupRetry315.unref();
@@ -446,7 +453,7 @@ async function writeBackup315(){
         // Toute politique de rétention devra être testée séparément
         // sur une copie, avec validation d'intégrité préalable.
             } catch (err) {
-                console.error('Erreur sauvegarde Discord:', err);
+                console.error('Erreur sauvegarde Discord (détails sensibles non journalisés).');
                 throw err;
             }
 }
@@ -1012,7 +1019,7 @@ let errorReportRetry315=null;
 
 function sanitizeErrorReport(value) {
     let str = String(value ?? '');
-    for (const secret of [process.env.TOKEN, process.env.DISCORD_TOKEN, process.env.GITHUB_TOKEN]) {
+    for (const secret of [process.env.TOKEN, process.env.DISCORD_TOKEN, process.env.GITHUB_TOKEN, process.env.CACABOT_SYNC_SECRET]) {
         if (typeof secret === 'string' && secret.length >= 8) {
             str = str.split(secret).join('[SECRET MASQUÉ]');
         }
@@ -1021,6 +1028,8 @@ function sanitizeErrorReport(value) {
 }
 
 function queueDiscordErrorReport(args) {
+    const prefix=typeof args[0]==='string'?args[0]:'';
+    perf315.technical.error(prefix.startsWith('[DISCORD]')?'discord':prefix.startsWith('[NODE]')?'node':'runtime');
     const error = args.find(item => item instanceof Error);
     const context = args.filter(item => item !== error).map(item =>
         typeof item === 'string' ? item : '[détails supplémentaires]'
@@ -2773,6 +2782,7 @@ client.once('clientReady', async () => {
                 return games;
             });
         },
+        acknowledgeTechnical: sent=>perf315.technical.acknowledge(sent),
         getSystemData: () => {
             if (!dashboardMembersReady) return null;
             const h=perfOptions315().health(), memory=process.memoryUsage();
@@ -2781,7 +2791,7 @@ client.once('clientReady', async () => {
             const guild=client.guilds.cache.get('720057528351850547');
             const arcade=require('./play.js').arcadeHubData315('');
             const plan=p=>({date:p.date,name:p.name,end:p.end,active:!!p.active,today:!!p.today,special:!!p.special});
-            return {metrics:{
+            return {technical:perf315.technical.snapshot(),metrics:{
                 rssMb:Math.round(memory.rss/1048576),heapMb:Math.round(memory.heapUsed/1048576),
                 healthScore:h.score,interactions:h.interactions,errors:h.errors,expired:h.expired,backupErrors:h.backupErrors,
                 renderRunning:h.render.running,renderQueued:h.render.queued,backupRunning:Number(h.backup.running),backupWaiting:h.backup.waiting,
