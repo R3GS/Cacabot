@@ -7063,9 +7063,11 @@ async function undercoverAction(interaction,session,op,argument){
     if(op==='undercoverCard'){
         if(!state.cards.has(user))return privateResponse(interaction,'Aucune carte ne t’a été attribuée.');
         await interaction.deferReply({flags:MessageFlags.Ephemeral});
-        const jpg=await undercoverPrivateCardCanvas(session,user);
-        const page=embed('🃏 Ta carte · Undercover',gameColor('undercover')).setDescription('Garde cette carte pour toi. Ton rôle reste secret.').setImage('attachment://carte-undercover.jpg');
-        return interaction.editReply({embeds:[page],attachments:[],files:[new AttachmentBuilder(jpg,{name:'carte-undercover.jpg'})],allowedMentions:{parse:[]}});
+        const jpg=await ArcadeVisuals.retryRender(()=>undercoverPrivateCardCanvas(session,user)).catch(error=>{console.warn('[PLAY] Carte privée Undercover :',error?.message||error);return null;});
+        const page=embed('🃏 Ta carte · Undercover',gameColor('undercover')).setDescription('Garde cette carte pour toi. Ton rôle reste secret.');
+        if(jpg)page.setImage('attachment://carte-undercover.jpg');
+        else page.setDescription('Ta carte : **'+escapeText(state.cards.get(user).name)+'**. Garde cette information pour toi. Ton rôle reste secret.');
+        return interaction.editReply({embeds:[page],attachments:[],files:jpg?[new AttachmentBuilder(jpg,{name:'carte-undercover.jpg'})]:[],allowedMentions:{parse:[]}});
     }
     if(op==='undercoverHistory'||op==='undercoverHistoryPage'){
         const payload=undercoverHistoryPayload(session,op==='undercoverHistoryPage'?argument:0);
