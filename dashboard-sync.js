@@ -7,6 +7,7 @@ const INTERVAL_MS = 30_000;
 const TIMEOUT_MS = 5_000;
 const LOG_DELAY_MS = 10 * 60_000;
 const noop = () => {};
+const {createHash}=require("node:crypto");
 
 class SyncConfigError extends Error {}
 
@@ -275,7 +276,7 @@ function startDashboardSync({
             if(membersActive===controller)membersActive=null;
         }
     }
-    let toolsActive=null,nextToolsAt=0,toolsJob=null,toolsReceipt=null,toolsReceiptCommunity=false,bugWindowCursor=0,lastToolsFailure=-Infinity;
+    let toolsActive=null,nextToolsAt=0,toolsJob=null,toolsReceipt=null,toolsReceiptCommunity=false,bugWindowCursor=0,lastLargeConsultationDigest=null,lastLargeConsultationAt=0,lastToolsFailure=-Infinity;
     async function toolsTick(){
         if(stopped||toolsActive||!getToolsData||!executeToolsAction||!isOperational()||now()<nextToolsAt)return;
         nextToolsAt=now()+30000;
@@ -294,12 +295,17 @@ function startDashboardSync({
             const omitConsultations=()=>{delete payload.consultations;if(toolsReceiptCommunity&&toolsReceipt?.state==='success')payload.receipt=null;};
             if(!payload.consultations)omitConsultations();
             const request=body=>fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
-            let body=JSON.stringify(payload);
-            if(Buffer.byteLength(body,'utf8')>1500000&&payload.consultations){omitConsultations();body=JSON.stringify(payload);if(now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Instantané communautaire trop volumineux ; outils personnels conservés.');}}
-            if(Buffer.byteLength(body,'utf8')>1500000)throw Error('size');
+            let body=JSON.stringify(payload),largeDigest=null;
+            if(payload.consultations&&Buffer.byteLength(body,'utf8')>1500000){
+                largeDigest=createHash('sha256').update(JSON.stringify(payload.consultations)).digest('hex');
+                if(largeDigest===lastLargeConsultationDigest&&now()-lastLargeConsultationAt<90000&&!(toolsReceiptCommunity&&toolsReceipt?.state==='success')){omitConsultations();body=JSON.stringify(payload);}
+            }
+            if(Buffer.byteLength(JSON.stringify({...payload,consultations:undefined}),'utf8')>1500000)throw Error('size');
+            if(Buffer.byteLength(body,'utf8')>8000000&&payload.consultations){omitConsultations();body=JSON.stringify(payload);if(now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Instantané communautaire trop volumineux ; outils personnels conservés.');}}
+            if(Buffer.byteLength(body,'utf8')>(payload.consultations?8000000:1500000))throw Error('size');
             let r=await request(body);
             // Old Sync versions or an invalid optional community projection must not interrupt personal tools.
-            if([400,413].includes(r.status)&&payload.consultations){
+            if([400,413,502,503,504].includes(r.status)&&payload.consultations){
                 if(r.body)await r.body.cancel().catch(noop);
                 omitConsultations();r=await request(JSON.stringify(payload));
                 if(now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Instantané communautaire refusé ; outils personnels conservés.');}
@@ -307,6 +313,7 @@ function startDashboardSync({
             if(!r.ok)throw Error('HTTP '+r.status);
             const response=await r.json();if(!response||!Object.hasOwn(response,'job'))throw Error('invalid response');
             bugWindowCursor=window.next;
+            if(largeDigest&&payload.consultations){lastLargeConsultationDigest=largeDigest;lastLargeConsultationAt=now();}
             if(payload.receipt||!response.job||response.job.id!==toolsReceipt?.id){toolsReceipt=null;toolsReceiptCommunity=false;}
             toolsJob=toolsReceipt?null:response.job;
             if(toolsJob&&!actionFailed)nextToolsAt=0;

@@ -73,3 +73,25 @@ test('large bug archive rotates without starving recent reports',()=>{
  for(let n=0;n<12;n++){const window=bugWindow(bugs,cursor);cursor=window.next;assert.ok(Buffer.byteLength(JSON.stringify(window.bugs))<=240000);assert.ok(window.bugs.some(b=>b.id==='349'));window.bugs.forEach(b=>seen.add(b.id));}
  assert.equal(seen.size,bugs.length);
 });
+test('large consultation packet is sent intact to upgraded Sync',async()=>{
+ const {startDashboardSync}=require('../dashboard-sync');
+ const consultations={amas:[{answers:Array.from({length:1000},()=>({text:'é'.repeat(1600)}))}],suggestions:[],channels:[]};
+ const client={isReady:()=>true,guilds:{cache:new Map()},ws:{ping:1}};let posted;
+ const stop=startDashboardSync({client,env:{CACABOT_SYNC_URL:'https://test.example/v1/snapshot',CACABOT_SYNC_SECRET:'x'.repeat(48)},logger:{},setIntervalImpl:()=>({}),clearIntervalImpl:()=>{},getToolsData:()=>({lists:[],bugs:[],consultations}),executeToolsAction:async()=>null,fetchImpl:async(url,opts)=>{
+  if(!url.endsWith('/v1/tools'))return {status:204};
+  posted=opts.body;return {ok:true,json:async()=>({job:null})};
+ }});
+ await new Promise(r=>setImmediate(r));stop();
+ assert.ok(Buffer.byteLength(posted)>2000000);assert.deepEqual(JSON.parse(posted).consultations,consultations);
+});
+test('unchanged large archive is throttled but new questions send immediately',async()=>{
+ const {startDashboardSync}=require('../dashboard-sync');
+ let at=100000,tick;const posts=[],consultations={amas:[{answers:Array.from({length:600},()=>({text:'é'.repeat(1600)}))}],suggestions:[],channels:[]};
+ const client={isReady:()=>true,guilds:{cache:new Map()},ws:{ping:1}};
+ const stop=startDashboardSync({client,env:{CACABOT_SYNC_URL:'https://test.example/v1/snapshot',CACABOT_SYNC_SECRET:'x'.repeat(48)},now:()=>at,logger:{},setIntervalImpl:fn=>{tick=fn;return{};},clearIntervalImpl:()=>{},getToolsData:()=>({lists:[],bugs:[],consultations}),executeToolsAction:async()=>null,fetchImpl:async(url,opts)=>{
+  if(!url.endsWith('/v1/tools'))return {status:204};
+  posts.push(JSON.parse(opts.body));return {ok:true,json:async()=>({job:null})};
+ }});
+ const flush=()=>new Promise(r=>setImmediate(r));await flush();at+=30000;tick();await flush();consultations.amas[0].answers.push({text:'new'});at+=30000;tick();await flush();stop();
+ assert.ok(posts[0].consultations);assert.equal(posts[1].consultations,undefined);assert.equal(posts[2].consultations.amas[0].answers.at(-1).text,'new');
+});
