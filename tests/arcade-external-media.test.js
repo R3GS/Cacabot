@@ -24,3 +24,14 @@ test('explicit local Canvas reference still requires nonempty bytes',()=>{
  assert.throws(()=>assertComplete({embeds,files:[{name:'lobby.png',attachment:Buffer.alloc(0)}]}),{code:'ARCADE_VISUAL_INVALID'});
  assert.doesNotThrow(()=>assertComplete({embeds,files:[{name:'lobby.png',attachment:Buffer.from('canvas')}]}));
 });
+
+test('component-only edit preserves a remote image without requiring an upload',async()=>{
+ const {editVisual,cachedEmbeds}=require('../arcade-visuals');
+ const {normalizeArcadeEdit}=require('../arcade-attachments');
+ const message={id:'2',embeds:[{image:{url}}],attachments:new Map()};
+ let edits=0;
+ const session={channel:{messages:{edit:async(id,p)=>{edits++;assert.equal(id,'2');assert.equal(p.embeds,undefined);return message;}}}};
+ assert.equal(await editVisual(session,message,{components:[]},normalizeArcadeEdit),message);
+ assert.equal(edits,1);
+ assert.equal(cachedEmbeds(session,message)[0].image.url,url);
+});
