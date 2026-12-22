@@ -180,6 +180,10 @@ const Visuals315=require('./community-visuals.js');
 const rappelReports = new Map();
 const pomodoroSessions = new Map();
 const bugsList = [];
+const archivedBugs = [];
+const dashboardTools = require("./dashboard-tools.js");
+let toolsReceipt = null;
+function archiveBug(b){if(b&&!archivedBugs.some(x=>x.id===b.id))archivedBugs.push({...b,discordResolved:true});}
 const checklistsMap = new Map(); // userId -> [{ id, title, createdAt, tasks: [{ id, text, done, author, url, hasImage, createdAt }] }]
 
 function parseChecklistTask315(raw){
@@ -190,7 +194,7 @@ function parseChecklistTask315(raw){
     return {text:(text||raw).slice(0,300),priority,due};
 }
 function generateChecklistId(prefix = 'cl') {
-    return `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    return prefix+require('node:crypto').randomUUID();
 }
 
 function getUserChecklists(userId) {
@@ -255,7 +259,7 @@ function buildChecklistsOverviewPayload(userId, user = null) {
             const total = cl.tasks.length;
             const done = cl.tasks.filter(t => t.done).length;
             const toutFini = total > 0 && done === total;
-            const icone = toutFini ? '✅' : '📋';
+            const icone = cl.archived ? '📦' : toutFini ? '✅' : '📋';
             const prochaine = cl.tasks.find(t => !t.done);
             const apercu = total === 0
                 ? '*(Aucune tâche pour le moment)*'
@@ -350,7 +354,7 @@ function buildChecklistDetailPayload(userId, checklistId, user = null) {
 
     const embed = new EmbedBuilder()
         .setColor(toutFini ? 0x2ecc71 : 0x5865f2)
-        .setTitle(`${toutFini ? '✅' : '📋'} Checklist : ${cl.title}`)
+        .setTitle(`${toutFini ? '✅' : '📋'} Checklist : ${cl.title}${cl.archived?' (archivée)':''}`)
         .setTimestamp();
 
     if (total === 0) {
@@ -485,7 +489,7 @@ function buildBugListEmbed(bugs) {
         desc += `**${idx + 1}.** ${citation}\n— **${b.author}** • ([Aller au message](${b.url}))\n\n`;
     });
 
-    embed.setDescription(desc);
+    embed.setDescription(desc.length>3900?desc.slice(0,3890)+"…":desc);
     embed.setFooter({ text: "!bug [texte] ou en réponse • !bug resolve [N] pour retirer" });
     return embed;
 }
@@ -1099,6 +1103,7 @@ async function handleToolsMessage(message, response, client) {
         const texteBug = raw.slice(command.length).trim();
 
         if (sub === 'clear' || sub === 'reset') {
+            bugsList.forEach(archiveBug);
             bugsList.length = 0;
             toolsState.demanderSauvegarde?.();
             return message.reply("🧹 **Liste des bugs réinitialisée !**");
@@ -1111,6 +1116,7 @@ async function handleToolsMessage(message, response, client) {
             }
 
             const supprime = bugsList.splice(indexToRemove, 1)[0];
+            archiveBug(supprime);
             toolsState.demanderSauvegarde?.();
 
             return message.reply(
@@ -1128,7 +1134,7 @@ async function handleToolsMessage(message, response, client) {
                 const options = bugsList.slice(0, 25).map((b, idx) => ({
                     label: `Bug #${idx + 1} (${b.author})`.slice(0, 50),
                     description: (b.content || 'Image / Média').slice(0, 50),
-                    value: String(idx)
+                    value: String(b.id)
                 }));
 
                 const menu = new StringSelectMenuBuilder()
@@ -1185,7 +1191,7 @@ async function handleToolsMessage(message, response, client) {
         }
 
         const bugId = texteBug ? message.id : cibleMsg.id;
-        const dejaPresent = bugsList.some(b => b.id === bugId);
+        const dejaPresent = [...bugsList,...archivedBugs].some(b => b.id === bugId);
 
         if (dejaPresent) {
             return message.reply("⚠️ Ce bug est déjà présent dans la liste !");
@@ -1664,12 +1670,13 @@ async function handleToolsInteraction(interaction, client) {
             });
         }
 
-        const idx = parseInt(interaction.values[0], 10);
-        if (isNaN(idx) || !bugsList[idx]) {
+        const idx = bugsList.findIndex(b=>b.id===interaction.values[0]);
+        if (idx<0) {
             return interaction.reply({ content: "Bug introuvable ou déjà résolu.", flags: 64 });
         }
 
         const supprime = bugsList.splice(idx, 1)[0];
+        archiveBug(supprime);
         toolsState.demanderSauvegarde?.();
 
         const embedMaj = buildBugListEmbed(bugsList);
@@ -1678,7 +1685,7 @@ async function handleToolsInteraction(interaction, client) {
             const options = bugsList.slice(0, 25).map((b, i) => ({
                 label: `Bug #${i + 1} (${b.author})`.slice(0, 50),
                 description: (b.content || 'Image / Média').slice(0, 50),
-                value: String(i)
+                value: String(b.id)
             }));
             const menu = new StringSelectMenuBuilder()
                 .setCustomId('bug_resolve_select')
@@ -2198,20 +2205,32 @@ module.exports = {
     handleToolsInteraction,
     getBugsList: () => {
         const serialized = serializeChecklistsMap();
-        return [...bugsList,{__type:'checklists_store',data:serialized},{__type:'tools_store315',data:serializeTools315()}];
+        return [...bugsList,{__type:'dashboard_tools_store',data:{archivedBugs,receipt:toolsReceipt}},{__type:'checklists_store',data:serialized},{__type:'tools_store315',data:serializeTools315()}];
     },
     setBugsList: (l) => {
         bugsList.length = 0;
+        archivedBugs.length=0;toolsReceipt=null;
         checklistsMap.clear();loadTools315(null);
         if (!Array.isArray(l)) return;
         for (const item of l) {
             if (item && item.__type === 'checklists_store' && item.data) {
                 loadChecklistsFromObject(item.data);
+            } else if(item?.__type==='dashboard_tools_store'){if(Array.isArray(item.data?.archivedBugs))archivedBugs.push(...item.data.archivedBugs);toolsReceipt=item.data?.receipt||null;
             } else if(item?.__type==='tools_store315'){loadTools315(item.data);
             } else if (item) {
                 bugsList.push(item);
             }
         }
+    },
+    getDashboardTools: () => dashboardTools.snapshot(getUserChecklists(EPSYS_ID),[...bugsList,...archivedBugs]),
+    applyDashboardTools: async (job,save) => {
+        if(!job||typeof job.id!=='string')throw Error('invalid job');
+        if(toolsReceipt?.id!==job.id){
+            toolsReceipt={id:job.id,state:dashboardTools.apply(getUserChecklists(EPSYS_ID),job)};
+        }
+        // Persist the receipt together with the checklist before acknowledging.
+        await save();
+        return toolsReceipt;
     },
     getChecklistsMap: () => checklistsMap,
     getPendingRappels: () => pendingRappels,

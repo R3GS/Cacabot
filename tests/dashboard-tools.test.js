@@ -1,0 +1,44 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {snapshot,apply}=require('../dashboard-tools');
+test('checklist mutations retain Discord metadata and reject concurrent changes',()=>{
+ const lists=[{id:'cl1',title:'Liste',tasks:[{id:'t1',text:'Original',done:false,url:'https://discord.com/channels/123456789012345678/123456789012345678/123456789012345678',author:'Epsys'}]}];
+ const action=(op,data,expected=snapshot(lists,[]).lists[0].revision)=>({id:'job1',listId:'cl1',op,expected,data});
+ const old=action('toggle',{taskId:'t1',done:true});
+ lists[0].tasks[0].text='Modifié dans Discord';
+ assert.equal(apply(lists,old),'conflict');assert.equal(lists[0].tasks[0].done,false);
+ assert.equal(apply(lists,action('edit',{taskId:'t1',text:'Modifié dans le site',priority:'haute',due:'2026-12-22',done:true})),'success');
+ assert.equal(lists[0].tasks[0].author,'Epsys');assert.ok(lists[0].tasks[0].url);
+ assert.equal(apply(lists,action('add',{taskId:'t2',text:'Nouvelle',priority:'normale',due:null,done:false})),'success');
+ assert.equal(apply(lists,action('reorder',{order:['t2','t1']})),'success');
+ assert.equal(apply(lists,action('reorder',{order:['t1','t1']})),'invalid');
+ assert.deepEqual(lists[0].tasks.map(t=>t.id),['t2','t1']);
+ assert.equal(apply(lists,action('archive',{archived:true})),'success');assert.equal(snapshot(lists,[]).lists[0].archived,true);
+ assert.equal(apply(lists,action('remove',{taskId:'t2'})),'success');
+});
+test('create and delete, reject duplicates and malformed dates',()=>{
+ const lists=[];const job={id:'j1',listId:'cl1',expected:null,op:'create',data:{title:'Nouvelle'}};
+ assert.equal(apply(lists,job),'success');assert.equal(apply(lists,job),'conflict');
+ const next={...job,expected:snapshot(lists,[]).lists[0].revision};
+ assert.equal(apply(lists,{...next,op:'add',data:{taskId:'t1',text:'T',done:false,priority:'haute',due:'2026-02-31'}}),'invalid');
+ assert.equal(apply(lists,{...next,op:'delete',data:{}}),'success');assert.equal(lists.length,0);
+});
+test('report projection preserves known history and emits only intended fields',()=>{
+ const s=snapshot([],[{id:'123',content:'bug',author:'Epsys',authorId:'private',discordResolved:true,timestamp:123}]);
+ assert.equal(s.bugs[0].discordResolved,true);assert.equal(s.bugs[0].timestamp,123);assert.equal('authorId' in s.bugs[0],false);
+});
+test('tools transport retries the receipt without executing the job twice',async()=>{
+ const {startDashboardSync}=require('../dashboard-sync');
+ let at=100000,tick,executed=0,attempt=0,receipts=[];
+ const job={id:'j1'},client={isReady:()=>true,guilds:{cache:new Map()},ws:{ping:1}};
+ const stop=startDashboardSync({client,env:{CACABOT_SYNC_URL:'https://test.example/v1/snapshot',CACABOT_SYNC_SECRET:'x'.repeat(48)},now:()=>at,logger:{},setIntervalImpl:fn=>{tick=fn;return{};},clearIntervalImpl:()=>{},getToolsData:()=>({lists:[],bugs:[]}),executeToolsAction:async()=>{executed++;return{id:'j1',state:'success'};},fetchImpl:async(url,opts)=>{
+  if(!url.endsWith('/v1/tools'))return {status:204};
+  attempt++;receipts.push(JSON.parse(opts.body).receipt);
+  if(attempt===1)return {ok:true,json:async()=>({job})};
+  if(attempt===2)throw Error('offline');
+  return {ok:true,json:async()=>({job:null})};
+ }});
+ const flush=()=>new Promise(r=>setImmediate(r));
+ await flush();at+=30000;tick();await flush();at+=30000;tick();await flush();stop();
+ assert.equal(executed,1);assert.deepEqual(receipts,[null,{id:'j1',state:'success'},{id:'j1',state:'success'}]);
+});

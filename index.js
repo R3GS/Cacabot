@@ -2606,6 +2606,8 @@ client.on('channelCreate', async (channel) => {
 client.once('clientReady', async () => {
     stopDashboardSync = startDashboardSync({
         client, isOperational: () => donneesChargees && !arretEnCours,
+        getToolsData: require("./tools.js").getDashboardTools,
+        executeToolsAction: job => require("./tools.js").applyDashboardTools(job,saveAll),
         executeAction: async a => {
             const reject=result=>({state:'rejected',result});
             if(!donneesChargees||arretEnCours||!dashboardMembersReady||!client.isReady())return reject('not_ready');

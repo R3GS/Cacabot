@@ -122,7 +122,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
 }
 
 function startDashboardSync({
-    client, isOperational = () => true, getMembersData = null, getSystemData = null, getCommunityData = null, executeAction = null, env = process.env, fetchImpl = globalThis.fetch,
+    client, isOperational = () => true, getMembersData = null, getSystemData = null, getCommunityData = null, getToolsData = null, executeToolsAction = null, executeAction = null, env = process.env, fetchImpl = globalThis.fetch,
     logger = console, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval,
     now = Date.now, uptime = process.uptime
 }) {
@@ -260,6 +260,26 @@ function startDashboardSync({
             if(timeout)clearTimeout(timeout);
             if(membersActive===controller)membersActive=null;
         }
+    }
+    let toolsActive=null,nextToolsAt=0,toolsJob=null,toolsReceipt=null,lastToolsFailure=-Infinity;
+    async function toolsTick(){
+        if(stopped||toolsActive||!getToolsData||!executeToolsAction||!isOperational()||now()<nextToolsAt)return;
+        nextToolsAt=now()+30000;
+        const controller=new AbortController();toolsActive=controller;
+        const timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
+        try{
+            if(toolsJob){toolsReceipt=await executeToolsAction(toolsJob);toolsJob=null;}
+            if(stopped)return;
+            const endpoint=new URL(config.url);endpoint.pathname='/v1/tools';
+            const body=JSON.stringify({version:1,observedAt:now(),...getToolsData(),receipt:toolsReceipt});
+            if(Buffer.byteLength(body,'utf8')>1500000)throw Error('size');
+            const r=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
+            if(!r.ok)throw Error('HTTP '+r.status);
+            const response=await r.json();if(!response||!Object.hasOwn(response,'job'))throw Error('invalid response');
+            toolsReceipt=null;toolsJob=response.job;
+            if(toolsJob)nextToolsAt=0;
+        }catch{if(!stopped&&now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Synchronisation des outils indisponible ; nouvel essai automatique.');}}
+        finally{clearTimeout(timeout);toolsActive=null;}
     }
     async function communityTick(){
         if(stopped||communityActive||typeof getCommunityData!=='function'||now()<nextCommunityAt)return;
@@ -406,6 +426,7 @@ function startDashboardSync({
                 void tick();
             }
             void communityTick();
+            void toolsTick();
             void movementTick();
             const actionId=await actionTick();
             await announcementTick();
@@ -426,6 +447,7 @@ function startDashboardSync({
         membersActive?.abort();
         systemActive?.abort();
         communityActive?.abort();
+        toolsActive?.abort();
         actionController?.abort();
     };
 }
