@@ -121,6 +121,20 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
     return {version:hasArcade?9:hasItemOrder?8:hasBattlePass?7:hasRouletteInventory?6:typeof data.rouletteStats==='function'&&typeof data.rouletteRules==='function'&&typeof data.warns==='function'?5:typeof data.rouletteRules==='function'&&typeof data.warns==='function'?4:typeof data.rouletteRules==='function'?3:2,observedAt:now,total,complete,members};
 }
 
+// Keep recent reports in every packet and rotate the historical archive across successful packets.
+function bugWindow(bugs,cursor=0){
+    if(!Array.isArray(bugs))return {bugs:[],next:0};
+    const budget=240000;
+    if(bugs.length<=1000&&Buffer.byteLength(JSON.stringify(bugs))<=budget)return {bugs,next:0};
+    const sorted=[...bugs].sort((a,b)=>(b.timestamp||0)-(a.timestamp||0));
+    const selected=[];let size=2;
+    const add=b=>{const n=Buffer.byteLength(JSON.stringify(b))+1;if(size+n>budget||selected.length>=1000)return false;selected.push(b);size+=n;return true;};
+    const recent=sorted.slice(0,20);for(const b of recent)add(b);
+    const old=sorted.slice(20);let index=old.length?cursor%old.length:0;
+    for(let i=0;i<old.length;i++){if(!add(old[index]))break;index=(index+1)%old.length;}
+    return {bugs:selected,next:index};
+}
+
 function startDashboardSync({
     client, isOperational = () => true, getMembersData = null, getSystemData = null, acknowledgeTechnical = null, getCommunityData = null, getToolsData = null, executeToolsAction = null, executeAction = null, env = process.env, fetchImpl = globalThis.fetch,
     logger = console, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval,
@@ -261,35 +275,40 @@ function startDashboardSync({
             if(membersActive===controller)membersActive=null;
         }
     }
-    let toolsActive=null,nextToolsAt=0,toolsJob=null,toolsReceipt=null,lastToolsFailure=-Infinity;
+    let toolsActive=null,nextToolsAt=0,toolsJob=null,toolsReceipt=null,toolsReceiptCommunity=false,bugWindowCursor=0,lastToolsFailure=-Infinity;
     async function toolsTick(){
         if(stopped||toolsActive||!getToolsData||!executeToolsAction||!isOperational()||now()<nextToolsAt)return;
         nextToolsAt=now()+30000;
         const controller=new AbortController();toolsActive=controller;
         let timeout,actionFailed=false;
         try{
-            if(toolsJob){
-                try{toolsReceipt=await executeToolsAction(toolsJob);toolsJob=null;}
+            if(toolsJob&&!toolsReceipt){
+                try{toolsReceipt=await executeToolsAction(toolsJob);toolsReceiptCommunity=/^(ama|suggestion):/.test(toolsJob.op||"");toolsJob=null;}
                 catch{actionFailed=true;if(now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Action des outils différée ; nouvel essai automatique.');}}
             }
             if(stopped)return;
             timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
             const endpoint=new URL(config.url);endpoint.pathname='/v1/tools';
             const payload={version:1,observedAt:now(),...getToolsData(),receipt:toolsReceipt};
+            const window=bugWindow(payload.bugs,bugWindowCursor);payload.bugs=window.bugs;
+            const omitConsultations=()=>{delete payload.consultations;if(toolsReceiptCommunity&&toolsReceipt?.state==='success')payload.receipt=null;};
+            if(!payload.consultations)omitConsultations();
             const request=body=>fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
             let body=JSON.stringify(payload);
-            if(Buffer.byteLength(body,'utf8')>1500000&&payload.consultations){delete payload.consultations;body=JSON.stringify(payload);if(now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Instantané communautaire trop volumineux ; outils personnels conservés.');}}
+            if(Buffer.byteLength(body,'utf8')>1500000&&payload.consultations){omitConsultations();body=JSON.stringify(payload);if(now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Instantané communautaire trop volumineux ; outils personnels conservés.');}}
             if(Buffer.byteLength(body,'utf8')>1500000)throw Error('size');
             let r=await request(body);
             // Old Sync versions or an invalid optional community projection must not interrupt personal tools.
             if([400,413].includes(r.status)&&payload.consultations){
                 if(r.body)await r.body.cancel().catch(noop);
-                delete payload.consultations;r=await request(JSON.stringify(payload));
+                omitConsultations();r=await request(JSON.stringify(payload));
                 if(now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Instantané communautaire refusé ; outils personnels conservés.');}
             }
             if(!r.ok)throw Error('HTTP '+r.status);
             const response=await r.json();if(!response||!Object.hasOwn(response,'job'))throw Error('invalid response');
-            toolsReceipt=null;toolsJob=response.job;
+            bugWindowCursor=window.next;
+            if(payload.receipt||!response.job||response.job.id!==toolsReceipt?.id){toolsReceipt=null;toolsReceiptCommunity=false;}
+            toolsJob=toolsReceipt?null:response.job;
             if(toolsJob&&!actionFailed)nextToolsAt=0;
         }catch{if(!stopped&&now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Synchronisation des outils indisponible ; nouvel essai automatique.');}}
         finally{clearTimeout(timeout);toolsActive=null;}
@@ -469,5 +488,5 @@ function startDashboardSync({
     };
 }
 
-module.exports = { startDashboardSync, buildSnapshot, buildMembersSnapshot, readConfig };
+module.exports = {bugWindow, startDashboardSync, buildSnapshot, buildMembersSnapshot, readConfig };
 

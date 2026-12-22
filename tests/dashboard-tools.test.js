@@ -54,3 +54,22 @@ test('invalid optional community projection falls back to personal tools and ret
  const flush=()=>new Promise(r=>setImmediate(r));await flush();at+=30000;tick();await flush();stop();
  assert.equal(executed,1);assert.equal('consultations' in posted[0],true);assert.equal('consultations' in posted[1],false);assert.equal(posted.length,3);
 });
+test('community success waits for a valid projection and does not execute twice',async()=>{
+ const {startDashboardSync}=require('../dashboard-sync');
+ let at=100000,tick,executed=0,attempt=0,posts=[];
+ const job={id:'j2',op:'ama:close'},client={isReady:()=>true,guilds:{cache:new Map()},ws:{ping:1}};
+ const stop=startDashboardSync({client,env:{CACABOT_SYNC_URL:'https://test.example/v1/snapshot',CACABOT_SYNC_SECRET:'x'.repeat(48)},now:()=>at,logger:{},setIntervalImpl:fn=>{tick=fn;return{};},clearIntervalImpl:()=>{},getToolsData:()=>({lists:[],bugs:[],consultations:{amas:[]}}),executeToolsAction:async()=>{executed++;return{id:'j2',state:'success'};},fetchImpl:async(url,opts)=>{
+  if(!url.endsWith('/v1/tools'))return {status:204};
+  posts.push(JSON.parse(opts.body));attempt++;if(attempt===2)return {ok:false,status:400};
+  return {ok:true,json:async()=>({job:attempt<4?job:null})};
+ }});
+ const flush=()=>new Promise(r=>setImmediate(r));await flush();at+=30000;tick();await flush();at+=30000;tick();await flush();stop();
+ assert.equal(executed,1);assert.equal(posts[2].receipt,null);assert.equal(posts[2].consultations,undefined);assert.equal(posts[3].receipt.state,'success');
+});
+test('large bug archive rotates without starving recent reports',()=>{
+ const {bugWindow}=require('../dashboard-sync');
+ const bugs=Array.from({length:350},(_,i)=>({id:String(i),timestamp:i,content:'é'.repeat(2000)}));
+ let cursor=0;const seen=new Set();
+ for(let n=0;n<12;n++){const window=bugWindow(bugs,cursor);cursor=window.next;assert.ok(Buffer.byteLength(JSON.stringify(window.bugs))<=240000);assert.ok(window.bugs.some(b=>b.id==='349'));window.bugs.forEach(b=>seen.add(b.id));}
+ assert.equal(seen.size,bugs.length);
+});
