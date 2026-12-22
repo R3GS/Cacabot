@@ -59,6 +59,12 @@ const counterMetric=(source,id,key)=>{
     if(!Object.hasOwn(source,id))return 0;
     return metric(key===undefined?source[id]:source[id]?.[key]);
 };
+function countOwnedCards(cards){
+    if(!cards||typeof cards!=='object'||Array.isArray(cards))return null;
+    const quantities=Object.values(cards);
+    if(quantities.some(q=>!Number.isSafeInteger(q)||q<0))return null;
+    return metric(quantities.filter(q=>q>0).length);
+}
 function cleanName(value,fallback) {
     const cleaned=typeof value==='string'?value.replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,100):'';
     return cleaned||fallback;
@@ -107,7 +113,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
             messages:statsKnown?counterMetric(data.messages,id):metric(data.botActivity?.total?.[id]),
             today:statsKnown?counterMetric(data.today,id):Object.hasOwn(data.botActivity?.total||{},id)?counterMetric(data.botActivity?.today,id):null,
             points:u?metric(u.points):null,gems:u?metric(u.gems):null,
-            cards:u&&u.cards&&typeof u.cards==='object'&&!Array.isArray(u.cards)?metric(Object.keys(u.cards).length):null,
+            cards:countOwnedCards(u?.cards),
             motus:statsKnown?counterMetric(data.motus,id,"victoires"):null,
             rebus:statsKnown?counterMetric(data.rebus,id,"victoires"):null,
             pendu:statsKnown?counterMetric(data.pendu,id,"victoires"):null,

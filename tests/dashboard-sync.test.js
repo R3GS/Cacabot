@@ -77,11 +77,14 @@ test('member snapshot is whitelisted, scoped to Regaia and marks incomplete cach
     const id='123456789012345678',now=Date.now();
     const member={id,user:{username:'test',bot:false,private:'never'},displayName:'Test',joinedTimestamp:now-1000,displayAvatarURL:()=> 'https://cdn.discordapp.com/avatars/'+id+'/abc.webp?size=64'};
     const client={...mockClient,guilds:{cache:new Map([['720057528351850547',{memberCount:2,available:true,members:{cache:new Map([[id,member]])}}],['999',{memberCount:1}]])}};
-    const data={messages:{[id]:12},today:{[id]:2},tcg:{[id]:{points:3,gems:5,cards:{a:2},private:'never'}},battle:{[id]:{niveau:4}},motus:{[id]:{victoires:1}}};
+    const data={messages:{[id]:12},today:{[id]:2},tcg:{[id]:{points:3,gems:5,cards:{a:2,zero:0},private:'never'}},battle:{[id]:{niveau:4}},motus:{[id]:{victoires:1}}};
     const payload=buildMembersSnapshot(client,data,now);
     assert.equal(payload.complete,false);assert.equal(payload.total,2);assert.equal(payload.members.length,1);
     assert.deepEqual(payload.members[0],{id,displayName:'Test',username:'test',bot:false,joinedAt:now-1000,avatar:'https://cdn.discordapp.com/avatars/'+id+'/abc.webp?size=64',messages:12,today:2,points:3,gems:5,cards:1,motus:1,rebus:null,pendu:null,bpLevel:4,inventory:null,timeoutUntil:0,canTimeout:false});
     assert.ok(!JSON.stringify(payload).includes('never'));
+    const invalidCards=buildMembersSnapshot(client,{tcg:{[id]:{cards:{a:2,b:-1}}}},now).members[0];
+    assert.equal(invalidCards.cards,null);
+    assert.equal(buildMembersSnapshot(client,{tcg:{[id]:{cards:{a:0}}}},now).members[0].cards,0);
     const sparse=buildMembersSnapshot(client,{messages:{},today:{},motus:{},rebus:{[id]:{victoires:0}},pendu:{[id]:{}}},now).members[0];
     assert.deepEqual([sparse.messages,sparse.today,sparse.motus,sparse.rebus,sparse.pendu],[0,0,0,0,null]);
     const missing=buildMembersSnapshot(client,{messages:{[id]:null},motus:null},now).members[0];
