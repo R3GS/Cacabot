@@ -2,7 +2,7 @@ require('dotenv').config();
 const {closePersonalMenu}=require('./qol.js');
 const perf315=require('./performance315.js');
 const perfPanel315=require('./perf-dashboard.js');
-const { startDashboardSync } = require('./dashboard-sync.js');
+const { startDashboardSync,readRouletteCounters,sumRouletteCounter } = require('./dashboard-sync.js');
 const { GUILD_ID: dashboardGuildId, restoreCommunity, recordCommunityMessage, buildCommunitySnapshot, attachCommunityGames } = require('./dashboard-community.js');
 let dashboardCommunity = restoreCommunity(null);
 let dashboardVoiceSample = null;
@@ -2806,7 +2806,6 @@ client.once('clientReady', async () => {
         getSystemData: () => {
             if (!dashboardMembersReady) return null;
             const h=perfOptions315().health(), memory=process.memoryUsage();
-            const sum=(values,key)=>Array.from(values).reduce((n,v)=>n+(Number.isSafeInteger(v?.[key])&&v[key]>=0?v[key]:0),0);
             const warnings=Object.values(warnsData).filter(Array.isArray);
             const guild=client.guilds.cache.get('720057528351850547');
             const arcade=require('./play.js').arcadeHubData315('');
@@ -2817,8 +2816,8 @@ client.once('clientReady', async () => {
                 renderRunning:h.render.running,renderQueued:h.render.queued,backupRunning:Number(h.backup.running),backupWaiting:h.backup.waiting,
                 lastSavedAt:lastsaveSaveTime?new Date(lastsaveSaveTime).getTime():null,localBackup:Number(!!localSnapshot315),
                 remoteRetry:Number(!!remoteBackupRetry315),sequence:snapshotSequence315,
-                rouletteRolls:sum(rouletteStats.values(),'tirages'),rouletteBonus:sum(rouletteStats.values(),'bonus'),
-                rouletteMalus:sum(rouletteStats.values(),'malus'),rouletteNothing:sum(rouletteStats.values(),'rien'),roulettePlayers:rouletteStats.size,
+                rouletteRolls:sumRouletteCounter(rouletteStats,'tirages'),rouletteBonus:sumRouletteCounter(rouletteStats,'bonus'),
+                rouletteMalus:sumRouletteCounter(rouletteStats,'malus'),rouletteNothing:sumRouletteCounter(rouletteStats,'rien'),roulettePlayers:rouletteStats.size,
                 rouletteCooldowns:Array.from(ROULETTE_ETATS.cooldowns?.values()||[]).filter(v=>v>Date.now()).length,
                 warningCount:warnings.reduce((n,v)=>n+v.length,0),warnedMembers:warnings.filter(v=>v.length).length,
                 timeoutCount:guild?Array.from(guild.members.cache.values()).filter(m=>m.communicationDisabledUntilTimestamp>Date.now()).length:null,
@@ -2829,7 +2828,7 @@ client.once('clientReady', async () => {
         getMembersData: () => dashboardMembersReady ? {
             messages: topData.messages, today: dailyData[getTodayKey()] || {},
             tcg: tcgData.users, battle: battlePassData.mois===new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit'}).format(new Date())?battlePassData.joueurs:{}, rouletteInventory: require('./roulette.js').rouletteInventaire, rouletteItemStatus: require('./roulette.js').rouletteItemStatus,
-            arcadeStats: require('./play.js').dashboardArcadeStats315, motus: motusStats, rebus: rebusStats, pendu: penduStats, rouletteRules: uid=>require('./roulette.js').dashboardRouletteRules315(uid), rouletteStats:uid=>{const r=rouletteStats.get(uid);return r?['tirages','bonus','malus','rien'].map(k=>Number.isSafeInteger(r[k])&&r[k]>=0&&r[k]<=1000000000?r[k]:null):null;}, warns:uid=>Array.isArray(warnsData[uid])?warnsData[uid]:[], botActivity:{total:dashboardBotActivity.total,today:dashboardBotActivity.date===getTodayKey()?dashboardBotActivity.today:{}}
+            arcadeStats: require('./play.js').dashboardArcadeStats315, motus: motusStats, rebus: rebusStats, pendu: penduStats, rouletteRules: uid=>require('./roulette.js').dashboardRouletteRules315(uid), rouletteStats:uid=>readRouletteCounters(rouletteStats,uid), warns:uid=>Array.isArray(warnsData[uid])?warnsData[uid]:[], botActivity:{total:dashboardBotActivity.total,today:dashboardBotActivity.date===getTodayKey()?dashboardBotActivity.today:{}}
         } : null
     });
     console.log(`✅ ${client.user.tag} est connecté`);

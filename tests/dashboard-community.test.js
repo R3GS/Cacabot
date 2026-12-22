@@ -53,3 +53,29 @@ test('community publication survives unavailable or unconfirmed game plans witho
  const games={motus:{state:'next',answers:['BANANE']},pendu:{state:'unknown',answers:[]},rebus:{state:'unknown',answers:[]}};
  assert.deepEqual(await attachCommunityGames(data,async()=>games),{...data,games});
 });
+
+test('voice observation coverage and suggestion totals survive the bounded projection',()=>{
+ const state=restoreCommunity(null,now);
+ const suggestions=new Map(Array.from({length:105},(_,i)=>[String(400000000000000000n+BigInt(i)),{authorId:u,texte:'Test',statut:i<5?'refusee':'en_attente'}]));
+ const emptyGuild=guild();emptyGuild.voiceStates.cache.clear();
+ const first=buildCommunitySnapshot(state,emptyGuild,suggestions,null,now);
+ assert.deepEqual(first.data.voiceDates,[]);
+ assert.equal(first.data.suggestions.length,100);
+ assert.equal(first.data.suggestionCounts.refusee,5);
+ assert.equal(first.data.suggestionCounts.en_attente,100);
+ const next=buildCommunitySnapshot(state,emptyGuild,suggestions,first.sample,now+60000);
+ assert.deepEqual(next.data.voiceDates,next.data.dates);
+ assert.equal(next.data.channels.find(c=>c.id===b).days[0][2],0);
+ assert.deepEqual(restoreCommunity(JSON.parse(JSON.stringify(state)),now+60000).voiceDates,next.data.voiceDates);
+});
+test('new community fields fall back once when the deployed Sync still validates the legacy schema',async()=>{
+ const key='local-secret-'.repeat(4),calls=[];
+ const stop=startDashboardSync({client:{isReady:()=>true,guilds:{cache:new Map()},ws:{ping:1}},isOperational:()=>true,
+  getCommunityData:()=>({since:now,dates:[],channels:[],suggestions:[],channelTotal:0,suggestionTotal:0,voiceDates:[],suggestionCounts:{}}),now:()=>now,
+  env:{CACABOT_SYNC_URL:'https://example.test/v1/snapshot',CACABOT_SYNC_SECRET:key},logger:{},setIntervalImpl:()=>({}),clearIntervalImpl:()=>{},
+  fetchImpl:async(url,opts)=>{if(url.endsWith('/community')){calls.push(JSON.parse(opts.body));return {status:calls.length===1?400:204};}return{status:204};}});
+ await new Promise(r=>setImmediate(r));stop();
+ assert.equal(calls.length,2);
+ assert.ok(Object.hasOwn(calls[0],'voiceDates'));
+ assert.ok(!Object.hasOwn(calls[1],'voiceDates')&&!Object.hasOwn(calls[1],'suggestionCounts'));
+});

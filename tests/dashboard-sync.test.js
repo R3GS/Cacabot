@@ -136,3 +136,14 @@ test('announcements recheck readiness and do not resend when reporting fails',as
         if(sends.length){assert.deepEqual(sends[0].allowedMentions,{parse:[]});assert.equal(sends[0].enforceNonce,true);}
     }
 });
+
+test('roulette uses native zero defaults but never replaces malformed stored totals with zero',()=>{
+ const {readRouletteCounters,sumRouletteCounter}=require('../dashboard-sync');
+ const stats=new Map([['a',{tirages:3,bonus:1,malus:2,rien:0}],['b',{tirages:2,bonus:1,malus:1}]]);
+ assert.deepEqual(readRouletteCounters(stats,'new'),[0,0,0,0]);
+ assert.deepEqual(readRouletteCounters(stats,'b'),[2,1,1,null]);
+ assert.equal(readRouletteCounters(null,'new'),null);
+ assert.equal(sumRouletteCounter(stats,'tirages'),5);
+ assert.equal(sumRouletteCounter(stats,'rien'),null);
+ assert.equal(sumRouletteCounter(new Map(),'rien'),0);
+});

@@ -59,6 +59,22 @@ const counterMetric=(source,id,key)=>{
     if(!Object.hasOwn(source,id))return 0;
     return metric(key===undefined?source[id]:source[id]?.[key]);
 };
+const ROULETTE_COUNTERS=['tirages','bonus','malus','rien'];
+function readRouletteCounters(source,id){
+    if(!(source instanceof Map))return null;
+    if(!source.has(id))return [0,0,0,0]; // Same default as !roulette stats.
+    return ROULETTE_COUNTERS.map(k=>metric(source.get(id)?.[k]));
+}
+function sumRouletteCounter(source,key){
+    if(!(source instanceof Map)||!ROULETTE_COUNTERS.includes(key))return null;
+    let sum=0;
+    for(const entry of source.values()){
+        const value=metric(entry?.[key]);
+        if(value===null)return null;
+        sum+=value;
+    }
+    return bounded(sum,1000000000000);
+}
 function countOwnedCards(cards){
     if(!cards||typeof cards!=='object'||Array.isArray(cards))return null;
     const quantities=Object.values(cards);
@@ -340,12 +356,20 @@ function startDashboardSync({
             if(!isOperational())return;
             controller=new AbortController();communityActive=controller;
             const data=await getCommunityData();if(!data||stopped)return;
-            const body=JSON.stringify({...data,version:1,observedAt:now()});
+            const packet={...data,version:1,observedAt:now()};
+            const body=JSON.stringify(packet);
             if(Buffer.byteLength(body,'utf8')>1600000)throw Error('size');
             timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
             const endpoint=new URL(config.url);endpoint.pathname='/v1/community';
-            const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
+            const send=body=>fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
+            let response=await send(body);
             if(response.body)await response.body.cancel().catch(noop);
+            // During a rolling upgrade the previous Sync may reject new optional statistics.
+            if(response.status===400&&(Object.hasOwn(packet,'voiceDates')||Object.hasOwn(packet,'suggestionCounts'))){
+                const {voiceDates,suggestionCounts,...legacy}=packet;
+                response=await send(JSON.stringify(legacy));
+                if(response.body)await response.body.cancel().catch(noop);
+            }
             if(response.status!==204&&response.status!==409)throw Error('HTTP '+response.status);
             if(!communityConnected){communityConnected=true;log('info','Synchronisation communautaire connectée.');}
         }catch(error){
@@ -507,5 +531,5 @@ function startDashboardSync({
     };
 }
 
-module.exports = {bugWindow, startDashboardSync, buildSnapshot, buildMembersSnapshot, readConfig };
+module.exports = {readRouletteCounters,sumRouletteCounter,bugWindow, startDashboardSync, buildSnapshot, buildMembersSnapshot, readConfig };
 
