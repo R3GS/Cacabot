@@ -1,2 +1,4 @@
 node_modules
 .env
+/dashboard-member-movements.json
+/dashboard-member-movements.json.tmp

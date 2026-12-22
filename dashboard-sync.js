@@ -141,13 +141,21 @@ function startDashboardSync({
         return noop;
     }
     let stopped = false;
-    const movementQueue=[];
+    const fs=require('node:fs'),path=require('node:path');
+    const movementFile=env.CACABOT_MOVEMENTS_FILE||path.join(__dirname,'dashboard-member-movements.json');
+    let movementQueue=[];
+    try{const saved=JSON.parse(fs.readFileSync(movementFile,'utf8'));if(Array.isArray(saved))movementQueue=saved.filter(p=>p&&typeof p.id==='string'&&typeof p.memberId==='string'&&['join','leave'].includes(p.kind)).slice(0,10000);}catch(error){if(error.code!=='ENOENT')log('warn','Lecture de la file des mouvements impossible.');}
+    function persistMovements(){
+        try{fs.writeFileSync(movementFile+'.tmp',JSON.stringify(movementQueue),{mode:0o600});fs.renameSync(movementFile+'.tmp',movementFile);return true;}
+        catch{log('warn','Sauvegarde locale des mouvements impossible.');return false;}
+    }
     let movementActive=null,lastMovementFailure=-Infinity;
     function recordMovement(member,kind){
         if(stopped||member.guild?.id!==REGAIA_GUILD_ID||member.user?.bot||!/^\d{17,20}$/.test(member.id))return;
         const at=now();
         if(movementQueue.length>=10000){log('warn','Historique des mouvements saturé.');return;}
-        movementQueue.push({id:require('node:crypto').randomUUID(),memberId:member.id,name:cleanName(member.displayName||member.user?.username,member.id),kind,at,joinedAt:Number.isSafeInteger(member.joinedTimestamp)&&member.joinedTimestamp<=at?member.joinedTimestamp:null});
+        movementQueue.push({id:require('node:crypto').randomUUID(),memberId:member.id,name:cleanName(member.displayName||member.user?.username,member.id),kind,at,joinedAt:Number.isSafeInteger(member.joinedTimestamp)&&member.joinedTimestamp>0&&member.joinedTimestamp<=at?member.joinedTimestamp:null});
+        persistMovements();
         void movementTick();
     }
     const onJoin=m=>recordMovement(m,'join'),onLeave=m=>recordMovement(m,'leave');
@@ -161,7 +169,7 @@ function startDashboardSync({
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(movementQueue[0]),redirect:'error',signal:controller.signal});
             if(response.body)await response.body.cancel().catch(noop);
             if(response.status!==204)throw Error('HTTP '+response.status);
-            movementQueue.shift();
+            movementQueue.shift();persistMovements();
         }catch{if(!stopped&&now()-lastMovementFailure>=LOG_DELAY_MS){lastMovementFailure=now();log('warn','Historique des mouvements indisponible, nouvel essai automatique.');}}
         finally{clearTimeout(timeout);movementActive=null;}
     }
