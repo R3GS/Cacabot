@@ -9,4 +9,5 @@ test('text updates retain exactly the referenced canvas and discard duplicate ol
 test('multiple intentional embedded canvases stay linked',()=>{const old=msg(file('1','lobby.png'),file('2','members.png'));assert.deepEqual(normalizeArcadeEdit({embeds:[image('lobby.png'),image('members.png')]},old).attachments,[{id:'1'},{id:'2'}]);});
 test('CDN URL gets relinked to the actual retained attachment',()=>{const a=file('1','presentation.png');const out=normalizeArcadeEdit({embeds:[{image:{url:a.url}}]},msg(a));assert.deepEqual(out.attachments,[{id:'1'}]);assert.equal(out.embeds[0].image.url,'attachment://presentation.png');});
 test('component-only updates leave attachments alone; text replacement clears old images',()=>{const old=msg(file('1','old.png'));assert.deepEqual(normalizeArcadeEdit({components:[]},old),{components:[]});assert.deepEqual(normalizeArcadeEdit({embeds:[{title:'Done'}]},old).attachments,[]);});
-test('missing embed image is removed without breaking text',()=>{const out=normalizeArcadeEdit({embeds:[{title:'Vote',...image('missing.png')}]},msg());assert.deepEqual(out.embeds,[{title:'Vote'}]);});
+test('missing embed image is rejected instead of silently publishing text',()=>{assert.throws(()=>normalizeArcadeEdit({embeds:[{title:'Vote',...image('missing.png')}]},msg()),/pièce jointe manquante/);});
+

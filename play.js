@@ -192,6 +192,7 @@ let schedulerBusy315=false;
 const launchingChannels315=new Set();
 let playBgCache = null;
 const ACTIVE_PLAY_PATH315=STATE_PATH+'.active.json';
+const restoredVisualEmbeds315=new WeakMap();
 const runtimeKeys315=new Set(['channel','queue','timer','botTimer','curfewTimer','lobbyReminderTimer','qolReminder315','advancePhase','choose','canFinishEarly','rewardJobs315','bmcInteractions','bmcDraftDeckImages','privateCanvases','secretCanvasPromise','fmkPresentationCache','privatePanels315']);
 function encodeArcade315(value,key='',ancestors=new Set()){
     if(runtimeKeys315.has(key)||value===undefined||typeof value==='function'||(key==='image'&&value&&typeof value==='object'&&!value.url&&!value.proxy_url&&!value.proxyURL))return undefined;
@@ -199,7 +200,7 @@ function encodeArcade315(value,key='',ancestors=new Set()){
     if(Buffer.isBuffer(value))return {__arcade315:'buffer',data:value.toString('base64')};
     if(value instanceof EmbedBuilder)return {__arcade315:'embed',data:value.toJSON()};
     if(value instanceof AttachmentBuilder)return {__arcade315:'attachment',data:encodeArcade315(value.attachment),name:value.name};
-    if(value.id&&value.channelId&&value.author&&typeof value.edit==='function')return {__arcade315:'message',id:value.id,content:value.content||'',embeds:(value.embeds||[]).map(e=>e.toJSON()),components:(value.components||[]).map(c=>c.toJSON())};
+    if(value.id&&value.channelId&&value.author&&typeof value.edit==='function')return {__arcade315:'message',id:value.id,content:value.content||'',embeds:ArcadeVisuals.canonicalEmbeds(value.embeds||[],[...value.attachments.values()]),components:(value.components||[]).map(c=>c.toJSON())};
     if(ancestors.has(value))throw Error('Cycle dans la sauvegarde Arcade : '+key);
     ancestors.add(value);let out;
     if(value instanceof Map)out={__arcade315:'map',data:[...value].map(([k,v])=>[k,encodeArcade315(v,'',ancestors)])};
@@ -214,8 +215,8 @@ async function decodeArcade315(value,channel,messages){
     if(value.__arcade315==='embed')return new EmbedBuilder(value.data);
     if(value.__arcade315==='attachment')return new AttachmentBuilder(await decodeArcade315(value.data,channel,messages),{name:value.name});
     if(value.__arcade315==='message'){
-        if(!messages.has(value.id))messages.set(value.id,channel.messages.fetch(value.id).catch(()=>({id:value.id,missing315:true,content:value.content||'',embeds:value.embeds||[],components:value.components||[],delete:async()=>{}})));
-        return messages.get(value.id);
+        if(!messages.has(value.id))messages.set(value.id,channel.messages.fetch({message:value.id,force:true}).catch(error=>{if(error?.code!==10008)throw error;return {id:value.id,missing315:true,content:value.content||'',embeds:value.embeds||[],components:value.components||[],delete:async()=>{}};}));
+        const msg=await messages.get(value.id);restoredVisualEmbeds315.set(msg,ArcadeVisuals.canonicalEmbeds(value.embeds||[]));return msg;
     }
     if(value.__arcade315==='map')return new Map(await Promise.all(value.data.map(async([k,v])=>[k,await decodeArcade315(v,channel,messages)])));
     if(value.__arcade315==='set')return new Set(await Promise.all(value.data.map(v=>decodeArcade315(v,channel,messages))));
@@ -265,7 +266,7 @@ function checkpointArcade315(session,strict=false){
         if(session.phase==='game'&&!session.resumeTimer315&&session.state?.step!=='stopVote'){if(strict)throw Error('Minuteur Arcade manquant');return;}
         if(session.phase==='continue'&&(!session.continuing||!session.leaving)){if(strict)throw Error('Vote de continuation incomplet');return;}
         if(session.phase==='ballot'&&!session.ballot?.resumeKind315){if(strict)throw Error('Scrutin Arcade incomplet');return;}
-        activeSnapshots315[session.channel.id]={version:1,savedAt:Date.now(),data:encodeArcade315(session)};
+        activeSnapshots315[session.channel.id]={version:1,savedAt:Date.now(),data:encodeArcade315(session),visuals:ArcadeVisuals.snapshotFiles(session,restartRefs315(session).map(([obj,key])=>obj[key].id))};
         writeArcadeSnapshots315();
     }catch(error){console.error('[PLAY] Sauvegarde de la partie :',error);if(strict)throw error;}
 }
@@ -290,7 +291,7 @@ function restoreBallot315(session,ballot){
     if(ballot.resumeKind315==='stop'){
         ballot.choose=async(_leaders,votes)=>{const stop=[...votes.values()].filter(v=>v==='stop').length,resume=[...votes.values()].filter(v=>v==='resume').length;session.stopVoteActive=false;if(stop>resume){session.pausedState=null;return closeSession(session,'🛑 La partie a été arrêtée par vote.');}return resumeFromStopVote(session);};
     }else if(['public','next','testSunday'].includes(ballot.resumeKind315)){
-        ballot.choose=async(leaders,votes)=>{if(!leaders.length||!publicWindowOpen(session))return closeSession(session,'Aucun nouveau jeu sélectionné.');session.game=leaders[randomInt(leaders.length)];if(ballot.resumeKind315==='public'&&!ballot.first315)for(const id of session.players.keys())if(!votes.has(id))session.players.delete(id);await session.channel.send(silent({embeds:[embed('📊 Résultat du vote',gameColor(session.game)).setDescription('Le prochain jeu est **'+GUIDES[session.game][0]+'**.')]}));return openLobby(session);};
+        ballot.choose=async(leaders,votes)=>{if(!leaders.length||!publicWindowOpen(session))return closeSession(session,'Aucun nouveau jeu sélectionné.');session.game=leaders[randomInt(leaders.length)];if(ballot.resumeKind315==='public'&&!ballot.first315)for(const id of session.players.keys())if(!votes.has(id))session.players.delete(id);await sendArcadeVisual(session,silent({embeds:[embed('📊 Résultat du vote',gameColor(session.game)).setDescription('Le prochain jeu est **'+GUIDES[session.game][0]+'**.')]}));return openLobby(session);};
     }else if(ballot.resumeKind315==='ranking'){
         ballot.choose=async(leaders,votes)=>{const counts=new Map();for(const id of votes.values())counts.set(id,(counts.get(id)||0)+1);await rewardMinigameWinners(session,leaders,ranked([...counts].map(([user,score])=>({user,score}))));return finishGame(session,leaders.length?'🏆 '+leaders.map(id=>playerRef(session,id)).join(', '):'Aucun vote enregistré.');};
     }else throw Error('Type de scrutin Arcade inconnu.');
@@ -307,23 +308,16 @@ function replaceRestartRef315(session,id,msg){
     const refs=[[session,'board'],[session,'lobby'],[session,'continueMessage'],[session,'idleMessage315'],[session.ballot,'message'],[session.pausedState?.ballot,'message'],[session.state,'turnPromptMsg'],[session.state,'statusMessage'],[session.state?.fmkPresentationView,'message'],...(session.state?.presentationMsgs||[]).map(x=>[x,'message'])];
     for(const [obj,key] of refs)if(obj?.[key]?.id===id)obj[key]=msg;
 }
-async function captureRestartPanel315(msg){
+async function captureRestartPanel315(msg,session,original=msg){
     const attachments=[...msg.attachments.values()];
-    const files=await Promise.all(attachments.map(async a=>{
-        const response=await fetch(a.url,{signal:AbortSignal.timeout(6000)});
-        if(!response.ok)throw Error('Pièce jointe Discord '+response.status);
-        const data=Buffer.from(await response.arrayBuffer());
-        if(!data.length||data.length!==a.size)throw Error('Pièce jointe incomplète');
-        return {name:a.name,description:a.description||undefined,data};
-    }));
-    const media=m=>{
-        if(!m?.url)return undefined;
-        const a=attachments.find(a=>m.url==='attachment://'+a.name||m.url.split('?')[0]===a.url.split('?')[0]||m.url.split('?')[0]===a.proxyURL?.split('?')[0]);
-        return {url:a?'attachment://'+a.name:m.url};
-    };
-    const embeds=msg.embeds.map(e=>{const d=e.toJSON();if(d.image)d.image=media(d.image);if(d.thumbnail)d.thumbnail=media(d.thumbnail);delete d.provider;delete d.video;delete d.type;return d;});
-    return {id:msg.id,content:msg.content||'',embeds,components:msg.components.map(c=>c.toJSON()),files};
+    const cached=ArcadeVisuals.cachedFiles(session,msg.id);
+    const embeds=ArcadeVisuals.canonicalEmbeds(original.embeds||msg.embeds,[...attachments,...(original.attachments?.values?.()||[])]);
+    const downloaded=await ArcadeVisuals.downloadFiles(msg,cached);
+    const files=[...new Map([...cached,...downloaded].map(f=>[f.name,f])).values()];
+    ArcadeVisuals.assertComplete({embeds,files});
+    return {id:msg.id,content:msg.content||'',embeds,components:msg.components.map(c=>c.toJSON()),files:files.map(f=>({name:f.name,description:f.description,data:f.attachment}))};
 }
+
 const {PAUSE:RESTART_PAUSE315,RESUMED:RESTART_RESUMED315,shouldAnnounceRestart, isRestartNotice,cleanRestartNotices}=require('./arcade-restart-notices.js');
 async function prepareArcadeShutdown315(){
     arcadeShuttingDown315=true;playReady=false;clearInterval(schedulerTimer);
@@ -342,13 +336,13 @@ async function prepareArcadeShutdown315(){
             try{
                 await cleanRestartNotices(session.channel,session.channel.client.user.id);
                 if(shouldAnnounceRestart(session)){
-                    const notice=await session.channel.send(silent({content:RESTART_PAUSE315}));
+                    const notice=await sendArcadeVisual(session,silent({content:RESTART_PAUSE315}));
                     session.restart315.noticeId=notice.id;checkpointArcade315(session,true);
                 }
             }catch(error){console.warn('[PLAY] Annonce de redémarrage ignorée :',error?.message||error);}
             const unique=new Map(restartRefs315(session).map(([obj,key])=>[obj[key].id,obj[key]]));
             for(const msg of unique.values()){
-                try{const fresh=await session.channel.messages.fetch({message:msg.id,force:true});const panel=await captureRestartPanel315(fresh);session.restart315.panels.push(panel);}catch(error){console.warn('[PLAY] Panneau conservé pendant le redémarrage :',error?.message||error);}
+                try{const fresh=await session.channel.messages.fetch({message:msg.id,force:true});const panel=await captureRestartPanel315(fresh,session,msg);session.restart315.panels.push(panel);}catch(error){console.warn('[PLAY] Panneau conservé pendant le redémarrage :',error?.message||error);}
             }
             // Ne supprimer aucun panneau tant que son contenu complet n'est pas durablement enregistré.
             checkpointArcade315(session,true);
@@ -370,17 +364,17 @@ async function restoreRestartPanels315(session,oldDeadline){
         const adjust=v=>typeof v==='string'&&oldDeadline&&session.deadline?v.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):v;
         const embeds=panel.embeds.map(e=>({...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{}),...(e.footer?{footer:{...e.footer,text:adjust(e.footer.text)}}:{})}));
         if(!msg){
-            msg=await channel.send(silent({nonce:createHash('sha256').update(session.runId+':'+restart.pausedAt+':'+panel.id).digest('hex').slice(0,24),enforceNonce:true,content:panel.content||undefined,embeds,components:panel.components,files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description})),allowedMentions:{parse:[]}}));
+            msg=await sendArcadeVisual(session,silent({nonce:createHash('sha256').update(session.runId+':'+restart.pausedAt+':'+panel.id).digest('hex').slice(0,24),enforceNonce:true,content:panel.content||undefined,embeds,components:panel.components,files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description})),allowedMentions:{parse:[]}}));
         }else {
             const missing=!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length));
-            msg=await msg.edit(normalizeArcadeEdit({embeds,components:panel.components,allowedMentions:{parse:[]},...(missing?{attachments:[],files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description}))}:{})},msg));
+            msg=await editPlayMessage(session,msg,{embeds,components:panel.components,allowedMentions:{parse:[]},...(missing||!ArcadeVisuals.verified(msg,{embeds})?{attachments:[],files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description}))}:{})});
         }
         if(!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length))){msg=await fetchRestartMessage315(channel,msg.id);if(!msg||!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length)))throw Error('Panneau restauré incomplet ou pièce jointe incorrecte');}
         replaceRestartRef315(session,panel.id,msg);
         if(panel.restoredId)replaceRestartRef315(session,panel.restoredId,msg);
         panel.restoredId=msg.id;
         // Journaliser chaque panneau avant de passer au suivant.
-        activeSnapshots315[channel.id]={version:1,savedAt:restart.pausedAt,data:encodeArcade315(session)};
+        activeSnapshots315[channel.id]={version:1,savedAt:restart.pausedAt,data:encodeArcade315(session),visuals:ArcadeVisuals.snapshotFiles(session,restartRefs315(session).map(([obj,key])=>obj[key].id))};
         writeArcadeSnapshots315();
     }
 }
@@ -396,7 +390,7 @@ async function restoreArcade315(client){
         try{
             const channel=await client.channels.fetch(id);
             if(!channel?.isTextBased()||channel.guildId!==REGAIA_GUILD_ID)throw Error('Salon Arcade introuvable.');
-            session=await decodeArcade315(record.data,channel,new Map());session.channel=channel;
+            session=await decodeArcade315(record.data,channel,new Map());session.channel=channel;ArcadeVisuals.restoreFiles(session,record.visuals);
             if(!GUIDES[session.game]||!(session.players instanceof Map)||!(session.people instanceof Map)||!(session.pending instanceof Map)||!session.runId)throw Error('Données de partie Arcade incomplètes');
             if(Boolean(session.test)!==(id===PLAY_TEST_CHANNEL_ID) || (session.test&&session.host!==PLAY_TEST_OWNER_ID) || (session.forced&&session.scheduled))throw Error('Contexte de sauvegarde Arcade invalide.');
             session.queue=Promise.resolve();session.timer=null;session.botTimer=null;session.rewardJobs315=new Map();
@@ -426,16 +420,37 @@ async function restoreArcade315(client){
             if(plannedRestart)await restoreRestartPanels315(session,oldDeadline);
             if(cutoff&&!publicWindowOpen(session)){session.restoring315=false;session.restarting315=false;delete session.restart315;retryRestoreChannels315.delete(id);await closeSession(session,publicClosedReason315(session));continue;}
             if(session.phase==='idle'){session.idleMessage315=await editPlayMessage(session,session.idleMessage315,idlePayload315(session))||await channel.send(idlePayload315(session));}
-            else if(session.phase==='lobby'){if(session.lobby)session.lobby=await editPlayMessage(session,session.lobby,await lobbyVisual315(session,lobbyPayload(session)))||session.lobby;else {const payload=await lobbyVisual315(session,lobbyPayload(session));delete payload.attachments;session.lobby=await channel.send(payload);}}
+            else if(session.phase==='lobby'){if(session.lobby)session.lobby=await editPlayMessage(session,session.lobby,await lobbyVisual315(session,lobbyPayload(session)))||session.lobby;else {const payload=await lobbyVisual315(session,lobbyPayload(session));delete payload.attachments;session.lobby=await sendArcadeVisual(session,payload);}}
             else if(session.phase==='ballot'&&session.ballot){session.ballot.message=await editPlayMessage(session,session.ballot.message,ballotPayload(session,session.ballot))||session.ballot.message;}
             else if(session.phase==='continue'&&session.continueMessage)session.continueMessage=await editPlayMessage(session,session.continueMessage,continuePayload(session))||session.continueMessage;
             else if(session.phase==='rating'&&session.ratingPage&&session.board){session.ratingPage.setDescription(bmcRatingDescription(session,session.entries[session.voteIndex]));await editPlayMessage(session,session.board,{embeds:[session.ratingPage]});}
             if(session.phase==='game'&&session.state?.step==='guess'&&session.game==='cavale'&&session.board?.missing315){session.board=null;await cavaleZoom(session,ms);}
-            if(session.phase==='pick'&&session.board?.missing315){session.board=await channel.send(await pickPayload(session));}
-            if(session.phase==='game'&&session.state?.step==='socialChoices'&&session.board?.missing315){session.board=null;await renderSocialBoard(session);}
+            if(session.phase==='pick'&&session.board?.missing315){session.board=await sendArcadeVisual(session,await pickPayload(session));}
+            if(session.phase==='game'&&session.state?.step==='socialChoices'&&(session.board?.missing315||!session.board?.embeds?.some(e=>e.image?.url))){if(session.board?.missing315)session.board=null;await renderSocialBoard(session);}
+            if(session.phase==='game'&&session.state?.step==='presenting'&&session.state.kind==='fmk'&&session.state.fmkPresentationView){
+                const view=session.state.fmkPresentationView;
+                if(!view.files?.some(f=>Buffer.isBuffer(f.attachment)&&f.name.endsWith('.jpg'))){
+                    const st=session.state,slot=st.slots.get(st.presenter);
+                    const poster=await ArcadeVisuals.retryRender(()=>fmkPresenterCanvas(session,st.presenter,slot,st.presentIndex,st.presenters.length,{active:true}),p=>Buffer.isBuffer(p?.image)&&p.image.length>0);
+                    const name='fmk-presentation-'+st.presentIndex+'.jpg';
+                    view.page=new EmbedBuilder().setColor(0xffd700).setImage('attachment://'+name).setFooter({text:'💬 Discussion : 5 minutes maximum · Plus de 50 % pour continuer'});
+                    view.files=[{attachment:poster.image,name},...(poster.truncated?[fmkFullReasonsAttachment(slot)]:[])];view.archivedImage=poster.archivedImage;
+                }
+                const payload={embeds:[view.page],files:view.files,attachments:[],components:fmkContinueComponents(session)};
+                if(view.message?.missing315)view.message=await sendArcadeVisual(session,silent(payload));
+                else if(!ArcadeVisuals.verified(view.message,payload))view.message=await editPlayMessage(session,view.message,payload);
+                session.board=view.message;
+            }
+            // Restore a saved image even when Discord returns an existing but degraded panel.
+            for(const [obj,key] of restartRefs315(session)){
+                const msg=obj[key],embeds=restoredVisualEmbeds315.get(msg);
+                if(msg.missing315||!embeds?.length||!ArcadeVisuals.requiredMedia(embeds).length||ArcadeVisuals.verified(msg,{embeds}))continue;
+                const files=ArcadeVisuals.cachedFiles(session,msg.id);
+                obj[key]=await editPlayMessage(session,msg,files.length?{embeds,files,attachments:[]}:{embeds});
+            }
             const refs=[session.board,session.state?.turnPromptMsg,session.state?.statusMessage,session.state?.fmkPresentationView?.message,...(session.state?.presentationMsgs||[]).map(x=>x.message)].filter(Boolean);
             const replacements=new Map();
-            for(const msg of refs){if(replacements.has(msg.id))continue;const embeds=(msg.embeds||[]).map(e=>typeof e.toJSON==='function'?e.toJSON():e);const components=(msg.components||[]).map(c=>typeof c.toJSON==='function'?c.toJSON():c);const revised=embeds.map(e=>{const adjust=t=>typeof t==='string'&&oldDeadline&&session.deadline?t.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):t;return {...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{})};});if(msg.missing315){if(!components.length)continue;const safe=revised.map(e=>{const copy={...e};if(copy.image?.url?.startsWith('attachment://'))delete copy.image;if(copy.thumbnail?.url?.startsWith('attachment://'))delete copy.thumbnail;return copy;});const sent=await channel.send(silent({content:msg.content||undefined,embeds:safe,components}));replacements.set(msg.id,sent);}else if(oldDeadline&&session.deadline&&JSON.stringify(embeds)!==JSON.stringify(revised)){await editPlayMessage(session,msg,{embeds:revised});}}
+            for(const msg of refs){if(replacements.has(msg.id))continue;const embeds=(msg.embeds||[]).map(e=>typeof e.toJSON==='function'?e.toJSON():e);const components=(msg.components||[]).map(c=>typeof c.toJSON==='function'?c.toJSON():c);const revised=embeds.map(e=>{const adjust=t=>typeof t==='string'&&oldDeadline&&session.deadline?t.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):t;return {...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{})};});if(msg.missing315){if(!components.length)continue;const saved=ArcadeVisuals.cachedFiles(session,msg.id);const sent=await sendArcadeVisual(session,silent({content:msg.content||undefined,embeds:revised,components,files:saved}));replacements.set(msg.id,sent);}else if(oldDeadline&&session.deadline&&JSON.stringify(embeds)!==JSON.stringify(revised)){await editPlayMessage(session,msg,{embeds:revised});}}
             const replace=m=>m&&replacements.get(m.id)||m;session.board=replace(session.board);if(session.state){session.state.turnPromptMsg=replace(session.state.turnPromptMsg);session.state.statusMessage=replace(session.state.statusMessage);if(session.state.fmkPresentationView)session.state.fmkPresentationView.message=replace(session.state.fmkPresentationView.message);for(const item of session.state.presentationMsgs||[])item.message=replace(item.message);}
             for(const [obj,key] of restartRefs315(session)){if(obj[key]?.missing315)throw Error('Panneau actif introuvable');}
             let notice=null;
@@ -457,7 +472,7 @@ async function restoreArcade315(client){
             const resumeMs=cutoff?Math.min(ms,Math.max(1,publicCutoff(session)-Date.now())):ms;
             const finalDeadline=Date.now()+resumeMs;
             const displayed=session.deadline;
-            for(const [obj,key] of restartRefs315(session)){const msg=obj[key];if(!msg?.embeds?.length)continue;const adjust=v=>typeof v==='string'?v.replaceAll('<t:'+Math.ceil(displayed/1000)+':R>','<t:'+Math.ceil(finalDeadline/1000)+':R>'):v;const embeds=msg.embeds.map(e=>{const d=e.toJSON();if(d.description)d.description=adjust(d.description);if(d.fields)d.fields=d.fields.map(f=>({...f,value:adjust(f.value)}));if(d.footer)d.footer={...d.footer,text:adjust(d.footer.text)};return d;});await msg.edit(normalizeArcadeEdit({embeds},msg));}
+            for(const [obj,key] of restartRefs315(session)){const msg=obj[key];if(!msg?.embeds?.length)continue;const adjust=v=>typeof v==='string'?v.replaceAll('<t:'+Math.ceil(displayed/1000)+':R>','<t:'+Math.ceil(finalDeadline/1000)+':R>'):v;const embeds=msg.embeds.map(e=>{const d=e.toJSON();if(d.description)d.description=adjust(d.description);if(d.fields)d.fields=d.fields.map(f=>({...f,value:adjust(f.value)}));if(d.footer)d.footer={...d.footer,text:adjust(d.footer.text)};return d;});await editPlayMessage(session,msg,{embeds});}
             if(session.state?.choiceDeadline&&session.state.step==='socialChoices')session.state.choiceDeadline=finalDeadline;
             if(notice)noticeCleanup315[id]={id:notice.id,at:Date.now()+10000};
             session.restoring315=false;session.restarting315=false;delete session.restart315;retryRestoreChannels315.delete(id);
@@ -892,7 +907,7 @@ function phaseTimer(session, ms, action, resumeKey=null) {
         session.qolReminder315=setTimeout(()=>{
             if(sessions.get(session.channel.id)!==session||session.timerRevision!==revision||session.phase==='closed')return;
             const ids=arcadeWaiting315(session).filter(id=>(scheduleState.reminderGames315?.[id]||Object.keys(GUIDES)).includes(session.game));
-            if(ids.length)session.channel.send({content:'⏳ Plus que 15 secondes pour jouer : '+ids.map(id=>'<@'+id+'>').join(' ')+(session.phase==='pick'?' — pense à valider ta réponse, même si les cartes sont déjà sélectionnées.':''),allowedMentions:{parse:[],users:ids}}).then(msg=>{const timer=setTimeout(()=>msg.delete().catch(()=>{}),15000);timer.unref?.();}).catch(()=>{});
+            if(ids.length)sendArcadeVisual(session,{content:'⏳ Plus que 15 secondes pour jouer : '+ids.map(id=>'<@'+id+'>').join(' ')+(session.phase==='pick'?' — pense à valider ta réponse, même si les cartes sont déjà sélectionnées.':''),allowedMentions:{parse:[],users:ids}}).then(msg=>{const timer=setTimeout(()=>msg.delete().catch(()=>{}),15000);timer.unref?.();}).catch(()=>{});
         },ms-15000);session.qolReminder315.unref?.();
     }
     if (session.test) scheduleTestBots(session, revision, ms);
@@ -1092,7 +1107,7 @@ function arcadeTrackChat315(session,message,manual=false){
                 if(error?.code!==10008||quoted||session.phase!=='lobby'||session.lobby?.id!==current.id)throw error;
                 const payload=await lobbyVisual315(session,lobbyPayload(session));delete payload.attachments;
                 payload.allowedMentions={parse:[],repliedUser:false};
-                const replacement=await session.channel.send(payload);
+                const replacement=await sendArcadeVisual(session,payload);
                 session.lobby=replacement;traffic.id=replacement.id;traffic.count=0;traffic.last=Date.now();
                 checkpointArcade315(session);return;
             }
@@ -1105,11 +1120,11 @@ function arcadeTrackChat315(session,message,manual=false){
             // Reuse the exact current panel (including both lobby canvases), rather
             // than generating a new lobby on every flood bump. Download bytes first
             // so Discord never receives expired CDN URLs or partially uploaded art.
-            const captured=await captureRestartPanel315(old);
+            const captured=await captureRestartPanel315(old,session,arcadeBumpRefs315(session).map(([obj,key])=>obj?.[key]).find(m=>m?.id===old.id)||old);
             const resend={content:captured.content||undefined,embeds:captured.embeds,components:captured.components,
                 files:captured.files.map(a=>({attachment:a.data,name:a.name,description:a.description})),
                 allowedMentions:{parse:[],repliedUser:false},flags:MessageFlags.SuppressNotifications};
-            const moved=await session.channel.send(resend);
+            const moved=await sendArcadeVisual(session,resend);
             let verified=moved;
             const hasAllFiles=msg=>captured.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length));
             // A successful POST already contains attachment metadata. Only perform a GET when incomplete.
@@ -1295,7 +1310,7 @@ async function notifyPlaySubscribers(session, selection = false) {
         const users = channelUsers.slice(i, i + 50);
         const content = (selection ? (session.special315?'🔔 Soirée exceptionnelle RegaDex : le vote est ouvert ! ':'🔔 Dimanche RegaDex : le vote pour choisir le mini-jeu est ouvert ! ') : '🔔 Nouveau lobby public : **' + GUIDES[session.game][0] + '**. Les inscriptions sont ouvertes. ') +
             users.map(id => '<@' + id + '>').join(' ');
-        await session.channel.send({ content, allowedMentions: { parse: [], users } })
+        await sendArcadeVisual(session,{ content, allowedMentions: { parse: [], users } })
             .catch(error => console.warn('[PLAY] Notification salon échouée :', error?.message || error));
     }
     for (let i = 0; i < dmUsers.length; i += 5) {
@@ -1317,7 +1332,7 @@ async function notifyPlaySubscribers(session, selection = false) {
 
 async function startTestSundayVote(session) {
     const voters = new Set(session.players.keys());
-    await session.channel.send(silent({ embeds: [embed('☀️ Simulation du dimanche', 0xf1c40f)
+    await sendArcadeVisual(session,silent({ embeds: [embed('☀️ Simulation du dimanche', 0xf1c40f)
         .setDescription('Les bots vont voter au hasard. Vote aux côtés des bots pour choisir le premier jeu, puis teste les scrutins après les parties. Les chronos restent accélérables avec !playx next.')]}));
     await openBallot(session, {
         resumeKind315:'testSunday',title: '🗳️ Vote test · Choisissez le mini-jeu',
@@ -1330,7 +1345,7 @@ async function startTestSundayVote(session) {
             for (const value of votes.values()) counts.set(value, (counts.get(value) || 0) + 1);
             const stats = Object.entries(GUIDES).map(([id, [name, , icon]]) =>
                 icon + ' **' + name + '** — ' + (counts.get(id) || 0) + ' vote(s)').join('\n');
-            await session.channel.send(silent({ embeds: [embed('📊 Résultat simulé', gameColor(session.game))
+            await sendArcadeVisual(session,silent({ embeds: [embed('📊 Résultat simulé', gameColor(session.game))
                 .setDescription('Premier jeu : **' + GUIDES[session.game][0] + '**.\n\n' + stats)] }));
             await openLobby(session);
         }
@@ -1375,26 +1390,18 @@ async function createSession(interaction, menu, invited = null, botCount = 0, st
 }
 
 const {normalizeArcadeEdit}=require('./arcade-attachments');
+const ArcadeVisuals=require('./arcade-visuals');
+const sendArcadeVisual=(session,payload)=>ArcadeVisuals.sendVisual(session,payload);
 async function editPlayMessage(session, message, payload) {
     if (!message) return null;
     try {
-        const editPayload = normalizeArcadeEdit(payload,message);
-        delete editPayload.flags;
-        return await session.channel.messages.edit(message.id, editPayload);
+        const editPayload={...payload};delete editPayload.flags;
+        const updated=await ArcadeVisuals.editVisual(session,message,editPayload,normalizeArcadeEdit);
+        if(updated)replaceRestartRef315(session,message.id,updated);
+        return updated;
     } catch (error) {
-        if (error?.code === 10008) {
-            const hasContent = Boolean(payload?.embeds?.length || payload?.content);
-            if (!hasContent) return null;
-            const resend = { ...payload };
-            delete resend.attachments;
-            return session.channel.send(resend).catch(() => null);
-        }
-        if (IGNORABLE_DISCORD_CODES.has(error?.code)) {
-            if (error.code === 10003) {
-                session.phase = 'closed';
-                clearTimeout(session.timer);
-                clearTimeout(session.botTimer);
-            }
+        if (error?.code===10003) {
+            session.phase='closed';clearTimeout(session.timer);clearTimeout(session.botTimer);
             return null;
         }
         throw error;
@@ -1738,7 +1745,7 @@ async function openLobby(session) {
     session.deadline = session.test ? openedAt + 1_000 : session.signupDeadline;
     const lobby = await lobbyVisual315(session,lobbyPayload(session, joined));
     delete lobby.attachments;
-    session.lobby = await session.channel.send(lobby);
+    session.lobby = await sendArcadeVisual(session,lobby);
     void notifyPlaySubscribers(session);
     if (session.test) {
         phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => startSelectedGame(session),'startSelected');
@@ -1761,7 +1768,7 @@ function armLobbyReminder(session) {
             const ids = [...session.players.keys()].filter(id => !session.bots.has(id));
             for (let i = 0; i < ids.length; i += 50) {
                 const users = ids.slice(i, i + 50);
-                await session.channel.send({content: '⏰ La partie commence dans une minute ! ' + users.map(id => '<@' + id + '>').join(' '), allowedMentions: {parse: [], users}}).catch(() => {});
+                await sendArcadeVisual(session,{content: '⏰ La partie commence dans une minute ! ' + users.map(id => '<@' + id + '>').join(' '), allowedMentions: {parse: [], users}}).catch(() => {});
             }
         }).catch(error => console.warn('[PLAY] Rappel lobby :', error));
     }, delay);
@@ -1787,7 +1794,7 @@ async function maybeStartLobbyCountdown(session) {
     phaseTimer(session, ms, () => prepareGameStart(session),'lobbyStart');
     armLobbyReminder(session);
     await updateLobby(session);
-    await session.channel.send(silent({ content: '⏳ Le minimum de participant.e.s est atteint. **Départ ' + expiry(session.deadline) + '** ; les inscriptions restent ouvertes jusque-là.' })).catch(() => {});
+    await sendArcadeVisual(session,silent({ content: '⏳ Le minimum de participant.e.s est atteint. **Départ ' + expiry(session.deadline) + '** ; les inscriptions restent ouvertes jusque-là.' })).catch(() => {});
 }
 
 async function checkLobbyDeadline(session) {
@@ -1836,7 +1843,7 @@ async function prepareGameStart(session) {
     const ids = session.test ? [] : [...session.players.keys()].filter(id => !session.bots.has(id));
     for (let i = 0; i < ids.length; i += 50) {
         const mentions = ids.slice(i, i + 50);
-        await session.channel.send({
+        await sendArcadeVisual(session,{
             content: '🎮 La session commence maintenant. ' + mentions.map(id => '<@' + id + '>').join(' '),
             allowedMentions: { parse: [], users: mentions }
         });
@@ -1994,7 +2001,7 @@ async function drawBmcCard(session, id, category) {
     if (!available.length) {
         if (!session.bmcWarned.has(category)) {
             session.bmcWarned.add(category);
-            await session.channel.send(silent({ content: '⚠️ Le stock de cartes **' + category + '** est épuisé. Cacabot peut désormais distribuer des cartes déjà apparues à d’autres joueur.euses; personne ne recevra deux fois la même carte pendant cette session.' })).catch(() => {});
+            await sendArcadeVisual(session,silent({ content: '⚠️ Le stock de cartes **' + category + '** est épuisé. Cacabot peut désormais distribuer des cartes déjà apparues à d’autres joueur.euses; personne ne recevra deux fois la même carte pendant cette session.' })).catch(() => {});
         }
         available = pool.filter(card => !seen.has(card.id));
     }
@@ -2233,7 +2240,7 @@ async function startRound(session) {
     session.bmcDraftDeckImages = new Map();
     session.deadline = Date.now() + PICK_MS;
     if (starting && session.lobby) await editPlayMessage(session, session.lobby, { components: [] });
-    session.board = await session.channel.send(await pickPayload(session, joined));
+    session.board = await sendArcadeVisual(session,await pickPayload(session, joined));
     phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => startRatings(session),'bmcRatings');
 }
 
@@ -2486,7 +2493,7 @@ async function showRating(session) {
         .setFooter({ text: '❤️ J’adore ! est utilisable une fois par manche • Tu ne notes que les réponses des autres' });
     if (cardImage) page.setImage('attachment://reponse.png');
     session.ratingPage=page;
-    session.board = await session.channel.send(silent({
+    session.board = await sendArcadeVisual(session,silent({
         embeds: [page],
         files: cardImage ? [new AttachmentBuilder(cardImage, { name: 'reponse.png' })] : [],
         components: withLateJoin(session, [row(...RATINGS.map(([key, label, points, style, emoji]) => button(
@@ -2618,7 +2625,7 @@ async function finishContinue(session) {
     daily.game = session.game;
     scheduleState.daily[day] = daily;
     saveScheduleState();
-    await session.channel.send(silent({ embeds: [embed('🔁 Même mini-jeu, nouvelle session', gameColor(session.game))
+    await sendArcadeVisual(session,silent({ embeds: [embed('🔁 Même mini-jeu, nouvelle session', gameColor(session.game))
         .setDescription('Vous avez choisi de continuer. **' + GUIDES[session.game][0] + '** ouvre un nouveau lobby.')
         .setFooter({ text: 'Inscriptions jusqu’à 10 min • départ 5 min après le minimum • lobby fermé au plus tard après 20 min' })] }));
     await openLobby(session);
@@ -2637,7 +2644,7 @@ async function enterArcadeIdle315(session){
     await restoreSlowmode(session);
     session.phase='idle';session.stopVoteActive=false;session.pausedState=null;session.state=null;session.ballot=null;session.lobby=null;session.continueMessage=null;session.board=null;session.players.clear();session.pending.clear();session.optedOut.clear();session.idleId315=(session.idleId315||Date.now()*1000)+1;
     session.deadline=publicCutoff(session);session.resumeTimer315='idleClose';checkpointArcade315(session);
-    session.idleMessage315=await session.channel.send(idlePayload315(session));
+    session.idleMessage315=await sendArcadeVisual(session,idlePayload315(session));
     phaseTimer(session,Math.max(1,publicCutoff(session)-Date.now()),()=>closeSession(session,publicClosedReason315(session)),'idleClose');
 }
 async function closeSession(session, reason) {
@@ -2657,7 +2664,7 @@ async function closeSession(session, reason) {
     const page = embed('🏁 Session terminée', 0x95a5a6).setDescription(reason)
         .setFooter({ text: 'Merci d’avoir joué à RegaDex Arcade !' });
     const closedPayload=silent({embeds:[page],components:[row(button('dailygames:open-arcade-notifications','Me prévenir des prochaines parties',ButtonStyle.Primary,'🔔'))]});
-    if(wasIdle&&session.idleMessage315){await editPlayMessage(session,session.idleMessage315,closedPayload).catch(()=>null);}else await session.channel.send(closedPayload).catch(error=>console.warn('[PLAY] Clôture :',error));
+    if(wasIdle&&session.idleMessage315){await editPlayMessage(session,session.idleMessage315,closedPayload).catch(()=>null);}else await sendArcadeVisual(session,closedPayload).catch(error=>console.warn('[PLAY] Clôture :',error));
     if (session.scheduled && !session.test) await announceTomorrow(session.channel);
     session.bmcDraftDeckImages?.clear();session.bmcInteractions?.clear();session.state?.privateCanvases?.clear();session.state?.fmkPresentationCache?.clear();
     if(session.state){session.state.image=null;session.state.secretCanvasPromise=null;session.state.fmkChoiceArt=null;}
@@ -4034,7 +4041,7 @@ async function sendBmcRoundResults(session,entries,footer){
         files.push(new AttachmentBuilder(image,{name}));
     }
     if(footer)embeds[embeds.length-1].setFooter({text:footer});
-    await session.channel.send({...silent({embeds,files,components:[]}),allowedMentions:{parse:[]}});
+    await sendArcadeVisual(session,{...silent({embeds,files,components:[]}),allowedMentions:{parse:[]}});
 }
 
 async function sendResult(session, title, entries, options = {}) {
@@ -4054,7 +4061,7 @@ async function sendResult(session, title, entries, options = {}) {
     if(options.podium){image=await arcadeRewardArt315(session,image);arcadeRewardField315(session,result);}
     if (image) result.setImage('attachment://resultats.jpg');
     const components = [...(options.components || [])];
-    await session.channel.send({
+    await sendArcadeVisual(session,{
         ...silent({
             embeds: [result],
             files: image ? [new AttachmentBuilder(image, { name: 'resultats.jpg' })] : [],
@@ -4754,7 +4761,7 @@ async function resumeFromStopVote(session) {
     if (session.state?.roundStarted) session.state.roundStarted += pauseElapsed;
     if (session.state?.choiceDeadline) session.state.choiceDeadline += pauseElapsed;
 
-    await session.channel.send(silent({
+    await sendArcadeVisual(session,silent({
         embeds: [embed('▶️ Reprise de la partie', gameColor(session.game))
             .setDescription('Le vote n’a pas atteint la majorité pour arrêter. Le chronomètre reprend là où il s’était arrêté.')]
     })).catch(() => {});
@@ -4879,7 +4886,7 @@ async function gameBoard(session, text, components = [], attachment = null, ment
         if (updated) { session.board = updated; return; }
     }
     if (session.board) await editPlayMessage(session, session.board, { components: [] });
-    session.board = await session.channel.send((realMentions.length || opts.contentPrefix) ? payload : silent(payload));
+    session.board = await sendArcadeVisual(session,(realMentions.length || opts.contentPrefix) ? payload : silent(payload));
 }
 
 async function sessionVoters(session, includePending = false) {
@@ -4897,7 +4904,7 @@ async function startSelectedGame(session) {
         return;
     }
     // Les originaux ne sont traités qu'avant le démarrage du chronomètre de jeu.
-    if(!await ensureArcadeProxies(async count=>{await session.channel.send(silent({content:'⚙️ Préparation des illustrations Arcade ('+count+' proxies manquants).'}));}))return closeSession(session,'Des illustrations Arcade n’ont pas pu être préparées. Réessaie après la génération des proxies.');
+    if(!await ensureArcadeProxies(async count=>{await sendArcadeVisual(session,silent({content:'⚙️ Préparation des illustrations Arcade ('+count+' proxies manquants).'}));}))return closeSession(session,'Des illustrations Arcade n’ont pas pu être préparées. Réessaie après la génération des proxies.');
     await Promise.all([getPlayBgCanvas(true),getVitrineBg(false,true),getVitrineBg(true,true)]);
     await Promise.all([...session.players.values()].map(loadAvatar));
     session.participants315=new Set([...session.players.keys()]);
@@ -4925,7 +4932,7 @@ async function startSelectedGame(session) {
     }
     const realJoined = joined.filter(id => !session.bots.has(id));
     if (realJoined.length && !session.test) {
-        await session.channel.send({
+        await sendArcadeVisual(session,{
             content: '🔔 Nouvelle session ! ' + realJoined.map(id => playerRef(session, id)).join(' ') + ' rejoint la partie !',
             allowedMentions: { parse: [], users: realJoined }
         }).catch(() => {});
@@ -5070,7 +5077,7 @@ async function rewardArcadeOnce315(session,userIds,standings,key){
         console.error('[PLAY] Récompenses RegaDex :', error);
         lines.push('⚠️ Certaines récompenses sont en attente de confirmation. Une nouvelle attribution sera tentée automatiquement.');
     }finally{liveRewardKeys315.delete(key);}
-    if(lines.some(l=>l.startsWith('⚠️')))await session.channel.send(silent({content:lines.filter(l=>l.startsWith('⚠️')).join('\n')})).catch(()=>{});
+    if(lines.some(l=>l.startsWith('⚠️')))await sendArcadeVisual(session,silent({content:lines.filter(l=>l.startsWith('⚠️')).join('\n')})).catch(()=>{});
     return winnersRewarded;
 }
 
@@ -5117,10 +5124,10 @@ async function finishGame(session, text, attachment = null, components = [], reu
         if (reuseBoard && session.board) {
             const updated = await editPlayMessage(session, session.board, payload);
             if (updated) session.board = updated;
-            else session.board = await session.channel.send(silent(payload));
+            else session.board = await sendArcadeVisual(session,silent(payload));
         } else {
             if (session.board) await editPlayMessage(session, session.board, { components: [] });
-            session.board = await session.channel.send(silent(payload));
+            session.board = await sendArcadeVisual(session,silent(payload));
         }
     } else {
         if (session.game === 'undercover') {
@@ -5144,7 +5151,7 @@ async function offerNextPublicRound(session) {
     session.leaving = new Set();
     const ms = isScheduledPublic(session) ? Math.min(CONTINUE_MS, Math.max(1, publicCutoff(session) - Date.now())) : CONTINUE_MS;
     session.deadline = Date.now() + ms;
-    session.continueMessage = await session.channel.send(continuePayload(session));
+    session.continueMessage = await sendArcadeVisual(session,continuePayload(session));
     phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishContinue(session),'continue');
 }
 
@@ -5160,7 +5167,7 @@ async function openBallot(session, { title, description, voters, options, choose
     session.deadline = publicGameVote ? publicCutoff(session) : Date.now() + ms;
     const payload=ballotPayload(session,ballot);
     if(fmkPreview)payload.files=[new AttachmentBuilder(fmkPreview,{name:'fmk-vote-apercu.png'})];
-    ballot.message = await session.channel.send(silent(payload));
+    ballot.message = await sendArcadeVisual(session,silent(payload));
     phaseTimer(session, Math.max(1, session.deadline - Date.now()), () => finishBallot(session, ballot),'ballot');
 }
 
@@ -5256,7 +5263,7 @@ async function openPublicGameVote(session, first = false) {
             if (!leaders.length || !publicWindowOpen(session)) return closeSession(session, publicClosedReason315(session));
             session.game = leaders[randomInt(leaders.length)];
             if (!first) for (const id of session.players.keys()) if (!votes.has(id)) session.players.delete(id);
-            await session.channel.send(silent({ embeds: [embed('📊 Résultat du vote', gameColor(session.game))
+            await sendArcadeVisual(session,silent({ embeds: [embed('📊 Résultat du vote', gameColor(session.game))
                 .setDescription('Le prochain jeu est **' + GUIDES[session.game][0] + '**. Les inscriptions ouvrent maintenant.')] }));
             return openLobby(session);
         }
@@ -5288,7 +5295,7 @@ async function nextGamePoll(session, voters) {
                     return (gid === winner ? '👑 ' : '• ') + gEmoji + ' **' + gName + '** — `' + cnt + ' vote' + (cnt > 1 ? 's' : '') + '`';
                 }).join('\n');
 
-            await session.channel.send(silent({
+            await sendArcadeVisual(session,silent({
                 embeds: [embed(gameTitle(session), gameColor(winner))
                     .setAuthor({ name: 'RegaDex Arcade • Changement de mini-jeu' })
                     .setDescription(
@@ -5851,7 +5858,7 @@ async function devineTurn(session, samePlayer = null) {
     };
     if (realCurrent.length) promptPayload.content = playerRef(session, current);
     if(state.turnPromptMsg){promptPayload.content=realCurrent.length?playerRef(session,current):'';state.turnPromptMsg=await editPlayMessage(session,state.turnPromptMsg,promptPayload)||state.turnPromptMsg;}
-    else state.turnPromptMsg = await session.channel.send(realCurrent.length ? promptPayload : silent(promptPayload)).catch(() => null);
+    else state.turnPromptMsg = await sendArcadeVisual(session,realCurrent.length ? promptPayload : silent(promptPayload)).catch(() => null);
     phaseTimer(session, Math.max(1,session.deadline-Date.now()), () => devinePass(session, true),'devinePass');
 }
 
@@ -5922,7 +5929,7 @@ async function devineWaitingMJ(session) {
         if (updated) state.turnPromptMsg = updated;
     } else {
         const realMj = session.bots.has(mj) ? [] : [mj];
-        state.turnPromptMsg = await session.channel.send(silent({
+        state.turnPromptMsg = await sendArcadeVisual(session,silent({
             content: realMj.length ? playerRef(session, mj) : undefined,
             embeds: [mjEmbed],
             components: withLateJoin(session, [mjButtons,...devineUtilities(session)]),
@@ -6717,7 +6724,7 @@ async function undercoverBoard(session,text,components=[],mentions=[],title=game
     if(!newRound&&!result&&session.board){const updated=await editPlayMessage(session,session.board,payload);if(updated){session.board=updated;return;}}
     // Conserver les indices et les votes de la manche avant de publier le résultat.
     if(session.board)await editPlayMessage(session,session.board,{components:[],content:''});
-    delete payload.attachments;session.board=await session.channel.send(real.length?payload:silent(payload));
+    delete payload.attachments;session.board=await sendArcadeVisual(session,real.length?payload:silent(payload));
 }
 
 
@@ -7086,8 +7093,17 @@ function fmkChoiceProgress(session) {
     };
 }
 
+async function socialChoiceArt315(session){
+    const state=session.state,kind=state.kind;
+    if(!state.common)return null;
+    const common=state.slots.values().next().value?.cards;
+    if(!common?.length)throw Error('Tirage Arcade absent');
+    const art=await ArcadeVisuals.retryRender(()=>drawVoteCards(common,{header:kind==='fmk'?'FUCK • MARRY • KILL  —  '+state.fmkRound+'/'+FMK_ROUNDS:'TIRAGE · '+(state.rankingCategory||'PERSONNAGES').toUpperCase(),subtitle:kind==='classement'?state.prompt:'',ranking315:kind==='classement',compactHeader:false,cardW:kind==='fmk'?212:190,accent:kind==='fmk'?'#e91e63':'#1abc9c'}),v=>Buffer.isBuffer(v)&&v.length>0);
+    return new AttachmentBuilder(art,{name:kind==='classement'?'tirage-commun.png':'tirage.png'});
+}
 async function renderSocialBoard(session, attachment = undefined) {
     const state = session.state;
+    if(state.common&&!attachment&&!session.board?.attachments?.some(a=>a.name===(state.kind==='classement'?'tirage-commun.png':'tirage.png')))attachment=state.fmkChoiceArt||await socialChoiceArt315(session);
     if (state.kind === 'classement') {
         const readyCount = [...state.slots.values()].filter(slot => isSlotReady(state, slot)).length;
         const people = state.members.map(id => {
@@ -7116,8 +7132,8 @@ async function renderSocialBoard(session, attachment = undefined) {
         if (session.board) {
             const updated = await editPlayMessage(session, session.board, payload);
             if (updated) session.board = updated;
-            else session.board = await session.channel.send(silent(payload));
-        } else session.board = await session.channel.send(silent(payload));
+            else session.board = await sendArcadeVisual(session,silent(payload));
+        } else session.board = await sendArcadeVisual(session,silent(payload));
         state.statusMessage = session.board;
         return;
     }
@@ -7142,7 +7158,7 @@ async function renderSocialBoard(session, attachment = undefined) {
             session.board = await editPlayMessage(session,session.board,{...payload,files:[art]}) || session.board;
         }
     }
-    if (!session.board) session.board = await session.channel.send(silent({...payload,files:art?[art]:[]}));
+    if (!session.board) session.board = await sendArcadeVisual(session,silent({...payload,files:art?[art]:[]}));
     state.statusMessage=null;
 }
 
@@ -7177,12 +7193,9 @@ async function startSocialChoices(session, kind, mode = 'common') {
     arcadeRemember315(session,kind+':cards',[...state.slots.values()].flatMap(slot=>slot.cards),c=>c.id);
     gameStep(session, 'socialChoices');
     const ms = kind === 'fmk' ? 270_000 : 150_000;
+    const art=await socialChoiceArt315(session);
     state.choiceDeadline = Date.now() + ms;
-    const art = state.common
-        ? await drawVoteCards(common, { header: kind === 'fmk' ? 'FUCK • MARRY • KILL  —  '+state.fmkRound+'/'+FMK_ROUNDS : 'TIRAGE · ' + (state.rankingCategory || 'PERSONNAGES').toUpperCase(), subtitle: kind === 'classement' ? state.prompt : '', ranking315:kind==='classement', compactHeader: false, cardW: kind === 'fmk' ? 212 : 190, accent: kind === 'fmk' ? '#e91e63' : '#1abc9c' })
-            .catch(error => { console.warn('[PLAY] Cartes du tirage :', error); return null; })
-        : null;
-    await renderSocialBoard(session, art ? new AttachmentBuilder(art, { name: kind === 'classement' ? 'tirage-commun.png' : 'tirage.png' }) : null);
+    await renderSocialBoard(session,art);
     phaseTimer(session, Math.max(1, state.choiceDeadline - Date.now()), () => finishSocialChoices(session),'socialChoices');
 }
 
@@ -7248,7 +7261,7 @@ async function fmkSelectionCanvasUnbounded315(slot) {
 }
 
 async function fmkSelectionPayload(session,slot) {
-    const art=await fmkSelectionCanvas(slot).catch(error=>{console.warn('[PLAY] Canvas choix FMK :',error);return null;});
+    const art=await ArcadeVisuals.retryRender(()=>fmkSelectionCanvas(slot),v=>Buffer.isBuffer(v)&&v.length>0).catch(error=>{console.warn('[PLAY] Canvas choix FMK :',error);return null;});
     slot.artAvailable=Boolean(art);
     const payload=socialPanel(session,slot);
     return {...payload,attachments:[],files:art?[new AttachmentBuilder(art,{name:'mes-cartes.png'})]:[]};
@@ -7826,7 +7839,7 @@ async function finishFmkCombined(session){
     archive.set(round,snapshot);
     const payload=await fmkScorePayload(session,session.lobbyId,snapshot,null);
     if(session.board)session.board=await editPlayMessage(session,session.board,payload);
-    else{delete payload.attachments;session.board=await session.channel.send(silent(payload));}
+    else{delete payload.attachments;session.board=await sendArcadeVisual(session,silent(payload));}
     state.fmkPresentationCache?.clear();
     if(round<FMK_ROUNDS){
         session.board=null;phaseTimer(session,10_000,()=>startSocialChoices(session,'fmk'),'fmkNext');return;
@@ -8025,7 +8038,7 @@ async function refreshFmkContinue(session){
     if(count>=needed)return presentNext(session,'majority');
     // Ne modifier ni les embeds ni les pièces jointes pendant les votes.
     try{
-        view.message=await session.channel.messages.edit(view.message.id,{components:fmkContinueComponents(session)});
+        view.message=await editPlayMessage(session,view.message,ArcadeVisuals.verified(view.message,{embeds:[view.page]})?{components:fmkContinueComponents(session)}:{embeds:[view.page],attachments:[],files:view.files,components:fmkContinueComponents(session)});
         session.board=view.message;
     }catch(error){if(!IGNORABLE_DISCORD_CODES.has(error?.code))console.warn('[PLAY] Vote de continuation FMK :',error);}
 }
@@ -8052,10 +8065,10 @@ async function updateFmkPresentationFooter(session,text,final=false){
     // dans la même requête que l'embed, en remplaçant les anciennes pièces jointes.
     const files=view.files.map((file,i)=>new AttachmentBuilder(final&&i===0&&view.archivedImage?view.archivedImage:file.attachment,{name:file.name}));
     try{
-        view.message=await session.channel.messages.edit(view.message.id,{
+        view.message=await editPlayMessage(session,view.message,{
             embeds:[page],attachments:[],files,components:final?[]:fmkContinueComponents(session)
         });
-        session.board=view.message;
+        if(view.message){view.page=page;view.files=files.map(f=>({attachment:f.attachment,name:f.name,description:f.description}));session.board=view.message;}
     }catch(error){if(!IGNORABLE_DISCORD_CODES.has(error?.code))console.warn('[PLAY] Chrono FMK :',error);}
 }
 
@@ -8088,8 +8101,7 @@ async function presentNext(session,reason='timeout') {
     const slot=state.slots.get(presenter);
     gameStep(session,'presenting');
     const ms=FMK_PRESENT_MS;
-    const poster=await fmkPresenterCanvas(session,presenter,slot,state.presentIndex,state.presenters.length,{active:true})
-        .catch(error=>{console.warn('[PLAY] Canvas présentation FMK :',error);return null;});
+    const poster=await ArcadeVisuals.retryRender(()=>fmkPresenterCanvas(session,presenter,slot,state.presentIndex,state.presenters.length,{active:true}),p=>Buffer.isBuffer(p?.image)&&p.image.length>0);
     if(!state.fmkPresentationCache)state.fmkPresentationCache=new Map();
     if(poster?.image)state.fmkPresentationCache.set(presenter,poster);
     const page=new EmbedBuilder().setColor(0xffd700);
@@ -8107,7 +8119,7 @@ async function presentNext(session,reason='timeout') {
     }
     page.setFooter({text:'💬 Discussion : 5 minutes maximum · Plus de 50 % pour continuer'});
     const payload={embeds:[page],files,components:fmkContinueComponents(session),allowedMentions:{parse:[]}};
-    session.board=await session.channel.send(silent(payload));
+    session.board=await sendArcadeVisual(session,silent(payload));
     state.fmkPresentationView={message:session.board,page,files:files.map(file=>({attachment:file.attachment,name:file.name})),archivedImage:poster?.archivedImage};
     if(session.test){
         const speakers=shuffled([...session.bots.keys()].filter(id=>session.players.has(id)));
@@ -8159,7 +8171,7 @@ async function rankVoteInteraction(interaction, session, [rawLobby, presenterId,
         const payload={embeds:[page],components:rankVoteButtons(session,presenterId)};
         const image=message.attachments?.find(a=>a.name==='presentation.png');
         if(image){page.setImage('attachment://presentation.png');payload.attachments=[{id:image.id}];}
-        const updated=await session.channel.messages.edit(message.id,normalizeArcadeEdit(payload,message));
+        const updated=await editPlayMessage(session,presentation.message,payload);
         if(updated)presentation.message=updated;
     }catch(error){console.warn('[PLAY] Actualisation du vote Classement :',error?.message||error);}
 
@@ -8184,14 +8196,14 @@ async function presentRankingNext(session) {
     session.deadline = Date.now() + RANKING_PRESENT_MS;
     const ordered = slot.order.map(id => slot.cards.find(card => card.id === id)).filter(Boolean);
     const playerName = session.people.get(presenter)?.name || 'Membre';
-    const art = await drawVoteCards(ordered, {
+    const art = await ArcadeVisuals.retryRender(()=>drawVoteCards(ordered, {
         header: 'TIRAGE · ' + (state.rankingCategory || 'PERSONNAGES').toUpperCase(),
         subtitle: state.prompt,
         compactHeader: false,ranking315:true,player315:session.people.get(presenter),
         cardW: 220,
         numbered: true,
         accent: '#1abc9c'
-    }).catch(error => { console.warn('[PLAY] Canvas de présentation classement :', error); return null; });
+    }),v=>Buffer.isBuffer(v)&&v.length>0);
     const page = embed('📋 Classement impossible · Présentation ' + state.presentIndex + '/' + state.presenters.length, gameColor(session.game))
         .setAuthor({ name: 'RegaDex Arcade · À vous de voter' })
         .setDescription('🎙️ **' + escapeText(playerName) + '**\n\n' +
@@ -8199,7 +8211,7 @@ async function presentRankingNext(session) {
             'Es-tu d’accord avec ce classement ? Prochaine présentation ' + expiry(session.deadline) + '.')
         .setFooter({ text: 'Classement de ' + cleanCanvasText(playerName) + ' • 15 secondes' });
     if (art) page.setImage('attachment://presentation.png');
-    const sent = await session.channel.send(silent({
+    const sent = await sendArcadeVisual(session,silent({
         embeds: [page],
         files: art ? [new AttachmentBuilder(art, { name: 'presentation.png' })] : [],
         components: rankVoteButtons(session, presenter)
@@ -8648,7 +8660,7 @@ function scheduleFmkTestDiscussion(session,revision,ms){
             }
             const id=discussion.speakers[discussion.next++];
             if(session.players.has(id)&&session.bots.has(id)){
-                await session.channel.send(silent({content:'🤖 **'+escapeText(session.bots.get(id).name)+'** : '+escapeText(fmkBotReaction(session,id)),allowedMentions:{parse:[]}})).catch(()=>{});
+                await sendArcadeVisual(session,silent({content:'🤖 **'+escapeText(session.bots.get(id).name)+'** : '+escapeText(fmkBotReaction(session,id)),allowedMentions:{parse:[]}})).catch(()=>{});
             }
             if(session.timerRevision===revision&&session.phase==='game'&&!session.stopVoteActive)
                 scheduleFmkTestDiscussion(session,revision,session.deadline-Date.now());
@@ -8756,7 +8768,7 @@ async function runTestBot(session, id) {
             const guess = randomInt(100) < chance ? target : shuffled(state.catalog.filter(card => !tried.has(card.id) && card.id !== target.id && !matchesCavaleCard(card.name, target, state.names)))[0];
             if (!guess) return;
             tried.add(guess.id);
-            await session.channel.send({
+            await sendArcadeVisual(session,{
                 content: '🤖 **' + escapeText(session.bots.get(id).name) + '** propose **' + escapeText(guess.name) + '**.',
                 allowedMentions: { parse: [] }
             });
@@ -8840,7 +8852,7 @@ async function runTestBot(session, id) {
         case 'presenting':
             if (state.kind === 'classement') {
                 if (state.presenter === id) {
-                    await session.channel.send({
+                    await sendArcadeVisual(session,{
                         content: '🤖 **' + escapeText(session.bots.get(id).name) + '** : ' + botReason(),
                         allowedMentions: { parse: [] }
                     });

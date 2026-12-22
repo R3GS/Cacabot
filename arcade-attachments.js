@@ -29,8 +29,8 @@ function normalizeArcadeEdit(payload,message){
    const candidates=existing.filter(a=>a.name===name&&(!explicit||explicit.has(String(a.id))));
    const chosen=candidates.find(a=>String(a.url||'').split('?')[0]===String(media.url).split('?')[0])||candidates.at(-1);
    if(chosen){keep.set(name,{id:chosen.id});e[key]={url:'attachment://'+name};}
-   // Do not turn a missing embedded file into an orphan upload.
-   else if(media.url.startsWith('attachment://'))delete e[key];
+   // An unresolved required upload must be repaired by the caller, never silently removed.
+   else if(media.url.startsWith('attachment://'))throw Error('Arcade : pièce jointe manquante ('+name+')');
   }
   return e;
  });
@@ -40,3 +40,4 @@ function normalizeArcadeEdit(payload,message){
  return out;
 }
 module.exports={normalizeArcadeEdit};
+
