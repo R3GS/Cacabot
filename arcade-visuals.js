@@ -138,12 +138,12 @@ async function sendVisual(session,payload){
 async function downloadFiles(message,known=[]){
  const existing=atts(message);
  return Promise.all(existing.map(async a=>{
-  const saved=known.find(f=>f.name===a.name&&f.attachment.length===a.size);
+  const saved=known.find(f=>f.name===a.name&&f.attachment.length===Number(a.size));
   if(saved)return saved;
   const response=await fetch(a.url,{signal:AbortSignal.timeout(6000)});
   if(!response.ok)throw Error('Pièce jointe Discord '+response.status);
   const attachment=Buffer.from(await response.arrayBuffer());
-  if(!attachment.length||attachment.length!==a.size)throw Error('Pièce jointe incomplète');
+  if(!attachment.length||attachment.length!==Number(a.size))throw Error('Pièce jointe incomplète');
   return {name:a.name,description:a.description||undefined,attachment};
  }));
 }
@@ -171,6 +171,8 @@ async function editVisual(session,message,payload,normalize){
  const full={...payload,embeds};
  const repair=async()=>{const files=await repairFiles();const out={...full,attachments:[],files};assertComplete(out);return out;};
  const expected={embeds,files:fresh};
+ // A component-only edit must not recreate a missing historical panel.
+ const controlsOnly=!payload.embeds&&!payload.content&&!payload.components?.length&&!fresh.length;
  let edited,uploaded=fresh;
  try{
   // Resolve declared media before normalizing so an absent upload is repaired,
@@ -189,7 +191,7 @@ async function editVisual(session,message,payload,normalize){
   return accepted;
  }catch(error){
   if(error?.code!==10008)throw error;
-  if(!payload.embeds&&!payload.content&&!payload.components?.length)return null;
+  if(controlsOnly)return null;
   const out=await repair();delete out.attachments;delete out.flags;
   return sendVisual(session,{content:payload.content??message.content??undefined,components:payload.components??(message.components||[]).map(json),...out});
  }
