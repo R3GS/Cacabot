@@ -1,0 +1,24 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const source=require('node:fs').readFileSync(require.resolve('../tcg.js'),'utf8');
+test('real credit function serializes duplicate requests and retries failed persistence without double credit',async()=>{
+ const data={users:{a:{points:0,gems:0}},minigameRewardLedger:{}};
+ let saves=0, persisted;
+ const member={user:{bot:false}};
+ const guild={members:{cache:new Map([['a',member]])}};
+ const client={guilds:{cache:new Map([['guild',guild]])}};
+ const ctx=vm.createContext({GUILD_ID:'guild',getStoreData:()=>data,getOrCreateTcgUser:id=>data.users[id],isSandboxId:()=>false,hasTcgRole:()=>true,P315:{credit:(u,n)=>u.points+=n,stat:()=>{}},progress315:()=>{},console:{error(){}},tcgBridge:{demanderSauvegarde(){},async saveAll(){if(++saves===1)throw Error('disk failure');persisted=JSON.parse(JSON.stringify(data));}}});
+ vm.runInContext(source.slice(source.indexOf('const recompensesMinijeuxEnCours ='),source.indexOf('function isPlayEligibleCard(')),ctx);
+ const first=ctx.grantMinigameTcgPoints(client,['a','a'],20,'round',5);
+ const second=ctx.grantMinigameTcgPoints(client,['a'],20,'round',5);
+ await assert.rejects(first,/disk failure/);
+ const result=await second;
+ assert.equal(result.length,0);
+ assert.equal(data.users.a.points,20);
+ assert.equal(data.users.a.gems,5);
+ assert.equal(persisted.users.a.points,20);
+ assert.equal(persisted.minigameRewardLedger['round:a'].gems,5);
+ assert.equal(saves,2);
+});
