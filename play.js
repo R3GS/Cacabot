@@ -3955,8 +3955,9 @@ async function devineVictoryCanvasUnbounded315(session,winner){
 async function devinePrivatePayload(session,title,description,components=[]){
     const state=session.state;
     if(!state.secretCanvasPromise){
-        state.secretCanvasPromise=devineSecretCanvas(session);
-        state.secretCanvasPromise.catch(()=>{state.secretCanvasPromise=null;});
+        const pending=ArcadeVisuals.retryRender(()=>devineSecretCanvas(session));
+        state.secretCanvasPromise=pending;
+        pending.catch(()=>{if(state.secretCanvasPromise===pending)state.secretCanvasPromise=null;});
     }
     const page=embed(title,gameColor('devine')).setDescription(description);
     try{
@@ -3965,8 +3966,8 @@ async function devinePrivatePayload(session,title,description,components=[]){
         return {embeds:[page],files:[new AttachmentBuilder(image,{name:'carte-secrete.jpg'})],components};
     }catch(error){
         console.warn('[PLAY] Canvas carte secrète :',error);
-        page.setImage('attachment://carte.png');
-        return {embeds:[page],files:[await cardFile(state.card)],components};
+        try{const file=await cardFile(state.card);page.setImage('attachment://carte.png');return {embeds:[page],files:[file],components};}
+        catch(fallbackError){console.warn('[PLAY] Carte secrète de secours :',fallbackError?.message||fallbackError);page.setDescription(cut(description+'\n\n**Carte secrète : '+escapeText(state.card.name)+'**',4096));return {embeds:[page],attachments:[],files:[],components};}
     }
 }
 function devineSecretControls315(session){
