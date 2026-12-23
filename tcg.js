@@ -13566,6 +13566,8 @@ function tcgAdminPanel(id, session) {
 async function tcgAdminInteraction(i, parts) {
  if(i.user.id!==EPSYS_ID || i.guildId!==GUILD_ID) {await i.reply({content:'Accès interdit.',flags:64});return true;}
  const id=parts[2], action=parts[3], session=tcgAdminSessions.get(id);
+ const auditModal=m=>m.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('auditReason').setLabel('Motif administratif').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(250)));
+ const audit=(field,expected,value,reason)=>{try{require('./admin-audit.js').record({id:i.id,actor:i.user.id,target:session.target,field,expected,value,reason,state:'observed'});}catch{console.error('[AUDIT] Écriture locale impossible');}};
  if(!session || Date.now()>session.expires) {await i.reply({content:'Menu expiré. Relance !tcgadmin.',flags:64});return true;}
  const data=getStoreData(), u=data.users[session.target];
  if(!u) {await i.reply({content:'Compte introuvable.',flags:64});return true;}
@@ -13579,25 +13581,28 @@ async function tcgAdminInteraction(i, parts) {
   const modal=new ModalBuilder().setCustomId('tcg:admin:'+id+':applyfield~'+f+'~'+k+'~'+(action.startsWith('card')?action.slice(-1):'')).setTitle('Modifier '+(tcgAdminLabels[k]||({points:'les points',gems:'les gemmes',completion:'la complétion',card:'une carte',pity:'le pity',freeBoosters:'les boosters gratuits',freeReserveLevel:'la réserve',recharge:'la recharge'}[f]||'la valeur')));
   if(f==='card')modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('key').setLabel('Identifiant de carte (ex. 2-15)').setStyle(TextInputStyle.Short).setRequired(true)));
   modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('value').setLabel(f==='pity'?'0 = inactif, 1 = actif':'Nouvelle valeur').setStyle(TextInputStyle.Short).setRequired(true)));
-  await i.showModal(modal);return true;
+  await i.showModal(auditModal(modal));return true;
  }
  if(action==='edit'){
   const modal=new ModalBuilder().setCustomId('tcg:admin:'+id+':apply').setTitle('Modifier une donnée');
   for(const [key,label,placeholder] of [['field','Donnée à modifier','points, gems, card, completion, inventory, stats, pity'],['key','Précision (si nécessaire)','ID carte, set 1/2, nom objet ou statistique'],['value','Nouvelle valeur','Entier positif ou zéro']]){
    modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(key).setLabel(label).setPlaceholder(placeholder).setStyle(TextInputStyle.Short).setRequired(key!=='key')));
   }
-  await i.showModal(modal);return true;
+  await i.showModal(auditModal(modal));return true;
  }
+ if(action==='undo'||action==='confirm'&&session.set){const suffix=action==='undo'?'undoapply':'resetapply~'+session.set+'~'+require('node:crypto').createHash('sha256').update(session.fields.join(',')).digest('hex').slice(0,12);await i.showModal(auditModal(new ModalBuilder().setCustomId('tcg:admin:'+id+':'+suffix).setTitle('Motif de la modification')));return true;}
  const snapshot=()=>({user:structuredClone(u),boosts:structuredClone(data.pullBoosts[session.target]??null),discoveries:Object.fromEntries(Object.entries(data.firstDiscoveryRegistry).filter(([,v])=>v?.userId===session.target))});
  const save=()=>{tcgBridge.demanderSauvegarde();armerNotifBooster(session.target,i.client);};
- if(action==='undo'){
+ if(action==='undoapply'&&i.isModalSubmit()){
+  const reason=i.fields.getTextInputValue('auditReason').trim();if(!reason){await i.reply({content:'Motif obligatoire.',flags:64});return true;}
   if(!session.backup || JSON.stringify(snapshot())!==session.after){await i.reply({content:'Annulation impossible : aucune sauvegarde ou compte modifié depuis.',flags:64});return true;}
   const b=session.backup;data.users[session.target]=b.user;
   if(b.boosts===null)delete data.pullBoosts[session.target];else data.pullBoosts[session.target]=b.boosts;
-  for(const [k,v] of Object.entries(b.discoveries))if(data.firstDiscoveryRegistry[k]&&data.firstDiscoveryRegistry[k].userId!==session.target){await i.reply({content:'Attention : une découverte a été réattribuée. Elle est conservée.',flags:64});save();session.backup=null;return true;}
-  Object.assign(data.firstDiscoveryRegistry,b.discoveries);session.backup=null;save();await i.update(tcgAdminPanel(id,session));return true;
+  for(const [k,v] of Object.entries(b.discoveries))if(data.firstDiscoveryRegistry[k]&&data.firstDiscoveryRegistry[k].userId!==session.target){await i.reply({content:'Attention : une découverte a été réattribuée. Elle est conservée.',flags:64});save();audit('RegaDex · annulation','Compte modifié','Restauration partielle',reason);session.backup=null;return true;}
+  Object.assign(data.firstDiscoveryRegistry,b.discoveries);session.backup=null;save();audit('RegaDex · annulation','Compte modifié','Restauration demandée',reason);await i.update(tcgAdminPanel(id,session));return true;
  }
- if(action==='confirm' && session.set){
+ if(action.startsWith('resetapply~')&&i.isModalSubmit()&&session.set){
+  const [,set,hash]=action.split('~'),reason=i.fields.getTextInputValue('auditReason').trim();if(!reason||String(session.set)!==set||hash!==require('node:crypto').createHash('sha256').update(session.fields.join(',')).digest('hex').slice(0,12)){await i.reply({content:'Motif absent ou sélection modifiée.',flags:64});return true;}
   const n=session.set, key=String(n), pool=getSetCatalog(n,true);
   if(!pool.length){await i.reply({content:'Catalogue indisponible.',flags:64});return true;}
   const ids=new Set(pool.map(c=>c.id)), has=k=>session.fields.includes(k);
@@ -13614,9 +13619,10 @@ async function tcgAdminInteraction(i, parts) {
   if(has('inventory')){for(const k of Object.keys(u.inventory))u.inventory[k]=0;u.freeReserveLevel=0;u.freeBoosters=0;}
   if(has('bonuses')){for(const k of Object.keys(u.activeBonuses))u.activeBonuses[k]=typeof u.activeBonuses[k]==='boolean'?false:0;u.pityRare=false;delete data.pullBoosts[session.target];pendingFocusChoices.delete(session.target);}
   if(has('cooldown')){u.freeBoosters=1;u.lastFreeRechargeAt=Date.now();u.currentRechargeMs=BOOSTER_COOLDOWN_MS;}
-  session.set=null;session.page='home';save();session.after=JSON.stringify(snapshot());await i.update(tcgAdminPanel(id,session));return true;
+  audit('RegaDex · reset Set '+n,session.fields.join(','),'Réinitialisation demandée',reason);session.set=null;session.page='home';save();session.after=JSON.stringify(snapshot());await i.update(tcgAdminPanel(id,session));return true;
  }
  if((action==='apply'||action.startsWith('applyfield~'))&&i.isModalSubmit()){
+  const reason=i.fields.getTextInputValue('auditReason').trim();if(!reason){await i.reply({content:'Motif obligatoire.',flags:64});return true;}
   const direct=action.startsWith('applyfield~'), args=action.split('~'), f=direct?args[1]:i.fields.getTextInputValue('field').trim().toLowerCase(), k=direct?(f==='card'?i.fields.getTextInputValue('key').trim():args[2]):i.fields.getTextInputValue('key').trim(), raw=i.fields.getTextInputValue('value').trim(), v=Number(raw);
   if(!/^\d+$/.test(raw)||!Number.isSafeInteger(v)||v>1000000000){await i.reply({content:'Valeur invalide.',flags:64});return true;}
   const before=snapshot();let ok=true;
@@ -13637,7 +13643,7 @@ async function tcgAdminInteraction(i, parts) {
    }
   }else ok=false;
   if(!ok){await i.reply({content:'Donnée ou précision invalide. Utilise points, gems, card (ID), completion (set), inventory (objet), stats (compteur), pity (0/1).',flags:64});return true;}
-  session.backup=before;save();session.after=JSON.stringify(snapshot());if(i.isFromMessage?.())await i.update(tcgAdminPanel(id,session));else await i.reply({content:'Modification enregistrée.',flags:64});return true;
+  session.backup=before;save();const old=f==='card'?before.user.cards[k]??0:f==='inventory'?before.user.inventory[k]:f==='stats'?before.user.stats[k]:before.user[f];audit('RegaDex · '+f+(k?' '+k:''),typeof old==='number'||typeof old==='boolean'?old:'—',v,reason);session.after=JSON.stringify(snapshot());if(i.isFromMessage?.())await i.update(tcgAdminPanel(id,session));else await i.reply({content:'Modification enregistrée.',flags:64});return true;
  }
  await i.reply({content:'Action invalide.',flags:64});return true;
 }

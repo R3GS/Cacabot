@@ -7,3 +7,5 @@ node_modules
 /dashboard-social-media.json.tmp
 
 /dashboard-social-media.json.usage*
+
+/dashboard-admin-audit.json*

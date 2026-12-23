@@ -1120,6 +1120,7 @@ const client = new Client({
     intents: [
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.GuildModeration,
         GatewayIntentBits.MessageContent,
         GatewayIntentBits.GuildMembers,
         GatewayIntentBits.GuildVoiceStates,
@@ -1620,30 +1621,40 @@ async function memberAdminInteraction(i){
  memberAdminBusy315.add(token);
  try{return await memberAdminInteractionInner315(i);}finally{memberAdminBusy315.delete(token);}
 }
+function memberAuditReasonModal(modal){
+ const {ActionRowBuilder,TextInputBuilder,TextInputStyle}=require('discord.js');
+ return modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('auditReason').setLabel('Motif administratif').setRequired(true).setMaxLength(250).setStyle(TextInputStyle.Paragraph)));
+}
+async function memberAuditSave(i,s,field,before,after,reason){
+ let state='success';try{await saveAll();}catch{state='uncertain';}
+ try{require('./admin-audit.js').record({id:i.id,actor:i.user.id,target:s.id,field,expected:before,value:after,reason,state});}catch{console.error('[AUDIT] Écriture locale impossible');}
+ return state;
+}
 async function memberAdminInteractionInner315(i){
  if(!i.customId?.startsWith('memberadmin:'))return false;
  if(i.user.id!==MEMBER_ADMIN_OWNER||i.guildId!=='720057528351850547'){await i.reply({content:'Accès interdit.',flags:64});return true;}
  const [,token,action,modalPage,modalEntry]=i.customId.split(':'),s=memberAdminSessions.get(token);
  if(!s||s.expires<Date.now()){await i.reply({content:'Menu expiré.',flags:64});return true;}
- if(action==='apply'&&(modalPage!==s.page||modalEntry!==String(s.selected))){await i.reply({content:'Ce formulaire ne correspond plus à la donnée sélectionnée. Rouvrez-le.',flags:64});return true;}
+ if(['apply','deleteapply'].includes(action)&&(modalPage!==s.page||modalEntry!==String(s.selected))){await i.reply({content:'Ce formulaire ne correspond plus à la donnée sélectionnée. Rouvrez-le.',flags:64});return true;}
  const sources=memberAdminSources(s.id),entry=sources[s.page]?.[s.selected]?.[1];
- if(['birthdayedit','birthdaydelete','birthdayconfirm','birthdayapply'].includes(action)){
+ if(['birthdayedit','birthdaydelete','birthdayconfirm','birthdayapply','birthdayremove'].includes(action)){
  if(s.page!=='birthday'){await i.reply({content:'Action indisponible.',flags:64});return true;}
  if(action==='birthdayedit'){
  const {ModalBuilder,ActionRowBuilder,TextInputBuilder,TextInputStyle}=require('discord.js');
  const input=new TextInputBuilder().setCustomId('date').setLabel('Date d’anniversaire (JJ/MM)').setStyle(TextInputStyle.Short).setPlaceholder('25/12').setRequired(true).setMaxLength(5);
  const old=sources.birthday[0][1].get();if(typeof old==='string'&&old.length===5)input.setValue(old);
- await i.showModal(new ModalBuilder().setCustomId('memberadmin:'+token+':birthdayapply').setTitle('Définir l’anniversaire').addComponents(new ActionRowBuilder().addComponents(input)));return true;
+ await i.showModal(memberAuditReasonModal(new ModalBuilder().setCustomId('memberadmin:'+token+':birthdayapply').setTitle('Définir l’anniversaire').addComponents(new ActionRowBuilder().addComponents(input))));return true;
  }
  if(action==='birthdaydelete'){s.confirm=true;await i.update(memberAdminPayload(token,s));return true;}
- if(action==='birthdayconfirm'&&!s.confirm){await i.reply({content:'Confirmation nécessaire.',flags:64});return true;}
- if(action==='birthdayapply'&&!i.isModalSubmit()){await i.reply({content:'Action invalide.',flags:64});return true;}
+ if(action==='birthdayconfirm'){if(!s.confirm){await i.reply({content:'Confirmation nécessaire.',flags:64});return true;}const {ModalBuilder}=require('discord.js');await i.showModal(memberAuditReasonModal(new ModalBuilder().setCustomId('memberadmin:'+token+':birthdayremove').setTitle('Supprimer l’anniversaire')));return true;}
+ if(!i.isModalSubmit()||action==='birthdayremove'&&!s.confirm){await i.reply({content:'Action invalide.',flags:64});return true;}
+ const reason=i.fields.getTextInputValue('auditReason').trim();if(!reason){await i.reply({content:'Motif obligatoire.',flags:64});return true;}
  const date=action==='birthdayapply'?i.fields.getTextInputValue('date').trim():null;
  if(date!==null){const m=/^(\d{2})\/(\d{2})$/.exec(date);const d=m&&new Date(Date.UTC(2000,Number(m[2])-1,Number(m[1])));if(!m||d.getUTCDate()!==Number(m[1])||d.getUTCMonth()+1!==Number(m[2])){await i.reply({content:'Date invalide. Format JJ/MM.',flags:64});return true;}}
  await i.deferUpdate();await saveAll();
  const dates=birthdayData.birthdays[i.guildId]??={};
  if(date===null)delete dates[s.id];else dates[s.id]=date;
- s.confirm=false;demanderSauvegarde();await i.editReply(memberAdminPayload(token,s));return true;
+ s.confirm=false;const state=await memberAuditSave(i,s,'Anniversaire', 'Date masquée',date===null?'Supprimée':'Modifiée',reason);await i.editReply(memberAdminPayload(token,s));if(state!=='success')await i.followUp({content:'Sauvegarde non confirmée. Consulte le journal.',flags:64});return true;
  }
  if(action==='close'){memberAdminSessions.delete(token);return closePersonalMenu(i);}
  if(action==='tcg'||action==='games'||action==='roulette'){
@@ -1658,15 +1669,16 @@ async function memberAdminInteractionInner315(i){
  if(action==='home'||Object.hasOwn(sources,action)){s.page=action;s.offset=0;delete s.selected;s.confirm=false;}
  else if(action==='next'||action==='prev'){s.offset=Math.max(0,(s.offset||0)+(action==='next'?6:-6));delete s.selected;s.confirm=false;}
  else if(action==='pick'&&i.isStringSelectMenu()){s.selected=Number(i.values[0]);s.confirm=false;}
- else if(['edit','reset','confirm','apply'].includes(action)){
+ else if(['edit','reset','confirm','apply','deleteapply'].includes(action)){
  if(!entry||['roulette','tcg','notifications'].includes(s.page)){await i.reply({content:'Action indisponible.',flags:64});return true;}
  if(action==='reset')s.confirm=true;
  else if(action==='edit'){
  const {ModalBuilder,ActionRowBuilder,TextInputBuilder,TextInputStyle}=require('discord.js');const old=entry.get();
  if(typeof old!=='number'&&typeof old!=='string'){await i.reply({content:'Cette donnée structurée ne peut pas être modifiée directement.',flags:64});return true;}
- const modal=new ModalBuilder().setCustomId('memberadmin:'+token+':apply:'+s.page+':'+s.selected).setTitle('Modifier la valeur').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('value').setLabel('Nouvelle valeur').setStyle(TextInputStyle.Short).setValue(String(old).slice(0,4000))));await i.showModal(modal);return true;
- }else if(action==='confirm'&&s.confirm){await i.deferUpdate();await saveAll();entry.del();demanderSauvegarde();s.confirm=false;await i.editReply(memberAdminPayload(token,s));return true;}
- else if(action==='apply'&&i.isModalSubmit()){const old=entry.get(),raw=i.fields.getTextInputValue('value'),v=typeof old==='number'?Number(raw):raw;if((typeof old!=='number'&&typeof old!=='string')||(typeof old==='number'&&(!Number.isSafeInteger(v)||v<0))){await i.reply({content:'Valeur invalide.',flags:64});return true;}await i.deferReply({flags:64});await saveAll();entry.set(v);demanderSauvegarde();await i.editReply('Modification enregistrée.');return true;}
+ const modal=new ModalBuilder().setCustomId('memberadmin:'+token+':apply:'+s.page+':'+s.selected).setTitle('Modifier la valeur').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('value').setLabel('Nouvelle valeur').setStyle(TextInputStyle.Short).setValue(String(old).slice(0,4000))));await i.showModal(memberAuditReasonModal(modal));return true;
+ }else if(action==='confirm'&&s.confirm){const {ModalBuilder}=require('discord.js');await i.showModal(memberAuditReasonModal(new ModalBuilder().setCustomId('memberadmin:'+token+':deleteapply:'+s.page+':'+s.selected).setTitle('Confirmer la suppression')));return true;}
+ else if(action==='deleteapply'&&s.confirm&&i.isModalSubmit()){const reason=i.fields.getTextInputValue('auditReason').trim();if(!reason){await i.reply({content:'Motif obligatoire.',flags:64});return true;}await i.deferUpdate();await saveAll();entry.del();s.confirm=false;const state=await memberAuditSave(i,s,'Member Admin · '+s.page,'Donnée présente','Supprimée',reason);await i.editReply(memberAdminPayload(token,s));if(state!=='success')await i.followUp({content:'Sauvegarde non confirmée.',flags:64});return true;}
+ else if(action==='apply'&&i.isModalSubmit()){const reason=i.fields.getTextInputValue('auditReason').trim();if(!reason){await i.reply({content:'Motif obligatoire.',flags:64});return true;}const old=entry.get(),raw=i.fields.getTextInputValue('value'),v=typeof old==='number'?Number(raw):raw;if((typeof old!=='number'&&typeof old!=='string')||(typeof old==='number'&&(!Number.isSafeInteger(v)||v<0))){await i.reply({content:'Valeur invalide.',flags:64});return true;}await i.deferReply({flags:64});await saveAll();entry.set(v);const state=await memberAuditSave(i,s,'Member Admin · '+s.page,typeof old==='number'?old:'Valeur masquée',typeof v==='number'?v:'Valeur masquée',reason);await i.editReply(state==='success'?'Modification enregistrée.':'Sauvegarde non confirmée. Consulte le journal.');return true;}
  }
  await i.update(memberAdminPayload(token,s));return true;
 }
@@ -2662,6 +2674,7 @@ client.on('channelCreate', async (channel) => {
     }
 });
 
+client.on('guildAuditLogEntryCreate',(entry,guild)=>{try{require('./admin-audit.js').native(entry,guild);}catch{console.error('[AUDIT] Écriture locale impossible');}});
 client.once('clientReady', async () => {
     stopDashboardSync = startDashboardSync({
         client, isOperational: () => donneesChargees && !arretEnCours,
