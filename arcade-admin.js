@@ -70,7 +70,7 @@ function createArcadeAdmin(api){
     // Discord builders are needed only by the live UI, not offline calendar/cache tests.
     const {ActionRowBuilder,ButtonBuilder,ButtonStyle,ChannelSelectMenuBuilder,ChannelType,EmbedBuilder,StringSelectMenuBuilder,MessageFlags}=require('discord.js');
     const {guides,minPlayers,owner,guildId,arcadeChannel,roleChannel,ready,parts,getOverride,saveOverride,allOverrides,canChange}=api;
-    const drafts=new Map();
+    const drafts=new Map(),auditDrafts=new Map();
     const row=(...components)=>new ActionRowBuilder().addComponents(...components);
     const btn=(id,label,style=ButtonStyle.Secondary,disabled=false)=>new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
     const specs=pageSpecs(guides,minPlayers);
@@ -135,10 +135,11 @@ function createArcadeAdmin(api){
             const list=Object.entries(allOverrides()).filter(([k])=>k>=today).sort(([a],[b])=>a.localeCompare(b));
             await message.reply({...quiet,content:list.length?list.slice(0,15).map(([k,r])=>'• '+dayLabel(k)+' : '+(r.game==='vote'?'Vote libre':guides[r.game][0])+' • 20 h–21 h 30').join('\n')+(list.length>15?'\n… et '+(list.length-15)+' autre(s) soirée(s).':''):'Aucune soirée exceptionnelle prévue.'});return true;
         }
-        const cancel=arg.match(/^annuler\s+(\S+)$/i);
+        const cancel=arg.match(/^annuler\s+(\S+)(?:\s*\|\s*(.+))?$/i);
         if(cancel){
+            const reason=cancel[2]?.trim();if(!reason){await message.reply('Motif obligatoire : !arcadenew annuler AAAA-MM-JJ | motif');return true;}
             if(!validDate(cancel[1])||!canChange(cancel[1])||!getOverride(cancel[1])){await message.reply('Aucune programmation annulable à cette date.');return true;}
-            try{const confirmed=await saveOverride(cancel[1],null);await message.reply('Programmation exceptionnelle annulée pour le '+dayLabel(cancel[1])+'. Le programme normal est rétabli.'+(confirmed?'\n✅ Sauvegarde Discord confirmée.':'\n⚠️ Annulation sauvegardée localement. Sauvegarde Discord en attente de confirmation.'));}catch(error){console.error('[ARCADE ADMIN] Annulation :',error);await message.reply('Annulation impossible : la sauvegarde locale a échoué.');}return true;
+            try{const previous=getOverride(cancel[1]);const confirmed=await saveOverride(cancel[1],null);require('./admin-audit.js').record({id:message.id,actor:message.author.id,target:cancel[1],field:'Arcade · annulation',expected:JSON.stringify(previous),value:'Programme normal',reason,state:confirmed?'success':'observed'});await message.reply('Programmation exceptionnelle annulée pour le '+dayLabel(cancel[1])+'. Le programme normal est rétabli.'+(confirmed?'\n✅ Sauvegarde Discord confirmée.':'\n⚠️ Annulation sauvegardée localement. Sauvegarde Discord en attente de confirmation.'));}catch(error){console.error('[ARCADE ADMIN] Annulation :',error);await message.reply('Annulation impossible : la sauvegarde locale a échoué.');}return true;
         }
         const date=arg||(Number(now.hour)<20?today:addDays(today,1));
         if(!validDate(date)||date<today||date>addDays(today,90)||!canChange(date)){
@@ -148,6 +149,10 @@ function createArcadeAdmin(api){
         const sent=await message.reply(planPayload(d));d.message=sent.id;return true;
     }
     async function interaction(i){
+        if(i.user.id===owner)return require('./admin-audit.js').confirm(i,x=>{const [,kind,id,op]=String(x.customId||'').split(':');const d=drafts.get(id)||auditDrafts.get(id);if(!d||!['save','publish'].includes(op)||!['arcadenew','prez'].includes(kind))return null;return {target:kind==='arcadenew'?d.date:d.target,field:'Arcade · '+op,value:kind==='arcadenew'?getOverride(d.date):d.published||null,selection:[d.game,d.target]};},interactionUnchecked);
+        return interactionUnchecked(i);
+    }
+    async function interactionUnchecked(i){
         const [prefix,kind,id,op,value]=String(i.customId||'').split(':');
         if(prefix!=='play'||!['prez','prezread','prezselect','arcadenew'].includes(kind))return false;
         if(i.guildId!==guildId)return true;
@@ -179,7 +184,7 @@ function createArcadeAdmin(api){
                     if((getOverride(d.date)?.game||null)!==d.originalGame){await priv(i,'La programmation a changé depuis cet aperçu. Rouvrez !arcadenew.');return true;}
                     await i.deferUpdate();
                     if(!canChange(d.date)||(getOverride(d.date)?.game||null)!==d.originalGame){await priv(i,'La programmation a changé. Rouvrez !arcadenew.');return true;}
-                    const confirmed=await saveOverride(d.date,{game:d.game,endMinute:1290});drafts.delete(id);
+                    const confirmed=await saveOverride(d.date,{game:d.game,endMinute:1290});auditDrafts.set(id,d);setTimeout(()=>auditDrafts.delete(id),300000).unref?.();drafts.delete(id);
                     await i.editReply({content:'✅ Soirée exceptionnelle programmée le '+dayLabel(d.date)+' de 20 h à 21 h 30.'+(confirmed?'\n💾 Sauvegardée localement et dans le salon de backup Discord.':'\n⚠️ Sauvegardée localement. La sauvegarde Discord n’est pas encore confirmée ; une nouvelle tentative est prévue.'),embeds:[],components:[],...quiet});return true;
                 }
             }else{
@@ -197,7 +202,7 @@ function createArcadeAdmin(api){
                     if(!channel||![ChannelType.GuildText,ChannelType.GuildAnnouncement].includes(channel.type)||!channel.permissionsFor(me)?.has(['ViewChannel','SendMessages','EmbedLinks','AttachFiles'])||!channel.permissionsFor(i.member)?.has(['ViewChannel','SendMessages'])){
                         await i.followUp({content:'Publication impossible : permissions insuffisantes dans ce salon.',flags:MessageFlags.Ephemeral});return true;
                     }
-                    const published=await channel.send(pagePayload(0));warmPresentation();
+                    const published=await channel.send(pagePayload(0));d.published=published.id;auditDrafts.set(id,d);setTimeout(()=>auditDrafts.delete(id),300000).unref?.();warmPresentation();
                     drafts.delete(id);
                     await i.editReply({content:'✅ Présentation publiée : '+published.url,embeds:[],components:[],attachments:[],...quiet});return true;
                 }else return true;

@@ -3164,6 +3164,15 @@ function modifierStatMiniJeu(targetUserId, statKey, action, valeurDirecte = null
 }
 
 async function handleJeuPtsInteraction(interaction) {
+    if(interaction.user.id!==EPSYS_ID)return handleJeuPtsUnchecked(interaction);
+    return require('./admin-audit.js').confirm(interaction,i=>{
+        const [,op,target,key]=i.customId.split(':');
+        if(!['act','submodal'].includes(op)||!Object.hasOwn(JEUPTS_LABELS,key))return null;
+        const [game,prop]=key.split('_'),stats=game==='motus'?minijeuxBridge.getMotusStats():game==='rebus'?minijeuxBridge.getRebusStats():minijeuxBridge.getPenduStats?.();
+        return {target,field:'Jeux quotidiens · '+key,value:stats?.[target]?.[prop]||0};
+    },handleJeuPtsUnchecked);
+}
+async function handleJeuPtsUnchecked(interaction) {
     if (interaction.user.id !== EPSYS_ID) {
         return interaction.reply({ content: "Ce panneau est réservé à Epsys 😌", flags: 64 });
     }
@@ -3224,7 +3233,7 @@ async function handleJeuPtsInteraction(interaction) {
             .setRequired(true);
 
         modal.addComponents(new ActionRowBuilder().addComponents(input));
-        await interaction.showModal(modal);
+        await interaction.showModal(require('./admin-audit.js').addReason(modal));
         return true;
     }
 

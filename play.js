@@ -1181,22 +1181,25 @@ async function handleArcadeForce315(message,force,active){
     const aliases={undercover:'undercover',blanc:'vitrine',zoom:'cavale',devine:'devine',classement:'classement',fmk:'fmk'};
     const requested=force[1]?.toLowerCase(),sunday=requested==='dimanche',game=sunday?'vitrine':aliases[requested],reset=Boolean(force[2]);
     const reply=content=>message.reply(silent({content}));
+    const reason=force[3]?.trim();if(!reason){await reply('Motif obligatoire : !tcgforce jeu [reset] | motif');return true;}
+    const audit=(field,value)=>{try{require('./admin-audit.js').record({actor:message.author.id,target:message.channelId,field:'Arcade · '+field,value,reason});}catch(e){console.error('[AUDIT]',e);}};
     if(!game){await reply('Jeu inconnu. Choix : undercover, blanc, zoom, devine, classement, fmk ou dimanche.');return true;}
     const decision=ArcadeRecovery.forceDecision({ready:playReady,shuttingDown:arcadeShuttingDown315,restoreBusy:restoreBusy315,retrying:retryRestoreChannels315.has(message.channelId),active,reset});
     if(decision==='starting'||decision==='restoring'){await reply('🔧 Reprise de l’Arcade en cours. Réessaie dans quelques secondes ; aucune nouvelle partie ne sera lancée pendant la restauration.');return true;}
     if(decision==='active'){await reply('Une session est déjà en cours dans le salon des mini-jeux. Termine-la avant de forcer un autre jeu.');return true;}
     if(decision==='retry'){
         await reply('🔧 Je retente la reprise de la partie sauvegardée. Si elle reste bloquée, utilise !tcgforce '+requested+' reset pour abandonner la partie bloquée et en ouvrir une nouvelle.');
-        restoreRetryAt315=0;void restoreArcade315(message.channel.client).catch(error=>console.error('[PLAY] Reprise manuelle :',error));return true;
+        audit('reprise manuelle',requested);restoreRetryAt315=0;void restoreArcade315(message.channel.client).catch(error=>console.error('[PLAY] Reprise manuelle :',error));return true;
     }
     if(launchingChannels315.has(message.channelId)){await reply('Une ouverture est déjà en cours.');return true;}
     if(decision==='stalled'){await reply('⚠️ La transition est bloquée. Utilise !tcgforce '+requested+' reset pour abandonner cette partie et ouvrir un nouveau lobby.');return true;}
     let session;
     try{
-        if(decision==='reset'){await resetBlockedArcade315(message.channel,active);await reply('🛠️ Partie bloquée abandonnée ; ouverture d’un nouveau lobby.');}
+        if(decision==='reset'){await resetBlockedArcade315(message.channel,active);audit('réinitialisation',requested);await reply('🛠️ Partie bloquée abandonnée ; ouverture d’un nouveau lobby.');}
         session=await makeSession(message.channel,{host:message.author.id,game,forced:true,sunday});
         if(!session){await reply('Une ouverture est déjà en cours.');return true;}
         if(sunday){session.publicCutoffAt=Date.now()+60*60*1000;await openPublicGameVote(session,true);}else await openLobby(session);
+        audit('lancement forcé',requested);
         await reply('🎮 Session publique forcée : **'+(sunday?'Dimanche (vote communautaire)':GUIDES[game][0])+'**.').catch(error=>console.warn('[PLAY] Confirmation du lancement :',error?.message||error));
     }catch(error){
         console.error('[PLAY] Lancement forcé :',error);
@@ -1216,7 +1219,7 @@ async function handlePlayMessage(message) {
         return true;
     }
     const active = sessions.get(message.channelId);
-    const force=trimmed.match(/^!tcgforce(?:\s+(\S+))?(?:\s+(reset))?$/i);
+    const force=trimmed.match(/^!tcgforce(?:\s+([^\s|]+))?(?:\s+(reset))?(?:\s*\|\s*(.+))?$/i);
     if(force)return handleArcadeForce315(message,force,active);
 
     if(retryRestoreChannels315.has(message.channelId)||active?.restoring315||active?.restarting315||arcadeShuttingDown315){
@@ -4641,7 +4644,7 @@ async function handlePlayInteraction315(interaction) {
     if (!interaction.customId?.startsWith('play:')) return false;
     if(interaction.guildId!==REGAIA_GUILD_ID){await privateResponse(interaction,'Cette interaction est réservée à Regaïa.');return true;}
     const [, action, id, ...parts] = interaction.customId.split(':');
-    if(['prez','prezread','prezselect','arcadenew'].includes(action))return arcadeAdmin315.interaction(interaction);
+    if(['prez','prezread','prezselect','arcadenew','audit'].includes(action))return arcadeAdmin315.interaction(interaction);
     if(action==='canvasgallery'){
         if(interaction.guildId!==REGAIA_GUILD_ID||interaction.user.id!==PLAY_TEST_OWNER_ID){await privateResponse(interaction,'Cette galerie est réservée à Epsys.');return true;}
         if(!interaction.isStringSelectMenu())return true;

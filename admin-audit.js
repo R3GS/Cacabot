@@ -24,4 +24,43 @@ async function privateChannel(client,env){
  if(!channel||channel.type!==0||channel.permissionsFor(guild.roles.everyone)?.has('ViewChannel')!==false||!channel.permissionsFor(guild.members.me)?.has(['ViewChannel','SendMessages']))return null;
  return channel;
 }
-module.exports={record,native,packet,accepted,delivered,privateChannel};
+// Confirm destructive component actions before running their original handlers.
+const pending=new Map(),REASON='audit_reason';
+function addReason(modal){
+ const {ActionRowBuilder,TextInputBuilder,TextInputStyle}=require('discord.js');
+ return modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(REASON).setLabel('Motif administratif').setStyle(TextInputStyle.Paragraph).setMaxLength(250).setRequired(true)));
+}
+function readReason(i){try{return i.fields.getTextInputValue(REASON).trim().slice(0,250);}catch{return '';}}
+function serial(v){return typeof v==='string'?v:JSON.stringify(v??null);}
+function commandReason(raw){const at=raw.lastIndexOf('|');return at<0?{command:raw,reason:''}:{command:raw.slice(0,at).trim(),reason:raw.slice(at+1).trim().slice(0,250)};}
+function commandEvent(message,reason,target,field,expected,value){try{record({id:message.id,actor:message.author.id,target,field,expected:serial(expected),value:serial(value),reason});}catch(e){console.error('[AUDIT]',e);}}
+async function observed(i,reason,snapshot,run){
+ const before=snapshot();
+ try{return await run();}finally{
+  const after=snapshot();
+  if(before&&after&&before.target===after.target&&serial(before.value)!==serial(after.value)){
+   try{record({id:i.id,actor:i.user.id,target:before.target,field:before.field,expected:serial(before.value),value:serial(after.value),reason});}catch(e){console.error('[AUDIT] Action non enregistrée :',e);}
+  }
+ }
+}
+async function confirm(i,snapshot,run){
+ const prefix=String(i.customId).split(':')[0], now=Date.now();
+ for(const [k,v] of pending)if(v.expires<now)pending.delete(k);
+ if(i.isModalSubmit()&&i.customId.startsWith(prefix+':audit:')){
+  const entry=pending.get(i.customId),reason=readReason(i);
+  if(!entry||entry.owner!==i.user.id||entry.message!==i.message?.id||!reason)return i.reply({content:'Confirmation expirée ou motif manquant. Rouvrez le panneau.',flags:64});
+  pending.delete(i.customId);
+  const proxy=new Proxy(i,{get(t,k){if(k==='customId')return entry.original;if(k==='values')return entry.values;if(k==='isStringSelectMenu')return ()=>entry.select;if(k==='isButton')return ()=>entry.button;if(k==='isModalSubmit')return ()=>false;const v=Reflect.get(t,k,t);return typeof v==='function'?v.bind(t):v;}});
+  const current=snapshot(proxy);
+  if(serial(current)!==entry.snapshot)return i.reply({content:'La sélection a changé. Recommencez.',flags:64});
+  return observed(i,reason,()=>snapshot(proxy),()=>run(proxy));
+ }
+ const initial=snapshot(i);
+ if(!initial)return run(i);
+ if(i.isModalSubmit()){const reason=readReason(i);if(!reason)return i.reply({content:'Un motif administratif est obligatoire.',flags:64});return observed(i,reason,()=>snapshot(i),()=>run(i));}
+ const {ModalBuilder}=require('discord.js'),id=prefix+':audit:'+randomUUID();
+ pending.set(id,{owner:i.user.id,message:i.message?.id,original:i.customId,values:i.values,select:i.isStringSelectMenu(),button:i.isButton(),snapshot:serial(initial),expires:now+300000});
+ if(pending.size>100)pending.delete(pending.keys().next().value);
+ await i.showModal(addReason(new ModalBuilder().setCustomId(id).setTitle('Confirmer la modification')));return true;
+}
+module.exports={record,native,packet,accepted,delivered,privateChannel,addReason,readReason,confirm,observed,commandReason,commandEvent};

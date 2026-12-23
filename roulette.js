@@ -6954,6 +6954,18 @@ function modifierStatRoulette(targetUserId, statKey, action, valeurDirecte = nul
 }
 
 async function handleRouletteStatsInteraction(interaction) {
+    if(interaction.user.id!==bridge.EPSYS_ID)return handleRouletteStatsInteractionUnchecked(interaction);
+    const audit=require('./admin-audit.js');
+    return audit.confirm(interaction,i=>{
+        const [,op,target,stat]=i.customId.split(':');
+        if(!['act','gainselect','submodal'].includes(op))return null;
+        const key=op==='gainselect'?'plusGrosGain':stat;
+        if(!Object.hasOwn(ROULETTE_STATS_LABELS,key))return null;
+        const value=key==='jackpot'?rouletteJackpotBonus.get(target)||0:key==='pity_malus'?roulettePity.get(target)?.malus||0:key==='pity_nuls'?roulettePity.get(target)?.nuls||0:rouletteStats.get(target)?.[key]??null;
+        return {target,field:'Roulette · '+key,value};
+    },handleRouletteStatsInteractionUnchecked);
+}
+async function handleRouletteStatsInteractionUnchecked(interaction) {
     if (interaction.user.id !== bridge.EPSYS_ID) {
         return interaction.reply({ content: "Ce panneau est réservé à Epsys 😌", flags: 64 });
     }
@@ -7001,6 +7013,7 @@ async function handleRouletteStatsInteraction(interaction) {
     // 4. Actions rapides par boutons (+1, +5, -1, reset)
     if (id.startsWith('rltpts:act:')) {
         const [, , targetUserId, selectedStat, action] = id.split(':');
+        if(!Object.hasOwn(ROULETTE_STATS_LABELS,selectedStat)||!['add1','add5','sub1','reset'].includes(action))return interaction.reply({content:'Action invalide.',flags:64});
         const nouveau = modifierStatRoulette(targetUserId, selectedStat, action);
 
         const actionsTexte = {
@@ -7044,7 +7057,7 @@ async function handleRouletteStatsInteraction(interaction) {
                 new ActionRowBuilder().addComponents(inputNom),
                 new ActionRowBuilder().addComponents(inputProba)
             );
-            await interaction.showModal(modal);
+            await interaction.showModal(require('./admin-audit.js').addReason(modal));
             return true;
         }
 
@@ -7060,7 +7073,7 @@ async function handleRouletteStatsInteraction(interaction) {
             .setRequired(true);
 
         modal.addComponents(new ActionRowBuilder().addComponents(input));
-        await interaction.showModal(modal);
+        await interaction.showModal(require('./admin-audit.js').addReason(modal));
         return true;
     }
 
@@ -7090,6 +7103,7 @@ async function handleRouletteStatsInteraction(interaction) {
             return true;
         }
 
+        if(!Object.hasOwn(ROULETTE_STATS_LABELS,selectedStat))return interaction.reply({content:'Statistique invalide.',flags:64});
         const valStr = interaction.fields.getTextInputValue('rltpts_input_val').trim();
         const num = parseInt(valStr, 10);
 
@@ -7199,6 +7213,11 @@ function buildSuccessGiveComponents(targetUserId, page = 0) {
 }
 
 async function handleSuccessGiveInteraction(interaction) {
+    if(interaction.user.id!==bridge.EPSYS_ID)return handleSuccessGiveInteractionUnchecked(interaction);
+    const audit=require('./admin-audit.js');
+    return audit.confirm(interaction,i=>{const [,op,target]=i.customId.split(':');return ['select','act'].includes(op)?{target,field:'Roulette · succès',value:{...rouletteAchievements.get(target)}}:null;},handleSuccessGiveInteractionUnchecked);
+}
+async function handleSuccessGiveInteractionUnchecked(interaction) {
     if (interaction.user.id !== bridge.EPSYS_ID) {
         return interaction.reply({ content: "Ce panneau est réservé à Epsys 😌", flags: 64 });
     }
@@ -7435,6 +7454,15 @@ function buildRouletteChanceComponents(session) {
 }
 
 async function handleRouletteChanceInteraction(interaction) {
+    if(interaction.user.id!==bridge.EPSYS_ID)return handleRouletteChanceInteractionUnchecked(interaction);
+    const audit=require('./admin-audit.js');
+    return audit.confirm(interaction,i=>{
+        const action=i.customId.split(':')[1], session=rouletteChancePanels.get(i.message?.id);
+        if(!session?.targetId||!['apply','removeScope','modifier','outcome','clear'].includes(action)||action==='modifier'&&['force_bonus','force_malus'].includes(i.values?.[0]))return null;
+        return {target:session.targetId,field:'Roulette · probabilités',value:JSON.parse(JSON.stringify(rouletteChanceModifiers.get(session.targetId)||null)),selection:[session.scope,session.kind,session.duration,session.choosing]};
+    },handleRouletteChanceInteractionUnchecked);
+}
+async function handleRouletteChanceInteractionUnchecked(interaction) {
     if (!interaction.customId?.startsWith('rchance:')) return false;
 
     if (interaction.user.id !== bridge.EPSYS_ID) {
@@ -7706,10 +7734,15 @@ function parseRouletteCommand(raw) {
 async function handleRouletteMessage(message, response, client, helpers) {
     const adminSuccesAliases = ['!roulettesuccesforce', '!rltsuccesforce', '!roulettesuccessforce', '!rltsuccessforce'];
     const raw = message.content.trim();
-    const parsed = parseRouletteCommand(raw);
+    const audit=require('./admin-audit.js'),parsedReason=audit.commandReason(raw);
+    const candidate=parseRouletteCommand(parsedReason.command);
+    const sensitive=candidate&&(['!rltgiveitem','!bonusforce','!malusforce','!resetrlt','!removestate','!reroll'].includes(candidate.command)||adminSuccesAliases.includes(candidate.command)&&candidate.args[0]&&candidate.args[0].toLowerCase()!=='test');
+    const auditResult=(target,field,expected,value)=>audit.commandEvent(message,parsedReason.reason,target,'Roulette · '+field,expected,value);
+    const parsed = sensitive?candidate:parseRouletteCommand(raw);
     if (!parsed) return false;
 
     const { command, args } = parsed;
+    if(sensitive&&message.author.id===bridge.EPSYS_ID&&!parsedReason.reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
 
     // ==========================================
     //   COMMANDE !roulettechance (EPSYS-ONLY)
@@ -7953,8 +7986,10 @@ async function handleRouletteMessage(message, response, client, helpers) {
                     await message.reply("❌ Impossible de donner un item à un bot !");
                     return;
                 }
+                const before=rouletteInventaire.get(membreCible.id)?.[itemKey]||0;
                 crediterInventaireRoulette(membreCible.id, itemKey, quantite);
                 const stockActuel = rouletteInventaire.get(membreCible.id)?.[itemKey] || quantite;
+                auditResult(membreCible.id,'inventaire '+itemKey,before,stockActuel);
                 await message.reply(
                     `✅ **${quantite}x ${ROULETTE_ITEMS_METADATA[itemKey].label}** (\`${itemKey}\`) ajouté(s) à l'inventaire de <@${membreCible.id}> ! *(Stock actuel : x${stockActuel} — utilisable avec \`!rlt claim\`)*`
                 );
@@ -7987,8 +8022,10 @@ async function handleRouletteMessage(message, response, client, helpers) {
             const query = argsBruts.join(" ");
             const cible = message.mentions.members.first() ?? bridge.findMemberByName(message.guild, query).found;
             if (!cible) { await message.reply("Membre introuvable."); return true; }
+            const before={cooldown:rouletteCooldowns.get(cible.id)||0,freeRoll:rouletteFreeRollUntil.get(cible.id)||0};
             rouletteCooldowns.delete(cible.id);
             rouletteFreeRollUntil.delete(cible.id);
+            auditResult(cible.id,'cooldown',before,{cooldown:0,freeRoll:0});
             desarmerNotifRoulette(cible.id);
             await message.reply(`Le cooldown de <@${cible.id}> a été réinitialisé ! ✅`);
             return true;
@@ -8240,6 +8277,7 @@ async function handleRouletteMessage(message, response, client, helpers) {
             if (outcomeId === 'bonus-vote-gagnant') {
                 crediterInventaireRoulette(cible.id, 'freeRoll1Min', 1);
                 deverrouillerSucces(cible.id, 'innocente', message.channel);
+                auditResult(cible.id,command,'',outcomeId);
 
                 const doveGif = getRouletteGifAsset('Dove.gif', 'rlt_dove.gif');
                 const embedVictoire = new EmbedBuilder()
@@ -8270,6 +8308,7 @@ async function handleRouletteMessage(message, response, client, helpers) {
 
             const proxy = { member: cible, channel: message.channel, guild: message.guild };
             const texte = await appliquerEtDecrireResultat(outcomeId, proxy, cible.displayName, 0);
+            auditResult(cible.id,command,'',outcomeId);
             const entryForcee = ROULETTE_TABLE.find(e => e.id === outcomeId);
             if (attendBonus) envoyerHallOfFame(message.guild, cible, entryForcee).catch(() => {});
             else publierMalusApplique(message.guild, cible, entryForcee, null, proxy, texte);
@@ -8323,9 +8362,11 @@ async function handleRouletteMessage(message, response, client, helpers) {
             if (!cible) { await message.reply("Membre introuvable."); return true; }
 
             let userAchs = rouletteAchievements.get(cible.id) ?? {};
+            const previous=userAchs[ach.id]||null;
             userAchs[ach.id] = Date.now();
             rouletteAchievements.set(cible.id, userAchs);
             bridge.demanderSauvegarde();
+            auditResult(cible.id,'succès '+ach.id,previous,userAchs[ach.id]);
 
             const embedUnlock = new EmbedBuilder().setColor(0xffd700).setTitle('🎊 SUCCÈS DÉVERROUILLÉ !')
                 .setDescription(`<@${cible.id}> vient d'obtenir le succès **${ach.emoji} ${ach.nom}** !\n\n*📂 ${ach.desc}*`)
@@ -8374,6 +8415,7 @@ async function handleRouletteMessage(message, response, client, helpers) {
             }
 
             await bridge.saveAll();
+            auditResult(id,'réinitialisation malus','','Malus supprimés');
             await message.reply(`Les malus roulette de <@${id}> ont été retirés. Bonus, inventaire, stats, succès et cooldown normal conservés ! ✅`);
             return true;
         }
@@ -8448,6 +8490,7 @@ async function handleRouletteMessage(message, response, client, helpers) {
             await bridge.saveAll();
 
             if (retire) {
+                auditResult(id,'retrait effet',nom,'Retiré');
                 await message.reply(`✅ Effet \`${nom}\` retiré avec succès de <@${id}> !`);
             } else {
                 await message.reply(`⚠️ L'effet \`${nom}\` n'était pas actif sur <@${id}> (ou nom inconnu).`);

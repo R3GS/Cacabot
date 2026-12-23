@@ -1,0 +1,13 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+test('reason required on a direct modal, and applied mutations are logged even if reply fails',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'audit-confirm-'));process.env.CACABOT_AUDIT_FILE=path.join(dir,'audit.json');
+ try{const a=require('../admin-audit.js');let value=2,reply='',reason=' ',ran=0;
+ const i={id:'123456789012345679',user:{id:'123456789012345678'},customId:'rltpts:submodal:x',isModalSubmit:()=>true,fields:{getTextInputValue:()=>reason},reply:async x=>{reply=x.content;}};
+ const state=()=>({target:'member',field:'Roulette · tirages',value});
+ await a.confirm(i,state,async()=>ran++);assert.equal(ran,0);assert.match(reply,/motif/i);
+ reason='Correction';await assert.rejects(a.confirm(i,state,async()=>{value=5;throw Error('reply failed');}));
+ assert.equal(a.packet(false).events[0].reason,'Correction');assert.equal(a.packet(false).events[0].expected,'2');assert.equal(a.packet(false).events[0].value,'5');
+ assert.deepEqual(a.commandReason('!rltgiveitem x | correction'),{command:'!rltgiveitem x',reason:'correction'});
+ await a.observed({...i,id:'different'},reason,state,async()=>{});assert.equal(a.packet(false).events.length,1);
+ }finally{delete process.env.CACABOT_AUDIT_FILE;fs.rmSync(dir,{recursive:true,force:true});}
+});
