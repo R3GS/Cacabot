@@ -1158,7 +1158,9 @@ async function handleMotusMessage(message, response, client, helpers) {
             return true;
         }
 
-        const motChoisi = args[2]?.toUpperCase()
+        const reason=require('./admin-audit.js').commandReason(rawContent).reason;
+        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
+        const motChoisi = require('./admin-audit.js').commandReason(rawContent).command.split(/\s+/)[2]?.toUpperCase()
             .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
             .replace(/[^A-Z]/g, "");
 
@@ -1169,6 +1171,7 @@ async function handleMotusMessage(message, response, client, helpers) {
 
         motusData.prochainMotForce = motChoisi;
         await minijeuxBridge.saveNow();
+        require('./admin-audit.js').commandEvent(message,reason,MOTUS_CHANNEL_ID,'Motus · mot imposé','','Mot de la prochaine session modifié');
 
         let diffStr = "moyen";
         if (motChoisi.length <= 4) diffStr = "facile";
@@ -1459,6 +1462,8 @@ async function handleMotusMessage(message, response, client, helpers) {
             return true;
         }
 
+        const reason=require('./admin-audit.js').commandReason(rawContent).reason;
+        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const nowParis = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
         const heureActuelle = nowParis.getHours();
         const heureSession = (heureActuelle >= 19) ? 19 : 10;
@@ -1467,6 +1472,7 @@ async function handleMotusMessage(message, response, client, helpers) {
         // Annulation et fermeture de l'ancienne session
         motusData.termine = true;
         minijeuxBridge.demanderSauvegarde();
+        require('./admin-audit.js').commandEvent(message,reason,MOTUS_CHANNEL_ID,'Motus · relance forcée','','Ancienne session fermée');
 
         await message.reply(`♻️ **Session Motus précédente fermée !** Lancement immédiat d'une toute nouvelle session (${heureSession === 19 ? '7 lettres' : '6 lettres'})...`);
         if (message.guild) {
@@ -2603,11 +2609,14 @@ async function handleRebusMessage(message, response, client, helpers) {
             await message.reply("Aucune manche de Rébus n'est en cours actuellement.");
             return true;
         }
+        const reason=require('./admin-audit.js').commandReason(rawContent).reason;
+        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const remaining=rebusSession.expireAt-Date.now();
         if(rebusSession.enPause||remaining<=0){await message.reply('Cette manche est terminée.');return true;}
         const final=remaining<=30_000;
         const indice = genererIndiceRebus(rebusSession.currentItem,final);
         await message.channel.send(indice);
+        require('./admin-audit.js').commandEvent(message,reason,REBUS_CHANNEL_ID,'Rébus · indice manuel','','Indice publié');
         return true;
     }
 
@@ -2618,6 +2627,9 @@ async function handleRebusMessage(message, response, client, helpers) {
             return true;
         }
 
+        const reason=require('./admin-audit.js').commandReason(rawContent).reason;
+        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
+        const args=require('./admin-audit.js').commandReason(rawContent).command.split(/\s+/);
         const query = args.slice(2).join(" ").trim();
         if (!query) {
             await message.reply(
@@ -2649,6 +2661,7 @@ async function handleRebusMessage(message, response, client, helpers) {
         const motusDataRef = minijeuxBridge.getMotusData() || {};
         motusDataRef.prochainRebusForce = itemChoisi;
         await minijeuxBridge.saveNow();
+        require('./admin-audit.js').commandEvent(message,reason,REBUS_CHANNEL_ID,'Rébus · rébus imposé','','Prochaine manche modifiée');
 
         const titreAffiche = itemChoisi[1].charAt(0).toUpperCase() + itemChoisi[1].slice(1);
         await message.reply(`✅ Le prochain Rébus de la manche 1 sera : **${itemChoisi[0]}** (*${titreAffiche}*) !`);
@@ -2814,12 +2827,15 @@ async function handleRebusMessage(message, response, client, helpers) {
             return true;
         }
 
+        const reason=require('./admin-audit.js').commandReason(rawContent).reason;
+        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         // Annulation et nettoyage complet de l'ancienne session
         if (rebusSession.timer) clearTimeout(rebusSession.timer);
         if (rebusSession.limite16hTimer) clearTimeout(rebusSession.limite16hTimer);
         rebusSession.active = false;
         rebusSession.enPause = false;
         rebusSession.currentItem = null;
+        require('./admin-audit.js').commandEvent(message,reason,REBUS_CHANNEL_ID,'Rébus · relance forcée','','Ancienne session fermée');
 
         await message.reply("♻️ **Session Rébus précédente fermée !** Lancement immédiat d'une toute nouvelle session (7 manches de 5 min)...");
         if (message.guild) {

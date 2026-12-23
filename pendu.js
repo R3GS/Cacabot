@@ -1971,6 +1971,8 @@ async function handlePenduMessage(message, response, client, helpers) {
             return true;
         }
 
+        const reason=require('./admin-audit.js').commandReason(rawContent).reason;
+        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const lettresRestantes = [
             ...new Set(
                 session.mot.split('').filter(
@@ -1989,6 +1991,7 @@ async function handlePenduMessage(message, response, client, helpers) {
         ];
 
         session.lettresTrouvees.push(lettreOfferte);
+        require('./admin-audit.js').commandEvent(message,reason,PENDU_CHANNEL_ID,'Pendu · indice manuel','','Lettre révélée');
 
         const motComplete = session.mot
             .split('')
@@ -2043,6 +2046,8 @@ async function handlePenduMessage(message, response, client, helpers) {
         const ancienneSession = session;
         const ancienMessageId = ancienneSession.messageId;
 
+        const reason=require('./admin-audit.js').commandReason(rawContent).reason;
+        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const lancementReussi = await lancerPenduQuotidien(
             message.guild,
             true
@@ -2056,6 +2061,7 @@ async function handlePenduMessage(message, response, client, helpers) {
             return true;
         }
 
+        require('./admin-audit.js').commandEvent(message,reason,PENDU_CHANNEL_ID,'Pendu · relance forcée','','Nouvelle session lancée');
         // Le nouveau Pendu existe : retirer le bouton de l'ancien message.
         if (ancienMessageId) {
             const salonOfficiel = message.guild.channels.cache.get(
