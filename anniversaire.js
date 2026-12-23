@@ -344,7 +344,8 @@ async function handleAnniversaireMessage(message, response) {
     }
 
     const isTest = command === '!anniversairetest';
-    const args = raw.split(/\s+/);
+    const audit=require('./admin-audit.js'),parsed=audit.commandReason(raw);
+    const args = (/^!anniversaire\s+(?:set|remove|room)\b/i.test(raw)?parsed.command:raw).split(/\s+/);
     const sub = args[1]?.toLowerCase();
     const data = birthdayState.getBirthdayData();
 
@@ -363,7 +364,7 @@ async function handleAnniversaireMessage(message, response) {
         }
         const channelId = args[2];
         if (!channelId || !/^\d{17,19}$/.test(channelId)) {
-            await message.reply("Usage : `!anniversaire room [ID_SALON]`");
+            await message.reply("Usage : `!anniversaire room [ID_SALON] | motif`");
             return true;
         }
         const targetChannel = message.guild.channels.cache.get(channelId);
@@ -371,8 +372,11 @@ async function handleAnniversaireMessage(message, response) {
             await message.reply("Salon introuvable sur ce serveur !");
             return true;
         }
+        if(!parsed.reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
+        const previous=getBirthdayChannelId(message.guild.id);
         data.channels[message.guild.id] = channelId;
         await birthdayState.saveBirthdays();
+        if(previous!==channelId)audit.commandEvent(message,parsed.reason,message.guild.id,'Anniversaire · salon',previous,channelId);
         await message.reply(`🎂 Les messages d'anniversaire de ce serveur seront désormais envoyés dans <#${channelId}> !`);
         return true;
     }
@@ -400,12 +404,17 @@ if (!isDate) {
                 await message.reply("❌ Tu ne peux enregistrer que ton propre anniversaire ! Seul un modérateur ou Epsys peut modifier celui d'un autre membre.");
                 return true;
             }
+            if(!parsed.reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
             const query = args.slice(2, args.length - 1).join(" ");
             const result = birthdayState.findMemberByName(message.guild, query);
             if (result.multiple) {
                 birthdayState.askDisambiguation(message, message.guild, result.candidates, async (user) => {
-                    getGuildBirthdays(message.guild.id)[user.id] = date;
+                    const actor=await message.guild.members.fetch(message.author.id).catch(()=>null);
+                    if(!estAutoriseModif(actor,user.id))return message.reply('Permission administrative expirée.');
+                    const entries=getGuildBirthdays(message.guild.id),previous=entries[user.id];
+                    entries[user.id] = date;
                     await birthdayState.saveBirthdays();
+                    if(user.id!==message.author.id&&previous!==date)audit.commandEvent(message,parsed.reason,user.id,'Anniversaire · modification',previous,date);
                     const nom = message.guild?.members.cache.get(user.id)?.displayName ?? user.username;
                     message.reply(`🎂 L'anniversaire de **${nom}** a été enregistré le **${date}** !`);
                 });
@@ -417,8 +426,10 @@ if (!isDate) {
             }
             const targetUser = result.found.user;
             const nom = message.guild?.members.cache.get(targetUser.id)?.displayName ?? targetUser.username;
-            getGuildBirthdays(message.guild.id)[targetUser.id] = date;
+            const entries=getGuildBirthdays(message.guild.id),previous=entries[targetUser.id];
+            entries[targetUser.id] = date;
             await birthdayState.saveBirthdays();
+            if(targetUser.id!==message.author.id&&previous!==date)audit.commandEvent(message,parsed.reason,targetUser.id,'Anniversaire · modification',previous,date);
             await message.reply(`🎂 L'anniversaire de **${nom}** a été enregistré le **${date}** !`);
             return true;
         }
@@ -449,15 +460,19 @@ if (!isDate) {
             return true;
         }
 
+        if(!parsed.reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const result = birthdayState.findMemberByName(message.guild, query);
         if (result.multiple) {
             birthdayState.askDisambiguation(message, message.guild, result.candidates, async (user) => {
+                const actor=await message.guild.members.fetch(message.author.id).catch(()=>null);
+                if(!estAutoriseModif(actor,user.id))return message.reply('Permission administrative expirée.');
                 if (!guildBirthdays[user.id]) {
                     message.reply("Ce membre n'a pas d'anniversaire enregistré !");
                     return;
                 }
-                delete guildBirthdays[user.id];
+                const previous=guildBirthdays[user.id];delete guildBirthdays[user.id];
                 await birthdayState.saveBirthdays();
+                if(user.id!==message.author.id)audit.commandEvent(message,parsed.reason,user.id,'Anniversaire · suppression',previous,'');
                 const nom = message.guild?.members.cache.get(user.id)?.displayName ?? user.username;
                 message.reply(`🗑️ L'anniversaire de **${nom}** a été supprimé !`);
             });
@@ -473,8 +488,9 @@ if (!isDate) {
             return true;
         }
         const nom = message.guild?.members.cache.get(targetUser.id)?.displayName ?? targetUser.username;
-        delete guildBirthdays[targetUser.id];
+        const previous=guildBirthdays[targetUser.id];delete guildBirthdays[targetUser.id];
         await birthdayState.saveBirthdays();
+        if(targetUser.id!==message.author.id)audit.commandEvent(message,parsed.reason,targetUser.id,'Anniversaire · suppression',previous,'');
         await message.reply(`🗑️ L'anniversaire de **${nom}** a été supprimé !`);
         return true;
     }
@@ -676,8 +692,11 @@ async function handleAnniversaireSlash(interaction) {
             return interaction.reply({ content: "❌ Tu ne peux enregistrer que ton propre anniversaire ! Seul un modérateur ou Epsys peut modifier celui d'un autre membre.", flags: 64 });
         }
         const nom = interaction.guild?.members.cache.get(cibleUser.id)?.displayName ?? cibleUser.username;
-        guildBirthdays[cibleUser.id] = date;
+        const admin=cibleUser.id!==interaction.user.id,reason=interaction.options.getString('motif')?.trim()||'';
+        if(admin&&!reason)return interaction.reply({content:'Un motif administratif est obligatoire pour modifier un autre membre.',flags:64});
+        const previous=guildBirthdays[cibleUser.id];guildBirthdays[cibleUser.id] = date;
         await birthdayState.saveBirthdays();
+        if(admin&&previous!==date)require('./admin-audit.js').commandEvent({id:interaction.id,author:interaction.user},reason,cibleUser.id,'Anniversaire · modification',previous,date);
         return interaction.reply(`🎂 L'anniversaire de **${nom}** a été enregistré le **${date}** !`);
     }
 
@@ -736,8 +755,11 @@ async function handleAnniversaireSlash(interaction) {
             return interaction.reply({ content: "Cet anniversaire n'est pas enregistré !", flags: 64 });
         }
         const nom = interaction.guild?.members.cache.get(cibleUser.id)?.displayName ?? cibleUser.username;
-        delete guildBirthdays[cibleUser.id];
+        const admin=cibleUser.id!==interaction.user.id,reason=interaction.options.getString('motif')?.trim()||'';
+        if(admin&&!reason)return interaction.reply({content:'Un motif administratif est obligatoire pour modifier un autre membre.',flags:64});
+        const previous=guildBirthdays[cibleUser.id];delete guildBirthdays[cibleUser.id];
         await birthdayState.saveBirthdays();
+        if(admin)require('./admin-audit.js').commandEvent({id:interaction.id,author:interaction.user},reason,cibleUser.id,'Anniversaire · suppression',previous,'');
         return interaction.reply(`🗑️ L'anniversaire de **${nom}** a été supprimé !`);
     }
 

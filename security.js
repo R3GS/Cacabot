@@ -1795,13 +1795,18 @@ async function handleSecurityMessage(message) {
                 return true;
             }
 
+            const reason=require('./admin-audit.js').commandReason(raw).reason;
+            if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
+            const previous=message.channel.rateLimitPerUser||0;
+            try{await message.channel.setRateLimitPerUser(seconds,reason+' (par '+message.author.tag+')');}catch{await message.reply('Discord a refusé la modification du slowmode.');return true;}
+            require('./admin-audit.js').commandEvent(message,reason,channelId,'Modération · slowmode',previous,seconds);
             await nettoyerBoutonAutoSlowmode(
                 message.channel.id,
                 seconds === 0
                     ? `✅ **Slowmode automatique retiré** par <@${message.author.id}> *(via \`!slowmode\`)*.`
                     : `🐢 **Slowmode automatique remplacé** par <@${message.author.id}> *(via \`!slowmode\`)*.`
             );
-            await message.channel.setRateLimitPerUser(seconds, `Slowmode défini par ${message.author.tag}`).catch(() => {});
+            
             const resEmbed = new EmbedBuilder()
                 .setColor(seconds === 0 ? 0x2ecc71 : 0x3498db)
                 .setTitle(seconds === 0 ? '✅ Slowmode désactivé' : '🐢 Slowmode activé')
@@ -1828,7 +1833,8 @@ async function handleSecurityMessage(message) {
 
         // --- !lock [raison] ---
         if (command === '!lock') {
-            const raison = raw.split(/\s+/).slice(1).join(' ').trim() || 'Verrouillage d\'urgence par la modération';
+            const raison = raw.split(/\s+/).slice(1).join(' ').trim();
+            if(!raison){await message.reply('Un motif administratif est obligatoire.');return true;}
             const everyoneRole = message.guild.roles.everyone;
             if (!channelLocks.has(channelId)) {
                 channelLocks.set(channelId,{everyone:sendPermission315(message.channel,everyoneRole.id),staff:sendPermission315(message.channel,MODO_ROLE_ID)});
@@ -1840,6 +1846,7 @@ async function handleSecurityMessage(message) {
                 await message.channel.permissionOverwrites.edit(MODO_ROLE_ID,{SendMessages:true},{reason:'Maintien accès modération'});
             }catch(error){await message.reply('Le verrouillage a échoué ou est partiel. L’état d’origine est sauvegardé : utilise !unlock pour le rétablir.');return true;}
 
+            require('./admin-audit.js').commandEvent(message,raison,channelId,'Modération · verrouillage','Permissions d’origine','Salon verrouillé');
             const lockEmbed = new EmbedBuilder()
                 .setColor(0xe74c3c)
                 .setTitle('🔒 Salon verrouillé')
@@ -1866,11 +1873,13 @@ async function handleSecurityMessage(message) {
 
         // --- !unlock ---
         if (command === '!unlock') {
+            const raison=raw.split(/\s+/).slice(1).join(' ').trim();if(!raison){await message.reply('Un motif administratif est obligatoire.');return true;}
             const everyoneRole = message.guild.roles.everyone;
             const prevSend = channelLocks.has(channelId) ? channelLocks.get(channelId) : null;
             if(!channelLocks.has(channelId)){await message.reply('Aucun état de verrouillage sauvegardé. Vérifie les permissions manuellement.');return true;}
             try{await restoreChannelLock315(message.channel,prevSend,'Déverrouillé par '+message.author.tag);}catch(error){await message.reply('Restauration des permissions incomplète. Réessaie après vérification des permissions de Cacabot.');return true;}
             channelLocks.delete(channelId);securityState.demanderSauvegarde();
+            require('./admin-audit.js').commandEvent(message,raison,channelId,'Modération · déverrouillage','Verrouillé','Permissions restaurées');
 
             const unlockEmbed = new EmbedBuilder()
                 .setColor(0x2ecc71)
@@ -2304,7 +2313,9 @@ async function handleSecurityMessage(message) {
     // 7. !rolereac & !rolebtn (Epsys-only)
     if (command === '!rolereac' || command === '!rr') {
         if (message.author.id !== securityState.EPSYS_ID) return true;
-        const args = raw.split(/\s+/);
+        const audit=require('./admin-audit.js'),parsed=audit.commandReason(raw),args=parsed.command.split(/\s+/);
+        const sub=args[1]?.toLowerCase();
+        if(sub&&sub!=='list'&&!parsed.reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const reactionRolesData = securityState.getReactionRolesData();
 
         if (args[1]?.toLowerCase() === 'sync' || args[1]?.toLowerCase() === 'rattrapage') {
@@ -2341,6 +2352,7 @@ async function handleSecurityMessage(message) {
                 }
             }
 
+            if(attribues>0)audit.commandEvent(message,parsed.reason,message.guild.id,'Rôles · rattrapage',0,attribues);
             if (echecs315>0) {
                 await m.edit('⚠️ Rattrapage partiel : '+attribues+' rôle(s) attribué(s), '+echecs315+' échec(s). Vérifie les permissions.');
             } else if (attribues > 0) {
@@ -2385,6 +2397,7 @@ async function handleSecurityMessage(message) {
             }
 
             // Duplication de la configuration en mémoire
+            const previous=JSON.stringify(reactionRolesData[targetId]||null);
             reactionRolesData[targetId] = {
                 channelId: targetChannel.id,
                 roles: { ...sourceConfig.roles }
@@ -2403,6 +2416,7 @@ async function handleSecurityMessage(message) {
             }
 
             const nbRoles = Object.keys(sourceConfig.roles).length;
+            const after=JSON.stringify(reactionRolesData[targetId]);if(previous!==after)audit.commandEvent(message,parsed.reason,targetId,'Rôles · copie réactions',previous,after);
             await message.reply(
                 `✅ **${nbRoles} rôle(s)-réaction copiés avec succès !**\n` +
                 `• **Source :** \`${sourceId}\`\n` +
@@ -2432,9 +2446,11 @@ async function handleSecurityMessage(message) {
                 await message.reply("Ce rôle réaction n'existe pas sur ce message.");
                 return true;
             }
+            const previous=reactionRolesData[msgId].roles[emojiStr];
             delete reactionRolesData[msgId].roles[emojiStr];
             if (Object.keys(reactionRolesData[msgId].roles).length === 0) delete reactionRolesData[msgId];
             securityState.demanderSauvegarde();
+            audit.commandEvent(message,parsed.reason,msgId,'Rôles · retrait réaction',previous,'');
             await message.reply(`🗑️ Rôle réaction supprimé pour l'emoji ${emojiStr} sur le message \`${msgId}\`.`);
             return true;
         }
@@ -2463,20 +2479,22 @@ async function handleSecurityMessage(message) {
         }
 
         if (!targetMsg) { await message.reply("Message introuvable sur le serveur !"); return true; }
-        await targetMsg.react(emojiStr).catch(() => {});
+        try{await targetMsg.react(emojiStr);}catch{await message.reply('Impossible d’ajouter la réaction. Aucune configuration modifiée.');return true;}
 
         if (!reactionRolesData[msgId]) reactionRolesData[msgId] = { channelId: targetChannel.id, roles: {} };
+        const previous=reactionRolesData[msgId].roles[emojiStr];
         reactionRolesData[msgId].roles[emojiStr] = role.id;
         securityState.demanderSauvegarde();
 
         await message.delete().catch(() => {});
+        if(previous!==role.id)audit.commandEvent(message,parsed.reason,msgId,'Rôles · configuration réaction',previous,role.id);
         await message.channel.send(`✅ Rôle réaction configuré : ${emojiStr} donnera le rôle **${role.name}** sur le message [clique ici](${targetMsg.url}) !`);
         return true;
     }
 
     if (command === '!rolebtn' || command === '!btnrole') {
         if (message.author.id !== securityState.EPSYS_ID) return true;
-        const args = raw.split(/\s+/);
+        const audit=require('./admin-audit.js'),parsed=audit.commandReason(raw),args=parsed.command.split(/\s+/);
         const sub = args[1]?.toLowerCase();
 
         if (sub !== 'add' && sub !== 'remove') {
@@ -2489,6 +2507,7 @@ async function handleSecurityMessage(message) {
             return true;
         }
 
+        if(!parsed.reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const msgId = args[2];
         const roleId = args[3]?.replace(/<@&|>/g, '');
         const role = message.guild?.roles.cache.get(roleId);
@@ -2511,13 +2530,15 @@ async function handleSecurityMessage(message) {
         }
 
         if (sub === 'remove') {
+            if(!targetMsg.components.some(row=>row.components.some(c=>c.customId===`rolebtn_${role.id}`))){await message.reply('Ce bouton n’existe pas.');return true;}
             const rows = targetMsg.components.map(row => {
                 const newRow = ActionRowBuilder.from(row);
                 newRow.setComponents(row.components.filter(c => c.customId !== `rolebtn_${role.id}`));
                 return newRow;
             }).filter(row => row.components.length > 0);
 
-            await targetMsg.edit({ components: rows }).catch(() => {});
+            try{await targetMsg.edit({ components: rows });}catch{await message.reply('Modification Discord refusée.');return true;}
+            audit.commandEvent(message,parsed.reason,msgId,'Rôles · retrait bouton',role.id,'');
             await message.delete().catch(() => {});
             await message.channel.send(`🗑️ Bouton pour **${role.name}** retiré !`);
             return true;
@@ -2567,7 +2588,8 @@ async function handleSecurityMessage(message) {
             else { await message.reply("Limite de 25 boutons atteinte !"); return true; }
         }
 
-        await targetMsg.edit({ components: rows }).catch(() => {});
+        try{await targetMsg.edit({ components: rows });}catch{await message.reply('Modification Discord refusée.');return true;}
+        audit.commandEvent(message,parsed.reason,msgId,'Rôles · configuration bouton',placeTrouvee?'Bouton existant':'',role.id);
         await message.delete().catch(() => {});
         await message.channel.send(`✅ Bouton de rôle pour **${role.name}** ajouté !`);
         return true;
@@ -2582,6 +2604,9 @@ async function handleSecurityMessage(message) {
 
 async function handleSecurityInteraction(interaction) {
     const id=interaction.customId||'';
+    if(/^(slowmode_select_|channel_unlock_)/.test(id)&&peutModerer(interaction.member)){
+        return require('./admin-audit.js').confirm(interaction,i=>({target:i.channelId,field:'Modération · salon',value:null,selection:i.values?.[0]??i.customId}),handleSecurityInteractionUnchecked);
+    }
     if(id.startsWith('unmute_select_user_')&&peutModerer(interaction.member)){
         return require('./admin-audit.js').confirm(interaction,i=>({target:i.values?.[0],field:'Modération · unmute',value:null,selection:i.values?.[0]}),handleSecurityInteractionUnchecked);
     }
@@ -3745,17 +3770,21 @@ async function handleSecurityInteractionUnchecked(interaction) {
     // --- !slowmode : menu contextuel ---
     if (interaction.isStringSelectMenu() && interaction.customId.startsWith('slowmode_select_')) {
         const authorId = interaction.customId.replace('slowmode_select_', '');
-        if (interaction.user.id !== authorId && !peutModerer(interaction.member)) {
+        if (!peutModerer(interaction.member)) {
             return interaction.reply({ content: "❌ Réservé aux modérateurs.", flags: 64 });
         }
+        const reason=require('./admin-audit.js').readReason(interaction);if(!reason)return interaction.reply({content:'Un motif administratif est obligatoire.',flags:64});
         const seconds = parseInt(interaction.values[0], 10) || 0;
+        const previous=interaction.channel.rateLimitPerUser||0;
+        try{await interaction.channel.setRateLimitPerUser(seconds,reason+' (par '+interaction.user.tag+')');}catch{return interaction.reply({content:'Discord a refusé la modification du slowmode.',flags:64});}
+        require('./admin-audit.js').commandEvent({id:interaction.id,author:interaction.user},reason,interaction.channelId,'Modération · slowmode',previous,seconds);
         await nettoyerBoutonAutoSlowmode(
             interaction.channel.id,
             seconds === 0
                 ? `✅ **Slowmode automatique retiré** par <@${interaction.user.id}> *(via \`!slowmode\`)*.`
                 : `🐢 **Slowmode automatique remplacé** par <@${interaction.user.id}> *(via \`!slowmode\`)*.`
         );
-        await interaction.channel.setRateLimitPerUser(seconds, `Slowmode défini par ${interaction.user.tag}`).catch(() => {});
+        
 
         const resEmbed = new EmbedBuilder()
             .setColor(seconds === 0 ? 0x2ecc71 : 0x3498db)
@@ -3823,12 +3852,14 @@ async function handleSecurityInteractionUnchecked(interaction) {
         if (!peutModerer(interaction.member)) {
             return interaction.reply({ content: "❌ Seul.es les modérateur.ices peuvent déverrouiller ce salon.", flags: 64 });
         }
+        const reason=require('./admin-audit.js').readReason(interaction);if(!reason)return interaction.reply({content:'Un motif administratif est obligatoire.',flags:64});
         const targetChanId = interaction.customId.replace('channel_unlock_', '');
         const everyoneRole = interaction.guild.roles.everyone;
         const prevSend = channelLocks.has(targetChanId) ? channelLocks.get(targetChanId) : null;
         if(targetChanId!==interaction.channelId||!channelLocks.has(targetChanId)){await interaction.reply({content:'Aucun verrouillage sauvegardé pour ce salon.',flags:64});return true;}
         try{await restoreChannelLock315(interaction.channel,prevSend,'Déverrouillé par '+interaction.user.tag);}catch(error){await interaction.reply({content:'Restauration incomplète : vérifie les permissions de Cacabot puis réessaie.',flags:64});return true;}
         channelLocks.delete(targetChanId);securityState.demanderSauvegarde();
+        require('./admin-audit.js').commandEvent({id:interaction.id,author:interaction.user},reason,targetChanId,'Modération · déverrouillage','Verrouillé','Permissions restaurées');
         const unlockEmbed = new EmbedBuilder()
             .setColor(0x2ecc71)
             .setTitle('🔓 Salon déverrouillé')

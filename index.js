@@ -2991,11 +2991,13 @@ client.once('clientReady', async () => {
                 .addUserOption(opt => opt.setName('membre').setDescription('Le membre')))
             .addSubcommand(sub => sub.setName('set').setDescription('Enregistre un anniversaire (format JJ/MM)')
                 .addStringOption(opt => opt.setName('date').setDescription('Format JJ/MM (ex : 24/07)').setRequired(true))
-                .addUserOption(opt => opt.setName('membre').setDescription('Attribuer à')))
+                .addUserOption(opt => opt.setName('membre').setDescription('Attribuer à'))
+                .addStringOption(opt => opt.setName('motif').setDescription('Motif obligatoire pour un autre membre').setMaxLength(250)))
             .addSubcommand(sub => sub.setName('list').setDescription('Liste complète des anniversaires'))
             .addSubcommand(sub => sub.setName('next').setDescription('Prochain anniversaire à fêter'))
             .addSubcommand(sub => sub.setName('remove').setDescription('Supprimer un anniversaire')
-                .addUserOption(opt => opt.setName('membre').setDescription('Le membre'))),
+                .addUserOption(opt => opt.setName('membre').setDescription('Le membre'))
+                .addStringOption(opt => opt.setName('motif').setDescription('Motif obligatoire pour un autre membre').setMaxLength(250))),
 
         // Utilitaires & YouTube
         new SlashCommandBuilder().setName('serveur').setDescription('Informations complètes sur le serveur Regaïa'),
