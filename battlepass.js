@@ -1383,7 +1383,8 @@ function buildBPGiveIdEmbed() {
 
 async function handleBattlePassMessage(message, helpers = {}) {
     const raw = message.content.trim();
-    const parts = raw.split(/\s+/);
+    const audit=require('./admin-audit.js'),reasonInput=audit.commandReason(raw);
+    const parts = (/^!bpgive(?:\s|$)/i.test(raw)?reasonInput.command:raw).split(/\s+/);
     const cmd = parts[0].toLowerCase();
     const sub = parts[1]?.toLowerCase();
 
@@ -1404,6 +1405,7 @@ async function handleBattlePassMessage(message, helpers = {}) {
             return true;
         }
 
+        if(!reasonInput.reason){await message.reply('Motif obligatoire : !bpgive membre bonus [quantité] | motif');return true;}
         if (parts.length < 3) {
             const embedAide = new EmbedBuilder()
                 .setColor(0xe67e22)
@@ -1446,6 +1448,7 @@ async function handleBattlePassMessage(message, helpers = {}) {
             attribuerRecompenseInventaire(cible.id, itemInfo.id);
         }
         bpBridge.demanderSauvegarde();
+        audit.commandEvent(message,reasonInput.reason,cible.id,'Battle Pass · attribution bonus','',`${itemInfo.id} × ${quantite}`);
 
         const embedSucces = new EmbedBuilder()
             .setColor(0x2ecc71)
@@ -1634,6 +1637,17 @@ async function handleBattlePassSlash(interaction) {
 }
 
 async function handleBattlePassInteraction(interaction) {
+    const id=interaction.customId||'';
+    if(interaction.user.id===bpBridge.EPSYS_ID&&(id.startsWith('bp_questforce_select_')||id.startsWith('bp_modal_addxp_'))){
+        return require('./admin-audit.js').confirm(interaction,i=>{
+            const quest=i.customId.startsWith('bp_questforce_select_'),target=i.customId.replace(quest?'bp_questforce_select_':'bp_modal_addxp_',''),p=bpBridge.getBattlePassData()?.joueurs?.[target],choice=i.values?.[0];
+            const q=choice?([...p?.quetesDuJour||[],...p?.quetesHebdo||[]].find(q=>q.id===choice.split('::')[1])):null;
+            return {target,field:quest?'Battle Pass · quête forcée':'Battle Pass · XP',value:{niveau:p?.niveau||0,xp:p?.xp||0,quete:q?{id:q.id,progression:q.progression,terminee:q.terminee}:null},selection:choice||null};
+        },handleBattlePassInteractionUnchecked);
+    }
+    return handleBattlePassInteractionUnchecked(interaction);
+}
+async function handleBattlePassInteractionUnchecked(interaction) {
     // 1. Soumission de la modale "Ajouter XP" par Epsys
     if (interaction.isModalSubmit() && interaction.customId.startsWith('bp_modal_addxp_')) {
         if (interaction.user.id !== bpBridge.EPSYS_ID) {
@@ -1696,7 +1710,7 @@ async function handleBattlePassInteraction(interaction) {
         const firstActionRow = new ActionRowBuilder().addComponents(xpInput);
         modal.addComponents(firstActionRow);
 
-        await interaction.showModal(modal);
+        await interaction.showModal(require('./admin-audit.js').addReason(modal));
         return true;
     }
 
