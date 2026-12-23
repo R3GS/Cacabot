@@ -13770,7 +13770,10 @@ async function handleAdminTcgCommand(message, lowerContent) {
     let m = lowerContent.match(/^!booster\s*give(?:\s+(.*))?$/i);
     if (m) {
         if (message.author.id !== EPSYS_ID) return true;
-        const rawArgs = message.content.trim().replace(/^!booster\s*give\s*/i, '').trim();
+        const audit = require('./admin-audit.js');
+        const {command, reason} = audit.commandReason(message.content.trim());
+        if (!reason) { await replySilent(message, 'Motif obligatoire : `!boostergive membre quantité | motif`'); return true; }
+        const rawArgs = command.replace(/^!booster\s*give\s*/i, '').trim();
         const tokens = rawArgs.split(/\s+/).filter(Boolean);
         let qty = 1;
         if (tokens.length > 0 && /^\d+$/.test(tokens[tokens.length - 1]) && tokens[tokens.length - 1].length <= 4) {
@@ -13784,7 +13787,9 @@ async function handleAdminTcgCommand(message, lowerContent) {
         await resolveMemberArg(message, memberQuery, async (target) => {
             if (!target) return;
             const u = getOrCreateTcgUser(target.id);
-            u.inventory.booster = (u.inventory.booster || 0) + Math.max(1, qty);
+            const before = u.inventory.booster || 0;
+            u.inventory.booster = before + Math.max(1, qty);
+            audit.commandEvent(message, reason, target.id, 'RegaDex · distribution boosters', before, u.inventory.booster);
             tcgBridge.demanderSauvegarde();
             await replySilent(message, `🎁 **+${Math.max(1, qty)} booster(s)** ajouté(s) à l'inventaire de <@${target.id}> *(Total inventaire : ${u.inventory.booster})*.`);
         });
@@ -13795,7 +13800,10 @@ async function handleAdminTcgCommand(message, lowerContent) {
     m = lowerContent.match(/^!give\s*booster(?:\s+(.*))?$/i);
     if (m) {
         if (message.author.id !== EPSYS_ID) return true;
-        const rawArgs = message.content.trim().replace(/^!give\s*booster\s*/i, '').trim();
+        const audit = require('./admin-audit.js');
+        const {command, reason} = audit.commandReason(message.content.trim());
+        if (!reason) { await replySilent(message, 'Motif obligatoire : `!givebooster rôle quantité | motif`'); return true; }
+        const rawArgs = command.replace(/^!give\s*booster\s*/i, '').trim();
         const tokens = rawArgs.split(/\s+/).filter(Boolean);
         let qty = 1;
         const exactRoleMatch = rawArgs && message.guild.roles.cache.find(r => normalizeText(r.name) === normalizeText(rawArgs));
@@ -13831,11 +13839,14 @@ async function handleAdminTcgCommand(message, lowerContent) {
             return true;
         }
 
+        let totalBefore = 0;
         for (const target of targets) {
             const u = getOrCreateTcgUser(target.id);
+            totalBefore += u.inventory.booster || 0;
             u.inventory.booster = (u.inventory.booster || 0) + qty;
         }
         tcgBridge.demanderSauvegarde();
+        audit.commandEvent(message, reason, role.id, 'RegaDex · distribution boosters rôle', {members:targets.length,total:totalBefore}, {members:targets.length,total:totalBefore+qty*targets.length});
 
         await replySilent(
             message,
