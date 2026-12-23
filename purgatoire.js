@@ -104,6 +104,13 @@ async function handleMessage(message) {
 }
 async function handleInteraction(i) {
   if (!i.customId?.startsWith('purg:')) return false;
+  if(i.user.id===EPSYS_ID&&(i.customId.startsWith('purg:adminrelease:')||i.customId.startsWith('purg:audit:'))){
+    return require('./admin-audit.js').confirm(i,x=>{const uid=x.customId.split(':')[2],person=state().damned[uid];return {target:uid,field:'Purgatoire · retour anticipé',value:person?.releaseAt||0,selection:!!person?.active};},handleInteractionUnchecked);
+  }
+  return handleInteractionUnchecked(i);
+}
+async function handleInteractionUnchecked(i) {
+  if (!i.customId?.startsWith('purg:')) return false;
   const [, action, ...args] = i.customId.split(':');
   if (action === 'appeal') {
     const uid = args[0], p = state().damned[uid];

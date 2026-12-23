@@ -17,11 +17,12 @@ function native(entry,guild){
 function packet(alerts){return {events:queue.slice(0,20),ack:ack.slice(0,20),alerts};}
 function accepted(sent,response){const sentIds=new Set(sent.events.map(x=>x.id)),ids=new Set((response.accepted||[]).filter(x=>sentIds.has(x))),sentAck=new Set(sent.ack);if(ids.size||sentAck.size)persist(queue.filter(x=>!ids.has(x.id)),ack.filter(x=>!sentAck.has(x)));}
 function delivered(id){if(!ack.includes(id))persist(queue,[...ack,id]);}
+function channelPrivate(channel,guild){return !!channel&&!!guild&&channel.type===0&&channel.permissionsFor(guild.roles.everyone)?.has('ViewChannel')===false&&!!channel.permissionsFor(guild.members.me)?.has(['ViewChannel','SendMessages']);}
 async function privateChannel(client,env){
  const id=env.CACABOT_AUDIT_CHANNEL_ID;if(!/^\d{17,20}$/.test(id||''))return null;
  const guild=client.guilds.cache.get('720057528351850547');if(!guild)return null;
  const channel=guild.channels.cache.get(id)||await guild.channels.fetch(id).catch(()=>null);
- if(!channel||channel.type!==0||channel.permissionsFor(guild.roles.everyone)?.has('ViewChannel')!==false||!channel.permissionsFor(guild.members.me)?.has(['ViewChannel','SendMessages']))return null;
+ if(!channelPrivate(channel,guild))return null;
  return channel;
 }
 // Confirm destructive component actions before running their original handlers.
@@ -35,11 +36,11 @@ function serial(v){return typeof v==='string'?v:JSON.stringify(v??null);}
 function commandReason(raw){const at=raw.lastIndexOf('|');return at<0?{command:raw,reason:''}:{command:raw.slice(0,at).trim(),reason:raw.slice(at+1).trim().slice(0,250)};}
 function commandEvent(message,reason,target,field,expected,value){try{record({id:message.id,actor:message.author.id,target,field,expected:serial(expected),value:serial(value),reason});}catch(e){console.error('[AUDIT]',e);}}
 async function observed(i,reason,snapshot,run){
- const before=snapshot();
+ const before=snapshot(),beforeValue=before?serial(before.value):null;
  try{return await run();}finally{
   const after=snapshot();
-  if(before&&after&&before.target===after.target&&serial(before.value)!==serial(after.value)){
-   try{record({id:i.id,actor:i.user.id,target:before.target,field:before.field,expected:serial(before.value),value:serial(after.value),reason});}catch(e){console.error('[AUDIT] Action non enregistrée :',e);}
+  if(before&&after&&before.target===after.target&&beforeValue!==serial(after.value)){
+   try{record({id:i.id,actor:i.user.id,target:before.target,field:before.field,expected:beforeValue,value:serial(after.value),reason});}catch(e){console.error('[AUDIT] Action non enregistrée :',e);}
   }
  }
 }
@@ -50,7 +51,7 @@ async function confirm(i,snapshot,run){
   const entry=pending.get(i.customId),reason=readReason(i);
   if(!entry||entry.owner!==i.user.id||entry.message!==i.message?.id||!reason)return i.reply({content:'Confirmation expirée ou motif manquant. Rouvrez le panneau.',flags:64});
   pending.delete(i.customId);
-  const proxy=new Proxy(i,{get(t,k){if(k==='customId')return entry.original;if(k==='values')return entry.values;if(k==='isStringSelectMenu')return ()=>entry.select;if(k==='isButton')return ()=>entry.button;if(k==='isModalSubmit')return ()=>false;const v=Reflect.get(t,k,t);return typeof v==='function'?v.bind(t):v;}});
+  const proxy=new Proxy(i,{get(t,k){if(k==='customId')return entry.original;if(k==='values')return entry.values;if(k==='isStringSelectMenu')return ()=>entry.select;if(k==='isUserSelectMenu')return ()=>entry.userSelect;if(k==='isButton')return ()=>entry.button;if(k==='isModalSubmit')return ()=>false;const v=Reflect.get(t,k,t);return typeof v==='function'?v.bind(t):v;}});
   const current=snapshot(proxy);
   if(serial(current)!==entry.snapshot)return i.reply({content:'La sélection a changé. Recommencez.',flags:64});
   return observed(i,reason,()=>snapshot(proxy),()=>run(proxy));
@@ -59,8 +60,8 @@ async function confirm(i,snapshot,run){
  if(!initial)return run(i);
  if(i.isModalSubmit()){const reason=readReason(i);if(!reason)return i.reply({content:'Un motif administratif est obligatoire.',flags:64});return observed(i,reason,()=>snapshot(i),()=>run(i));}
  const {ModalBuilder}=require('discord.js'),id=prefix+':audit:'+randomUUID();
- pending.set(id,{owner:i.user.id,message:i.message?.id,original:i.customId,values:i.values,select:i.isStringSelectMenu(),button:i.isButton(),snapshot:serial(initial),expires:now+300000});
+ pending.set(id,{owner:i.user.id,message:i.message?.id,original:i.customId,values:i.values,select:i.isStringSelectMenu(),userSelect:i.isUserSelectMenu?.()||false,button:i.isButton(),snapshot:serial(initial),expires:now+300000});
  if(pending.size>100)pending.delete(pending.keys().next().value);
  await i.showModal(addReason(new ModalBuilder().setCustomId(id).setTitle('Confirmer la modification')));return true;
 }
-module.exports={record,native,packet,accepted,delivered,privateChannel,addReason,readReason,confirm,observed,commandReason,commandEvent};
+module.exports={record,native,packet,accepted,delivered,privateChannel,channelPrivate,addReason,readReason,confirm,observed,commandReason,commandEvent};

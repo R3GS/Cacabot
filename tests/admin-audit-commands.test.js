@@ -11,3 +11,16 @@ test('reason required on a direct modal, and applied mutations are logged even i
  await a.observed({...i,id:'different'},reason,state,async()=>{});assert.equal(a.packet(false).events.length,1);
  }finally{delete process.env.CACABOT_AUDIT_FILE;fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('audit snapshots detect mutations of objects in place',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'audit-mutable-'));process.env.CACABOT_AUDIT_FILE=path.join(dir,'audit.json');
+ delete require.cache[require.resolve('../admin-audit.js')];
+ try{const a=require('../admin-audit.js'),value={points:2};
+ await a.observed({id:'abc',user:{id:'123456789012345678'}},'Correction',()=>({target:'member',field:'test',value}),async()=>{value.points=5;});
+ assert.equal(a.packet(false).events[0].expected,'{"points":2}');
+ assert.equal(a.packet(false).events[0].value,'{"points":5}');
+ let publicView=false;
+ const everyone={},me={},guild={roles:{everyone},members:{me}},channel={type:0,permissionsFor:r=>({has:()=>r===everyone?publicView:true})};
+ assert.equal(a.channelPrivate(channel,guild),true);publicView=true;assert.equal(a.channelPrivate(channel,guild),false);
+ }finally{delete require.cache[require.resolve('../admin-audit.js')];delete process.env.CACABOT_AUDIT_FILE;fs.rmSync(dir,{recursive:true,force:true});}
+});

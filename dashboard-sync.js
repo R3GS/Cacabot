@@ -512,7 +512,7 @@ function startDashboardSync({
         auditActive=true;nextAuditAt=now()+60000;
         const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);timer.unref?.();
         try{
-            const audit=require('./admin-audit.js'),channel=await audit.privateChannel(client,env),packet=audit.packet(!!channel);
+            const audit=require('./admin-audit.js'),channel=await audit.privateChannel(client,env).catch(()=>null),packet=audit.packet(!!channel);
             if(!channel&&!packet.events.length&&!packet.ack.length)return;
             const endpoint=new URL(config.url);endpoint.pathname='/v1/audit';
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(packet),redirect:'error',signal:controller.signal});
@@ -520,7 +520,7 @@ function startDashboardSync({
             const raw=await response.text();if(Buffer.byteLength(raw)>64000)return;
             const data=JSON.parse(raw);if(!Array.isArray(data.accepted)||!Array.isArray(data.alerts))return;
             audit.accepted(packet,data);
-            if(channel)for(const alert of data.alerts.slice(0,10)){if(!Number.isSafeInteger(alert.id)||alert.id<=0)continue;await channel.send({content:'Action sensible enregistrée dans le journal Cacabot · '+String(alert.target).slice(0,100)+' · #'+alert.id,allowedMentions:{parse:[]},nonce:'audit'+alert.id,enforceNonce:true});audit.delivered(alert.id);}
+            if(channel)for(const alert of data.alerts.slice(0,10)){if(!audit.channelPrivate(channel,channel.guild))break;if(!Number.isSafeInteger(alert.id)||alert.id<=0)continue;await channel.send({content:'Action sensible enregistrée dans le journal Cacabot · '+String(alert.target).slice(0,100)+' · #'+alert.id,allowedMentions:{parse:[]},nonce:'audit'+alert.id,enforceNonce:true});audit.delivered(alert.id);}
         }catch{/* Retry durable events and undelivered alerts. */}finally{clearTimeout(timer);auditActive=false;}
     }
     let polling=false,nextHeartbeat=0, pendingMembersAction=null,pendingSystemAction=null;

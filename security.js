@@ -910,7 +910,9 @@ async function verifierWarnsExpires() {
 // Application du mute (utilisée en instantané et depuis le menu contextuel)
 async function executerMute({ guild, channel, executorUser, targetMember, durationMs, durationLabel, raison }) {
     const finSec = Math.floor((Date.now() + durationMs) / 1000);
+    const previous=targetMember.communicationDisabledUntilTimestamp||0;
     await targetMember.timeout(durationMs, `${raison} (par ${executorUser.tag})`);
+    try{require('./admin-audit.js').record({actor:executorUser.id,target:targetMember.id,field:'Modération · mute',expected:previous,value:finSec*1000,reason:raison,state:'success'});}catch(e){console.error('[AUDIT]',e);}
 
     const mpEmbed = new EmbedBuilder()
         .setColor(0xf39c12)
@@ -1396,9 +1398,11 @@ async function handleSecurityMessage(message) {
                 return true;
             }
 
-            const raison = args.slice(2).join(' ').trim() || 'Débannissement manuel';
+            const raison = args.slice(2).join(' ').trim();
+            if(!raison){await message.reply('Un motif administratif est obligatoire.');return true;}
             try {
                 await message.guild.members.unban(targetId, `${raison} (par ${message.author.tag})`);
+            require('./admin-audit.js').commandEvent(message,raison,targetId,'Modération · unban','Banni','Débanni');
                 const unbanEmbed = new EmbedBuilder()
                     .setColor(0x2ecc71)
                     .setTitle('🔓 Membre débanni')
@@ -1473,6 +1477,7 @@ async function handleSecurityMessage(message) {
 
             try {
                 await info.targetMember.kick(`${raison} (par ${message.author.tag})`);
+            require('./admin-audit.js').commandEvent(message,raison,info.targetId,'Modération · kick','Membre','Expulsé');
                 const kickEmbed = new EmbedBuilder()
                     .setColor(0xe67e22)
                     .setTitle('👢 Membre expulsé')
@@ -1570,7 +1575,8 @@ async function handleSecurityMessage(message) {
                 return true;
             }
 
-            const raison = info.resteArgs.slice(1).join(' ').trim() || 'Comportement inadapté';
+            const raison = info.resteArgs.slice(1).join(' ').trim();
+            if(!raison){await message.reply('Un motif administratif est obligatoire.');return true;}
             try {
                 const publicEmbed = await executerMute({
                     guild: message.guild,
@@ -1613,9 +1619,11 @@ async function handleSecurityMessage(message) {
                 return true;
             }
 
-            const raison = info.resteArgs.join(' ').trim() || 'Levée manuelle du mute';
+            const raison = info.resteArgs.join(' ').trim();
+            if(!raison){await message.reply('Un motif administratif est obligatoire.');return true;}
             try {
                 await info.targetMember.timeout(null, `${raison} (par ${message.author.tag})`);
+            require('./admin-audit.js').commandEvent(message,raison,info.targetId,'Modération · unmute','Mute actif','Mute levé');
                 const mpEmbed = new EmbedBuilder()
                     .setColor(0x2ecc71)
                     .setTitle('🔊 Ta sourdine sur Regaïa a été levée')
@@ -2573,6 +2581,20 @@ async function handleSecurityMessage(message) {
 // =========================
 
 async function handleSecurityInteraction(interaction) {
+    const id=interaction.customId||'';
+    if(id.startsWith('unmute_select_user_')&&peutModerer(interaction.member)){
+        return require('./admin-audit.js').confirm(interaction,i=>({target:i.values?.[0],field:'Modération · unmute',value:null,selection:i.values?.[0]}),handleSecurityInteractionUnchecked);
+    }
+    if(/^(unwarn_remove_|warn60_remove_)/.test(id)&&peutModerer(interaction.member)){
+        return require('./admin-audit.js').confirm(interaction,i=>{
+            const [, ,target,warn]=i.customId.split(':')[0].split('_');
+            const list=getWarnsMap()[target]||[];
+            return {target,field:'Modération · retrait avertissement',value:list.map(w=>[w.id,w.timestamp]),selection:warn};
+        },handleSecurityInteractionUnchecked);
+    }
+    return handleSecurityInteractionUnchecked(interaction);
+}
+async function handleSecurityInteractionUnchecked(interaction) {
     // Les droits sont réévalués à chaque utilisation, même sur un ancien panneau.
     if (interaction.customId?.startsWith('bt_') && !peutModerer(interaction.member)) {
         await interaction.reply({ content: '❌ Réservé aux modérateurs.', flags: 64 });
@@ -3281,6 +3303,7 @@ async function handleSecurityInteraction(interaction) {
                 deleteMessageSeconds: session.purgeSeconds || 0,
                 reason: `${session.raison} (par ${interaction.user.tag})`
             });
+            require('./admin-audit.js').commandEvent({id:interaction.id,author:interaction.user},session.raison,session.targetId,'Modération · ban','Membre','Banni');
 
             const publicBanEmbed = new EmbedBuilder()
                 .setColor(0xe03131)
@@ -3381,6 +3404,7 @@ async function handleSecurityInteraction(interaction) {
 
         try {
             await targetMember.kick(`${session.raison} (par ${interaction.user.tag})`);
+            require('./admin-audit.js').commandEvent({id:interaction.id,author:interaction.user},session.raison,session.targetId,'Modération · kick','Membre','Expulsé');
             const resEmbed = new EmbedBuilder()
                 .setColor(0xe67e22)
                 .setTitle('👢 Membre expulsé')
@@ -3503,6 +3527,9 @@ async function handleSecurityInteraction(interaction) {
 
     // --- !unmute : Sélection membre ---
     if (interaction.isUserSelectMenu() && interaction.customId.startsWith('unmute_select_user_')) {
+        if(!peutModerer(interaction.member))return interaction.reply({content:'Réservé aux modérateurs.',flags:64});
+        const reason=require('./admin-audit.js').readReason(interaction);
+        if(!reason)return interaction.reply({content:'Un motif administratif est obligatoire.',flags:64});
         const authorId = interaction.customId.replace('unmute_select_user_', '');
         if (interaction.user.id !== authorId) return interaction.reply({ content: "❌ Ce menu ne t'appartient pas.", flags: 64 });
 
@@ -3513,7 +3540,8 @@ async function handleSecurityInteraction(interaction) {
             return interaction.update({ embeds: [new EmbedBuilder().setColor(0x95a5a6).setDescription(`ℹ️ <@${targetId}> n'est pas en sourdine actuellement.`)], components: [] });
         }
 
-        await targetMember.timeout(null, `Unmute par ${interaction.user.tag}`).catch(() => {});
+        try{await targetMember.timeout(null, `${reason} (par ${interaction.user.tag})`);}catch{return interaction.reply({content:'La sourdine n’a pas pu être levée.',flags:64});}
+        require('./admin-audit.js').commandEvent({id:interaction.id,author:interaction.user},reason,targetId,'Modération · unmute','Mute actif','Mute levé');
         const mpOk = await envoyerMpSanction(targetMember, new EmbedBuilder().setColor(0x2ecc71).setTitle('🔊 Ta sourdine sur Regaïa a été levée').setTimestamp());
 
         const embed = new EmbedBuilder()
@@ -4111,6 +4139,7 @@ async function applyWarning(message,info,raison,dashboard=false){
             };
             warns.push(newWarn);
             securityState.demanderSauvegarde();
+            if(!dashboard)require('./admin-audit.js').commandEvent(message,raison,info.targetId,'Modération · avertissement',warns.length-1,warns.length);
 
             const count = warns.length;
             let sanctionLabel = 'Avertissement officiel enregistré *(aucun mute auto)*';
