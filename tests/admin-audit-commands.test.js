@@ -24,3 +24,17 @@ test('audit snapshots detect mutations of objects in place',async()=>{
  assert.equal(a.channelPrivate(channel,guild),true);publicView=true;assert.equal(a.channelPrivate(channel,guild),false);
  }finally{delete require.cache[require.resolve('../admin-audit.js')];delete process.env.CACABOT_AUDIT_FILE;fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('legacy booster grants require a reason before mutation and emit audit events',async()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../tcg.js'),'utf8');
+ const block=source.slice(source.indexOf('    // 1. !boostergive'),source.indexOf('    // 1. !boostergive')+6500);
+ const individual=block.slice(0,block.indexOf('    // 1bis.'));
+ const group=block.slice(block.indexOf('    // 1bis.'));
+ for(const command of [individual,group]){
+  assert.ok(command.indexOf('if (!reason)')>=0);
+  assert.ok(command.indexOf('if (!reason)')<command.indexOf('u.inventory.booster ='));
+  assert.match(command,/audit\.commandEvent\(message, reason,/);
+ }
+ assert.match(individual,/target\.id, 'RegaDex · distribution boosters', before, u\.inventory\.booster/);
+ assert.match(group,/role\.id, 'RegaDex · distribution boosters rôle'/);
+});
