@@ -1,3 +1,4 @@
+const managedMedia=require('./social-media.js');
 const {fresh:freshCommunity315,dailyIndex:dailyCommunity315}=require('./community-qol.js');
 // =========================
 //     LOGIQUE !ANIMAL
@@ -87,10 +88,11 @@ const CHAT_MIAULEMENTS = [
 ];
 
 async function envoyerChat(message) {
-    const chat = freshCommunity315(CHAT_TYPES, 'chat:type', x => x.nom);
-    const gifId = freshCommunity315(chat.gifs, 'chat:gif:' + chat.nom);
+    const candidates=CHAT_TYPES.flatMap(chat=>managedMedia.active('chat:'+chat.nom,chat.gifs.map(id=>'https://media.giphy.com/media/'+id+'/giphy.gif')).map(url=>({chat,url})));
+    const chosen=candidates[Math.floor(Math.random()*candidates.length)];
+    const chat=chosen?.chat||CHAT_TYPES[0];
     const cri = freshCommunity315(CHAT_MIAULEMENTS, 'chat:miaulement');
-    const url = 'https://media.giphy.com/media/' + gifId + '/giphy.gif';
+    const url = chosen?.url;if(url)managedMedia.record('chat:'+chat.nom,url);
 
     // Discord charge directement le GIF dans l'embed : pas de téléchargement
     // bloquant, de clé API, de pièce jointe ni de message supplémentaire.
@@ -98,7 +100,7 @@ async function envoyerChat(message) {
         embeds: [{
             color: chat.color,
             description: 'Tu es un **' + chat.nom + '** ! *' + cri + '*',
-            image: { url }
+            ...(url?{image:{url}}:{})
         }],
         allowedMentions: { parse: [], repliedUser: false }
     });

@@ -495,6 +495,17 @@ function startDashboardSync({
     }
     // Publish snapshots after the result, so an older in-flight upload
     // cannot postpone the refresh for another five minutes.
+    let nextMediaAt=0,mediaActive=false;
+    async function mediaTick(){
+        if(stopped||mediaActive||now()<nextMediaAt||!isOperational()||typeof executeAction!=='function')return;
+        mediaActive=true;nextMediaAt=now()+60000;
+        const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);timer.unref?.();
+        try{const media=require('./social-media.js'),endpoint=new URL(config.url);endpoint.pathname='/v1/social-media';
+            const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify({revision:media.revision(),usage:media.usageSnapshot()}),redirect:'error',signal:controller.signal});
+            if(response.status===200){const raw=await response.text();if(Buffer.byteLength(raw)>1500000||!media.apply(JSON.parse(raw)))throw Error('media configuration');}
+            else if(response.body)await response.body.cancel().catch(noop);
+        }catch{/* Keep the last durable configuration. */}finally{clearTimeout(timer);mediaActive=false;}
+    }
     let polling=false,nextHeartbeat=0, pendingMembersAction=null,pendingSystemAction=null;
     const runTicks=async()=>{
         if(stopped||polling)return;
@@ -507,6 +518,7 @@ function startDashboardSync({
             void communityTick();
             void toolsTick();
             void movementTick();
+            void mediaTick();
             const actionId=await actionTick();
             await announcementTick();
             if(stopped)return;

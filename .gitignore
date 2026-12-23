@@ -2,3 +2,8 @@ node_modules
 .env
 /dashboard-member-movements.json
 /dashboard-member-movements.json.tmp
+
+/dashboard-social-media.json
+/dashboard-social-media.json.tmp
+
+/dashboard-social-media.json.usage*
