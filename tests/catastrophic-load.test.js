@@ -136,3 +136,29 @@ test('stopping sync aborts media and audit HTTP requests and ignores responses a
  finally{stop();gate.release();await flush();fs.rmSync(dir,{recursive:true,force:true});}
  assert.equal(applied,0);assert.equal(accepted,0);
 });
+test('10,000 rejected interaction responses cannot create a second unbounded REST queue',async()=>{
+ let at=1000;
+ const guard=createInteractionGuard({now:()=>at,maxActive:1,maxFeedback:32}),hold=guard.begin({id:'hold'});
+ const gate=barrier();let sent=0,peak=0,running=0;
+ const prefix=segment(fs.readFileSync(require.resolve('../index.js'),'utf8'),'const reservation315=interactionGuard315.begin(interaction);','const finishPerf315=perf315.observeInteraction(interaction);');
+ const route=vm.runInNewContext('(async function(interaction){'+prefix+'\ntry{await interaction.reply();}finally{rejectionFeedback315?.();reservation315.finish?.();}})',{interactionGuard315:guard,perf315:{metrics:{record(){}}}});
+ const make=i=>({id:String(i),reply:async()=>{sent++;running++;peak=Math.max(peak,running);await gate.promise;running--;}});
+ const work=Array.from({length:10000},(_,i)=>route(make(i)));
+ await flush();const admitted=sent;
+ at+=1000;await route(make('new-window'));
+ gate.release();await Promise.all(work);assert.equal(admitted,32);assert.equal(peak,32);
+ // The new window can reply once in-flight reservations are released.
+ await route(make('recovered'));assert.equal(sent,33);
+ await Promise.all(Array.from({length:100},(_,i)=>route(make('burst'+i))));
+ assert.equal(sent,64);hold.finish();
+});
+test('Arcade text overload produces at most one feedback message while Discord is stalled',async()=>{
+ const gate=barrier(),session={},ctx={silent:x=>x};
+ vm.createContext(ctx);
+ vm.runInContext(segment(play,'const arcadeBusyReplies315=new WeakMap();','let scheduleState ='),ctx);
+ let sent=0;
+ const message={reply:async()=>{sent++;await gate.promise;}};
+ const jobs=Array.from({length:5000},()=>ctx.arcadeBusyReply315(session,message));
+ await flush();const peak=sent;gate.release();await Promise.all(jobs);
+ assert.equal(peak,1);await ctx.arcadeBusyReply315(session,message);assert.equal(sent,1);
+});

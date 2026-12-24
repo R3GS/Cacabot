@@ -1,8 +1,8 @@
 'use strict';
 // Exact gateway replays must not re-run a handler. Concurrent clicks on
 // the same component by the same member are rejected, not queued.
-function createInteractionGuard({now=Date.now,ttl=15*60*1000,max=20000,maxActive=256}={}){
- if(!Number.isSafeInteger(maxActive)||maxActive<1||!Number.isSafeInteger(max)||max<1)throw Error('Interaction limits invalid');
+function createInteractionGuard({now=Date.now,ttl=15*60*1000,max=20000,maxActive=256,maxFeedback=32}={}){
+ if(!Number.isSafeInteger(maxActive)||maxActive<1||!Number.isSafeInteger(max)||max<1||!Number.isSafeInteger(maxFeedback)||maxFeedback<1)throw Error('Interaction limits invalid');
  const seen=new Map(),active=new Set(),activeIds=new Set();
  // File circulaire : l'éviction ne reparcourt pas les entrées supprimées
  // de la Map à chaque clic lors d'une rafale.
@@ -27,7 +27,17 @@ function createInteractionGuard({now=Date.now,ttl=15*60*1000,max=20000,maxActive
   let done=false;
   return {state:'accepted',finish(){if(done)return;done=true;running--;if(key)active.delete(key);if(id)activeIds.delete(id);}};
  }
- return {begin,stats:()=>({running,seen:seen.size})};
+ // Les réponses de refus sont elles-mêmes des appels REST : ne pas
+ // remplacer une file d'actions saturée par une file de messages d'erreur.
+ let feedbackRunning=0,feedbackCount=0,feedbackWindowAt=-Infinity;
+ function reserveFeedback(){
+  const at=now();
+  if(at<feedbackWindowAt||at-feedbackWindowAt>=1000){feedbackWindowAt=at;feedbackCount=0;}
+  if(feedbackRunning>=maxFeedback||feedbackCount>=maxFeedback)return null;
+  feedbackRunning++;feedbackCount++;
+  let done=false;return ()=>{if(done)return;done=true;feedbackRunning--;};
+ }
+ return {begin,reserveFeedback,stats:()=>({running,seen:seen.size})};
 }
 // Short-lived single-use controls have durable game/economy safeguards of
 // their own where available. This also rejects a stale second click on a

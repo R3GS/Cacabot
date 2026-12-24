@@ -201,6 +201,16 @@ async function runArcadePlayer315(session,work,onBusy=()=>true){
     if(!release)return onBusy();
     try{return await work();}finally{release();}
 }
+// Les commandes texte ne passent pas par le garde global des interactions.
+const arcadeBusyReplies315=new WeakMap();
+async function arcadeBusyReply315(session,message){
+    const at=Date.now(),previous=arcadeBusyReplies315.get(session);
+    if(previous&&(previous.running||at<previous.nextAt))return true;
+    const record={running:true,nextAt:at+3000};arcadeBusyReplies315.set(session,record);
+    try{await message.reply(silent({content:'L’Arcade traite déjà beaucoup d’actions. Réessaie dans quelques secondes.'})).catch(()=>{});}
+    finally{record.running=false;}
+    return true;
+}
 let scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
 let scheduleDataBridge = null;
 let schedulerTimer = null;
@@ -1272,7 +1282,7 @@ async function handlePlayMessage(message) {
     arcadeTrackChat315(active,message);
     if(active&&active.phase!=='closed'&&/^!afk$/i.test(trimmed)){
         if(!active.players.has(message.author.id))return false;
-        await runArcadePlayer315(active,()=>enqueue(active,async()=>{const afk=toggleArcadeAfk315(active,message.author.id);await message.reply(silent({content:afk?'💤 Mode AFK activé. Tes tours individuels durent 10 secondes. Tape !afk pour revenir.':'✅ De retour dans la partie !'}));}),()=>message.reply(silent({content:'L’Arcade traite déjà beaucoup d’actions. Réessaie dans quelques secondes.'})).catch(()=>{}));return true;
+        await runArcadePlayer315(active,()=>enqueue(active,async()=>{const afk=toggleArcadeAfk315(active,message.author.id);await message.reply(silent({content:afk?'💤 Mode AFK activé. Tes tours individuels durent 10 secondes. Tape !afk pour revenir.':'✅ De retour dans la partie !'}));}),()=>arcadeBusyReply315(active,message));return true;
     }
     if (undercoverChatRestricted315(active,message.author.id)) {
         await message.delete().catch(() => {});
@@ -1283,7 +1293,7 @@ async function handlePlayMessage(message) {
         return true;
     }
     if (active && active.phase !== 'closed' && /^!stop$/i.test(trimmed)) {
-        return runArcadePlayer315(active,()=>enqueue(active, () => triggerStopVote(active, message)).catch(async error => { await recoverSession(active, error); return true; }),async()=>{await message.reply(silent({content:'L’Arcade traite déjà beaucoup d’actions. Réessaie dans quelques secondes.'})).catch(()=>{});return true;});
+        return runArcadePlayer315(active,()=>enqueue(active, () => triggerStopVote(active, message)).catch(async error => { await recoverSession(active, error); return true; }),()=>arcadeBusyReply315(active,message));
     }
     if (active?.game === 'cavale' && !active.stopVoteActive && active.phase === 'game' && active.state?.step === 'guess' &&
         active.players.has(message.author.id) && !trimmed.startsWith('!')) {

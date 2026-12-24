@@ -2332,6 +2332,10 @@ const interactionGuard315=require('./interaction-guard.js').createInteractionGua
 client.on('interactionCreate', async (interaction) => {
 const reservation315=interactionGuard315.begin(interaction);
 if(reservation315.state==='replay'){perf315.metrics.record('error:duplicate',0);return;}
+const rejectionFeedback315=reservation315.state!=='accepted'?interactionGuard315.reserveFeedback():null;
+if(reservation315.state!=='accepted'&&!rejectionFeedback315){
+    perf315.metrics.record('error:interaction-saturated',0);return;
+}
 const finishPerf315=perf315.observeInteraction(interaction);
 let failedInteraction315=false;
 try {
@@ -2664,7 +2668,7 @@ try {
         if(!failedInteraction315&&reservation315.state==='accepted'&&finishPerf315.canFallback()&&(interaction.isMessageComponent?.()||interaction.isModalSubmit?.())){
             await interaction.reply({content:'Ce bouton ou formulaire n’est plus disponible. Rouvre le menu correspondant.',flags:64}).catch(()=>{});
         }
-    }finally{reservation315.finish?.();finishPerf315();}
+    }finally{reservation315.finish?.();finishPerf315();rejectionFeedback315?.();}
 }
 });
 
