@@ -1075,7 +1075,7 @@ function purgerVieuxEtatsRoulette() {
         }
     }
     for (const [msgId, vote] of rouletteVotesPublics.entries()) {
-        if (vote?.cloture && vote.expireAt && (now - vote.expireAt) > 24 * 60 * 60 * 1000) {
+        if (vote?.cloture && !vote.closurePending && vote.expireAt && (now - vote.expireAt) > 24 * 60 * 60 * 1000) {
             rouletteVotesPublics.delete(msgId);
             modifie = true;
         }
@@ -3486,6 +3486,7 @@ function buildVoteRouletteRow(pourCount = 0, contreCount = 0, disabled = false) 
     );
 }
 
+const rouletteVoteClosures = new Set();
 async function cloturerVoteRoulette(timerEntry, client) {
     const msgId = timerEntry.currentMsgId;
     if (timerEntry.interval) clearInterval(timerEntry.interval);
@@ -3497,19 +3498,20 @@ async function cloturerVoteRoulette(timerEntry, client) {
     }
 
     const voteData = rouletteVotesPublics.get(msgId);
-    if (!voteData || voteData.cloture) return;
+    if (!voteData || (voteData.cloture && !voteData.closurePending) || rouletteVoteClosures.has(msgId)) return;
+    rouletteVoteClosures.add(msgId);
     voteData.cloture = true;
+    if (!voteData.isTest) voteData.closurePending = true;
     rouletteVotesPublics.set(msgId, voteData);
-    if (!voteData.isTest) bridge.demanderSauvegarde();
-
     client?.activeVotes?.delete(msgId);
 
     try {
+        if (!voteData.isTest) await bridge.saveAll();
         const channel = client?.channels.cache.get(voteData.channelId)
             || await client?.channels.fetch(voteData.channelId).catch(() => null);
         const guild = channel?.guild
-            || (voteData.guildId ? client?.guilds.cache.get(voteData.guildId) : null)
-            || client?.guilds.cache.first();
+            || client?.guilds.cache.get(voteData.guildId || '720057528351850547');
+        if (!guild || (voteData.guildId && guild.id !== voteData.guildId)) throw Error('Serveur du vote indisponible');
 
         const targetMsg = channel ? await channel.messages.fetch(msgId).catch(() => null) : null;
         const votantsValidesOui = (Array.isArray(voteData.pour) ? voteData.pour : []).filter(id => voteData.isTest || id !== voteData.targetId);
@@ -3518,9 +3520,9 @@ async function cloturerVoteRoulette(timerEntry, client) {
         const oui = votantsValidesOui.length;
         const non = votantsValidesNon.length;
 
-        const membre = guild
-            ? (guild.members.cache.get(voteData.targetId) || await guild.members.fetch(voteData.targetId).catch(() => null))
-            : null;
+        let membre = null, membreAbsent = false;
+        try { membre = await guild.members.fetch({ user: voteData.targetId, force: true }); }
+        catch (err) { if (Number(err?.code) !== 10007) throw err; membreAbsent = true; }
 
         if (targetMsg) {
             const membreRender = membre || { id: voteData.targetId, displayName: 'Membre' };
@@ -3541,11 +3543,9 @@ async function cloturerVoteRoulette(timerEntry, client) {
             return;
         }
 
-        const salonRoulette = guild?.channels.cache.get(ROULETTE_SALON_ID) || channel;
-        if (!salonRoulette) {
-            bridge.demanderSauvegarde();
-            return;
-        }
+        const salonRoulette = guild.channels.cache.get(ROULETTE_SALON_ID)
+            || await guild.channels.fetch(ROULETTE_SALON_ID).catch(() => null) || channel;
+        if (!salonRoulette?.isTextBased()) throw Error('Salon du résultat indisponible');
 
         const ciblesNon = votantsValidesNon.length > 0 ? votantsValidesNon.map(id => `<@${id}>`).join(', ') : '*Aucun*';
         const ciblesOui = votantsValidesOui.length > 0 ? votantsValidesOui.map(id => `<@${id}>`).join(', ') : '*Aucun*';
@@ -3553,14 +3553,16 @@ async function cloturerVoteRoulette(timerEntry, client) {
         const nomVictime = membre?.displayName || 'Membre';
 
         if (oui >= non) {
-            const chargesActuelles = rouletteVoteRedirectCharges.get(voteData.targetId) || 0;
-            rouletteVoteRedirectCharges.set(voteData.targetId, chargesActuelles + 3);
-            rouletteVoteVotants.set(voteData.targetId, {
-                oui: votantsValidesOui,
-                non: votantsValidesNon,
-                tous: [...tousLesVotants]
-            });
-            deverrouillerSucces(voteData.targetId, 'innocente', salonRoulette);
+            if (!voteData.rewardApplied) {
+                const chargesActuelles = rouletteVoteRedirectCharges.get(voteData.targetId) || 0;
+                rouletteVoteRedirectCharges.set(voteData.targetId, chargesActuelles + 3);
+                rouletteVoteVotants.set(voteData.targetId, {
+                    oui: votantsValidesOui, non: votantsValidesNon, tous: [...tousLesVotants]
+                });
+                voteData.rewardApplied = true;
+                deverrouillerSucces(voteData.targetId, 'innocente', salonRoulette);
+            }
+            await bridge.saveAll();
 
             const doveGif = getRouletteGifAsset('Dove.gif', 'rlt_dove.gif');
             const embedVictoire = new EmbedBuilder()
@@ -3583,32 +3585,42 @@ async function cloturerVoteRoulette(timerEntry, client) {
                 content: `🔔 <@${voteData.targetId}>, le vote est terminé ! Tu as triomphé !`,
                 embeds: [embedVictoire],
                 files: doveGif ? [doveGif] : [],
-                flags: [MessageFlags.SuppressNotifications]
-            }).catch(() => {});
+                flags: [MessageFlags.SuppressNotifications],
+                nonce: 'vote'+msgId, enforceNonce: true
+            });
         } else {
             deverrouillerSucces(voteData.targetId, 'condamne-plebe', salonRoulette);
-            const estModoCible = Boolean(membre && bridge.estModo(membre));
-            let sanctionTexte;
-            if (estModoCible) {
-                rouletteCooldowns.set(voteData.targetId, Date.now() + 24 * 60 * 60 * 1000);
-                sanctionTexte = `🛡️ <@${voteData.targetId}> est Modo : l'exclusion de **1 jour** est convertie en cooldown roulette de **24 heures**.`;
-            } else {
-                let timeoutOk = false;
-                if (membre) {
-                    timeoutOk = await membre.timeout(24 * 60 * 60 * 1000, 'Roulette - vote')
-                        .then(() => true)
-                        .catch(err => {
-                            console.error('[ROULETTE] Sanction du vote impossible :', err);
-                            return false;
-                        });
+            let sanctionTexte = voteData.sanctionTexte;
+            if (!sanctionTexte) {
+                if (!voteData.sanctionUntil) {
+                    voteData.sanctionUntil = Date.now() + 24 * 60 * 60 * 1000;
+                    voteData.sanctionMode = membre && bridge.estModo(membre) ? 'cooldown' : 'timeout';
+                    await bridge.saveAll();
                 }
-                if (timeoutOk) {
-                    rouletteTimeoutUntil.set(voteData.targetId, Date.now() + 24 * 60 * 60 * 1000);
-                    sanctionTexte = `🔇 <@${voteData.targetId}> est condamné.e et **exclu.e pendant 1 jour** !`;
+                const until = voteData.sanctionUntil;
+                if (voteData.sanctionMode === 'cooldown') {
+                    rouletteCooldowns.set(voteData.targetId, Math.max(rouletteCooldowns.get(voteData.targetId) || 0, until));
+                    sanctionTexte = `🛡️ <@${voteData.targetId}> est Modo : l'exclusion de **1 jour** est convertie en cooldown roulette de **24 heures**.`;
+                } else if (until <= Date.now()) {
+                    sanctionTexte = '⚠️ La période de sanction est terminée ; aucune exclusion supplémentaire appliquée.';
+                } else if (membre) {
+                    try {
+                        if ((membre.communicationDisabledUntilTimestamp || 0) < until)
+                            await membre.disableCommunicationUntil(new Date(until), 'Roulette - vote');
+                        rouletteTimeoutUntil.set(voteData.targetId, Math.max(rouletteTimeoutUntil.get(voteData.targetId) || 0, until));
+                        sanctionTexte = `🔇 <@${voteData.targetId}> est condamné.e et **exclu.e pendant 1 jour** !`;
+                    } catch (err) {
+                        if (![50001, 50013, 10007].includes(Number(err?.code))) throw err;
+                        sanctionTexte = `⚠️ Impossible d'appliquer l'exclusion Discord sur <@${voteData.targetId}> *(permissions insuffisantes ou rôle supérieur)*.`;
+                    }
+                } else if (membreAbsent) {
+                    sanctionTexte = '⚠️ Membre absent du serveur : exclusion non appliquée.';
                 } else {
-                    sanctionTexte = `⚠️ Impossible d'appliquer l'exclusion Discord sur <@${voteData.targetId}> *(permissions insuffisantes ou rôle supérieur)*.`;
+                    throw Error('Membre du vote indisponible');
                 }
+                voteData.sanctionTexte = sanctionTexte;
             }
+            await bridge.saveAll();
 
             const banGif = getRouletteGifAsset('Ban.gif', 'rlt_ban.gif');
             const embedDefaite = new EmbedBuilder()
@@ -3628,15 +3640,19 @@ async function cloturerVoteRoulette(timerEntry, client) {
                 content: `💀 <@${voteData.targetId}>, la sentence est tombée...`,
                 embeds: [embedDefaite],
                 files: banGif ? [banGif] : [],
-                flags: [MessageFlags.SuppressNotifications]
-            }).catch(() => {});
+                flags: [MessageFlags.SuppressNotifications],
+                nonce: 'vote'+msgId, enforceNonce: true
+            });
         }
+        voteData.closurePending = false;
         bridge.demanderSauvegarde();
     } catch (e) {
         console.error('Erreur lors de la conclusion du vote roulette :', e);
-        const salonSecours = client?.channels.cache.get(ROULETTE_SALON_ID) || client?.channels.cache.get(voteData.channelId);
-        await salonSecours?.send(`⚠️ Une erreur est survenue lors du dépouillement du vote pour <@${voteData.targetId}>.`).catch(() => {});
-    }
+        if (!voteData.isTest && voteData.closurePending) {
+            const retry = setTimeout(() => void cloturerVoteRoulette({currentMsgId: msgId}, client), 60000);
+            retry.unref?.();
+        }
+    } finally { rouletteVoteClosures.delete(msgId); }
 }
 
 function armerTimersVoteRoulette(msgId, voteData, client) {
@@ -3705,7 +3721,9 @@ function migrateVoteRouletteMessage(oldMsgId, newMsgId) {
 function restaurerVotesRoulette(client) {
     if (!client) return;
     for (const [msgId, voteData] of rouletteVotesPublics.entries()) {
-        if (!voteData || voteData.cloture || voteData.isTest) continue;
+        if (!voteData || voteData.isTest) continue;
+        if (voteData.closurePending) { void cloturerVoteRoulette({currentMsgId: msgId}, client); continue; }
+        if (voteData.cloture) continue;
         if (rouletteVoteTimers.has(msgId)) continue;
         armerTimersVoteRoulette(msgId, voteData, client);
     }
@@ -3720,7 +3738,7 @@ async function demarrerVoteRoulette(msg, membre, isTest = false) {
     // Empêche de démarrer un deuxième vote actif concurrent sur la même cible
     if (!isTest) {
         for (const existing of rouletteVotesPublics.values()) {
-            if (existing && !existing.cloture && !existing.isTest && existing.targetId === membre.id && Date.now() < existing.expireAt) {
+            if (existing && !existing.isTest && existing.targetId === membre.id && (existing.closurePending || (!existing.cloture && Date.now() < existing.expireAt))) {
                 return;
             }
         }

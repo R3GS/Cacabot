@@ -4448,7 +4448,7 @@ function drawBoosterCards(
     const onceCards = getNextBoosterGuaranteedCards(userId, setPool);
     const guaranteedPool = setPool.filter(c => isCardPullGuaranteed(c.id, userId, member) || onceCards.some(once => once.id === c.id));
     const guaranteedCards = guaranteedPool.length > cardCount
-        ? [...guaranteedPool].sort(() => Math.random() - 0.5).slice(0, cardCount)
+        ? sampleGuaranteedCards315(guaranteedPool, cardCount)
         : guaranteedPool;
 
     const godBoostActive = Boolean(u.activeBonuses?.godPackBoostUntil && Date.now() < u.activeBonuses.godPackBoostUntil);
@@ -9647,8 +9647,8 @@ async function recoverPendingBoosterAnimations(client, startupIds=Object.keys(ge
         }
     }
     const remaining=startupIds.filter(id=>data.pendingBoosterAnimations?.[id]);
-    if(remaining.length&&!boosterShutdown&&attempt<5){
-        const timer=setTimeout(()=>void recoverPendingBoosterAnimations(client,remaining,attempt+1).catch(console.error),Math.min(60000,10000*2**attempt));
+    if(remaining.length&&!boosterShutdown){
+        const timer=setTimeout(()=>void recoverPendingBoosterAnimations(client,remaining,attempt+1).catch(console.error),Math.min(300000,10000*2**Math.min(attempt,5)));
         timer.unref?.();
     }
 }
@@ -19815,8 +19815,17 @@ async function handleTcgInteractionInner(interaction) {
     return false;
 }
 
+function sampleGuaranteedCards315(pool, count, random = Math.random) {
+    const shuffled = [...pool];
+    for (let i = 0; i < Math.min(count, shuffled.length); i++) {
+        const j = i + Math.floor(random() * (shuffled.length - i));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    return shuffled.slice(0, count);
+}
+
 function addTcgPointsFromRoulette(userId, points, member) {
-    if (!member || !hasTcgRole(member)) {
+    if (!member || member.id !== userId || !hasTcgRole(member) || !Number.isSafeInteger(points) || points <= 0) {
         return { applied: false, balance: null };
     }
 
@@ -19839,7 +19848,7 @@ function addTcgGemsFromRoulette(userId, amount, member) {
 }
 
 function addTcgBoostersFromRoulette(userId, qty, member) {
-    if (!member || !hasTcgRole(member)) return false;
+    if (!member || member.id !== userId || !hasTcgRole(member) || !Number.isSafeInteger(qty) || qty <= 0) return false;
     const u = getOrCreateTcgUser(userId);
     u.inventory.booster = (u.inventory.booster || 0) + qty;
     tcgBridge.demanderSauvegarde();
@@ -19847,7 +19856,8 @@ function addTcgBoostersFromRoulette(userId, qty, member) {
 }
 
 function reduceTcgBoosterCooldown(userId, reductionMs = 3 * 60 * 60 * 1000, member = null) {
-    if (member && !hasTcgRole(member)) {
+    if (!Number.isSafeInteger(reductionMs) || reductionMs <= 0) return { applied: false, invalid: true };
+    if (member && (member.id !== userId || !hasTcgRole(member))) {
         return { applied: false, noRole: true };
     }
 

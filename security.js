@@ -68,7 +68,7 @@ try {
     console.warn('[Archives] Impossible de créer le dossier data/archives_tribunaux:', e);
 }
 
-function chargerArchives() {
+function chargerArchives(strict = false) {
     try {
         if (fs.existsSync(ARCHIVES_INDEX_FILE)) {
             const raw = fs.readFileSync(ARCHIVES_INDEX_FILE, 'utf-8');
@@ -78,6 +78,7 @@ function chargerArchives() {
         }
     } catch (e) {
         console.warn('[Archives] Erreur lecture archives_tribunaux.json:', e);
+        if (strict) throw e;
     }
     return [];
 }
@@ -91,6 +92,7 @@ function sauvegarderArchives(liste) {
         writeDurableSync(ARCHIVES_INDEX_FILE,JSON.stringify(liste,null,2));
     } catch (e) {
         console.error('[Archives] Erreur sauvegarde archives_tribunaux.json:', e);
+        throw e;
     }
 }
 
@@ -108,10 +110,21 @@ async function genererEtSauvegarderTranscript({
 
     let messages = [];
     try {
-        const fetched = await channel.messages.fetch({ limit: 100 });
-        messages = Array.from(fetched.values()).sort((a, b) => a.createdTimestamp - b.createdTimestamp);
+        let before;
+        for (;;) {
+            const fetched = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}), cache: false });
+            const page = Array.from(fetched.values());
+            if (!page.length) break;
+            const oldest = page.reduce((a, b) => BigInt(a.id) < BigInt(b.id) ? a : b).id;
+            if (before && BigInt(oldest) >= BigInt(before)) throw Error('Pagination du transcript bloquée');
+            messages.push(...page);
+            if (page.length < 100) break;
+            before = oldest;
+        }
+        messages.sort((a, b) => a.createdTimestamp - b.createdTimestamp);
     } catch (e) {
         console.warn('[Transcript] Erreur récupération messages:', e);
+        return null;
     }
 
     const caseInfo = tribunalActiveCases.get(targetId) || {};
@@ -121,7 +134,8 @@ async function genererEtSauvegarderTranscript({
     const dateStr = dateNow.toLocaleString('fr-FR', { timeZone: 'Europe/Paris' });
     const fileTimestamp = dateNow.toISOString().replace(/[:.]/g, '-').slice(0, 19);
 
-    const archives = chargerArchives();
+    let archives;
+    try { archives = chargerArchives(true); } catch { return null; }
     const dossierNum = archives.length + 1;
     const safeTag = finalTargetTag.toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 15) || 'membre';
     const fileName = `dossier_${dossierNum}_${safeTag}_${fileTimestamp}.txt`;
@@ -165,6 +179,7 @@ async function genererEtSauvegarderTranscript({
         writeDurableSync(filePath,content);
     } catch (e) {
         console.error('[Archives] Erreur écriture fichier .txt:', e);
+        return null;
     }
 
     // 2. Indexation JSON
@@ -184,7 +199,7 @@ async function genererEtSauvegarderTranscript({
     };
 
     archives.unshift(archiveEntry);
-    sauvegarderArchives(archives);
+    try { sauvegarderArchives(archives); } catch { return null; }
 
     // 3. Envoi d'un exemplaire dans le salon des logs staff MOD_CHANNEL_ID
     try {
@@ -1053,17 +1068,23 @@ function buildDestiVoteRow(voteData, disabled = false) {
     );
 }
 
+const destitutionClosures = new Set();
 async function cloturerVoteDestitution(msgId, closedByUser = null) {
     const allVotes = getDestitutionVotesMap();
     const voteData = allVotes[msgId];
-    if (!voteData || voteData.cloture) return;
-    voteData.cloture = true;
-
+    if (!voteData || (voteData.cloture && !voteData.closurePending) || destitutionClosures.has(msgId)) return;
     const client = securityState.client;
     if (!client) return;
+    destitutionClosures.add(msgId);
+    try {
+    voteData.cloture = true;
+    voteData.closurePending = true;
+    if (closedByUser) voteData.closedById = closedByUser.id;
+    await securityState.saveAll();
 
     const channel = client.channels.cache.get(voteData.channelId) ?? await client.channels.fetch(voteData.channelId).catch(() => null);
-    const guild = channel?.guild ?? client.guilds.cache.get('720057528351850547') ?? client.guilds.cache.first();
+    const guild = channel?.guild ?? client.guilds.cache.get(voteData.guildId || '720057528351850547');
+    if (!guild || (voteData.guildId && guild.id !== voteData.guildId)) throw Error('Serveur du vote indisponible');
 
     const pourCount = (voteData.pour || []).filter(id => id !== voteData.targetId).length;
     const contreCount = (voteData.contre || []).filter(id => id !== voteData.targetId).length;
@@ -1081,9 +1102,21 @@ async function cloturerVoteDestitution(msgId, closedByUser = null) {
         outcomeText = `🛡️ **Rôle conservé** — La majorité (ou égalité) maintient <@${voteData.targetId}> dans l'équipe (**${contreCount}** Garder vs **${pourCount}** Retirer).`;
     }
 
-    if (closedByUser) {
-        outcomeText += `\n*(Clôturé manuellement par <@${closedByUser.id}>)*`;
+    if (voteData.closedById) {
+        outcomeText += `\n*(Clôturé manuellement par <@${voteData.closedById}>)*`;
     }
+
+    let targetMember = null;
+    if (destitue && !voteData.roleRemovalConfirmed) {
+        try { targetMember = await guild.members.fetch({ user: voteData.targetId, force: true }); }
+        catch (err) { if (Number(err?.code) !== 10007) throw err; }
+        if (targetMember?.roles.cache.has(MODO_ROLE_ID)) {
+            await targetMember.roles.remove(MODO_ROLE_ID, `Vote de destitution adopté (${pourCount} vs ${contreCount})`);
+        }
+        voteData.roleRemovalConfirmed = true;
+        await securityState.saveAll();
+    }
+    const targetUser = targetMember?.user ?? (destitue ? await client.users.fetch(voteData.targetId).catch(() => null) : null);
 
     if (channel && channel.isTextBased()) {
         const voteMsg = await channel.messages.fetch(msgId).catch(() => null);
@@ -1095,17 +1128,7 @@ async function cloturerVoteDestitution(msgId, closedByUser = null) {
         }
     }
 
-    const targetMember = guild ? (guild.members.cache.get(voteData.targetId) ?? await guild.members.fetch(voteData.targetId).catch(() => null)) : null;
-    const targetUser = targetMember?.user ?? await client.users.fetch(voteData.targetId).catch(() => null);
-
     if (destitue) {
-        let retraitOk = false;
-        if (targetMember && targetMember.roles.cache.has(MODO_ROLE_ID)) {
-            await targetMember.roles.remove(MODO_ROLE_ID, `Vote de destitution adopté (${pourCount} vs ${contreCount})`).then(() => {
-                retraitOk = true;
-            }).catch(() => {});
-        }
-
         const mpEmbed = new EmbedBuilder()
             .setColor(0xd63031)
             .setTitle('⚖️ Décision de l\'équipe de modération (Regaïa)')
@@ -1124,7 +1147,7 @@ async function cloturerVoteDestitution(msgId, closedByUser = null) {
                 .setTitle('🚨 Rôle Modérateur retiré suite au vote')
                 .setDescription(
                     `<@${voteData.targetId}> s'est vu retirer le rôle <@&${MODO_ROLE_ID}> suite au scrutin (${pourCount} Retirer vs ${contreCount} Garder).\n` +
-                    `• **Statut du rôle :** ${retraitOk ? '✅ Retiré automatiquement' : '⚠️ Membre absent ou rôle déjà retiré'}\n` +
+                    `• **Statut du rôle :** ✅ Absence du rôle confirmée\n` +
                     `• **Notification MP :** ${mpOk ? '📩 Envoyée' : '⚠️ MP fermés'}`
                 )
                 .setTimestamp();
@@ -1181,6 +1204,9 @@ async function cloturerVoteDestitution(msgId, closedByUser = null) {
 
     delete allVotes[msgId];
     securityState.demanderSauvegarde();
+    } catch (err) {
+        console.warn('[Destitution] Clôture différée :', err);
+    } finally { destitutionClosures.delete(msgId); }
 }
 
 async function verifierDestitutionsExpirees() {
@@ -1188,8 +1214,8 @@ async function verifierDestitutionsExpirees() {
         const allVotes = getDestitutionVotesMap();
         const now = Date.now();
         for (const [msgId, voteData] of Object.entries(allVotes)) {
-            if (!voteData || voteData.cloture) continue;
-            if (now >= (voteData.endsAt || 0)) {
+            if (!voteData || (voteData.cloture && !voteData.closurePending)) continue;
+            if (voteData.closurePending || now >= (voteData.endsAt || 0)) {
                 await cloturerVoteDestitution(msgId, null);
             }
         }
@@ -2933,7 +2959,11 @@ async function handleSecurityInteractionUnchecked(interaction) {
         }
 
         const [, action, targetId] = interaction.customId.split('_');
-        const targetMember = await interaction.guild.members.fetch(targetId).catch(() => null);
+        let targetMember;
+        if (['innocent','ban','kick'].includes(action)) {
+            try { targetMember = await interaction.guild.members.fetch({ user: targetId, force: true }); }
+            catch (err) { if (Number(err?.code) !== 10007) return interaction.reply({ content: 'Impossible de vérifier le membre. Le dossier reste ouvert.', flags: 64 }); }
+        }
 
         if (action === 'innocent') {
             await interaction.deferReply();
@@ -2945,7 +2975,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
                 await targetMember.roles.remove(ROLE_TRIBUNAL_ID,'Innocenté.e par le Tribunal');
             }catch(error){await interaction.editReply('Restauration impossible : le tribunal reste ouvert. Vérifie la hiérarchie des rôles.');return true;}}
             const caseInfo = tribunalActiveCases.get(targetId);
-            await genererEtSauvegarderTranscript({
+            const archive = genererEtSauvegarderTranscript({
                 channel: interaction.channel,
                 targetId: targetId,
                 targetTag: targetMember?.displayName || caseInfo?.targetTag || 'Membre',
@@ -2954,6 +2984,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
                 modoUser: interaction.user,
                 guild: interaction.guild
             });
+            if (!archive) { await interaction.editReply('⚠️ Archivage impossible : le salon et le dossier restent ouverts. Réessaie après vérification.'); return true; }
             tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
             if (targetMember) {
                 tribunalSavedRoles.delete(targetId);securityState.demanderSauvegarde();
@@ -2971,7 +3002,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
         if (action === 'ban') {
             await interaction.deferReply();
             const caseInfo = tribunalActiveCases.get(targetId);
-            await genererEtSauvegarderTranscript({
+            const archive = genererEtSauvegarderTranscript({
                 channel: interaction.channel,
                 targetId: targetId,
                 targetTag: targetMember?.displayName || caseInfo?.targetTag || 'Membre',
@@ -2980,7 +3011,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
                 modoUser: interaction.user,
                 guild: interaction.guild
             });
-            tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
+            if (!archive) { await interaction.editReply('⚠️ Archivage impossible : le salon et le dossier restent ouverts. Réessaie après vérification.'); return true; }
             try {
                 await interaction.guild.members.ban(targetId, {
                     reason: `Décision du Tribunal de modération par ${interaction.user.tag}`
@@ -2991,6 +3022,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
                 await interaction.editReply(`❌ Impossible de bannir ce.tte membre (${err.message}).`);
                 return true;
             }
+            tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
             setTimeout(() => {
                 interaction.channel.delete("Clôture Tribunal : membre banni").catch(() => {});
             }, 5000);
@@ -3000,7 +3032,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
         if (action === 'kick') {
             await interaction.deferReply();
             const caseInfo = tribunalActiveCases.get(targetId);
-            await genererEtSauvegarderTranscript({
+            const archive = genererEtSauvegarderTranscript({
                 channel: interaction.channel,
                 targetId: targetId,
                 targetTag: targetMember?.displayName || caseInfo?.targetTag || 'Membre',
@@ -3009,7 +3041,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
                 modoUser: interaction.user,
                 guild: interaction.guild
             });
-            tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
+            if (!archive) { await interaction.editReply('⚠️ Archivage impossible : le salon et le dossier restent ouverts. Réessaie après vérification.'); return true; }
             if (targetMember) {
                 try {
                     await targetMember.kick(`Décision du Tribunal de modération par ${interaction.user.tag}`);
@@ -3022,6 +3054,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
             } else {
                 await interaction.editReply("ℹ️ Le/la membre n'est déjà plus sur le serveur.\nAudition archivée en `.txt` dans les logs staff.\nSuppression du salon dans **5 secondes**...");
             }
+            tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
             setTimeout(() => {
                 interaction.channel.delete("Clôture Tribunal : membre expulsé").catch(() => {});
             }, 5000);
@@ -3030,7 +3063,9 @@ async function handleSecurityInteractionUnchecked(interaction) {
 
         if (action === 'close') {
             // Vérification si le membre est toujours sur le serveur
-            const cibleActuelle = await interaction.guild.members.fetch(targetId).catch(() => null);
+            let cibleActuelle;
+            try { cibleActuelle = await interaction.guild.members.fetch({ user: targetId, force: true }); }
+            catch (err) { if (Number(err?.code) !== 10007) return interaction.reply({ content: 'Impossible de vérifier le membre. Le salon reste ouvert.', flags: 64 }); }
 
             // Si le membre est encore là et possède toujours le rôle Tribunal : on bloque fermement la fermeture
             if (cibleActuelle && cibleActuelle.roles.cache.has(ROLE_TRIBUNAL_ID)) {
@@ -3044,7 +3079,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
             // Si le membre n'a plus le rôle tribunal ou a quitté le serveur, on autorise la fermeture
             await interaction.reply("🗑️ **Archivage et fermeture du salon tribunal en cours...**");
             const caseInfo = tribunalActiveCases.get(targetId);
-            await genererEtSauvegarderTranscript({
+            const archive = genererEtSauvegarderTranscript({
                 channel: interaction.channel,
                 targetId: targetId,
                 targetTag: cibleActuelle?.displayName || caseInfo?.targetTag || 'Membre',
@@ -3053,6 +3088,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
                 modoUser: interaction.user,
                 guild: interaction.guild
             });
+            if (!archive) { await interaction.editReply('⚠️ Archivage impossible : le salon et le dossier restent ouverts. Réessaie après vérification.'); return true; }
             tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
             tribunalSavedRoles.delete(targetId);securityState.demanderSauvegarde();
             setTimeout(() => {
@@ -3068,9 +3104,15 @@ async function handleSecurityInteractionUnchecked(interaction) {
             return interaction.reply({ content: "❌ Seuls les modérateurs peuvent utiliser ce bouton.", flags: 64 });
         }
         const targetId = interaction.customId.replace('tribunal_force_close_', '');
+        try {
+            await interaction.guild.members.fetch({ user: targetId, force: true });
+            return interaction.reply({ content: 'Le membre est sur le serveur. Utilise le verdict du Tribunal.', flags: 64 });
+        } catch (err) {
+            if (Number(err?.code) !== 10007) return interaction.reply({ content: 'Impossible de vérifier le départ du membre. Le salon reste ouvert.', flags: 64 });
+        }
         await interaction.reply("🗑️ **Archivage et suppression automatique du salon tribunal en cours...**");
         const caseInfo = tribunalActiveCases.get(targetId);
-        await genererEtSauvegarderTranscript({
+        const archive = genererEtSauvegarderTranscript({
             channel: interaction.channel,
             targetId: targetId,
             targetTag: caseInfo?.targetTag || 'Membre absent',
@@ -3079,6 +3121,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
             modoUser: interaction.user,
             guild: interaction.guild
         });
+        if (!archive) { await interaction.editReply('⚠️ Archivage impossible : le salon et le dossier restent ouverts. Réessaie après vérification.'); return true; }
         tribunalActiveCases.delete(targetId);securityState.demanderSauvegarde();
         tribunalSavedRoles.delete(targetId);securityState.demanderSauvegarde();
         setTimeout(() => {
@@ -3960,6 +4003,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
             targetAvatar: session.targetAvatar,
             authorId: session.authorId,
             channelId: session.channelId,
+            guildId: interaction.guild.id,
             raison: session.raison,
             pour: [],
             contre: [],

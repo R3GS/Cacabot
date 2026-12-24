@@ -1,0 +1,53 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+function segment(file,start,end,ctx){
+ const src=fs.readFileSync(require('node:path').join(__dirname,'..',file),'utf8');
+ const a=src.indexOf(start),b=src.indexOf(end,a+start.length);
+ assert.ok(a>=0&&b>a);
+ return vm.runInNewContext(src.slice(a,b)+'\n;('+ctx.exportName+')',ctx);
+}
+const embed=class{setColor(){return this}setTitle(){return this}setDescription(){return this}setTimestamp(){return this}setAuthor(){return this}setThumbnail(){return this}};
+const quiet={warn(){},error(){}};
+test('destitution : refus de rôle, reprise et verrou sans annonce mensongère',async()=>{
+ const vote={targetId:'u',guildId:'g',channelId:'c',pour:['a','b'],contre:[],endsAt:0};
+ const votes={m:vote};let attempts=0,announcements=0,logs=0,hasRole=true;
+ const member={user:{},roles:{cache:{has:()=>hasRole},remove:async()=>{attempts++;if(attempts===1)throw Error('Discord hors ligne');hasRole=false}}};
+ const guild={id:'g',members:{fetch:async()=>member}};
+ const channel={guild,isTextBased:()=>true,messages:{fetch:async()=>null},send:async()=>{announcements++}};
+ const state={client:{channels:{cache:new Map([['c',channel]])},guilds:{cache:new Map()},users:{fetch:async()=>({})}},saveAll:async()=>{},demanderSauvegarde(){},EPSYS_ID:'e'};
+ const run=segment('security.js','const destitutionClosures =','async function verifierDestitutionsExpirees',{exportName:'cloturerVoteDestitution',getDestitutionVotesMap:()=>votes,securityState:state,DESTITUTION_MIN_VOTES:2,MODO_ROLE_ID:'r',MOD_CHANNEL_ID:'c',EmbedBuilder:embed,envoyerMpSanction:async()=>true,logModerationStaff:async()=>{logs++},console:quiet});
+ await run('m');assert.equal(vote.closurePending,true);assert.equal(announcements,0);assert.equal(logs,0);
+ await Promise.all([run('m'),run('m')]);assert.equal(attempts,2);assert.equal(announcements,1);assert.equal(logs,1);assert.equal(votes.m,undefined);
+});
+test('Roulette : résultat non publié, reprise sans recréditer les trois redirections',async()=>{
+ const vote={targetId:'u',guildId:'g',channelId:'c',pour:['a'],contre:[],expireAt:0};
+ const votes=new Map([['m',vote]]),charges=new Map();let sends=0;
+ const guild={id:'g',members:{fetch:async()=>({displayName:'Test'})},channels:{cache:new Map()}};
+ const channel={guild,isTextBased:()=>true,messages:{fetch:async()=>null},send:async()=>{if(++sends===1)throw Error('réseau')}};
+ guild.channels.cache.set('c',channel);
+ const client={channels:{cache:new Map([['c',channel]])},guilds:{cache:new Map([['g',guild]])}};
+ const run=segment('roulette.js','const rouletteVoteClosures =','function armerTimersVoteRoulette',{exportName:'cloturerVoteRoulette',rouletteVoteTimers:new Map(),rouletteVoteCanvasPending:new Map(),rouletteVotesPublics:votes,bridge:{saveAll:async()=>{},demanderSauvegarde(){}},ROULETTE_SALON_ID:'c',rouletteVoteRedirectCharges:charges,rouletteVoteVotants:new Map(),deverrouillerSucces(){},getRouletteGifAsset:()=>null,EmbedBuilder:embed,MessageFlags:{SuppressNotifications:1},console:quiet,setTimeout:()=>({unref(){}})});
+ await run({currentMsgId:'m'},client);assert.equal(vote.closurePending,true);assert.equal(charges.get('u'),3);
+ await Promise.all([run({currentMsgId:'m'},client),run({currentMsgId:'m'},client)]);assert.equal(vote.closurePending,false);assert.equal(charges.get('u'),3);assert.equal(sends,2);
+});
+test('transcript : récupère plus de 100 messages et refuse un historique partiel',async()=>{
+ const pages=[Array.from({length:100},(_,i)=>({id:String(200-i),createdTimestamp:200-i,author:{tag:'test'},content:'a'})),[{id:'100',createdTimestamp:100,content:'b'}]];
+ let writes=[],index=[],calls=0,fail=false;
+ const channel={name:'test',id:'c',isTextBased:()=>true,messages:{fetch:async opts=>{const i=calls++;if(i===1){assert.equal(opts.before,'101');if(fail)throw Error('network')}return new Map(pages[i].map(m=>[m.id,m]));}}};
+ const run=segment('security.js','async function genererEtSauvegarderTranscript','// Construction de la vue',{exportName:'genererEtSauvegarderTranscript',tribunalActiveCases:new Map(),chargerArchives:()=>[],sauvegarderArchives:v=>{index=v},writeDurableSync:(p,c)=>writes.push(c),ARCHIVES_DIR:'/tmp',path:require('node:path'),console:quiet,MOD_CHANNEL_ID:'staff'});
+ const params={channel,targetId:'u',targetTag:'test',decision:'test',guild:{channels:{cache:new Map(),fetch:async()=>null}}};
+ const result=await run(params);assert.equal(result.messageCount,101);assert.equal(index.length,1);assert.equal(writes.length,1);
+ calls=0;fail=true;writes=[];index=[];assert.equal(await run(params),null);assert.equal(writes.length,0);assert.equal(index.length,0);
+});
+test('crédits Roulette : refuse montants invalides et identité différente',()=>{
+ const user={points:1,inventory:{booster:1}};let saves=0;
+ const run=segment('tcg.js','function sampleGuaranteedCards315','function reduceTcgBoosterCooldown',{exportName:'({sampleGuaranteedCards315,addTcgPointsFromRoulette,addTcgBoostersFromRoulette})',hasTcgRole:()=>true,getOrCreateTcgUser:()=>user,P315:{credit:(u,n)=>u.points+=n},tcgBridge:{demanderSauvegarde:()=>saves++}});
+ for(const n of [0,-1,NaN,Infinity,1.5]){assert.equal(run.addTcgPointsFromRoulette('u',n,{id:'u'}).applied,false);assert.equal(run.addTcgBoostersFromRoulette('u',n,{id:'u'}),false)}
+ assert.equal(run.addTcgBoostersFromRoulette('u',4,{id:'other'}),false);assert.equal(saves,0);
+ assert.equal(run.addTcgBoostersFromRoulette('u',2,{id:'u'}),true);assert.equal(user.inventory.booster,3);
+ assert.equal(run.addTcgPointsFromRoulette('u',2,{id:'u'}).balance,3);
+ const pool=[1,2,3,4];assert.deepEqual(Array.from(run.sampleGuaranteedCards315(pool,2,()=>0.99)),[4,1]);assert.deepEqual(pool,[1,2,3,4]);
+});

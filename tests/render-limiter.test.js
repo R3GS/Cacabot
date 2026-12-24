@@ -13,3 +13,10 @@ test('limite les rendus concurrents, accepte les appels imbriqués et repart apr
  assert.equal(peak,2);assert.equal(results.filter(x=>x.status==='rejected').length,1);
  assert.equal(await render(()=>42),42);
 });
+test('borne la file en gardant les rendus imbriqués',async()=>{
+ const render=createRenderLimiter(1,1);
+ let release;const first=render(()=>new Promise(r=>{release=r;}));
+ const queued=render(()=>render(()=>42));
+ await assert.rejects(render(()=>3),/saturée/);
+ release();await first;assert.equal(await queued,42);
+});
