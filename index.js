@@ -2788,6 +2788,7 @@ client.once('clientReady', async () => {
             }
             const user=tcgData.users?.[a.target];
             if(!user)return reject('account_missing');
+            if(require('./tcg.js').isTcgEconomicBusy315(a.target))return reject('conflict');
             const container=inventoryKey?user.inventory:user,key=inventoryKey||a.field;
             if(inventoryKey==='festiveBooster'&&container&&!Object.hasOwn(container,key))container[key]=0;
             if(!container||!Object.hasOwn(container,key)||!valid(container[key],1000000000))return reject('conflict');

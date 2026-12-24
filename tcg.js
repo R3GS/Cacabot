@@ -6116,6 +6116,12 @@ function auditBalance315(uid,u) {
 }
 const economyBusy315 = new Set();
 const economyTasks315 = new Set();
+// Les mutations administratives ne doivent pas invalider une dépense déjà préparée.
+function isTcgEconomicBusy315(uid) {
+    return boosterShutdown || boostersEnCours.has(uid) ||
+        economyBusy315.has(isSandboxId(uid) ? EPSYS_ID : uid) ||
+        (uid === EPSYS_ID && boostersEnCours.has(TCGX_SANDBOX_ID));
+}
 const economyActions315 = new Set(['marketbuy','convertyes','recycleapply','buy','buyholoconf','buynegconf','reserveconf','use','negpick','holopick','cardholoconf','cardnegconf','secondchance']);
 async function persistEconomicMutation315(uid) {
     if(isSandboxId(uid))return true;
@@ -12261,9 +12267,23 @@ async function executeTradeIfBothLocked(thread, trade, client) {
     const needsDoubleConfirm = !isBalanced || ptsA > 0 || ptsB > 0;
 
     if (!freeMode && needsDoubleConfirm && !(trade.unfairConfirm?.votes?.[idA] && trade.unfairConfirm?.votes?.[idB])) {
+        // Deux acquittements Discord peuvent revenir en même temps. Garder
+        // le nonce et les votes de la confirmation déjà ouverte.
+        if (trade.unfairConfirm) return false;
         trade.unfairConfirm = { nonce: require('node:crypto').randomBytes(8).toString('hex'), votes: { [idA]: false, [idB]: false } };
         tcgBridge.demanderSauvegarde();
-        await sendSilent(thread, buildTradeUnfairConfirmPayload(trade)).catch(() => {});
+        const confirmation = trade.unfairConfirm;
+        try { await sendSilent(thread, buildTradeUnfairConfirmPayload(trade)); }
+        catch (error) {
+            // Si le message n'a pas été publié, permettre de relancer la validation.
+            if (trade.unfairConfirm === confirmation) {
+                trade.unfairConfirm = null;
+                trade.lockedOffers[idA] = false;
+                trade.lockedOffers[idB] = false;
+                tcgBridge.demanderSauvegarde();
+            }
+            console.error('[RegaDex] Confirmation d’échange non publiée :', error);
+        }
         return false;
     }
 
@@ -13605,6 +13625,9 @@ async function tcgAdminInteraction(i, parts) {
   await i.showModal(auditModal(modal));return true;
  }
  if(action==='undo'||action==='confirm'&&session.set){const suffix=action==='undo'?'undoapply':'resetapply~'+session.set+'~'+require('node:crypto').createHash('sha256').update(session.fields.join(',')).digest('hex').slice(0,12);await i.showModal(auditModal(new ModalBuilder().setCustomId('tcg:admin:'+id+':'+suffix).setTitle('Motif de la modification')));return true;}
+ if(i.isModalSubmit()&&(action==='undoapply'||action==='apply'||action.startsWith('resetapply~')||action.startsWith('applyfield~'))&&isTcgEconomicBusy315(session.target)){
+  await i.reply({content:'Une opération RegaDex est en cours pour ce membre. Réessaie après sa fin.',flags:64});return true;
+ }
  const snapshot=()=>({user:structuredClone(u),boosts:structuredClone(data.pullBoosts[session.target]??null),discoveries:Object.fromEntries(Object.entries(data.firstDiscoveryRegistry).filter(([,v])=>v?.userId===session.target))});
  const save=()=>{tcgBridge.demanderSauvegarde();armerNotifBooster(session.target,i.client);};
  if(action==='undoapply'&&i.isModalSubmit()){
@@ -15953,7 +15976,8 @@ async function handleTcgInteractionInner(interaction) {
                 session.gifTimeout = null;
             }
             clearCard3AutoRecapTimer(session);
-            boostersEnCours.delete(session.userId);
+            // La navigation d'une ancienne session ne possède pas le verrou
+            // d'ouverture : une nouvelle ouverture peut déjà être en cours.
             session.skipUsed = true;
             session.hasReachedRecap = true;
             session.step = session.cards.length;
@@ -20162,6 +20186,7 @@ function dashboardCollection315(userId) {
 function dashboardSetCard315(userId,cardId,expected,value){
     const u=tcgBridge.getTcgData()?.users?.[userId];
     if(!u||!u.cards)return 'account_missing';
+    if(isTcgEconomicBusy315(userId))return 'conflict';
     if(!cardById.has(cardId)||![expected,value].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000000))return 'invalid';
     const current=Object.hasOwn(u.cards,cardId)?u.cards[cardId]:0;
     if(current!==expected)return 'conflict';
@@ -20171,7 +20196,7 @@ function dashboardSetCard315(userId,cardId,expected,value){
 
 module.exports = {
     verifierBoostersFestifsTcg,
-    dashboardCollection315, dashboardSetCard315,
+    dashboardCollection315, dashboardSetCard315, isTcgEconomicBusy315,
     verifierRegaDex315, grantBattlePass315, migrateRegaDex315, prepareBoosterShutdown,
     buildMemberTcgAdmin: (member) => {
         if (!getStoreData().users[member.id]) return {content:'Ce membre ne possède pas de compte RegaDex.',embeds:[],components:[]};
