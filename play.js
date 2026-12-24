@@ -185,6 +185,22 @@ const sessions = new Map();
 let playReady = false;
 let arcadeShuttingDown315=false;
 const arcadeInFlight315=new Set();
+// L'admission des actions humaines est distincte des transitions/minuteurs.
+// Une session saturée ne doit jamais pouvoir bloquer sa propre récupération.
+const arcadePlayerWork315=new WeakMap();
+const MAX_ARCADE_PLAYER_WORK315=128;
+function reserveArcadePlayer315(session){
+    const count=arcadePlayerWork315.get(session)||0;
+    if(count>=MAX_ARCADE_PLAYER_WORK315)return null;
+    arcadePlayerWork315.set(session,count+1);
+    let done=false;
+    return ()=>{if(done)return;done=true;const left=(arcadePlayerWork315.get(session)||1)-1;if(left)arcadePlayerWork315.set(session,left);else arcadePlayerWork315.delete(session);};
+}
+async function runArcadePlayer315(session,work,onBusy=()=>true){
+    const release=reserveArcadePlayer315(session);
+    if(!release)return onBusy();
+    try{return await work();}finally{release();}
+}
 let scheduleState = { weekKey: '', order: [], started: {}, daily: {}, notificationPrefs: {} };
 let scheduleDataBridge = null;
 let schedulerTimer = null;
@@ -1256,7 +1272,7 @@ async function handlePlayMessage(message) {
     arcadeTrackChat315(active,message);
     if(active&&active.phase!=='closed'&&/^!afk$/i.test(trimmed)){
         if(!active.players.has(message.author.id))return false;
-        await enqueue(active,async()=>{const afk=toggleArcadeAfk315(active,message.author.id);await message.reply(silent({content:afk?'💤 Mode AFK activé. Tes tours individuels durent 10 secondes. Tape !afk pour revenir.':'✅ De retour dans la partie !'}));});return true;
+        await runArcadePlayer315(active,()=>enqueue(active,async()=>{const afk=toggleArcadeAfk315(active,message.author.id);await message.reply(silent({content:afk?'💤 Mode AFK activé. Tes tours individuels durent 10 secondes. Tape !afk pour revenir.':'✅ De retour dans la partie !'}));}),()=>message.reply(silent({content:'L’Arcade traite déjà beaucoup d’actions. Réessaie dans quelques secondes.'})).catch(()=>{}));return true;
     }
     if (undercoverChatRestricted315(active,message.author.id)) {
         await message.delete().catch(() => {});
@@ -1267,12 +1283,12 @@ async function handlePlayMessage(message) {
         return true;
     }
     if (active && active.phase !== 'closed' && /^!stop$/i.test(trimmed)) {
-        return enqueue(active, () => triggerStopVote(active, message)).catch(async error => { await recoverSession(active, error); return true; });
+        return runArcadePlayer315(active,()=>enqueue(active, () => triggerStopVote(active, message)).catch(async error => { await recoverSession(active, error); return true; }),async()=>{await message.reply(silent({content:'L’Arcade traite déjà beaucoup d’actions. Réessaie dans quelques secondes.'})).catch(()=>{});return true;});
     }
     if (active?.game === 'cavale' && !active.stopVoteActive && active.phase === 'game' && active.state?.step === 'guess' &&
         active.players.has(message.author.id) && !trimmed.startsWith('!')) {
         const index=active.state.index;
-        return enqueue(active, () => active.state?.index===index?cavaleGuess(active,message):false).catch(async error => { await recoverSession(active, error); return true; });
+        return runArcadePlayer315(active,()=>enqueue(active, () => active.state?.index===index?cavaleGuess(active,message):false).catch(async error => { await recoverSession(active, error); return true; }));
     }
 
     const testMatch = trimmed.match(/^!playx(?:\s+(next|stop))?$/i);
@@ -3111,11 +3127,15 @@ async function drawCard(ctx, card, x, y, width, height, options = {}) {
 }
 
 const playAvatarCache=new Map();
+const MAX_PLAY_AVATAR_FETCHES315=16;
+let playAvatarFetches315=0;
 async function loadAvatar(player){
     if(!player?.avatar)return null;
     const key=player.avatar,now=Date.now(),existing=playAvatarCache.get(key);
     if(existing&&existing.until>now){playAvatarCache.delete(key);playAvatarCache.set(key,existing);return existing.promise;}
     if(existing)playAvatarCache.delete(key);
+    if(playAvatarFetches315>=MAX_PLAY_AVATAR_FETCHES315)return null;
+    playAvatarFetches315++;
     const record={until:now+15*60_000,promise:null};
     record.promise=(async()=>{
         try{
@@ -3132,7 +3152,7 @@ async function loadAvatar(player){
             await response.body?.cancel().catch(()=>{});
         }catch{}
         record.until=Date.now()+30_000;return null;
-    })();
+    })().finally(()=>{playAvatarFetches315--;});
     while(playAvatarCache.size>=128)playAvatarCache.delete(playAvatarCache.keys().next().value);
     playAvatarCache.set(key,record);return record.promise;
 }
@@ -4670,7 +4690,11 @@ async function sessionInteraction(interaction, session, action, parts) {
 async function handlePlayInteraction(interaction) {
     if(!interaction.customId?.startsWith('play:'))return false;
     if(arcadeShuttingDown315||retryRestoreChannels315.has(interaction.channelId)){await privateResponse(interaction,'🔧 Mise à jour en cours. La partie reprendra automatiquement.').catch(()=>{});return true;}
-    const task=handlePlayInteraction315(interaction);arcadeInFlight315.add(task);try{return await task;}finally{arcadeInFlight315.delete(task);}
+    const [, , sessionId]=interaction.customId.split(':');
+    const session=sessionId===interaction.channelId?sessions.get(sessionId):null;
+    const dispatch=async()=>{const task=handlePlayInteraction315(interaction);arcadeInFlight315.add(task);try{return await task;}finally{arcadeInFlight315.delete(task);}};
+    if(session)return runArcadePlayer315(session,dispatch,async()=>{await privateResponse(interaction,'L’Arcade traite déjà beaucoup d’actions. Réessaie dans quelques secondes.').catch(()=>{});return true;});
+    return dispatch();
 }
 async function handlePlayInteraction315(interaction) {
     if (!interaction.customId?.startsWith('play:')) return false;

@@ -9,11 +9,19 @@ function serverAvatarURL(subject, options={}, guild=null) {
         || undefined;
 }
 const memberRequests=new WeakMap();
+const MAX_MEMBER_AVATAR_FETCHES=16;
+let memberFetchesRunning=0;
 async function fetchMemberOnce(context,id){
     let requests=memberRequests.get(context);
     if(!requests){requests=new Map();memberRequests.set(context,requests);}
     if(requests.has(id))return requests.get(id);
-    const task=Promise.resolve().then(()=>context.members.fetch(id)).catch(()=>null).finally(()=>{if(requests.get(id)===task)requests.delete(id);});
+    // Ne pas remplir la file REST Discord avec des recherches facultatives.
+    if(memberFetchesRunning>=MAX_MEMBER_AVATAR_FETCHES)return null;
+    memberFetchesRunning++;
+    const task=Promise.resolve().then(()=>context.members.fetch(id)).catch(()=>null).finally(()=>{
+        memberFetchesRunning--;
+        if(requests.get(id)===task)requests.delete(id);
+    });
     requests.set(id,task);
     return task;
 }

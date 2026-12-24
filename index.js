@@ -2335,6 +2335,11 @@ if(reservation315.state==='replay'){perf315.metrics.record('error:duplicate',0);
 const finishPerf315=perf315.observeInteraction(interaction);
 let failedInteraction315=false;
 try {
+    if(reservation315.state==='saturated'){
+        perf315.metrics.record('error:interaction-saturated',0);
+        if(interaction.isRepliable())await interaction.reply({content:'Cacabot traite beaucoup d’actions. Réessaie dans quelques secondes.',flags:MessageFlags.Ephemeral}).catch(()=>{});
+        return;
+    }
     if(reservation315.state==='busy'){
         perf315.metrics.record('error:duplicate',0);
         if(interaction.isRepliable())await interaction.reply({content:'Cette action est déjà en cours. Attends sa fin avant de réessayer.',flags:MessageFlags.Ephemeral}).catch(()=>{});

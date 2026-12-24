@@ -224,7 +224,7 @@ function startDashboardSync({
         try{if(!movementFileReadable)return false;writeDurableSync(movementFile,JSON.stringify(movementQueue));return true;}
         catch{log('warn','Sauvegarde locale des mouvements impossible.');return false;}
     }
-    let movementActive=null,lastMovementFailure=-Infinity;
+    let movementActive=null,lastMovementFailure=-Infinity,nextMovementRetryAt=0;
     function recordMovement(member,kind){
         if(stopped||member.guild?.id!==REGAIA_GUILD_ID||member.user?.bot||!/^\d{17,20}$/.test(member.id))return;
         const at=now();
@@ -236,7 +236,7 @@ function startDashboardSync({
     const onJoin=m=>recordMovement(m,'join'),onLeave=m=>recordMovement(m,'leave');
     client.on?.('guildMemberAdd',onJoin);client.on?.('guildMemberRemove',onLeave);
     async function movementTick(){
-        if(stopped||movementActive||!movementQueue.length||!movementFileReadable)return;
+        if(stopped||movementActive||!movementQueue.length||!movementFileReadable||now()<nextMovementRetryAt)return;
         const controller=new AbortController();movementActive=controller;
         const timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
         try{
@@ -249,9 +249,13 @@ function startDashboardSync({
             const endpoint=new URL(config.url);endpoint.pathname='/v1/member-movements';
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(movementQueue[0]),redirect:'error',signal:controller.signal});
             if(response.body)await response.body.cancel().catch(noop);
+            if(stopped)return;
             if(response.status!==204)throw Error('HTTP '+response.status);
-            const sent=movementQueue.shift();if(!persistMovements())movementQueue.unshift(sent);
-        }catch{if(!stopped&&now()-lastMovementFailure>=LOG_DELAY_MS){lastMovementFailure=now();log('warn','Historique des mouvements indisponible, nouvel essai automatique.');}}
+            const sent=movementQueue.shift();if(!persistMovements()){movementQueue.unshift(sent);nextMovementRetryAt=now()+INTERVAL_MS;}
+        }catch{
+            nextMovementRetryAt=now()+INTERVAL_MS;
+            if(!stopped&&now()-lastMovementFailure>=LOG_DELAY_MS){lastMovementFailure=now();log('warn','Historique des mouvements indisponible, nouvel essai automatique.');}
+        }
         finally{clearTimeout(timeout);movementActive=null;}
     }
     let active = null;
@@ -547,33 +551,37 @@ function startDashboardSync({
     }
     // Publish snapshots after the result, so an older in-flight upload
     // cannot postpone the refresh for another five minutes.
-    let nextMediaAt=0,mediaActive=false;
+    let nextMediaAt=0,mediaActive=null;
     async function mediaTick(){
         if(stopped||mediaActive||now()<nextMediaAt||!isOperational()||typeof executeAction!=='function')return;
-        mediaActive=true;nextMediaAt=now()+60000;
-        const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);timer.unref?.();
+        nextMediaAt=now()+60000;
+        const controller=new AbortController();mediaActive=controller;
+        const timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);timer.unref?.();
         try{const media=require('./social-media.js'),endpoint=new URL(config.url);endpoint.pathname='/v1/social-media';
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify({revision:media.revision(),usage:media.usageSnapshot()}),redirect:'error',signal:controller.signal});
-            if(response.status===200){const raw=await readBoundedResponse(response,1500000);if(!media.apply(JSON.parse(raw)))throw Error('media configuration');}
+            if(response.status===200){const raw=await readBoundedResponse(response,1500000);if(!stopped&&!media.apply(JSON.parse(raw)))throw Error('media configuration');}
             else if(response.body)await response.body.cancel().catch(noop);
-        }catch{/* Keep the last durable configuration. */}finally{clearTimeout(timer);mediaActive=false;}
+        }catch{/* Keep the last durable configuration. */}finally{clearTimeout(timer);mediaActive=null;}
     }
-    let nextAuditAt=0,auditActive=false;
+    let nextAuditAt=0,auditActive=null;
     async function auditTick(){
         if(stopped||auditActive||now()<nextAuditAt||!isOperational()||typeof executeAction!=='function')return;
-        auditActive=true;nextAuditAt=now()+60000;
-        const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);timer.unref?.();
+        nextAuditAt=now()+60000;
+        const controller=new AbortController();auditActive=controller;
+        const timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);timer.unref?.();
         try{
-            const audit=require('./admin-audit.js'),channel=await audit.privateChannel(client,env).catch(()=>null),packet=audit.packet(!!channel);
+            const audit=require('./admin-audit.js'),channel=await audit.privateChannel(client,env).catch(()=>null);
+            if(stopped||controller.signal.aborted)return;
+            const packet=audit.packet(!!channel);
             if(!channel&&!packet.events.length&&!packet.ack.length)return;
             const endpoint=new URL(config.url);endpoint.pathname='/v1/audit';
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(packet),redirect:'error',signal:controller.signal});
             if(response.status!==200){if(response.body)await response.body.cancel().catch(noop);return;}
             const raw=await readBoundedResponse(response,64000);
-            const data=JSON.parse(raw);if(!Array.isArray(data.accepted)||!Array.isArray(data.alerts))return;
+            const data=JSON.parse(raw);if(stopped||!Array.isArray(data.accepted)||!Array.isArray(data.alerts))return;
             audit.accepted(packet,data);
-            if(channel)for(const alert of data.alerts.slice(0,10)){if(!audit.channelPrivate(channel,channel.guild))break;if(!Number.isSafeInteger(alert.id)||alert.id<=0)continue;await channel.send({content:'Action sensible enregistrée dans le journal Cacabot · '+String(alert.target).slice(0,100)+' · #'+alert.id,allowedMentions:{parse:[]},nonce:'audit'+alert.id,enforceNonce:true});audit.delivered(alert.id);}
-        }catch{/* Retry durable events and undelivered alerts. */}finally{clearTimeout(timer);auditActive=false;}
+            if(channel)for(const alert of data.alerts.slice(0,10)){if(stopped||!audit.channelPrivate(channel,channel.guild))break;if(!Number.isSafeInteger(alert.id)||alert.id<=0)continue;await channel.send({content:'Action sensible enregistrée dans le journal Cacabot · '+String(alert.target).slice(0,100)+' · #'+alert.id,allowedMentions:{parse:[]},nonce:'audit'+alert.id,enforceNonce:true});audit.delivered(alert.id);}
+        }catch{/* Retry durable events and undelivered alerts. */}finally{clearTimeout(timer);auditActive=null;}
     }
     let polling=false,nextHeartbeat=0, pendingMembersAction=null,pendingSystemAction=null;
     const runTicks=async()=>{
@@ -611,6 +619,8 @@ function startDashboardSync({
         communityActive?.abort();
         toolsActive?.abort();
         actionController?.abort();
+        mediaActive?.abort();
+        auditActive?.abort();
     };
 }
 
