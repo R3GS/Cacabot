@@ -18,6 +18,7 @@ function createLocalSnapshot(dir){
  let readMetadata=null;
  return {
   async read(){
+   readMetadata=null;
    let raw;
    try{raw=await fs.readFile(file,'utf8');}catch(e){if(e.code==='ENOENT'){await fs.access(dir);return null;}throw e;}
    const record=JSON.parse(raw),validation=validateBackup(record);
