@@ -1,21 +1,29 @@
 'use strict';
-// A request is only resolved by a write that starts AFTER it was queued.
-// Requests arriving during an in-flight write share the next write, never the current one.
+// Requests during a write share the next write, never the current one.
 function createSaveBatcher(write){
- let pending=[],running=false,scheduled=false;
+ let pending=null,running=false,scheduled=false;
  function schedule(){
-  if(running||scheduled||!pending.length)return;
+  if(running||scheduled||!pending)return;
   scheduled=true;
   queueMicrotask(()=>{scheduled=false;void drain();});
  }
  async function drain(){
-  if(running||!pending.length)return;
+  if(running||!pending)return;
   running=true;
-  const batch=pending;pending=[];
-  try{await write();for(const item of batch)item.resolve();}
-  catch(error){for(const item of batch)item.reject(error);}
+  const batch=pending;pending=null;
+  try{await write();batch.resolve();}
+  catch(error){batch.reject(error);}
   finally{running=false;schedule();}
  }
- return {request(){return new Promise((resolve,reject)=>{pending.push({resolve,reject});schedule();});},stats(){return {running,waiting:pending.length};}};
+ return {request(){
+  if(!pending){
+   let resolve,reject;
+   const promise=new Promise((a,b)=>{resolve=a;reject=b;});
+   pending={promise,resolve,reject,count:0};
+  }
+  pending.count++;
+  const promise=pending.promise;
+  schedule();return promise;
+ },stats(){return {running,waiting:pending?.count??0};}};
 }
 module.exports={createSaveBatcher};
