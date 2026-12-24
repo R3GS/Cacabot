@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const {dueFestiveDates,announcement,createFestiveScheduler}=require('../festive-boosters');
+const {dueFestiveDates,announcement,listFestiveMembers,createFestiveScheduler}=require('../festive-boosters');
 const role='1572007430152261672',guildId='720057528351850547',channelId='1572007962199851059';
 const now=new Date('2026-12-24T15:00:00Z');
 function fixture(){
@@ -18,7 +18,7 @@ function fixture(){
  const guild={roles:{fetch:async()=>({id:role})},members:{fetch:async()=>{if(failFetch)throw Error('fetch');return members;}},channels:{cache:new Map([[channelId,channel]])}};
  const client={user:{id:'cacabot'},guilds:{cache:new Map([[guildId,guild]])}};
  const make=()=>createFestiveScheduler({getData:()=>data,getUser:id=>data.users[id]??={inventory:{}},save:async()=>{if(failSave)throw Error('save');durable=structuredClone(data);}});
- return {client,sent,make,get data(){return data;},get durable(){return durable;},restart(){data=structuredClone(durable);return make();},set failSave(v){failSave=v;},set failSend(v){failSend=v;},set failFetch(v){failFetch=v;},set failAfterSend(v){failAfterSend=v;}};
+ return {client,guild,members,sent,make,get data(){return data;},get durable(){return durable;},restart(){data=structuredClone(durable);return make();},set failSave(v){failSave=v;},set failSend(v){failSend=v;},set failFetch(v){failFetch=v;},set failAfterSend(v){failAfterSend=v;}};
 }
 test('Paris 09:00 including DST and no prelaunch rewards',()=>{
  assert.deepEqual(dueFestiveDates(new Date('2026-12-24T07:59:59Z')),[]);
@@ -72,4 +72,53 @@ test('festive stock wired into opening, startup and snapshot',()=>{
  assert.match(index,/void verifierBoostersFestifsTcg\(client\)/);
  assert.match(index,/tcgData: tcgData/);
  assert.match(sync,/"focus","festiveBooster"/);
+});
+
+test('REST pages cover all members without any gateway chunk requests',async()=>{
+ const ids=Array.from({length:1002},(_,i)=>String(123456789012345678n+BigInt(i)));
+ const members=ids.map(id=>({id}));
+ const requests=[];
+ const guild={members:{fetch:async()=>{throw Error('gateway unavailable');},list:async opts=>{
+  requests.push(opts);
+  const start=opts.after?ids.indexOf(opts.after)+1:0;
+  return new Map(members.slice(start,start+1000).reverse().map(m=>[m.id,m]));
+ }}};
+ const result=await listFestiveMembers(guild);
+ assert.equal(result.size,1002);
+ assert.deepEqual(requests,[{limit:1000,cache:false},{limit:1000,cache:false,after:ids[999]}]);
+});
+test('failed second page reports precise cause and never marks distribution',async()=>{
+ const f=fixture(),tick=f.make();
+ const members=Array.from({length:1000},(_,i)=>({id:String(123456789012345678n+BigInt(i)),user:{bot:false},roles:{cache:{has:()=>true}}}));
+ let recovered=false;
+ f.guild.members.list=async opts=>{
+  if(opts.after&&!recovered){const error=Error('Too many requests');error.code=429;throw error;}
+  return opts.after?new Map():new Map(members.map(m=>[m.id,m]));
+ };
+ await assert.rejects(tick(f.client,now),/2026-12-24.*récupération complète des membres.*Too many requests.*429/);
+ assert.equal(f.data.festiveBoosterLedger['2026-12-24'],undefined);
+ assert.equal(Object.keys(f.data.users).length,3);
+ recovered=true;await tick(f.client,now);
+ assert.equal(Object.keys(f.data.festiveBoosterLedger['2026-12-24'].credited).length,1000);
+ assert.equal(f.data.users[members[999].id].inventory.festiveBooster,2);
+});
+test('empty eligible list is not a successful distribution and empty unannounced historical entry recovers',async()=>{
+ const f=fixture(),tick=f.make();
+ const previous=[...f.members];
+ f.members.clear();
+ await assert.rejects(tick(f.client,now),/Aucun membre éligible/);
+ assert.equal(f.data.festiveBoosterLedger['2026-12-24'],undefined);
+ f.data.festiveBoosterLedger['2026-12-24']={createdAt:Date.now(),credited:{},announced:false};
+ for(const [id,m] of previous)f.members.set(id,m);
+ await tick(f.client,now);
+ assert.equal(f.data.users.c.inventory.festiveBooster,2);
+ assert.equal(f.sent.length,1);
+});
+test('existing durable credit survives publication failures and new diagnostics',async()=>{
+ const f=fixture();f.failSend=true;
+ await assert.rejects(f.make()(f.client,now),/publication Discord.*send/);
+ assert.equal(f.durable.users.c.inventory.festiveBooster,2);
+ f.failSend=false;await f.restart()(f.client,now);
+ assert.equal(f.data.users.c.inventory.festiveBooster,2);
+ assert.equal(f.sent.length,1);
 });

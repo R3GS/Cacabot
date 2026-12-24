@@ -50,6 +50,37 @@ async function alreadyAnnounced(channel,client,key,entry){
   before=next;
  }
 }
+// Listing via REST avoids competing with the gateway member-chunk requests
+// during startup. Every page must succeed before creating a reward record.
+async function listFestiveMembers(guild){
+ if(typeof guild.members.list==='function'){
+  const members=new Map();
+  let after;
+  for(;;){
+   const page=await guild.members.list({limit:1000,cache:false,...(after?{after}:{})});
+   if(!page||typeof page.values!=='function'||!Number.isInteger(page.size)||page.size>1000)throw Error('Page de membres Discord invalide');
+   let last=after;
+   for(const member of page.values()){
+    const id=member?.id;
+    if(typeof id!=='string'||!/^\d{17,20}$/.test(id)||(after&&BigInt(id)<=BigInt(after))||members.has(id))throw Error('Pagination des membres Discord incohérente');
+    members.set(id,member);
+    if(!last||BigInt(id)>BigInt(last))last=id;
+   }
+   if(page.size<1000)return members;
+   if(!last||last===after)throw Error('Pagination des membres Discord bloquée');
+   after=last;
+  }
+ }
+ // Compatibility fallback for managers without REST listing.
+ const members=await guild.members.fetch();
+ if(!members||typeof members.values!=='function'||(Number.isInteger(guild.memberCount)&&members.size<guild.memberCount))throw Error('Liste des membres Discord incomplète');
+ return members;
+}
+function festiveFailure(key,stage,error){
+ const detail=error?.message||String(error);
+ const code=error?.code!=null?' (code '+String(error.code)+')':'';
+ return new Error(key+' • '+stage+' : '+detail+code,{cause:error});
+}
 function createFestiveScheduler({getData,getUser,save}){
  let running=false;
  return async function tick(client,now=new Date()){
@@ -66,19 +97,27 @@ function createFestiveScheduler({getData,getUser,save}){
    const errors=[];
    for(const key of dates){
     if(ledger[key]?.announced)continue;
+    let stage='initialisation';
     try{
-    if(!ledger[key]){
+    // An earlier attempt with zero recipients never credited anyone. Retry it
+    // only if it was not announced; non-empty historical records are immutable.
+    if(!ledger[key]||(!ledger[key].announced&&ledger[key].credited&&typeof ledger[key].credited==='object'&&!Array.isArray(ledger[key].credited)&&Object.keys(ledger[key].credited).length===0)){
      // A complete membership fetch is required: do not mark a partial cache as distributed.
-     const role=await guild.roles.fetch(ROLE_ID);
+     stage='récupération du rôle Collectionneureuse';
+     const role=guild.roles.cache?.get(ROLE_ID)||await guild.roles.fetch(ROLE_ID);
      if(!role)throw Error('Rôle Collectionneureuse introuvable');
-     const members=await guild.members.fetch();
+     stage='récupération complète des membres';
+     const members=await listFestiveMembers(guild);
+     stage='préparation des inventaires';
      const recipients=[];
      for(const member of members.values()){
       if(member.user.bot||!member.roles.cache.has(ROLE_ID))continue;
-      const user=getUser(member.id);
+      const existing=data.users?.[member.id];
+      const user=existing?.inventory&&typeof existing.inventory==='object'&&!Array.isArray(existing.inventory)?existing:getUser(member.id);
       if(!user?.inventory)throw Error('Inventaire RegaDex indisponible');
       recipients.push([member.id,user]);
      }
+     if(!recipients.length)throw Error('Aucun membre éligible trouvé ; distribution non enregistrée');
      const credited={};
      // No await between changes of inventory and ledger: saveAll serializes both
      // from the same tcgData snapshot. No rollback on ambiguous save failures.
@@ -91,19 +130,26 @@ function createFestiveScheduler({getData,getUser,save}){
      ledger[key]={createdAt:Date.now(),credited,announced:false};
     }
     const entry=ledger[key];
+    if(!entry.credited||typeof entry.credited!=='object'||Array.isArray(entry.credited)||!Number.isFinite(entry.createdAt))throw Error('Registre festif invalide ; aucun nouveau crédit effectué');
     // Also retries an earlier failed/uncertain save without crediting again.
+    stage='sauvegarde des crédits et du registre';
     await save();
+    stage='récupération du salon TCG';
     const channel=guild.channels.cache.get(CHANNEL_ID)||await guild.channels.fetch(CHANNEL_ID);
     if(!channel?.isTextBased())throw Error('Salon TCG indisponible');
+    stage='vérification de l’historique Discord';
     if(!await alreadyAnnounced(channel,client,key,entry)){
+     stage='publication Discord';
      await channel.send({content:announcement(key),allowedMentions:{parse:[],roles:[ROLE_ID]},nonce:'festive-'+key,enforceNonce:true});
     }
     entry.announced=true;
+    stage='sauvegarde de la confirmation Discord';
     try{await save();}catch(error){entry.announced=false;throw error;}
-    }catch(error){errors.push(error);}
+    console.log('[FÊTES] '+key+' : '+Object.keys(entry.credited).length+' membres traités, '+Object.values(entry.credited).reduce((a,b)=>a+b,0)+' boosters crédités ; annonce confirmée.');
+    }catch(error){errors.push(festiveFailure(key,stage,error));}
    }
-   if(errors.length)throw new AggregateError(errors,'Distribution festive à reprendre');
+   if(errors.length)throw new AggregateError(errors,errors.map(e=>e.message).join(' ; '));
   }finally{running=false;}
  };
 }
-module.exports={MAX_FESTIVE_BOOSTERS,festiveStock,dueFestiveDates,announcement,createFestiveScheduler};
+module.exports={MAX_FESTIVE_BOOSTERS,festiveStock,dueFestiveDates,announcement,listFestiveMembers,createFestiveScheduler};
