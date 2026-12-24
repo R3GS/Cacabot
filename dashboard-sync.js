@@ -580,7 +580,7 @@ function startDashboardSync({
             const raw=await readBoundedResponse(response,64000);
             const data=JSON.parse(raw);if(stopped||!Array.isArray(data.accepted)||!Array.isArray(data.alerts))return;
             audit.accepted(packet,data);
-            if(channel)for(const alert of data.alerts.slice(0,10)){if(stopped||!audit.channelPrivate(channel,channel.guild))break;if(!Number.isSafeInteger(alert.id)||alert.id<=0)continue;await channel.send({content:'Action sensible enregistrée dans le journal Cacabot · '+String(alert.target).slice(0,100)+' · #'+alert.id,allowedMentions:{parse:[]},nonce:'audit'+alert.id,enforceNonce:true});audit.delivered(alert.id);}
+            if(channel)for(const alert of data.alerts.slice(0,10)){if(stopped||!audit.channelPrivate(channel,channel.guild))break;if(!Number.isSafeInteger(alert.id)||alert.id<=0)continue;await channel.send({content:'Action sensible enregistrée dans le journal Cacabot · '+String(alert.label||alert.target).slice(0,150)+(alert.subject_id?( ' · '+String(channel.guild.members?.cache?.get(alert.subject_id)?.displayName||channel.guild.channels?.cache?.get(alert.subject_id)?.name||channel.guild.roles?.cache?.get(alert.subject_id)?.name||'Élément non identifié').slice(0,100)):'')+' · #'+alert.id,allowedMentions:{parse:[]},nonce:'audit'+alert.id,enforceNonce:true});audit.delivered(alert.id);}
         }catch{/* Retry durable events and undelivered alerts. */}finally{clearTimeout(timer);auditActive=null;}
     }
     let polling=false,nextHeartbeat=0, pendingMembersAction=null,pendingSystemAction=null;

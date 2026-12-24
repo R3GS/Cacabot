@@ -10,9 +10,33 @@ function record({id=randomUUID(),actor,target,field,expected='',value='',reason=
  const event={id,actor:clean(actor,20),target:clean(target,100),field:clean(field,100),expected:clean(expected,500),value:clean(value,500),reason:clean(reason,250),state,created_at};
  persist([...queue,event],ack);
 }
+// Keep only known administrative change fields, never raw audit objects or tokens.
+const nativeFields=Object.freeze({nick:'Pseudo',name:'Nom',topic:'Sujet',color:'Couleur',hoist:'Affichage séparé',mentionable:'Mentionnable',permissions:'Permissions',permission_overwrites:'Permissions du salon',communication_disabled_until:'Exclusion temporaire jusqu’au',mute:'Micro coupé',deaf:'Son coupé',owner_id:'Propriétaire',rate_limit_per_user:'Mode lent (secondes)',nsfw:'Salon réservé aux adultes',position:'Position',type:'Type',max_age:'Durée de validité',max_uses:'Nombre maximal d’utilisations',uses:'Utilisations',temporary:'Adhésion temporaire',enabled:'Activé',event_type:'Type d’événement',trigger_type:'Type de déclencheur',exempt_roles:'Rôles exemptés',exempt_channels:'Salons exemptés'});
+function nativeValue(v){
+ if(v===null)return 'Aucun';
+ if(typeof v==='boolean')return v?'Oui':'Non';
+ if(typeof v==='string'||typeof v==='number')return String(v);
+ if(Array.isArray(v))return v.slice(0,20).map(x=>typeof x==='object'&&x!==null?String(x.name||x.id||'Élément'):String(x)).join(', ');
+ return 'Valeur structurée modifiée';
+}
+function nativeChanges(entry){
+ const before=[],after=[];
+ for(const c of Array.isArray(entry.changes)?entry.changes.slice(0,30):[]){
+  if(!c||typeof c.key!=='string')continue;
+  if(c.key==='$add'||c.key==='$remove'){
+   const v=nativeValue(c.new??c.old);
+   (c.key==='$add'?after:before).push((c.key==='$add'?'Rôles ajoutés : ':'Rôles retirés : ')+v);continue;
+  }
+  if(!Object.hasOwn(nativeFields,c.key))continue;
+  const label=nativeFields[c.key];
+  if(Object.hasOwn(c,'old')&&c.old!==undefined)before.push(label+' : '+nativeValue(c.old));
+  if(Object.hasOwn(c,'new')&&c.new!==undefined)after.push(label+' : '+nativeValue(c.new));
+ }
+ return {expected:before.join(' · '),value:after.join(' · ')};
+}
 function native(entry,guild){
  if(guild?.id!=='720057528351850547'||!entry?.executorId||!/^\d{17,20}$/.test(entry.executorId)||![10,11,12,20,21,22,23,24,25,26,27,28,30,31,32,40,41,42,50,51,52,60,61,62,140,141,142].includes(entry.action))return;
- record({id:entry.id,actor:entry.executorId,target:entry.targetId||'',field:'Audit Discord · '+entry.action,reason:entry.reason||'',created_at:entry.createdTimestamp||Date.now()});
+ record({id:entry.id,actor:entry.executorId,target:entry.targetId||'',field:'Audit Discord · '+entry.action,...nativeChanges(entry),reason:entry.reason||'',created_at:entry.createdTimestamp||Date.now()});
 }
 function packet(alerts){return {events:queue.slice(0,20),ack:ack.slice(0,20),alerts};}
 function accepted(sent,response){const sentIds=new Set(sent.events.map(x=>x.id)),ids=new Set((response.accepted||[]).filter(x=>sentIds.has(x))),sentAck=new Set(sent.ack);if(ids.size||sentAck.size)persist(queue.filter(x=>!ids.has(x.id)),ack.filter(x=>!sentAck.has(x)));}
@@ -64,4 +88,4 @@ async function confirm(i,snapshot,run){
  if(pending.size>100)pending.delete(pending.keys().next().value);
  await i.showModal(addReason(new ModalBuilder().setCustomId(id).setTitle('Confirmer la modification')));return true;
 }
-module.exports={record,native,packet,accepted,delivered,privateChannel,channelPrivate,addReason,readReason,confirm,observed,commandReason,commandEvent};
+module.exports={record,native,nativeChanges,packet,accepted,delivered,privateChannel,channelPrivate,addReason,readReason,confirm,observed,commandReason,commandEvent};
