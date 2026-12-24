@@ -105,3 +105,33 @@ test('précontrôle économie : un solde incohérent est refusé sans être ré�
  const u={points:10,gems:2,freeBoosters:1,cards:{a:2},inventory:{booster:0}};
  assert.equal(run('u',u),true);u.gems=-1;assert.equal(run('u',u),false);assert.equal(u.gems,-1);assert.equal(reports.length,1);
 });
+test('Arcade : snapshot irrécupérable isolé seulement après écriture durable',()=>{
+ const record={version:1,data:{game:'unknown'}},active={public:record},quarantine={},retry=new Set(['public']);let fail=true;
+ const run=segment('play.js','function quarantineArcadeSnapshot315','function checkpointArcade315',{exportName:'({quarantineArcadeSnapshot315,arcadeSnapshotInvalid315})',activeSnapshots315:active,quarantinedSnapshots315:quarantine,retryRestoreChannels315:retry,createHash:require('node:crypto').createHash,writeArcadeSnapshots315:()=>{if(fail)throw Error('disk')},GUIDES:{fmk:[]},PLAY_TEST_CHANNEL_ID:'test',PLAY_TEST_OWNER_ID:'owner',console:quiet});
+ assert.ok(run.arcadeSnapshotInvalid315(record,'public'));
+ const map={__arcade315:'map',data:[]};
+ assert.equal(run.arcadeSnapshotInvalid315({version:1,data:{game:'fmk',runId:'1',players:map,people:map,pending:map}},'public'),null);
+ assert.throws(()=>run.quarantineArcadeSnapshot315('public',record,'schema'),/disk/);
+ assert.equal(active.public,record);assert.equal(Object.keys(quarantine).length,0);assert.ok(retry.has('public'));
+ fail=false;run.quarantineArcadeSnapshot315('public',record,'schema');
+ assert.equal(active.public,undefined);assert.equal(Object.values(quarantine)[0].record,record);assert.equal(retry.has('public'),false);
+});
+test('quotidiens : rattrapage court et aucune relance du même créneau',async()=>{
+ let time=new Date('2026-12-24T09:08:00Z').getTime(),launches=0;
+ const RealDate=Date;class Clock extends RealDate{constructor(...a){super(...(a.length?a:[time]));}}
+ const motusData={};const run=segment('index.js','const verifierMotusAutomatique =','scheduleNonOverlappingCheck(\'mini-jeux\'',{exportName:'verifierMotusAutomatique',Date:Clock,donneesChargees:true,arretEnCours:false,client:{guilds:{cache:new Map([['720057528351850547',{}]])}},motusData,envoyerMotusQuotidien:async(_,h)=>{launches++;motusData.dateKey='20261224_'+h+'h'},saveAll:async()=>{},rebusLastDateKey:null,penduData:{},verifierManchesPendu:async()=>{},verifierSuiteMotus315:async()=>{},console:quiet});
+ await run();await run();assert.equal(launches,1);
+ time=new Date('2026-12-24T18:16:00Z').getTime();await run();assert.equal(launches,1);
+});
+test('avatar Arcade : réponse trop lourde annulée, image normale conservée',async()=>{
+ let cancelled=false,calls=0;
+ const fetch=async()=>++calls===1?new Response(new ReadableStream({pull(c){c.enqueue(new Uint8Array(1024*1024));},cancel(){cancelled=true;}})):new Response(new Uint8Array([1,2,3]));
+ const run=segment('play.js','const playAvatarCache=new Map();','function drawAvatar',{exportName:'loadAvatar',fetch,Buffer,AbortSignal,loadImage:async b=>b});
+ assert.equal(await run({avatar:'big'}),null);assert.equal(cancelled,true);
+ assert.deepEqual(await run({avatar:'small'}),Buffer.from([1,2,3]));
+});
+test('durées de modération : refuse les valeurs hors entiers sûrs',()=>{
+ const run=segment('security.js','function parseDurationMs(str)','function formatDurationFr',{exportName:'parseDurationMs'});
+ assert.equal(run('15min'),900000);assert.equal(run('1j'),86400000);
+ assert.equal(run('999999999999999999999j'),null);assert.equal(run('0s'),null);assert.equal(run({}),null);
+});

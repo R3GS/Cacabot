@@ -224,11 +224,11 @@ async function decodeArcade315(value,channel,messages){
     if(Array.isArray(value))return Promise.all(value.map(v=>decodeArcade315(v,channel,messages)));
     return Object.fromEntries(await Promise.all(Object.entries(value).map(async([k,v])=>[k,await decodeArcade315(v,channel,messages)])));
 }
-let activeSnapshots315={},snapshotStamp315=0,noticeCleanup315={};
+let activeSnapshots315={},snapshotStamp315=0,noticeCleanup315={},quarantinedSnapshots315={};
 let restoreBusy315=false,restoreRetryAt315=0;
 const retryRestoreChannels315=new Set();
 function snapshotEnvelope315(){
-    const body=JSON.stringify({records:activeSnapshots315,notices:noticeCleanup315});
+    const body=JSON.stringify({records:activeSnapshots315,notices:noticeCleanup315,quarantine:quarantinedSnapshots315});
     return {version:2,stamp:snapshotStamp315,sha:createHash('sha256').update(body).digest('hex'),body};
 }
 function unpackSnapshots315(value){
@@ -246,7 +246,7 @@ function loadSnapshots315(){
     }
     try{const packed=scheduleDataBridge?.getData?.()?.playActiveBackup315;if(packed)candidates.push(unpackSnapshots315(JSON.parse(gunzipSync(Buffer.from(packed,'base64'),{maxOutputLength:64*1024*1024}).toString('utf8'))));}catch(error){console.warn('[PLAY] Copie distante illisible :',error.message);}
     const best=candidates.sort((a,b)=>b.stamp-a.stamp)[0];
-    if(best){activeSnapshots315=best.records;noticeCleanup315=best.notices||{};snapshotStamp315=best.stamp;}
+    if(best){activeSnapshots315=best.records;noticeCleanup315=best.notices||{};quarantinedSnapshots315=best.quarantine||{};snapshotStamp315=best.stamp;}
 }
 function writeArcadeSnapshots315(){
     snapshotStamp315=Math.max(Date.now(),snapshotStamp315+1);
@@ -257,6 +257,27 @@ function writeArcadeSnapshots315(){
     writeDurableSync(ACTIVE_PLAY_PATH315,raw);
     const data=scheduleDataBridge?.getData?.();
     if(data){data.playActiveBackup315=gzipSync(raw).toString('base64');scheduleDataBridge.save?.();}
+}
+function quarantineArcadeSnapshot315(id,record,reason){
+    const key=id+':'+createHash('sha256').update(JSON.stringify(record)).digest('hex');
+    const previous=quarantinedSnapshots315[key];
+    quarantinedSnapshots315[key]={channelId:id,record,reason,at:Date.now()};
+    delete activeSnapshots315[id];
+    try{writeArcadeSnapshots315();}
+    catch(error){
+        activeSnapshots315[id]=record;
+        if(previous)quarantinedSnapshots315[key]=previous;else delete quarantinedSnapshots315[key];
+        throw error;
+    }
+    retryRestoreChannels315.delete(id);
+    console.warn('[PLAY] Sauvegarde Arcade isolée sans suppression :',id,reason);
+}
+function arcadeSnapshotInvalid315(record,id){
+    if(!record||record.version!==1||!record.data||typeof record.data!=='object')return 'Format de sauvegarde inconnu';
+    const d=record.data;
+    if(!Object.hasOwn(GUIDES,d.game)||!d.runId||!['players','people','pending'].every(k=>d[k]?.__arcade315==='map'&&Array.isArray(d[k].data)))return 'Structure de partie invalide';
+    if(Boolean(d.test)!==(id===PLAY_TEST_CHANNEL_ID)||(d.test&&d.host!==PLAY_TEST_OWNER_ID)||(d.forced&&d.scheduled))return 'Contexte de partie invalide';
+    return null;
 }
 function checkpointArcade315(session,strict=false){
     if(!session||session.canvasPreview||sessions.get(session.channel.id)!==session||session.restoring315)return;
@@ -409,11 +430,13 @@ async function restoreArcade315(client){
     if(restoreBusy315||arcadeShuttingDown315)return;
     restoreBusy315=true;try{
     for(const [id,record] of Object.entries(activeSnapshots315)){
-        if(![PLAY_CHANNEL_ID,PLAY_TEST_CHANNEL_ID].includes(id)||record.version!==1)continue;
+        if(![PLAY_CHANNEL_ID,PLAY_TEST_CHANNEL_ID].includes(id))continue;
         if(sessions.get(id)&&sessions.get(id).phase!=='closed'&&!retryRestoreChannels315.has(id))continue;
         retryRestoreChannels315.add(id);
         let session;
         try{
+            const invalid=arcadeSnapshotInvalid315(record,id);
+            if(invalid){quarantineArcadeSnapshot315(id,record,invalid);sessions.delete(id);continue;}
             const channel=await client.channels.fetch(id);
             if(!channel?.isTextBased()||channel.guildId!==REGAIA_GUILD_ID)throw Error('Salon Arcade introuvable.');
             session=await decodeArcade315(record.data,channel,new Map());session.channel=channel;ArcadeVisuals.restoreFiles(session,record.visuals);
@@ -425,7 +448,7 @@ async function restoreArcade315(client){
             if(session.phase==='ballot'&&session.ballot)restoreBallot315(session,session.ballot);
             if(session.pausedState){const saved=session.pausedState;restoreBallot315(session,saved.ballot);saved.advancePhase=saved.phase==='ballot'&&saved.ballot?()=>finishBallot(session,saved.ballot):restoredTimer315(session,saved.resumeTimer315);}
             const action=restoredTimer315(session,session.resumeTimer315);
-            if(!action&&session.state?.step!=='stopVote')throw Error('Transition de reprise inconnue.');
+            if(!action&&session.state?.step!=='stopVote'){quarantineArcadeSnapshot315(id,record,'Transition de reprise inconnue');sessions.delete(id);continue;}
             if(session.game==='cavale'&&session.state?.step==='guess'){
                 session.state.image=await loadArcadeCardProxy(session.state.cards[session.state.index],700);
                 if(!session.state.image)throw Error('Illustration Arcade indisponible.');

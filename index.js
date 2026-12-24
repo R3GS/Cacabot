@@ -3341,9 +3341,9 @@ client.once('clientReady', async () => {
     }, 60 * 1000);
 
     // Évite les vérifications réseau simultanées si un appel dépasse son intervalle.
-    function scheduleNonOverlappingCheck(label, task, intervalMs) {
+    function scheduleNonOverlappingCheck(label, task, intervalMs, immediate = false) {
         let running = false;
-        return setInterval(async () => {
+        const check = async () => {
             if (arretEnCours) return;
             if(running){perf315.metrics.record('task:overlap-skipped',0);return;}
             running = true;
@@ -3356,7 +3356,10 @@ client.once('clientReady', async () => {
                 finish();
                 running = false;
             }
-        }, intervalMs);
+        };
+        const timer=setInterval(check,intervalMs);
+        if(immediate)void check();
+        return timer;
     }
 
     scheduleNonOverlappingCheck('Happy Hour', () => verifierHappyHour(client), 30 * 1000);
@@ -3371,10 +3374,13 @@ client.once('clientReady', async () => {
         const dateKey = paris.getFullYear() * 10000 + (paris.getMonth() + 1) * 100 + paris.getDate();
         const h = paris.getHours();
         const m = paris.getMinutes();
+        // Après une indisponibilité courte, rattraper dans le quart d’heure,
+        // sans déplacer les horaires nominaux ni rejouer une date persistée.
+        const dailyLaunchGraceMinutes = 15;
         const guildRegaia = client.guilds.cache.get('720057528351850547');
 
         // 1. Lancement du Motus du matin à 10h00 (6 lettres)
-        if (h === 10 && m >= 0 && m < 5 && motusData.dateKey !== `${dateKey}_10h`) {
+        if (h === 10 && m >= 0 && m < dailyLaunchGraceMinutes && motusData.dateKey !== `${dateKey}_10h`) {
             if (guildRegaia) await envoyerMotusQuotidien(guildRegaia, 10);
             await saveAll().catch(err => console.error('[INDEX] Sauvegarde quotidienne échouée :', err));
         }
@@ -3383,7 +3389,7 @@ client.once('clientReady', async () => {
         if (
             h === 15 &&
             m >= 0 &&
-            m < 5 &&
+            m < dailyLaunchGraceMinutes &&
             rebusLastDateKey !== dateKey &&
             guildRegaia
         ) {
@@ -3396,7 +3402,7 @@ client.once('clientReady', async () => {
         }
 
         // 3. Lancement du Motus du soir à 19h00 (7 lettres - Difficile)
-        if (h === 19 && m >= 0 && m < 5 && motusData.dateKey !== `${dateKey}_19h`) {
+        if (h === 19 && m >= 0 && m < dailyLaunchGraceMinutes && motusData.dateKey !== `${dateKey}_19h`) {
             if (guildRegaia) await envoyerMotusQuotidien(guildRegaia, 19);
             await saveAll().catch(err => console.error('[INDEX] Sauvegarde quotidienne échouée :', err));
         }
@@ -3405,7 +3411,7 @@ client.once('clientReady', async () => {
         if (
             h === 21 &&
             m >= 0 &&
-            m < 5 &&
+            m < dailyLaunchGraceMinutes &&
             penduData.dateKey !== dateKey
         ) {
             if (!guildRegaia) {
@@ -3442,7 +3448,7 @@ client.once('clientReady', async () => {
         if(guildRegaia) await verifierSuiteMotus315(guildRegaia).catch(error=>console.error('[MOTUS] Reprise des manches :',error));
 
     };
-    scheduleNonOverlappingCheck('mini-jeux', verifierMotusAutomatique, 5 * 1000);
+    scheduleNonOverlappingCheck('mini-jeux', verifierMotusAutomatique, 5 * 1000, true);
 
     // Tâches de fond sans bloquer l'état du bot
     for (const guild of client.guilds.cache.values()) {
