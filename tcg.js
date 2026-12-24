@@ -6106,12 +6106,13 @@ function auditEconomy315(action, uid, details = {}) {
     if (data.economyAudit315.length > 5000) data.economyAudit315.splice(0,data.economyAudit315.length-5000);
 }
 function auditBalance315(uid,u) {
-    if(isSandboxId(uid))return;
+    if(isSandboxId(uid))return true;
     const invalid = [];
     for(const key of ['points','gems','freeBoosters']) if(!Number.isSafeInteger(u[key]??0)||(u[key]??0)<0)invalid.push(key);
     for(const [key,value] of Object.entries(u.cards||{})) if(!Number.isSafeInteger(value)||value<0)invalid.push('cards:'+key);
     for(const [key,value] of Object.entries(u.inventory||{})) if(!Number.isSafeInteger(value)||value<0)invalid.push('inventory:'+key);
     if(invalid.length){auditEconomy315('anomaly',uid,{fields:invalid.slice(0,30)});console.error('[RegaDex] Solde/inventaire anormal',uid,invalid);}
+    return invalid.length===0;
 }
 const economyBusy315 = new Set();
 const economyTasks315 = new Set();
@@ -15249,6 +15250,7 @@ async function handleTcgInteractionInner(interaction) {
             await interaction.deferUpdate();
             // Recompute stock, balance and price after acknowledging the click.
             const quote = quoteMarketCard(card); const u = getOrCreateTcgUser(marketUserId);
+            if(!auditBalance315(marketUserId,u)||!Number.isSafeInteger(quote.price)||quote.price<=0||!Number.isSafeInteger(quote.entry.stock)||!Number.isSafeInteger((u.cards[card.id]||0)+1)){await interaction.followUp({content:'Solde, inventaire ou offre incohérente. Aucun achat effectué ; contacte Epsys.',flags:64});return true;}
             if(!fresh315(interaction.message.id)||Number(parts[5])!==quote.price){await interaction.followUp({content:'Cette offre a changé ou a expiré. Rouvre le marché.',flags:64});return true;}
             if (quote.entry.stock <= 0) { await interaction.followUp({ content: '⛔ Cette carte vient d’être épuisée.', flags: 64 }); return true; }
             if ((u.gems || 0) < quote.price) { await interaction.followUp({ content: `Il te manque **${quote.price - (u.gems || 0)} 💎**.`, flags: 64 }); return true; }
@@ -15310,6 +15312,7 @@ async function handleTcgInteractionInner(interaction) {
         }
         if (action === 'convertyes' && interaction.isButton()) {
             const points = Number(parts[3]); const u = getOrCreateTcgUser(marketUserId);
+            if(!auditBalance315(marketUserId,u)||!Number.isSafeInteger((u.gems||0)+points/5)){await interaction.reply({content:'Solde incohérent. Aucune conversion effectuée ; contacte Epsys.',flags:64});return true;}
             if (!Number.isInteger(points) || points <= 0 || points % 5 || points > u.points) { await interaction.reply({ content: 'Solde modifié ou conversion invalide. Rouvre le menu.', flags: 64 }); return true; }
             if(!fresh315(parts[4])||!receipt315(u,'convert:'+parts[4])){await interaction.reply({content:'Cette conversion a expiré ou a déjà été validée.',flags:64});return true;}
             u.points -= points; u.gems = (u.gems || 0) + points / 5; P315.spend(u,points); P315.stat(u,'gemsGained',points/5); auditEconomy315('convert',marketUserId,{points,gems:points/5});auditBalance315(marketUserId,u);tcgBridge.demanderSauvegarde?.();
@@ -15371,6 +15374,7 @@ async function handleTcgInteractionInner(interaction) {
                 if(action!=='recycleapply'){
                     await interaction.editReply({attachments:[],...buildRecycleConfirmation315(marketUserId,u,plan,nonce,action==='recycledetails'?parts[5]:null)});return;
                 }
+                if(!auditBalance315(marketUserId,u)||!Number.isSafeInteger((u.gems||0)+plan.payout)||plan.rows.some(row=>!Number.isSafeInteger(row.count)||row.count<=0||row.count>(u.cards[row.id]||0))){await interaction.followUp({content:'Inventaire incohérent. Aucun recyclage effectué ; contacte Epsys.',flags:64});return;}
                 if(!receipt315(u,'recycle-plan:'+nonce))return;
                 // Mutation synchrone après vérification du plan exact : aucun await entre calcul et débit.
                 for(const row of plan.rows)u.cards[row.id]-=row.count;

@@ -8,6 +8,7 @@ const TIMEOUT_MS = 5_000;
 const LOG_DELAY_MS = 10 * 60_000;
 const noop = () => {};
 const {createHash}=require("node:crypto");
+const {writeDurableSync}=require('./durable-json');
 
 // On real Fetch responses, enforce the budget while reading, not after allocation.
 async function readBoundedResponse(response, maxBytes) {
@@ -210,10 +211,17 @@ function startDashboardSync({
     let stopped = false;
     const fs=require('node:fs'),path=require('node:path');
     const movementFile=env.CACABOT_MOVEMENTS_FILE||path.join(__dirname,'dashboard-member-movements.json');
-    let movementQueue=[];
-    try{const saved=JSON.parse(fs.readFileSync(movementFile,'utf8'));if(Array.isArray(saved))movementQueue=saved.filter(p=>p&&typeof p.id==='string'&&typeof p.memberId==='string'&&['join','leave'].includes(p.kind)).slice(0,10000);}catch(error){if(error.code!=='ENOENT')log('warn','Lecture de la file des mouvements impossible.');}
+    let movementQueue=[],movementFileReadable=true;
+    try{const saved=JSON.parse(fs.readFileSync(movementFile,'utf8'));if(!Array.isArray(saved))throw Error('invalid queue');movementQueue=saved;}catch(error){if(error.code!=='ENOENT'){movementFileReadable=false;log('warn','Lecture de la file des mouvements impossible ; fichier conservé.');}}
+    const validMovementShape=p=>!!p&&Object.keys(p).length===6&&typeof p.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(p.id)&&typeof p.memberId==='string'&&/^\d{17,20}$/.test(p.memberId)&&typeof p.name==='string'&&p.name.length>0&&p.name.length<=100&&['join','leave'].includes(p.kind)&&Number.isSafeInteger(p.at)&&p.at>0&&(p.joinedAt===null||Number.isSafeInteger(p.joinedAt)&&p.joinedAt>0&&p.joinedAt<=p.at);
+    function quarantineMovement(p){
+        const file=movementFile+'.invalid.json';let old=[];
+        try{old=JSON.parse(fs.readFileSync(file,'utf8'));if(!Array.isArray(old))throw Error('invalid quarantine');}catch(error){if(error.code!=='ENOENT')throw error;}
+        if(!old.some(x=>JSON.stringify(x)===JSON.stringify(p)))writeDurableSync(file,JSON.stringify([...old,p]));
+        log('warn','Mouvement invalide isolé localement pour vérification.');
+    }
     function persistMovements(){
-        try{fs.writeFileSync(movementFile+'.tmp',JSON.stringify(movementQueue),{mode:0o600});fs.renameSync(movementFile+'.tmp',movementFile);return true;}
+        try{if(!movementFileReadable)return false;writeDurableSync(movementFile,JSON.stringify(movementQueue));return true;}
         catch{log('warn','Sauvegarde locale des mouvements impossible.');return false;}
     }
     let movementActive=null,lastMovementFailure=-Infinity;
@@ -228,15 +236,21 @@ function startDashboardSync({
     const onJoin=m=>recordMovement(m,'join'),onLeave=m=>recordMovement(m,'leave');
     client.on?.('guildMemberAdd',onJoin);client.on?.('guildMemberRemove',onLeave);
     async function movementTick(){
-        if(stopped||movementActive||!movementQueue.length)return;
+        if(stopped||movementActive||!movementQueue.length||!movementFileReadable)return;
         const controller=new AbortController();movementActive=controller;
         const timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);timeout.unref?.();
         try{
+            while(movementQueue.length&&!validMovementShape(movementQueue[0])){
+                quarantineMovement(movementQueue[0]);
+                const invalid=movementQueue.shift();
+                if(!persistMovements()){movementQueue.unshift(invalid);return;}
+            }
+            if(!movementQueue.length)return;
             const endpoint=new URL(config.url);endpoint.pathname='/v1/member-movements';
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(movementQueue[0]),redirect:'error',signal:controller.signal});
             if(response.body)await response.body.cancel().catch(noop);
             if(response.status!==204)throw Error('HTTP '+response.status);
-            movementQueue.shift();persistMovements();
+            const sent=movementQueue.shift();if(!persistMovements())movementQueue.unshift(sent);
         }catch{if(!stopped&&now()-lastMovementFailure>=LOG_DELAY_MS){lastMovementFailure=now();log('warn','Historique des mouvements indisponible, nouvel essai automatique.');}}
         finally{clearTimeout(timeout);movementActive=null;}
     }
@@ -245,6 +259,17 @@ function startDashboardSync({
     let membersActive = null, nextMembersAt = 0, lastMembersFailure = -Infinity, membersConnected = false;
     let connected = false;
     let actionActive=false, actionController=null, reportPending=null, lastActionFailure=-Infinity;
+    const actionJournalFile=env.CACABOT_ACTION_REPORT_FILE||(env===process.env?path.join(__dirname,'dashboard-action-report.json'):null);
+    let actionJournalReadable=true;
+    function storeActionReport(report){
+        if(actionJournalFile)writeDurableSync(actionJournalFile,JSON.stringify(report));
+    }
+    if(actionJournalFile){
+        try{
+            reportPending=JSON.parse(fs.readFileSync(actionJournalFile,'utf8'));
+            if(reportPending!==null&&(!['/v1/actions/result','/v1/collection/result'].includes(reportPending?.path)||!reportPending.body||typeof reportPending.body.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(reportPending.body.id)||!['success','rejected','uncertain'].includes(reportPending.body.state)||typeof reportPending.body.result!=='string'))throw Error('invalid receipt');
+        }catch(error){if(error.code!=='ENOENT'){actionJournalReadable=false;log('warn','Journal administratif illisible ; actions suspendues sans effacer le fichier.');}}
+    }
     let communityActive=null,nextCommunityAt=0,lastCommunityFailure=-Infinity,communityConnected=false;
     let systemActive=null, nextSystemAt=0, lastSystemFailure=-Infinity, systemConnected=false;
     const fail = (status) => {
@@ -454,7 +479,7 @@ function startDashboardSync({
         }finally{clearTimeout(timer);if(actionController===controller)actionController=null;}
     }
     async function actionTick(){
-        if(stopped||actionActive||typeof executeAction!=='function')return;
+        if(stopped||actionActive||!actionJournalReadable||typeof executeAction!=='function')return;
         actionActive=true;
         try{
             if(!reportPending){
@@ -465,11 +490,17 @@ function startDashboardSync({
                 const a=r.data;
                 if(!a||typeof a.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(a.id))return;
                 if(stopped)return;
+                const resultPath=a.queue==='collection'?'/v1/collection/result':'/v1/actions/result';
+                // Write the claim intent before executing anything. A crash may leave an
+                // uncertain result, but never causes the action to execute twice.
+                reportPending={path:resultPath,body:{state:'uncertain',result:'unknown',id:a.id}};
+                storeActionReport(reportPending);
                 let result;
                 if(!isOperational())result={state:'rejected',result:'not_ready'};
                 else if(!Number.isSafeInteger(a.expiresAt)||now()>=a.expiresAt)result={state:'rejected',result:'expired'};
                 else try{result=await executeAction(a);}catch{result={state:'uncertain',result:'unknown'};}
-                reportPending={path:a.queue==='collection'?'/v1/collection/result':'/v1/actions/result',body:{...result,id:a.id}};
+                reportPending={path:resultPath,body:{...result,id:a.id}};
+                storeActionReport(reportPending);
 
             }
             if(stopped)return;
@@ -480,6 +511,7 @@ function startDashboardSync({
                     nextSystemAt=0;
                 }
                 const actionId=reportPending.body.state==='success'?reportPending.body.id:null;
+                storeActionReport(null);
                 reportPending=null;
                 return actionId;
             }

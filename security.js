@@ -545,17 +545,15 @@ function getUserWarns(userId) {
 }
 
 function parseDurationMs(str) {
-    if (!str) return null;
+    if (typeof str !== 'string' || !str) return null;
     const match = str.toLowerCase().trim().match(/^(\d+)\s*(s|sec|secs|m|min|mins|h|hr|hrs|j|d|jour|jours)$/);
     if (!match) return null;
-    const val = parseInt(match[1], 10);
-    if (isNaN(val) || val <= 0) return null;
+    const val = Number(match[1]);
+    if (!Number.isSafeInteger(val) || val <= 0) return null;
     const unit = match[2];
-    if (unit.startsWith('s')) return val * 1000;
-    if (unit.startsWith('m')) return val * 60 * 1000;
-    if (unit.startsWith('h')) return val * 60 * 60 * 1000;
-    if (unit.startsWith('j') || unit === 'd') return val * 24 * 60 * 60 * 1000;
-    return null;
+    const factor=unit.startsWith('s')?1000:unit.startsWith('m')?60000:unit.startsWith('h')?3600000:86400000;
+    const ms=val*factor;
+    return Number.isSafeInteger(ms)?ms:null;
 }
 
 function formatDurationFr(ms) {
@@ -3578,7 +3576,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
         if (!targetMember) return interaction.followUp({ content: "❌ Membre introuvable sur le serveur.", flags: 64 });
 
         const ms = parseDurationMs(interaction.values[0]);
-        if (!ms) return interaction.followUp({ content: "❌ Durée invalide.", flags: 64 });
+        if (!ms || ms<10000 || ms>28*86400000) return interaction.followUp({ content: "❌ Durée invalide.", flags: 64 });
 
         try {
             const publicEmbed = await executerMute({

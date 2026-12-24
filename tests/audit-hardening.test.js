@@ -80,3 +80,28 @@ test('Arcade : rapproche l’historique seulement des crédits confirmés et con
  assert.equal(history.u[0].points,20);assert.equal(history.u[0].gems,5);assert.equal(history.u[0].score,81);
  assert.equal(history.v[0].points,null);assert.ok(scheduleState.pendingRewards315.invalid);assert.equal(warnings,1);
 });
+test('journal administratif : le résultat survit à la panne réseau et ne rejoue pas l’action',async()=>{
+ const os=require('node:os'),path=require('node:path'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'caca-report-')),file=path.join(dir,'report.json');
+ const {startDashboardSync}=require('../dashboard-sync');
+ let executed=0,claims=0,results=[],fail=true,stop;const id='10000000-0000-4000-8000-000000000001';
+ const start=()=>startDashboardSync({client:{isReady:()=>true,ws:{ping:1},guilds:{cache:new Map()}},env:{CACABOT_SYNC_URL:'https://example.test/v1/snapshot',CACABOT_SYNC_SECRET:'a'.repeat(48),CACABOT_ACTION_REPORT_FILE:file},setIntervalImpl:()=>1,clearIntervalImpl(){},logger:quiet,executeAction:async()=>{executed++;return {state:'success',result:'saved'}},fetchImpl:async(url,opts)=>{
+ if(url.endsWith('/actions/claim')&&++claims===1)return Response.json({id,expiresAt:Date.now()+60000});
+ if(url.endsWith('/actions/result')){results.push(JSON.parse(opts.body));return new Response(null,{status:fail?503:204});}
+ return new Response(null,{status:204});
+ }});
+ const flush=()=>new Promise(r=>setImmediate(r));
+ try{stop=start();await flush();assert.equal(executed,1);assert.equal(JSON.parse(fs.readFileSync(file)).body.state,'success');stop();fail=false;stop=start();await flush();assert.equal(executed,1);assert.equal(claims,1);assert.deepEqual(results[0],results[1]);assert.equal(JSON.parse(fs.readFileSync(file)),null);}finally{stop?.();fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('mouvements : entrée invalide conservée à part sans bloquer la suivante',async()=>{
+ const os=require('node:os'),path=require('node:path'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'caca-moves-')),file=path.join(dir,'moves.json');
+ const {startDashboardSync}=require('../dashboard-sync');const invalid={id:'bad'},valid={id:'10000000-0000-4000-8000-000000000001',memberId:'123456789012345678',name:'test',kind:'join',at:Date.now(),joinedAt:null};
+ fs.writeFileSync(file,JSON.stringify([invalid,valid]));const sent=[];
+ const stop=startDashboardSync({client:{isReady:()=>true,ws:{ping:1},guilds:{cache:new Map()}},env:{CACABOT_SYNC_URL:'https://example.test/v1/snapshot',CACABOT_SYNC_SECRET:'a'.repeat(48),CACABOT_MOVEMENTS_FILE:file},setIntervalImpl:()=>1,clearIntervalImpl(){},logger:quiet,fetchImpl:async(url,opts)=>{if(url.endsWith('/member-movements'))sent.push(JSON.parse(opts.body));return new Response(null,{status:204})}});
+ try{await new Promise(r=>setImmediate(r));assert.deepEqual(sent,[valid]);assert.deepEqual(JSON.parse(fs.readFileSync(file+'.invalid.json')),[invalid]);assert.deepEqual(JSON.parse(fs.readFileSync(file)),[]);}finally{stop();fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('précontrôle économie : un solde incohérent est refusé sans être réécrit',()=>{
+ const reports=[];
+ const run=segment('tcg.js','function auditBalance315(uid,u)','const economyBusy315',{exportName:'auditBalance315',isSandboxId:()=>false,auditEconomy315:(action,id,record)=>reports.push({action,id,record}),console:quiet});
+ const u={points:10,gems:2,freeBoosters:1,cards:{a:2},inventory:{booster:0}};
+ assert.equal(run('u',u),true);u.gems=-1;assert.equal(run('u',u),false);assert.equal(u.gems,-1);assert.equal(reports.length,1);
+});
