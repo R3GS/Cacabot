@@ -9,6 +9,30 @@ const LOG_DELAY_MS = 10 * 60_000;
 const noop = () => {};
 const {createHash}=require("node:crypto");
 
+// On real Fetch responses, enforce the budget while reading, not after allocation.
+async function readBoundedResponse(response, maxBytes) {
+    if (response.body?.getReader) {
+        const reader=response.body.getReader(), decoder=new TextDecoder('utf-8',{fatal:true});
+        let size=0,raw='';
+        try {
+            for (;;) {
+                const {done,value}=await reader.read();
+                if(done)break;
+                size+=value.byteLength;
+                if(size>maxBytes)throw Error('response too large');
+                raw+=decoder.decode(value,{stream:true});
+            }
+            return raw+decoder.decode();
+        } catch(error) {
+            await reader.cancel().catch(noop);
+            throw error;
+        } finally { reader.releaseLock(); }
+    }
+    const raw=typeof response.text==='function'?await response.text():JSON.stringify(await response.json());
+    if(Buffer.byteLength(raw,'utf8')>maxBytes)throw Error('response too large');
+    return raw;
+}
+
 class SyncConfigError extends Error {}
 
 function readConfig(env) {
@@ -339,7 +363,7 @@ function startDashboardSync({
                 if(now()-lastToolsFailure>=LOG_DELAY_MS){lastToolsFailure=now();log('warn','Instantané communautaire refusé ; outils personnels conservés.');}
             }
             if(!r.ok)throw Error('HTTP '+r.status);
-            const response=await r.json();if(!response||!Object.hasOwn(response,'job'))throw Error('invalid response');
+            const response=JSON.parse(await readBoundedResponse(r,1500000));if(!response||!Object.hasOwn(response,'job'))throw Error('invalid response');
             bugWindowCursor=window.next;
             if(largeDigest&&payload.consultations){lastLargeConsultationDigest=largeDigest;lastLargeConsultationAt=now();}
             if(payload.receipt||!response.job||response.job.id!==toolsReceipt?.id){toolsReceipt=null;toolsReceiptCommunity=false;}
@@ -422,11 +446,7 @@ function startDashboardSync({
             const endpoint=new URL(config.url);endpoint.pathname=path;
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:controller.signal});
             if(path.endsWith('/claim')&&response.status===200){
-                let raw='';
-                if(response.body?.getReader){
-                    const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0;
-                    try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>(path==='/v1/announcements/claim'?32000:2048)){await reader.cancel();throw Error('invalid action');}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}finally{reader.releaseLock();}
-                }else{raw=await response.text();if(Buffer.byteLength(raw,'utf8')>(path==='/v1/announcements/claim'?32000:2048))throw Error('invalid action');}
+                const raw=await readBoundedResponse(response,path==='/v1/announcements/claim'?32000:2048);
                 return {status:200,data:JSON.parse(raw)};
             }
             if(response.body)await response.body.cancel().catch(noop);
@@ -502,7 +522,7 @@ function startDashboardSync({
         const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);timer.unref?.();
         try{const media=require('./social-media.js'),endpoint=new URL(config.url);endpoint.pathname='/v1/social-media';
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify({revision:media.revision(),usage:media.usageSnapshot()}),redirect:'error',signal:controller.signal});
-            if(response.status===200){const raw=await response.text();if(Buffer.byteLength(raw)>1500000||!media.apply(JSON.parse(raw)))throw Error('media configuration');}
+            if(response.status===200){const raw=await readBoundedResponse(response,1500000);if(!media.apply(JSON.parse(raw)))throw Error('media configuration');}
             else if(response.body)await response.body.cancel().catch(noop);
         }catch{/* Keep the last durable configuration. */}finally{clearTimeout(timer);mediaActive=false;}
     }
@@ -517,7 +537,7 @@ function startDashboardSync({
             const endpoint=new URL(config.url);endpoint.pathname='/v1/audit';
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(packet),redirect:'error',signal:controller.signal});
             if(response.status!==200){if(response.body)await response.body.cancel().catch(noop);return;}
-            const raw=await response.text();if(Buffer.byteLength(raw)>64000)return;
+            const raw=await readBoundedResponse(response,64000);
             const data=JSON.parse(raw);if(!Array.isArray(data.accepted)||!Array.isArray(data.alerts))return;
             audit.accepted(packet,data);
             if(channel)for(const alert of data.alerts.slice(0,10)){if(!audit.channelPrivate(channel,channel.guild))break;if(!Number.isSafeInteger(alert.id)||alert.id<=0)continue;await channel.send({content:'Action sensible enregistrée dans le journal Cacabot · '+String(alert.target).slice(0,100)+' · #'+alert.id,allowedMentions:{parse:[]},nonce:'audit'+alert.id,enforceNonce:true});audit.delivered(alert.id);}
@@ -525,10 +545,8 @@ function startDashboardSync({
     }
     let polling=false,nextHeartbeat=0, pendingMembersAction=null,pendingSystemAction=null;
     const runTicks=async()=>{
-        if(stopped||polling)return;
-        polling=true;
-        try{
-            if(now()>=nextHeartbeat){
+        if(stopped)return;
+        if(now()>=nextHeartbeat){
                 nextHeartbeat=now()+INTERVAL_MS;
                 void tick();
             }
@@ -537,6 +555,9 @@ function startDashboardSync({
             void movementTick();
             void mediaTick();
             void auditTick();
+        if(polling)return;
+        polling=true;
+        try{
             const actionId=await actionTick();
             await announcementTick();
             if(stopped)return;
@@ -561,5 +582,5 @@ function startDashboardSync({
     };
 }
 
-module.exports = {readRouletteCounters,sumRouletteCounter,bugWindow, startDashboardSync, buildSnapshot, buildMembersSnapshot, readConfig };
+module.exports = {readBoundedResponse,readRouletteCounters,sumRouletteCounter,bugWindow, startDashboardSync, buildSnapshot, buildMembersSnapshot, readConfig };
 

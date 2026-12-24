@@ -51,3 +51,32 @@ test('crédits Roulette : refuse montants invalides et identité différente',()
  assert.equal(run.addTcgPointsFromRoulette('u',2,{id:'u'}).balance,3);
  const pool=[1,2,3,4];assert.deepEqual(Array.from(run.sampleGuaranteedCards315(pool,2,()=>0.99)),[4,1]);assert.deepEqual(pool,[1,2,3,4]);
 });
+test('réponse Sync : limitation du flux et annulation avant lecture de la suite',async()=>{
+ const {readBoundedResponse}=require('../dashboard-sync');
+ let cancelled=false;
+ const response=new Response(new ReadableStream({pull(controller){controller.enqueue(new Uint8Array(8));},cancel(){cancelled=true;}}));
+ await assert.rejects(readBoundedResponse(response,10),/too large/);
+ assert.equal(cancelled,true);
+ const normal=new Response('éclair');assert.equal(await readBoundedResponse(normal,20),'éclair');
+});
+test('heartbeat Sync indépendant d’une action administrative lente',async()=>{
+ const {startDashboardSync}=require('../dashboard-sync');
+ const id='10000000-0000-4000-8000-000000000001';let at=100000,run,release,claims=0,heartbeats=0;
+ const stop=startDashboardSync({client:{isReady:()=>true,ws:{ping:1},guilds:{cache:new Map()}},env:{CACABOT_SYNC_URL:'https://example.test/v1/snapshot',CACABOT_SYNC_SECRET:'a'.repeat(48)},now:()=>at,setIntervalImpl:f=>{run=f;return 1},clearIntervalImpl(){},logger:quiet,executeAction:()=>new Promise(r=>{release=r}),fetchImpl:async url=>{
+   if(url.endsWith('/snapshot'))heartbeats++;
+   if(url.endsWith('/actions/claim')&&++claims===1)return Response.json({id,expiresAt:at+60000});
+   return new Response(null,{status:204});
+ }});
+ await new Promise(r=>setImmediate(r));assert.equal(typeof release,'function');assert.equal(heartbeats,1);
+ at+=30001;await run();assert.equal(heartbeats,2);assert.equal(claims,1);
+ release({state:'success',result:'saved'});await new Promise(r=>setImmediate(r));stop();
+});
+test('Arcade : rapproche l’historique seulement des crédits confirmés et conserve les plans invalides',async()=>{
+ const key='play-test-1-2-vitrine',history={u:[{key,rank:1,score:81,points:null,gems:null}],v:[{key,rank:2,points:null,gems:null}]};
+ const scheduleState={pendingRewards315:{[key]:{groups:[{ids:['u','v'],points:20,gems:5}]},invalid:{}},history315:history};
+ const ledger={[key+':u']:{points:20,gems:5}};let warnings=0;
+ const run=segment('play.js','async function retryArcadeRewards315(client)','async function rewardArcadeOnce315',{exportName:'retryArcadeRewards315',rewardRetryBusy315:false,liveRewardKeys315:new Set(),scheduleState,validArcadeRewardRecord315:k=>k===key,grantMinigameTcgPoints:async()=>[],scheduleDataBridge:{getData:()=>({minigameRewardLedger:ledger})},saveScheduleState(){},console:{warn(){warnings++}}});
+ await run({});await run({});
+ assert.equal(history.u[0].points,20);assert.equal(history.u[0].gems,5);assert.equal(history.u[0].score,81);
+ assert.equal(history.v[0].points,null);assert.ok(scheduleState.pendingRewards315.invalid);assert.equal(warnings,1);
+});

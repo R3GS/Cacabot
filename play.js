@@ -3097,7 +3097,16 @@ async function loadAvatar(player){
     record.promise=(async()=>{
         try{
             const response=await fetch(key,{signal:AbortSignal.timeout(1800)});
-            if(response.ok)return await loadImage(Buffer.from(await response.arrayBuffer()));
+            if(response.ok){
+                const reader=response.body?.getReader();
+                if(!reader)throw Error('Avatar sans flux');
+                const chunks=[];let size=0;
+                try{
+                    for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2*1024*1024)throw Error('Avatar trop volumineux');chunks.push(Buffer.from(value));}
+                    return await loadImage(Buffer.concat(chunks,size));
+                }catch(error){await reader.cancel().catch(()=>{});throw error;}finally{reader.releaseLock();}
+            }
+            await response.body?.cancel().catch(()=>{});
         }catch{}
         record.until=Date.now()+30_000;return null;
     })();
@@ -5114,7 +5123,35 @@ function validArcadeRewardRecord315(key,record){
 }
 async function retryArcadeRewards315(client){
     if(rewardRetryBusy315)return;rewardRetryBusy315=true;
-    try{for(const [key,record] of Object.entries(scheduleState.pendingRewards315||{})){if(liveRewardKeys315.has(key)||!validArcadeRewardRecord315(key,record))continue;liveRewardKeys315.add(key);try{for(const group of record.groups||[])if(group.ids.length)await grantMinigameTcgPoints(client,group.ids,group.points,key,group.gems);delete scheduleState.pendingRewards315[key];saveScheduleState();}catch(error){console.warn('[PLAY] Reprise récompenses :',key,error?.message||error);}finally{liveRewardKeys315.delete(key);}}}finally{rewardRetryBusy315=false;}
+    const invalid=retryArcadeRewards315.invalid ||= new Set();
+    try{
+        const pending=scheduleState.pendingRewards315||{};
+        for(const key of invalid)if(!Object.hasOwn(pending,key))invalid.delete(key);
+        for(const [key,record] of Object.entries(pending)){
+            if(liveRewardKeys315.has(key))continue;
+            if(!validArcadeRewardRecord315(key,record)){
+                if(!invalid.has(key)){invalid.add(key);console.warn('[PLAY] Plan de récompense invalide, conservé pour vérification :',key);}
+                continue;
+            }
+            invalid.delete(key);liveRewardKeys315.add(key);
+            try{
+                for(const group of record.groups||[]){
+                    if(!group.ids.length)continue;
+                    const credited=await grantMinigameTcgPoints(client,group.ids,group.points,key,group.gems);
+                    const ledger=scheduleDataBridge?.getData?.()?.minigameRewardLedger||{};
+                    for(const id of group.ids){
+                        const entry=ledger[key+':'+id];
+                        if(!credited?.includes(id)&&!(entry?.points===group.points&&(entry.gems||0)===group.gems))continue;
+                        const history=scheduleState.history315?.[id]?.find(item=>item.key===key);
+                        if(history){history.points=group.points;history.gems=group.gems;}
+                    }
+                }
+                delete pending[key];
+                try{saveScheduleState();}catch(error){pending[key]=record;throw error;}
+            }catch(error){console.warn('[PLAY] Reprise récompenses :',key,error?.message||error);}
+            finally{liveRewardKeys315.delete(key);}
+        }
+    }finally{rewardRetryBusy315=false;}
 }
 async function rewardArcadeOnce315(session,userIds,standings,key){
     if(liveRewardKeys315.has(key))throw Error('Distribution Arcade déjà en cours ; reprise nécessaire.');

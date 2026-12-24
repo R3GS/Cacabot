@@ -377,6 +377,11 @@ const RAID_WINDOW_MS = 60 * 1000;
 const RAID_THRESHOLD = 3;
 const RAID_TIMEOUT_MS = 5 * 60 * 1000;
 const RAID_ESCALATION_WINDOW_MS = 15 * 60 * 1000;
+const raidCleanup315=setInterval(()=>{
+    const now=Date.now();
+    for(const [id,until] of raidFlaggedUsers)if(until<=now)raidFlaggedUsers.delete(id);
+    for(const [id,until] of raidMuteRecord)if(until+RAID_ESCALATION_WINDOW_MS<=now)raidMuteRecord.delete(id);
+},60000);raidCleanup315.unref?.();
 
 function serializeSecurity315(){return {tribunalRoles:Object.fromEntries(tribunalSavedRoles),tribunals:Object.fromEntries(tribunalActiveCases),locks:Object.fromEntries(channelLocks)};}
 function loadSecurity315(data){
@@ -2302,10 +2307,10 @@ async function handleSecurityMessage(message) {
     }
 
     // 6. Anti-raid : timeout au 1er message suspect
-    if (message.guild && message.member && raidFlaggedUsers.has(message.author.id)) {
+    if (message.guild?.id === '720057528351850547' && message.member && (raidFlaggedUsers.get(message.author.id)||0)>Date.now()) {
         raidFlaggedUsers.delete(message.author.id);
         try {
-            await message.member.timeout(RAID_TIMEOUT_MS, 'Anti-raid automatique').catch(() => {});
+            await message.member.timeout(RAID_TIMEOUT_MS, 'Anti-raid automatique');
             raidMuteRecord.set(message.author.id, Date.now() + RAID_TIMEOUT_MS);
             await message.channel.send(`🚨 **${message.member.displayName}** fait partie d'une vague d'arrivées suspectes et a été mis en pause **5 minutes**.`);
             await message.member.send("Ton compte a été repéré dans une vague d'arrivées suspectes sur le serveur, tu as été mis.e en pause 5 minutes. Si tu quittes et reviens dans les 15 minutes qui suivent la fin de cette pause, tu seras automatiquement exclu.e du serveur.").catch(() => {});
@@ -4081,6 +4086,12 @@ async function handleSecurityInteractionUnchecked(interaction) {
             return interaction.reply({ content: "Permission insuffisante !", flags: 64 });
         }
         const targetId = interaction.customId.replace('antiphish_ban_', '');
+        if (!/^\d{17,20}$/.test(targetId)) return interaction.reply({content:'Cible invalide.',flags:64});
+        let targetMember;
+        try { targetMember = await interaction.guild.members.fetch({user: targetId, force: true}); }
+        catch (err) { if (Number(err?.code) !== 10007) return interaction.reply({content:'Impossible de vérifier la hiérarchie du membre.',flags:64}); }
+        const forbidden=verifierHierarchieSanction(interaction.member,targetMember,targetId,{checkAction:'ban'});
+        if(forbidden)return interaction.reply({content:forbidden,flags:64});
         await interaction.guild.members.ban(targetId, { reason: 'Compte piraté / Phishing détecté' })
             .then(() => interaction.reply(`✅ Le compte <@${targetId}> a été banni.`))
             .catch(() => interaction.reply({ content: "Impossible de bannir ce membre.", flags: 64 }));
@@ -4102,6 +4113,7 @@ async function handleSecurityMemberAdd(member) {
 
     // Escalade anti-raid
     const previousRaidMuteEnd = raidMuteRecord.get(member.id);
+    if(previousRaidMuteEnd && Date.now()-previousRaidMuteEnd>=RAID_ESCALATION_WINDOW_MS) raidMuteRecord.delete(member.id);
     if (previousRaidMuteEnd && Date.now() - previousRaidMuteEnd < RAID_ESCALATION_WINDOW_MS) {
         raidMuteRecord.delete(member.id);
         await member.kick('Anti-raid : retour trop rapide après timeout').catch(() => {});
@@ -4115,7 +4127,7 @@ async function handleSecurityMemberAdd(member) {
         raidJoinTracker.set(member.guild.id, joins);
 
         if (joins.length >= RAID_THRESHOLD) {
-            for (const j of joins) raidFlaggedUsers.set(j.userId, true);
+            for (const j of joins) raidFlaggedUsers.set(j.userId, Date.now()+RAID_ACCOUNT_AGE_MS);
             raidJoinTracker.delete(member.guild.id);
         }
     }
