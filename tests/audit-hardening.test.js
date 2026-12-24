@@ -118,8 +118,8 @@ test('Arcade : snapshot irrécupérable isolé seulement après écriture durabl
 });
 test('quotidiens : rattrapage court et aucune relance du même créneau',async()=>{
  let time=new Date('2026-12-24T09:08:00Z').getTime(),launches=0;
- const RealDate=Date;class Clock extends RealDate{constructor(...a){super(...(a.length?a:[time]));}}
- const motusData={};const run=segment('index.js','const verifierMotusAutomatique =','scheduleNonOverlappingCheck(\'mini-jeux\'',{exportName:'verifierMotusAutomatique',Date:Clock,donneesChargees:true,arretEnCours:false,client:{guilds:{cache:new Map([['720057528351850547',{}]])}},motusData,envoyerMotusQuotidien:async(_,h)=>{launches++;motusData.dateKey='20261224_'+h+'h'},saveAll:async()=>{},rebusLastDateKey:null,penduData:{},verifierManchesPendu:async()=>{},verifierSuiteMotus315:async()=>{},console:quiet});
+ const RealDate=Date;class Clock extends RealDate{constructor(...a){super(...(a.length?a:[time]));}static now(){return time;}}
+ const motusData={};const run=segment('index.js','const verifierMotusAutomatique =','scheduleNonOverlappingCheck(\'mini-jeux\'',{exportName:'verifierMotusAutomatique',require:p=>{assert.equal(p,'./daily-game-plans.js');return require('../daily-game-plans.js');},Date:Clock,donneesChargees:true,arretEnCours:false,client:{guilds:{cache:new Map([['720057528351850547',{}]])}},motusData,envoyerMotusQuotidien:async(_,h)=>{launches++;motusData.dateKey='20261224_'+h+'h'},saveAll:async()=>{},rebusLastDateKey:null,penduData:{},verifierManchesPendu:async()=>{},verifierSuiteMotus315:async()=>{},console:quiet});
  await run();await run();assert.equal(launches,1);
  time=new Date('2026-12-24T18:16:00Z').getTime();await run();assert.equal(launches,1);
 });
