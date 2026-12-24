@@ -23,6 +23,7 @@ const {
 const { createCanvas, loadImage } = require('canvas');
 const P315 = require('./regadex315.js');
 const {MAX_FESTIVE_BOOSTERS,festiveStock,createFestiveScheduler}=require('./festive-boosters.js');
+const verifierBoostersFestifsTcg = createFestiveScheduler({getData:getStoreData,getUser:getOrCreateTcgUser,save:()=>tcgBridge.saveAll()});
 
 // ==========================================
 //   CONSTANTES & CONFIGURATION
@@ -20153,8 +20154,6 @@ function dashboardSetCard315(userId,cardId,expected,value){
     if(value)u.cards[cardId]=value;else delete u.cards[cardId];
     return null;
 }
-
-const verifierBoostersFestifsTcg = createFestiveScheduler({getData:getStoreData,getUser:getOrCreateTcgUser,save:()=>tcgBridge.saveAll()});
 
 module.exports = {
     verifierBoostersFestifsTcg,
