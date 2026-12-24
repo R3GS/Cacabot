@@ -2521,7 +2521,7 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
         case 'bonus-elu-roulette': {
             const roleId = '1553670290448457829';
             if (member.roles.cache.has(roleId)) return `**${auteurNom}** a déjà le rôle **Élu·e de la Roulette** — pas de doublon possible !`;
-            await member.roles.add(roleId).catch(err => console.error('[ROULETTE] Attribution du rôle échouée :', err));
+            await member.roles.add(roleId, 'Roulette : récompense').catch(err => console.error('[ROULETTE] Attribution du rôle échouée :', err));
             return `👑 **${auteurNom}** obtient le rôle **Élu·e de la Roulette** !`;
         }
         case 'bonus-role-superieur': {
@@ -2532,8 +2532,8 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             }
             if (rangActuel === ROULETTE_RANGS.length - 1) return `**${auteurNom}** est déjà **${ROULETTE_RANGS[rangActuel].label}**, le rang max !\nChoisis un autre bonus à la place dans le menu ci-dessous.`;
             const prochainRang = ROULETTE_RANGS[rangActuel + 1];
-            if (rangActuel > 0) await member.roles.remove(ROULETTE_RANGS[rangActuel].id).catch(err => console.error('[ROULETTE] Retrait du rang échoué :', err));
-            await member.roles.add(prochainRang.id).catch(err => console.error('[ROULETTE] Attribution du rang échouée :', err));
+            if (rangActuel > 0) await member.roles.remove(ROULETTE_RANGS[rangActuel].id, 'Roulette : rang').catch(err => console.error('[ROULETTE] Retrait du rang échoué :', err));
+            await member.roles.add(prochainRang.id, 'Roulette : rang').catch(err => console.error('[ROULETTE] Attribution du rang échouée :', err));
             return `**${auteurNom}** passe au rang **${prochainRang.label}** !`;
         }
         case 'bonus-legendaire': {
@@ -2541,9 +2541,9 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             const roleId = ROULETTE_RANGS[ROULETTE_RANGS.length - 1].id;
             if (member.roles.cache.has(roleId)) return `**${auteurNom}** est déjà **${ROULETTE_RANGS[ROULETTE_RANGS.length - 1].label}**, le rang max !\nChoisis un autre bonus à la place dans le menu ci-dessous.`;
             for (const rang of ROULETTE_RANGS) {
-                if (rang.id !== ROULETTE_RANGS[0].id && member.roles.cache.has(rang.id)) await member.roles.remove(rang.id).catch(err => console.error('[ROULETTE] Retrait du rôle échoué :', err));
+                if (rang.id !== ROULETTE_RANGS[0].id && member.roles.cache.has(rang.id)) await member.roles.remove(rang.id, 'Roulette : rang').catch(err => console.error('[ROULETTE] Retrait du rôle échoué :', err));
             }
-            await member.roles.add(roleId).catch(err => console.error('[ROULETTE] Attribution du rôle échouée :', err));
+            await member.roles.add(roleId, 'Roulette : récompense').catch(err => console.error('[ROULETTE] Attribution du rôle échouée :', err));
             return `👑 **${auteurNom}** passe directement au rang **Regaïen·ne légendaire** !`;
         }
         case 'bonus-jackpot-boost': {
@@ -2586,7 +2586,7 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             const dureeJours = 7 * multTemps;
             roulettePseudoLock.set(member.id, { until: Date.now() + dureeJours * 24 * 60 * 60 * 1000, pseudo, originalNickname });
             bridge.demanderSauvegarde();
-            await member.setNickname(pseudo).catch(() => {});
+            await member.setNickname(pseudo, 'Roulette : malus').catch(() => {});
             return `<@${member.id}> est renommé·e en **${escapeMarkdown(pseudo)}**, verrouillé pendant **${dureeJours} jours** !${multTemps > 1 ? ' *(Durée x2 appliquée !)*' : ''}`;
         }
         case 'malus-pseudo-lock-mois': {
@@ -2596,7 +2596,7 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             const dureeJours = 30 * multTemps;
             roulettePseudoLock.set(member.id, { until: Date.now() + dureeJours * 24 * 60 * 60 * 1000, pseudo, originalNickname });
             bridge.demanderSauvegarde();
-            await member.setNickname(pseudo).catch(() => {});
+            await member.setNickname(pseudo, 'Roulette : malus').catch(() => {});
             return `<@${member.id}> est renommé·e en **${escapeMarkdown(pseudo)}**, verrouillé pendant **${dureeJours} jours** !${multTemps > 1 ? ' *(Durée x2 appliquée !)*' : ''}`;
         }
         case 'malus-uwu-24h': {
@@ -2916,7 +2916,7 @@ async function appliquerEtDecrireResultat(outcomeId, message, auteurNom, failInd
             const originalNickname = lockExistant?.originalNickname !== undefined ? lockExistant.originalNickname : (member.nickname ?? null);
             roulettePseudoLock.set(member.id, { until: Date.now() + 24 * 60 * 60 * 1000, pseudo, originalNickname });
             bridge.demanderSauvegarde();
-            await member.setNickname(pseudo).catch(() => {});
+            await member.setNickname(pseudo, 'Roulette : malus').catch(() => {});
 
             return `☠️☠️☠️ **${auteurNom}** subit le **MALUS PRIME** : TOUS les malus de texte et un pseudo horrible verrouillés en même temps !`;
         }
@@ -9012,13 +9012,13 @@ function transfererMalus(sourceId, destId, malusKey, guild) {
         const dureeRestante = Math.max(lock.until - now, 60 * 1000);
         roulettePseudoLock.delete(sourceId);
         const memberSource = guild?.members.cache.get(sourceId);
-        if (memberSource) memberSource.setNickname(lock.originalNickname ?? null).catch(() => {});
+        if (memberSource) memberSource.setNickname(lock.originalNickname ?? null, 'Roulette : redirection').catch(() => {});
 
         const memberDest = guild?.members.cache.get(destId);
         const destLock = roulettePseudoLock.get(destId);
         const destOriginal = destLock?.originalNickname !== undefined ? destLock.originalNickname : (memberDest?.nickname ?? null);
         roulettePseudoLock.set(destId, { until: now + dureeRestante, pseudo: lock.pseudo, originalNickname: destOriginal });
-        if (memberDest) memberDest.setNickname(lock.pseudo).catch(() => {});
+        if (memberDest) memberDest.setNickname(lock.pseudo, 'Roulette : redirection').catch(() => {});
         nomMalus = `Pseudo verrouillé (${lock.pseudo})`;
     } else if (malusKey === 'doubleTemps') {
         const fin = rouletteDoubleTempsUntil.get(sourceId) || (now + 24 * 60 * 60 * 1000);
@@ -10575,7 +10575,7 @@ async function handleRouletteButton(interaction, client) {
             if(cible.user?.bot||cible.id===targetUserId||(ROULETTE_ROLE_JOUEUR_ID&&!cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)))return interaction.reply({content:'Cible non éligible.',flags:64});
             const item=dureeStr==='7j'?'pseudoLockSemaine':'pseudoChoix';
             if(!nouveauPseudo||!consommerInventaireRoulette(targetUserId,item))return interaction.reply({content:'Pseudo invalide ou objet indisponible.',flags:64});
-            try{await cible.setNickname(nouveauPseudo);}catch(error){crediterInventaireRoulette(targetUserId,item,1);bridge.demanderSauvegarde();return interaction.reply({content:'Impossible de modifier ce pseudo. Objet conservé.',flags:64});}
+            try{await cible.setNickname(nouveauPseudo, 'Roulette : objet');}catch(error){crediterInventaireRoulette(targetUserId,item,1);bridge.demanderSauvegarde();return interaction.reply({content:'Impossible de modifier ce pseudo. Objet conservé.',flags:64});}
         }
         const lockExistant = roulettePseudoLock.get(cible.id);
         const originalNickname = lockExistant?.originalNickname !== undefined ? lockExistant.originalNickname : originalBefore;
@@ -10583,7 +10583,7 @@ async function handleRouletteButton(interaction, client) {
         const labelDuree = dureeStr === '7j' ? '7 jours' : '48h';
 
         roulettePseudoLock.set(cible.id, { until: Date.now() + dureeMs, pseudo: nouveauPseudo, originalNickname });
-        await cible.setNickname(nouveauPseudo).catch(() => {});
+        await cible.setNickname(nouveauPseudo, 'Roulette : objet').catch(() => {});
         deverrouillerSucces(targetUserId, 'baptiseur', interaction.channel);
         bridge.demanderSauvegarde();
 
@@ -10803,7 +10803,7 @@ async function restoreExpiredNickname315(guild,userId,lock,knownMember=null){
     try{
         const member=knownMember||guild.members.cache.get(userId)||await guild.members.fetch(userId);
         if(roulettePseudoLock.get(userId)!==lock)return;
-        if(member.nickname===lock.pseudo)await member.setNickname(lock.originalNickname??null);
+        if(member.nickname===lock.pseudo)await member.setNickname(lock.originalNickname??null, 'Roulette : expiration');
         if(roulettePseudoLock.get(userId)!==lock)return;
         roulettePseudoLock.delete(userId);nicknameRetry315.delete(userId);bridge.demanderSauvegarde();
         await notifierMpInteractionRoulette(guild.client,userId,'🔓 Ton malus **Pseudo verrouillé** sur **Regaïa** vient d’expirer !');
@@ -10819,7 +10819,7 @@ async function handleRoulettePseudoLock(oldMember, newMember) {
         return;
     }
     if (newMember.nickname !== lock.pseudo) {
-        await newMember.setNickname(lock.pseudo).catch(() => {});
+        await newMember.setNickname(lock.pseudo, 'Roulette : restauration').catch(() => {});
     }
 }
 
