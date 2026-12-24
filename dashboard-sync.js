@@ -94,7 +94,7 @@ function memberAvatar(member) {
         return url.href;
     } catch {return null;}
 }
-const INVENTORY_KEYS=["booster","weeklyBooster","communityBooster","masterBooster","fiveCardBooster","luckyBooster","holoTransform","negativeTransform","halfCooldown","secondChance","godPackBoost","focus"];
+const INVENTORY_KEYS=["booster","weeklyBooster","communityBooster","masterBooster","fiveCardBooster","luckyBooster","holoTransform","negativeTransform","halfCooldown","secondChance","godPackBoost","focus","festiveBooster"];
 const ROULETTE_INVENTORY_KEYS=["bouclier_1","bouclier_5","freeRoll1Min","ticketSkip","trefle20","eponge","miniHH","pityBoost","coupTriple","superBouclier","redirectChoix5","redirectChoix","redirectBonusChoix","partageBonus","pseudoChoix","pseudoLockSemaine","echangeurPoison","diviseur","epingleSalon","palierUltime"];
 function readRouletteInventory(inv){
     const entries=ROULETTE_INVENTORY_KEYS.map(k=>[k,metric(inv?.[k]??0)]);
@@ -137,7 +137,7 @@ function buildMembersSnapshot(client,data,now=Date.now()) {
             ...(hasArcade?{arcadeStats:statsKnown?data.arcadeStats(id):null}:{}),
             ...(hasItemOrder?{rouletteItemOrder:statsKnown?[...new Set([...Object.keys(data.rouletteInventory.get(id)||{}).filter(k=>ROULETTE_INVENTORY_KEYS.includes(k)),...ROULETTE_INVENTORY_KEYS])].sort((a,b)=>data.rouletteItemStatus(id,a)-data.rouletteItemStatus(id,b)):null}:{}),
             ...(hasBattlePass?{battlePass:statsKnown?readBattlePass(bp):null}:{}),
-            inventory:u&&u.inventory&&statsKnown?INVENTORY_KEYS.map(k=>metric(u.inventory[k])):null,
+            inventory:u&&u.inventory&&statsKnown?INVENTORY_KEYS.map(k=>metric(k==='festiveBooster'?(u.inventory[k]??0):u.inventory[k])):null,
             timeoutUntil:statsKnown?bounded(member.communicationDisabledUntilTimestamp>now?member.communicationDisabledUntilTimestamp:0,now+29*86400000):null,
             canTimeout:statsKnown&&member.id!==guild.ownerId&&member.id!=='436218312574107658'&&member.moderatable===true,
             ...(typeof data.rouletteRules==='function'?{roulette:statsKnown?data.rouletteRules(id):null}:{}),

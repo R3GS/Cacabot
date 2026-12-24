@@ -926,6 +926,7 @@ const {
     restaurerNotifsTcg,
     verifierInactiviteTradesTcg,
     verifierBoosterHebdoTcg,
+    verifierBoostersFestifsTcg,
     verifierQueteCommunautaireTcg,
     verifierRegaDex315, grantBattlePass315, migrateRegaDex315,
     backfillRecentOpeningsTcg,
@@ -2697,7 +2698,7 @@ client.once('clientReady', async () => {
                 const guild=client.guilds.cache.get('720057528351850547');
                 return require('./security.js').dashboardSanction(guild,a,()=>!arretEnCours&&client.isReady());
             }
-            const inventoryKeys=["booster","weeklyBooster","communityBooster","masterBooster","fiveCardBooster","luckyBooster","holoTransform","negativeTransform","halfCooldown","secondChance","godPackBoost","focus"];
+            const inventoryKeys=["booster","weeklyBooster","communityBooster","masterBooster","fiveCardBooster","luckyBooster","holoTransform","negativeTransform","halfCooldown","secondChance","godPackBoost","focus","festiveBooster"];
             const backup=a?.field==='config:backup',warn=typeof a?.field==='string'&&/^config:warn:\d{1,9}:\d{10,16}$/.test(a.field);
             const arcade=typeof a?.field==='string'&&/^config:arcade:\d{4}-\d{2}-\d{2}$/.test(a.field),roulette=typeof a?.field==='string'&&/^config:roulette:[a-z_]+$/.test(a.field);
             const collection=a?.field==='collection',cardId=typeof a?.field==='string'&&a.field.startsWith('card:')?a.field.slice(5):null;
@@ -2788,9 +2789,10 @@ client.once('clientReady', async () => {
             const user=tcgData.users?.[a.target];
             if(!user)return reject('account_missing');
             const container=inventoryKey?user.inventory:user,key=inventoryKey||a.field;
+            if(inventoryKey==='festiveBooster'&&container&&!Object.hasOwn(container,key))container[key]=0;
             if(!container||!Object.hasOwn(container,key)||!valid(container[key],1000000000))return reject('conflict');
             const next=container[key]+(a.value-a.expected);
-            if(!valid(next,1000000000))return reject('invalid');
+            if(!valid(next,inventoryKey==='festiveBooster'?6:1000000000))return reject('invalid');
             container[key]=next;
             try{await saveAll();return {state:'success',result:'saved'};}
             catch{demanderSauvegarde();return {state:'uncertain',result:'save_failed'};}
@@ -3204,6 +3206,9 @@ client.once('clientReady', async () => {
             queteCommunautaireEnCours = false;
         }
     }
+    // Rattrapage dès le démarrage, puis vérification toutes les minutes (heure de Paris).
+    void verifierBoostersFestifsTcg(client).catch(err=>console.error('[FÊTES] Distribution différée :',err));
+    scheduleNonOverlappingCheck('boosters festifs',()=>verifierBoostersFestifsTcg(client),60*1000);
     void verifierBoosterHebdoSansChevauchement();
     void verifierQueteCommunautaireSansChevauchement();
     setInterval(() => {

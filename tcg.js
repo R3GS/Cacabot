@@ -22,6 +22,7 @@ const {
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
 const P315 = require('./regadex315.js');
+const {MAX_FESTIVE_BOOSTERS,festiveStock,createFestiveScheduler}=require('./festive-boosters.js');
 
 // ==========================================
 //   CONSTANTES & CONFIGURATION
@@ -2621,6 +2622,7 @@ function getOrCreateTcgxSandbox(forceReset = false) {
                 booster: 999,
                 weeklyBooster: 2,
                 communityBooster: 2,
+                festiveBooster: 2,
                 masterBooster: 2,
                 fiveCardBooster: 99,
                 luckyBooster: 99,
@@ -2714,6 +2716,7 @@ function getOrCreateTcgUser(userId) {
                 booster: 0,
                 weeklyBooster: 0,
                 communityBooster: 0,
+                festiveBooster: 0,
                 masterBooster: 0,
                 fiveCardBooster: 0,
                 luckyBooster: 0,
@@ -2761,6 +2764,7 @@ function getOrCreateTcgUser(userId) {
             fiveCardBooster: 0,
             weeklyBooster: 0,
             communityBooster: 0,
+            festiveBooster: 0,
             masterBooster: 0,
             luckyBooster: 0,
             holoTransform: 0,
@@ -2775,6 +2779,7 @@ function getOrCreateTcgUser(userId) {
     if (u.inventory.weeklyBooster > MAX_WEEKLY_BOOSTERS) u.inventory.weeklyBooster = MAX_WEEKLY_BOOSTERS;
     if (typeof u.inventory.communityBooster !== 'number') u.inventory.communityBooster = 0;
     if (u.inventory.communityBooster > MAX_COMMUNITY_BOOSTERS) u.inventory.communityBooster = MAX_COMMUNITY_BOOSTERS;
+    u.inventory.festiveBooster = festiveStock(u.inventory.festiveBooster);
     if (typeof u.inventory.masterBooster !== 'number') u.inventory.masterBooster = 0;
     if (typeof u.inventory.fiveCardBooster !== 'number') u.inventory.fiveCardBooster = 0;
     if (typeof u.inventory.negativeTransform !== 'number') u.inventory.negativeTransform = 0;
@@ -2865,6 +2870,7 @@ function getTotalAvailableBoosters(u) {
     return (u.freeBoosters || 0)
         + (u.inventory?.weeklyBooster || 0)
         + (u.inventory?.communityBooster || 0)
+        + festiveStock(u.inventory?.festiveBooster)
         + (u.inventory?.masterBooster || 0)
         + (u.inventory?.booster || 0);
 }
@@ -5959,6 +5965,7 @@ function buildHubEmbed(member, u) {
     ];
     if ((u.inventory?.weeklyBooster || 0) > 0) boosterLines.push(`• Hebdos (Vendredi) : **${u.inventory.weeklyBooster}/${MAX_WEEKLY_BOOSTERS}**`);
     if ((u.inventory?.communityBooster || 0) > 0) boosterLines.push(`• Communautaires : **${u.inventory.communityBooster}/${MAX_COMMUNITY_BOOSTERS}**`);
+    if ((u.inventory?.festiveBooster || 0) > 0) boosterLines.push(`• Festifs : **${u.inventory.festiveBooster}/${MAX_FESTIVE_BOOSTERS}**`);
     if ((u.inventory?.masterBooster || 0) > 0) boosterLines.push(`• De Maître : **${u.inventory.masterBooster}**`);
     if ((u.inventory?.booster || 0) > 0) boosterLines.push(`• Bonus / Achetés : **${u.inventory.booster}**`);
     if ((u.inventory?.fiveCardBooster || 0) > 0) boosterLines.push(`• Boosters 5 cartes : **${u.inventory.fiveCardBooster}**`);
@@ -6796,7 +6803,7 @@ async function build315Page(member,uid,page,arg='',context='',previewUser=null){
     const nav=nav315(uid);
     switch(page){
     case 'hub':return buildHubPayload(member,u);
-    case 'boosters':return panel315(member,'🎁 Mes boosters','**'+getTotalAvailableBoosters(u)+' boosters disponibles** · '+(u.inventory.fiveCardBooster||0)+' boosters 5 cartes\nRéserve gratuite : '+u.freeBoosters+'/'+getMaxFreeBoosters(u),[
+    case 'boosters':return panel315(member,'🎁 Mes boosters','**'+getTotalAvailableBoosters(u)+' boosters disponibles** · '+(u.inventory.fiveCardBooster||0)+' boosters 5 cartes\nRéserve gratuite : '+u.freeBoosters+'/'+getMaxFreeBoosters(u)+'\nBoosters festifs : '+festiveStock(u.inventory.festiveBooster)+'/'+MAX_FESTIVE_BOOSTERS,[
         row315(new ButtonBuilder().setCustomId('tcg:open:'+uid+':1').setLabel('Ouvrir 3 cartes').setEmoji('🎁').setStyle(ButtonStyle.Success).setDisabled(getTotalAvailableBoosters(u)<=0),new ButtonBuilder().setCustomId('tcg:open5:'+uid+':1').setLabel('Ouvrir 5 cartes').setEmoji('🎴').setStyle(ButtonStyle.Success).setDisabled(!(u.inventory.fiveCardBooster>0)),new ButtonBuilder().setCustomId('tcg:claim:open:'+uid+':1').setLabel('Inventaire').setEmoji('🎒').setStyle(ButtonStyle.Primary)),nav]);
     case 'binder':return buildBinderReplyPayload(member,uid,{fromHub:true});
     case 'set1':case 'set2':{
@@ -7905,6 +7912,7 @@ async function buildSetSelectionPayload(member, boosterType = 'normal', previewU
         u.freeBoosters > 0 ? `Gratuits **${u.freeBoosters}/${maxFree}**` : null,
         u.inventory?.weeklyBooster > 0 ? `Hebdos **${u.inventory.weeklyBooster}**` : null,
         u.inventory?.communityBooster > 0 ? `Communautaires **${u.inventory.communityBooster}**` : null,
+        u.inventory?.festiveBooster > 0 ? `Festifs **${u.inventory.festiveBooster}**` : null,
         u.inventory?.masterBooster > 0 ? `de Maître **${u.inventory.masterBooster}**` : null,
         u.inventory?.booster > 0 ? `Bonus / achetés **${u.inventory.booster}**` : null
     ].filter(Boolean).join(' · ');
@@ -8002,6 +8010,7 @@ function buildOpenPromptPayload(member, u, fromHub = false) {
     const extraSegments = [];
     if ((u.inventory?.weeklyBooster || 0) > 0) extraSegments.push(`📅 **Hebdos (Vendredi) :** \`${u.inventory.weeklyBooster}/${MAX_WEEKLY_BOOSTERS}\``);
     if ((u.inventory?.communityBooster || 0) > 0) extraSegments.push(`🤝 **Communautaires :** \`${u.inventory.communityBooster}/${MAX_COMMUNITY_BOOSTERS}\``);
+    if ((u.inventory?.festiveBooster || 0) > 0) extraSegments.push(`🎉 **Festifs :** \`${u.inventory.festiveBooster}/${MAX_FESTIVE_BOOSTERS}\``);
     if ((u.inventory?.masterBooster || 0) > 0) extraSegments.push(`🏆 **De Maître :** \`${u.inventory.masterBooster}\``);
     if ((u.inventory?.booster || 0) > 0) extraSegments.push(`🛒 **Bonus / Achetés :** \`${u.inventory.booster}\``);
     const fiveCardCount = u.inventory?.fiveCardBooster || 0;
@@ -8340,6 +8349,7 @@ function buildClaimPayload(member, u, fromHub = false) {
     const boosterDetails = [];
     if ((inv.weeklyBooster || 0) > 0) boosterDetails.push(`📅 **Hebdomadaires (Vendredi 8h) :** \`${inv.weeklyBooster}/${MAX_WEEKLY_BOOSTERS}\``);
     if ((inv.communityBooster || 0) > 0) boosterDetails.push(`🤝 **Communautaires :** \`${inv.communityBooster}/${MAX_COMMUNITY_BOOSTERS}\``);
+    if ((inv.festiveBooster || 0) > 0) boosterDetails.push(`🎉 **Festifs :** \`${inv.festiveBooster}/${MAX_FESTIVE_BOOSTERS}\``);
     if ((inv.masterBooster || 0) > 0) boosterDetails.push(`🏆 **Boosters de Maître :** \`${inv.masterBooster}\``);
     if ((inv.booster || 0) > 0) boosterDetails.push(`🛒 **Bonus / Achetés :** \`${inv.booster}\``);
     const boosterSubBlock = boosterDetails.length > 0 ? boosterDetails.join('\n') + '\n' : '';
@@ -9941,7 +9951,7 @@ async function runBoosterOpening(
         if (isFiveCard) {
             u.inventory.fiveCardBooster -= 1;
         } else {
-            // Ordre de consommation : gratuit -> hebdo -> communautaire -> maître -> inventaire
+            // Ordre : gratuit -> hebdo -> communautaire -> festif -> maître -> inventaire
             if (u.freeBoosters > 0) {
                 const wasFull = u.freeBoosters >= getMaxFreeBoosters(u);
                 u.freeBoosters -= 1;
@@ -9953,6 +9963,8 @@ async function runBoosterOpening(
                 u.inventory.weeklyBooster -= 1;
             } else if ((u.inventory.communityBooster || 0) > 0) {
                 u.inventory.communityBooster -= 1;
+            } else if (u.inventory.festiveBooster > 0) {
+                u.inventory.festiveBooster -= 1;
             } else if ((u.inventory.masterBooster || 0) > 0) {
                 u.inventory.masterBooster -= 1;
             } else {
@@ -13517,7 +13529,7 @@ const tcgAdminResetFields = [
  ['bonuses','Bonus et garanties (compte entier)'], ['cooldown','Cooldown (compte entier)']
 ];
 
-const tcgAdminLabels = {booster:'Booster classique',weeklyBooster:'Booster hebdomadaire',communityBooster:'Booster communautaire',masterBooster:'Booster maître',fiveCardBooster:'Booster 5 cartes',luckyBooster:'Booster chanceux',holoTransform:'Transformation Full Art',negativeTransform:'Transformation négative',halfCooldown:'Demi-cooldown',secondChance:'Seconde chance',godPackBoost:'Boost God Pack',focus:'Focus',boostersOpened:'Boosters ouverts',tradesCompleted:'Échanges terminés',duplicatesObtained:'Doublons obtenus'};
+const tcgAdminLabels = {booster:'Booster classique',weeklyBooster:'Booster hebdomadaire',communityBooster:'Booster communautaire',festiveBooster:'Booster festif',masterBooster:'Booster maître',fiveCardBooster:'Booster 5 cartes',luckyBooster:'Booster chanceux',holoTransform:'Transformation Full Art',negativeTransform:'Transformation négative',halfCooldown:'Demi-cooldown',secondChance:'Seconde chance',godPackBoost:'Boost God Pack',focus:'Focus',boostersOpened:'Boosters ouverts',tradesCompleted:'Échanges terminés',duplicatesObtained:'Doublons obtenus'};
 function tcgAdminPanel(id, session) {
  const u = getStoreData().users[session.target], page=session.page||'home';
  const fmt=v=>Number(v||0).toLocaleString('fr-FR');
@@ -13631,7 +13643,7 @@ async function tcgAdminInteraction(i, parts) {
   else if(f==='freeReserveLevel'&&v<=MAX_FREE_RESERVE_LEVEL){u.freeReserveLevel=v;u.freeBoosters=Math.min(u.freeBoosters,getMaxFreeBoosters(u));}
   else if(f==='recharge'&&v>=1&&v<=10080){u.currentRechargeMs=v*60000;u.lastFreeRechargeAt=Date.now();}
   else if(f==='card'&&cardById.has(k)&&(!direct||!args[3]||Number(cardById.get(k).setNumber)===Number(args[3]))){if(v)u.cards[k]=v;else delete u.cards[k];}
-  else if(f==='inventory'&&Object.hasOwn(u.inventory,k))u.inventory[k]=v;
+  else if(f==='inventory'&&Object.hasOwn(u.inventory,k)&&(k!=='festiveBooster'||v<=MAX_FESTIVE_BOOSTERS))u.inventory[k]=v;
   else if(f==='stats'&&Object.hasOwn(u.stats,k)&&typeof u.stats[k]==='number')u.stats[k]=v;
   else if(f==='pity'&&v<=1)u.pityRare=Boolean(v);
   else if(f==='completion'&&['1','2'].includes(k)&&v<=100){
@@ -20142,7 +20154,10 @@ function dashboardSetCard315(userId,cardId,expected,value){
     return null;
 }
 
+const verifierBoostersFestifsTcg = createFestiveScheduler({getData:getStoreData,getUser:getOrCreateTcgUser,save:()=>tcgBridge.saveAll()});
+
 module.exports = {
+    verifierBoostersFestifsTcg,
     dashboardCollection315, dashboardSetCard315,
     verifierRegaDex315, grantBattlePass315, migrateRegaDex315, prepareBoosterShutdown,
     buildMemberTcgAdmin: (member) => {
