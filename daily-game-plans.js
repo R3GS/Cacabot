@@ -1,12 +1,18 @@
 const {WORDS_6,WORDS_7,pickSeven}=require('./daily-words.js');
-function nextSlot(now,hours,used,format=(day,h)=>day){
-    const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(now));
+const DAILY_LAUNCH_GRACE_MINUTES=15;
+const parisFormatter=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function dailyParisParts(now){
+    const parts=parisFormatter.formatToParts(new Date(now));
     const n=k=>Number(parts.find(p=>p.type===k).value);
-    const date=new Date(Date.UTC(n('year'),n('month')-1,n('day')));
+    return {day:n('year')*10000+n('month')*100+n('day'),hour:n('hour'),minute:n('minute')};
+}
+function nextSlot(now,hours,used,format=(day,h)=>day){
+    const current=dailyParisParts(now);
+    const date=new Date(Date.UTC(Math.floor(current.day/10000),Math.floor(current.day/100)%100-1,current.day%100));
     for(let offset=0;offset<2;offset++){
         const day=date.getUTCFullYear()*10000+(date.getUTCMonth()+1)*100+date.getUTCDate();
         for(const hour of hours){
-            if(offset===0&&(n('hour')>hour||n('hour')===hour&&n('minute')>=5))continue;
+            if(offset===0&&(current.hour>hour||current.hour===hour&&current.minute>=DAILY_LAUNCH_GRACE_MINUTES))continue;
             if(String(used)===String(format(day,hour)))continue;
             return {day,hour};
         }
@@ -50,4 +56,4 @@ function remainingWords(s,words,now){
     if(s.termine&&!((s.nextRoundAt||s.enAttenteManche2||s.rewardPending315)&&round<(s.totalManches||words.length)&&s.vainqueurId))return null;
     return words.slice(s.termine?round:round-1);
 }
-module.exports={nextSlot,motusWords,penduWords,prepareWords,remainingWords,sessionMotusWords,validWordPlan};
+module.exports={dailyParisParts,DAILY_LAUNCH_GRACE_MINUTES,nextSlot,motusWords,penduWords,prepareWords,remainingWords,sessionMotusWords,validWordPlan};

@@ -5,7 +5,8 @@ test('Paris launch window and consumed slots',()=>{
  const t=Date.parse('2026-12-20T09:02:00Z');
  assert.deepEqual(nextSlot(t,[10,19],0),{day:20261220,hour:10});
  assert.deepEqual(nextSlot(t,[10,19],'20261220_10h',(d,h)=>d+'_'+h+'h'),{day:20261220,hour:19});
- assert.deepEqual(nextSlot(Date.parse('2026-12-31T20:06:00Z'),[21],0),{day:20270101,hour:21});
+ assert.deepEqual(nextSlot(Date.parse('2026-12-31T20:06:00Z'),[21],0),{day:20261231,hour:21});
+ assert.deepEqual(nextSlot(Date.parse('2026-12-31T20:15:00Z'),[21],0),{day:20270101,hour:21});
 });
 test('all rounds are stable, distinct and survive JSON round-trip',()=>{
  const day=20261220,s={};const create=()=>motusWords(day,19,null);

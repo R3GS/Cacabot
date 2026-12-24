@@ -1285,8 +1285,7 @@ function marketCardView(value, card) {
 const marketPreviewOrigins = new Map();
 const marketPrivateWriters = new Map();
 const marketPanelQueues = new Map();
-function pruneMarketPanelLinks() {
-    const now = Date.now();
+function pruneMarketPanelLinks(now=Date.now()) {
     for (const map of [marketPreviewOrigins, marketPrivateWriters]) {
         for (const [id, entry] of map) if (entry.expires <= now) map.delete(id);
     }
@@ -7113,6 +7112,7 @@ async function buildWishlistMarketNotification315(card,quote){
 }
 let verifier315EnCours=false;
 async function verifierRegaDex315(client){
+    pruneTcgRuntimeSessions315();
     if(verifier315EnCours||!client||!cardCatalog.length)return;
     verifier315EnCours=true;
     try{
@@ -13542,6 +13542,15 @@ function buildPersoAdminPayload(selectedCardId = null, requestedPage = 0, guild 
 
 
 const tcgAdminSessions = new Map();
+function pruneTcgRuntimeSessions315(now=Date.now()){
+    pruneMarketPanelLinks(now);
+    for(const [map,expiry] of [
+        [tcgAdminSessions,s=>s.expires],
+        [binderReturnStates,s=>s.expiresAt],
+        [pullChanceSessions,s=>(s.createdAt||0)+3600000],
+        [punitionSessions,s=>(s.createdAt||0)+3600000]
+    ])for(const [id,session] of map)if(expiry(session)<=now)map.delete(id);
+}
 const tcgAdminResetFields = [
  ['cards','Toutes les cartes du set'], ['stats','Ouvertures du set'],
  ['milestones','Paliers de complétion'], ['master','Maîtrise du set'],
@@ -13602,7 +13611,7 @@ async function tcgAdminInteraction(i, parts) {
  const id=parts[2], action=parts[3], session=tcgAdminSessions.get(id);
  const auditModal=m=>m.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('auditReason').setLabel('Motif administratif').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(250)));
  const audit=(field,expected,value,reason)=>{try{require('./admin-audit.js').record({id:i.id,actor:i.user.id,target:session.target,field,expected,value,reason,state:'observed'});}catch{console.error('[AUDIT] Écriture locale impossible');}};
- if(!session || Date.now()>session.expires) {await i.reply({content:'Menu expiré. Relance !tcgadmin.',flags:64});return true;}
+ if(!session || Date.now()>=session.expires) {tcgAdminSessions.delete(id);await i.reply({content:'Menu expiré. Relance !tcgadmin.',flags:64});return true;}
  const data=getStoreData(), u=data.users[session.target];
  if(!u) {await i.reply({content:'Compte introuvable.',flags:64});return true;}
  if(action==='close'){tcgAdminSessions.delete(id);return closePersonalMenu(i);}
@@ -19589,7 +19598,8 @@ async function handleTcgInteractionInner(interaction) {
         const sub = parts[2];
         const sessionId = parts[3];
         const session = pullChanceSessions.get(sessionId);
-        if (!session) {
+        if (!session || Date.now() >= (session.createdAt || 0) + 3600000) {
+            pullChanceSessions.delete(sessionId);
             await interaction.reply({ content: "⏳ Session `!tcgpullchance` expirée. Relance la commande.", flags: 64 });
             return true;
         }
@@ -19695,7 +19705,8 @@ async function handleTcgInteractionInner(interaction) {
         const sub = parts[2];
         const sessionId = parts[3];
         const session = punitionSessions.get(sessionId);
-        if (!session) {
+        if (!session || Date.now() >= (session.createdAt || 0) + 3600000) {
+            punitionSessions.delete(sessionId);
             await interaction.reply({ content: "⏳ Session `!tcgpunition` expirée. Relance la commande.", flags: 64 });
             return true;
         }

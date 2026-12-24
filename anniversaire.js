@@ -62,6 +62,9 @@ function estAnniversaireAujourdhui(guildId, userId) {
 }
 
 const dejaSouhaites = new Set();
+function pruneBirthdayMemory315(dateKey){
+    for(const key of dejaSouhaites)if(!key.startsWith(dateKey+'_'))dejaSouhaites.delete(key);
+}
 let verificationAnniversairesEnCours = false;
 
 function getDateParisKey(date = new Date()) {
@@ -85,6 +88,7 @@ async function checkBirthdays(client) {
 
     try {
         const dateKey = getDateParisKey();
+        pruneBirthdayMemory315(dateKey);
         const today = `${dateKey.slice(8, 10)}/${dateKey.slice(5, 7)}`;
         const data = birthdayState.getBirthdayData();
 

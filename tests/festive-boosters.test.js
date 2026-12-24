@@ -194,3 +194,21 @@ test('late reboot skips missed slots; pin and unpin failures retry without credi
  assert.equal(f.sent[0].pinned,false);assert.equal(f.sent.length,2);
  assert.equal(f.data.users.c.inventory.festiveBooster,2);
 });
+
+test('30 days of festive ticks, daily process restarts and midnight cleanup',async()=>{
+ const f=fixture();let tick=f.make();
+ const start=Date.parse('2026-12-24T00:00:00Z');
+ for(let h=0;h<720;h++){
+  if(h&&h%24===0)tick=f.restart();
+  const at=new Date(start+h*3600000);
+  await tick(f.client,at);
+  await tick(f.client,at);
+ }
+ assert.equal(f.data.users.c.inventory.festiveBooster,4);
+ assert.equal(f.data.users.a.inventory.booster,11);
+ assert.deepEqual(Object.keys(f.data.festiveBoosterLedger),['2026-12-24','2026-12-25']);
+ assert.ok(Object.values(f.data.festiveBoosterLedger).every(e=>e.announced&&e.closed));
+ assert.equal(f.sent.filter(m=>!m.reference).length,2);
+ assert.equal(f.sent.filter(m=>m.reference).length,8);
+ assert.equal(f.sent.filter(m=>m.pinned).length,0);
+});

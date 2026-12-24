@@ -1547,6 +1547,9 @@ async function disableButtons(interaction) {
     // Ping Notifs Shorts quand Gappy sort un nouveau TikTok
 
 const memberAdminSessions = new Map();
+function pruneMemberAdminSessions315(now=Date.now()){
+ for(const [key,value] of memberAdminSessions)if(value.expires<=now)memberAdminSessions.delete(key);
+}
 const MEMBER_ADMIN_OWNER='436218312574107658';
 function memberAdminSources(id){
  const direct=(obj,key=id)=>({get:()=>obj[key],set:v=>{obj[key]=v;},del:()=>delete obj[key]});
@@ -1610,7 +1613,7 @@ async function memberAdminMessage(message){
  const exact=matches.filter(v=>[v.displayName,v.user.username,v.user.globalName].some(n=>norm(n)===needle));
  if(exact.length===1)m=exact[0];else if(matches.length===1)m=matches[0];else if(matches.length){await message.reply({content:'Plusieurs membres : '+matches.slice(0,10).map(v=>v.displayName+' ('+v.id+')').join(', ')+'. Utilise un ID.',allowedMentions:{parse:[]}});return true;}}
  if(!m){await message.reply('Membre introuvable. Essaie son ID.');return true;}
- for(const [k,v] of memberAdminSessions)if(v.expires<Date.now())memberAdminSessions.delete(k);
+ pruneMemberAdminSessions315();
  const token=Date.now().toString(36)+Math.random().toString(36).slice(2,8),session={id:m.id,name:m.displayName,avatar:m.displayAvatarURL({size:64}),expires:Date.now()+900000,page:'home'};
  memberAdminSessions.set(token,session);await message.reply(memberAdminPayload(token,session));return true;
 }
@@ -1635,7 +1638,7 @@ async function memberAdminInteractionInner315(i){
  if(!i.customId?.startsWith('memberadmin:'))return false;
  if(i.user.id!==MEMBER_ADMIN_OWNER||i.guildId!=='720057528351850547'){await i.reply({content:'Accès interdit.',flags:64});return true;}
  const [,token,action,modalPage,modalEntry]=i.customId.split(':'),s=memberAdminSessions.get(token);
- if(!s||s.expires<Date.now()){await i.reply({content:'Menu expiré.',flags:64});return true;}
+ if(!s||s.expires<=Date.now()){memberAdminSessions.delete(token);await i.reply({content:'Menu expiré.',flags:64});return true;}
  if(['apply','deleteapply'].includes(action)&&(modalPage!==s.page||modalEntry!==String(s.selected))){await i.reply({content:'Ce formulaire ne correspond plus à la donnée sélectionnée. Rouvrez-le.',flags:64});return true;}
  const sources=memberAdminSources(s.id),entry=sources[s.page]?.[s.selected]?.[1];
  if(['birthdayedit','birthdaydelete','birthdayconfirm','birthdayapply','birthdayremove'].includes(action)){
@@ -3205,6 +3208,7 @@ client.once('clientReady', async () => {
         }
     }
     async function verifierQueteCommunautaireSansChevauchement() {
+        pruneMemberAdminSessions315();
         if (queteCommunautaireEnCours) return;
         queteCommunautaireEnCours = true;
         try {
@@ -3379,14 +3383,9 @@ client.once('clientReady', async () => {
     // Lancement et vérification automatique des mini-jeux (persisté contre les redéploiements)
     const verifierMotusAutomatique = async () => {
         if (!donneesChargees || arretEnCours) return;
-        const now = new Date();
-        const paris = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
-        const dateKey = paris.getFullYear() * 10000 + (paris.getMonth() + 1) * 100 + paris.getDate();
-        const h = paris.getHours();
-        const m = paris.getMinutes();
-        // Après une indisponibilité courte, rattraper dans le quart d’heure,
-        // sans déplacer les horaires nominaux ni rejouer une date persistée.
-        const dailyLaunchGraceMinutes = 15;
+        const {dailyParisParts,DAILY_LAUNCH_GRACE_MINUTES:dailyLaunchGraceMinutes}=require('./daily-game-plans.js');
+        const {day:dateKey,hour:h,minute:m}=dailyParisParts(Date.now());
+        // Rattrapage dans le quart d’heure, partagé avec les aperçus Dashboard.
         const guildRegaia = client.guilds.cache.get('720057528351850547');
 
         // 1. Lancement du Motus du matin à 10h00 (6 lettres)
