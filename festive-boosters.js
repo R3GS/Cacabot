@@ -14,8 +14,10 @@ const MESSAGES = Object.freeze({
  '04-01': "# **Annonce importante concernant le RegaDex**\n\nAprès mûre réflexion, j'ai pris la décision d'arrêter le développement du RegaDex.\n\nLa TCG me demande énormément de temps et d'investissement, que ce soit pour la création de contenu, la maintenance ou les corrections de bugs. Malheureusement, je n'ai plus l'énergie nécessaire pour continuer à faire vivre ce projet comme je le souhaiterais.\n\nLes ouvertures de boosters, le marché et les échanges seront donc prochainement désactivés.\n\nMerci sincèrement à toutes les personnes qui se sont investies dans ce projet. Ça me fait énormément de peine d'en arriver là et j'espère que vous comprendrez ma décision.\n\n*— Epsys*\n\n||Vous avez vraiment cru que j'allais abandonner le RegaDex après avoir sacrifié la moitié de mes nuits pour ce putain de bot mdrrr ?||\n\n||Joyeux poisson d'avril, vous gagnez **2 boosters festifs** pour le préjudice émotionnel subi.||"
 });
 const paris = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'});
+function parisParts(now){return Object.fromEntries(paris.formatToParts(now).map(p=>[p.type,p.value]));}
+function parisDay(now){const p=parisParts(now);return p.year+'-'+p.month+'-'+p.day;}
 function dueFestiveDates(now = new Date()) {
- const parts=Object.fromEntries(paris.formatToParts(now).map(p=>[p.type,p.value]));
+ const parts=parisParts(now);
  const today=parts.year+'-'+parts.month+'-'+parts.day;
  const dates=[];
  for(let year=2026;year<=Number(parts.year);year++){
@@ -32,23 +34,88 @@ function festiveStock(value){
 function announcement(key){
  return '<@&'+ROLE_ID+'>\n\n'+MESSAGES[key.slice(5)]+'\n\n-# ||Boosters offerts selon votre stock disponible||';
 }
-// Search from the original durable grant time, including after process restart.
-// Never send if history cannot be checked; the credits remain safely persisted.
-async function alreadyAnnounced(channel,client,key,entry){
+// Search Discord history rather than resending after an ambiguous acknowledgement.
+async function findHistory(channel,minTime,match){
  let before;
- const content=announcement(key);
  for(;;){
   const messages=await channel.messages.fetch({limit:100,...(before?{before}:{})});
   const rows=[...messages.values()].sort((a,b)=>b.createdTimestamp-a.createdTimestamp);
   for(const m of rows){
-   if(m.createdTimestamp<entry.createdAt-60000)return false;
-   if(m.author.id===client.user.id&&m.content===content)return true;
+   if(m.createdTimestamp<minTime)return null;
+   if(match(m))return m;
   }
-  if(rows.length<100)return false;
+  if(rows.length<100)return null;
   const next=rows.at(-1).id;
   if(next===before)throw Error('Historique des fêtes non paginable');
   before=next;
  }
+}
+function findOriginal(channel,client,key,entry){
+ return findHistory(channel,entry.createdAt-60000,m=>m.author.id===client.user.id&&m.content===announcement(key));
+}
+const REMINDER_INTERVAL=3*60*60*1000;
+async function getOriginal(channel,entry){
+ try{return await channel.messages.fetch(entry.messageId,{force:true,cache:false});}
+ catch(error){if(Number(error?.code)===10008)return null;throw error;}
+}
+async function remember(entry,key,value,save){
+ const existed=Object.hasOwn(entry,key),before=entry[key];
+ entry[key]=value;
+ try{await save();}catch(error){if(existed)entry[key]=before;else delete entry[key];throw error;}
+}
+async function maintainAnnouncement({channel,client,key,entry,save,clock}){
+ const today=parisDay(clock());
+ if(entry.closed)return;
+ // An old version did not store the original message ID. Recover today's
+ // already-published announcement without ever granting boosters again.
+ if(!entry.messageId){
+  if(key!==today)return;
+  const original=await findOriginal(channel,client,key,entry);
+  if(!original)throw Error('Annonce originale introuvable ; aucun renvoi effectué');
+  entry.messageId=original.id;
+  entry.publishedAt=original.createdTimestamp;
+  try{await save();}catch(error){delete entry.messageId;delete entry.publishedAt;throw error;}
+ }
+ // Closed holidays are cleaned up, never replayed. A deleted original is
+ // not recreated, and a missed reminder is never sent after midnight.
+ // No Discord request on idle minute ticks once the original is pinned.
+ const dueSlot=Number.isFinite(entry.publishedAt)?Math.floor((clock().getTime()-entry.publishedAt)/REMINDER_INTERVAL):null;
+ if(key===parisDay(clock())&&entry.pinDone&&dueSlot!==null&&(dueSlot<1||entry.reminders?.[dueSlot]))return;
+ const original=await getOriginal(channel,entry);
+ if(!original){await remember(entry,'closed',true,save);return;}
+ const current=clock();
+ if(key!==parisDay(current)){
+  if(original.pinned)await original.unpin('Fin de la fête RegaDex');
+  await remember(entry,'closed',true,save);
+  return;
+ }
+ if(!entry.pinDone){
+  if(!original.pinned)await original.pin('Annonce festive RegaDex');
+  await remember(entry,'pinDone',true,save);
+ }
+ const at=clock();
+ if(key!==parisDay(at))return;
+ const publishedAt=Number.isFinite(entry.publishedAt)?entry.publishedAt:original.createdTimestamp;
+ if(!Number.isFinite(publishedAt))throw Error('Heure de publication de l’annonce inconnue');
+ const slot=Math.floor((at.getTime()-publishedAt)/REMINDER_INTERVAL);
+ if(slot<1||entry.reminders?.[slot])return;
+ // Only the latest due slot is eligible. A lengthy outage must not cause
+ // an avalanche of missed reminders. Match native forward reference (type 1).
+ const due=publishedAt+slot*REMINDER_INTERVAL;
+ const found=await findHistory(channel,due,m=>m.author.id===client.user.id&&m.reference?.type===1&&m.reference.messageId===entry.messageId);
+ if(key!==parisDay(clock()))return;
+ let forwarded=found;
+ if(!forwarded){
+  forwarded=await channel.send({
+   forward:{message:original,channel:CHANNEL_ID,guild:GUILD_ID},
+   allowedMentions:{parse:[],users:[],roles:[],repliedUser:false},
+   flags:4096, // SuppressNotifications
+   nonce:'festive-f-'+key+'-'+slot,enforceNonce:true
+  });
+ }
+ // Save the forward ID; the history/nonce pair also protects a crash
+ // immediately after Discord has accepted the forward.
+ await remember(entry,'reminders',{...entry.reminders,[slot]:forwarded.id},save);
 }
 // Listing via REST avoids competing with the gateway member-chunk requests
 // during startup. Every page must succeed before creating a reward record.
@@ -81,9 +148,9 @@ function festiveFailure(key,stage,error){
  const code=error?.code!=null?' (code '+String(error.code)+')':'';
  return new Error(key+' • '+stage+' : '+detail+code,{cause:error});
 }
-function createFestiveScheduler({getData,getUser,save}){
+function createFestiveScheduler({getData,getUser,save,clock=()=>new Date()}){
  let running=false;
- return async function tick(client,now=new Date()){
+ return async function tick(client,now=clock()){
   if(running)return;
   running=true;
   try{
@@ -93,12 +160,14 @@ function createFestiveScheduler({getData,getUser,save}){
    const guild=client.guilds.cache.get(GUILD_ID);
    if(!guild||guild.available===false)return;
    const ledger=data.festiveBoosterLedger??={};
-   if(dates.every(key=>ledger[key]?.announced))return;
+   const today=parisDay(now);
+   const pending=dates.filter(key=>!ledger[key]?.announced||(!ledger[key].closed&&(key===today||Boolean(ledger[key].messageId))));
+   if(!pending.length)return;
    const errors=[];
-   for(const key of dates){
-    if(ledger[key]?.announced)continue;
+   for(const key of pending){
     let stage='initialisation';
     try{
+    if(!ledger[key]?.announced){
     // An earlier attempt with zero recipients never credited anyone. Retry it
     // only if it was not announced; non-empty historical records are immutable.
     if(!ledger[key]||(!ledger[key].announced&&ledger[key].credited&&typeof ledger[key].credited==='object'&&!Array.isArray(ledger[key].credited)&&Object.keys(ledger[key].credited).length===0)){
@@ -127,7 +196,7 @@ function createFestiveScheduler({getData,getUser,save}){
       user.inventory.festiveBooster=next;
       credited[id]=next-current;
      }
-     ledger[key]={createdAt:Date.now(),credited,announced:false};
+     ledger[key]={createdAt:clock().getTime(),credited,announced:false};
     }
     const entry=ledger[key];
     if(!entry.credited||typeof entry.credited!=='object'||Array.isArray(entry.credited)||!Number.isFinite(entry.createdAt))throw Error('Registre festif invalide ; aucun nouveau crédit effectué');
@@ -138,14 +207,22 @@ function createFestiveScheduler({getData,getUser,save}){
     const channel=guild.channels.cache.get(CHANNEL_ID)||await guild.channels.fetch(CHANNEL_ID);
     if(!channel?.isTextBased())throw Error('Salon TCG indisponible');
     stage='vérification de l’historique Discord';
-    if(!await alreadyAnnounced(channel,client,key,entry)){
+    let original=await findOriginal(channel,client,key,entry);
+    if(!original){
      stage='publication Discord';
-     await channel.send({content:announcement(key),allowedMentions:{parse:[],roles:[ROLE_ID]},nonce:'festive-'+key,enforceNonce:true});
+     original=await channel.send({content:announcement(key),allowedMentions:{parse:[],roles:[ROLE_ID]},nonce:'festive-'+key,enforceNonce:true});
     }
+    entry.messageId=original.id;
+    entry.publishedAt=original.createdTimestamp;
     entry.announced=true;
     stage='sauvegarde de la confirmation Discord';
     try{await save();}catch(error){entry.announced=false;throw error;}
     console.log('[FÊTES] '+key+' : '+Object.keys(entry.credited).length+' membres traités, '+Object.values(entry.credited).reduce((a,b)=>a+b,0)+' boosters crédités ; annonce confirmée.');
+    }
+    stage='épinglage, rappels ou clôture de l’annonce';
+    const channel=guild.channels.cache.get(CHANNEL_ID)||await guild.channels.fetch(CHANNEL_ID);
+    if(!channel?.isTextBased())throw Error('Salon TCG indisponible');
+    await maintainAnnouncement({channel,client,key,entry:ledger[key],save,clock});
     }catch(error){errors.push(festiveFailure(key,stage,error));}
    }
    if(errors.length)throw new AggregateError(errors,errors.map(e=>e.message).join(' ; '));
