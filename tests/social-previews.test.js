@@ -20,3 +20,10 @@ test('known GIF storage channel can be in a separate guild without permitting un
  assert.deepEqual(await resolvePreviews(client,guildId,[key],{now}),[{key,url:sign(key)}]);assert.equal(reads,1);
  channel.permissionsFor=()=>({has:()=>false});assert.deepEqual(await resolvePreviews(client,guildId,[key],{now}),[]);assert.equal(reads,1);
 });
+
+test('preview diagnostics distinguish permissions, missing attachments and Discord failures without leaking URLs',async()=>{
+ const events=[],owner={id:guildId,members:{me:{}}};const channel={id:channelId,guild:owner,guildId,permissionsFor:()=>({has:()=>false}),messages:{fetch:async()=>new Map()}};const client={channels:{cache:new Map([[channelId,channel]])},guilds:{cache:new Map()}};const opts={now,diagnostic:x=>events.push(x)};
+ await resolvePreviews(client,guildId,[key],opts);assert.equal(events.pop().reason,'history_permission_missing');
+ channel.permissionsFor=()=>({has:()=>true});await resolvePreviews(client,guildId,[key],opts);assert.deepEqual(events.pop(),{reason:'attachments_unresolved',channel:channelId,missing:1,invalid:0,scanned:0});
+ channel.messages.fetch=async()=>{throw Object.assign(new Error(sign(key)),{code:50001,status:403});};await resolvePreviews(client,guildId,[key],opts);assert.deepEqual(events.pop(),{reason:'discord_request_failed',channel:channelId,code:50001,status:403});
+});
