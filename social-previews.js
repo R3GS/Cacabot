@@ -3,6 +3,8 @@
 // Attachment snowflakes are used as anchors for the documented channel history API,
 // never as message IDs. Nothing from unrelated messages is retained or transmitted.
 const MAX=80,MAX_GROUPS=4;
+// Existing library storage channel, explicitly scoped even if hosted in another guild.
+const STORAGE_CHANNEL='1128032964924670053';
 function parseKey(key){
  if(typeof key!=='string'||key.length>1000)return null;
  const match=/^\/attachments\/(\d{17,20})\/(\d{17,20})\/[^/?#]+$/.exec(key);
@@ -21,15 +23,16 @@ async function resolvePreviews(client,guildId,targets,{now=Date.now(),stopped=()
  const parsed=targets.map(parseKey);if(parsed.some(x=>!x))return [];
  const groups=new Map(),wanted=new Set(targets),found=new Map();
  for(const x of parsed){if(!groups.has(x.group)){if(groups.size>=MAX_GROUPS)continue;groups.set(x.group,[]);}groups.get(x.group).push(x);}
- const guild=client.guilds?.cache?.get(guildId);if(!guild||guild.available===false)return [];
+ const guild=client.guilds?.cache?.get(guildId);
  for(const group of groups.values()){
   if(stopped())break;
   // The midpoint covers nearby uploads while capping reads to one history page per group.
   group.sort((a,b)=>a.id.length-b.id.length||a.id.localeCompare(b.id));
   const anchor=group[Math.floor(group.length/2)];
   try{
-   const channel=guild.channels?.cache?.get(anchor.channel)||await guild.channels?.fetch(anchor.channel);
-   if(stopped()||!channel||(channel.guildId||channel.guild?.id)!==guildId||!channel.messages?.fetch||!guild.members?.me||!channel.permissionsFor?.(guild.members.me)?.has(['ViewChannel','ReadMessageHistory']))continue;
+   const channel=anchor.channel===STORAGE_CHANNEL?(client.channels?.cache?.get(anchor.channel)||guild?.channels?.cache?.get(anchor.channel)||await client.channels?.fetch(anchor.channel)||await guild?.channels?.fetch(anchor.channel)):(guild?.channels?.cache?.get(anchor.channel)||await guild?.channels?.fetch(anchor.channel));
+   const owner=channel?.guild||(channel?.guildId===guildId?guild:null);
+   if(stopped()||!channel||String(channel.id||anchor.channel)!==anchor.channel||((channel.guildId||owner?.id)!==guildId&&anchor.channel!==STORAGE_CHANNEL)||!channel.messages?.fetch||!owner?.members?.me||!channel.permissionsFor?.(owner.members.me)?.has(['ViewChannel','ReadMessageHistory']))continue;
    const messages=await channel.messages.fetch({around:anchor.id,limit:100,cache:false});
    if(stopped())break;
    for(const message of messages.values())for(const attachment of message.attachments?.values()||[]){
