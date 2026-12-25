@@ -12,3 +12,11 @@ test('only requested attachments from the authorized guild are returned; one gro
  channel.guildId='other';assert.deepEqual(await resolvePreviews(client,guildId,[key],{now}),[]);assert.equal(calls.length,2);
 });
 test('unavailable or malformed targets do not trigger Discord reads',async()=>{const client={guilds:{cache:new Map()}};assert.deepEqual(await resolvePreviews(client,guildId,[key],{now}),[]);assert.deepEqual(await resolvePreviews(client,guildId,['https://localhost'],{now}),[]);});
+
+test('known GIF storage channel can be in a separate guild without permitting unrelated channels',async()=>{
+ const owner={id:'other',members:{me:{}}};let reads=0;
+ const channel={id:channelId,guildId:owner.id,guild:owner,permissionsFor:()=>({has:()=>true}),messages:{fetch:async()=>{reads++;return new Map([['msg',{attachments:new Map([[id,{id,url:sign(key)}]])}]]);}}};
+ const client={guilds:{cache:new Map()},channels:{cache:new Map([[channelId,channel]])}};
+ assert.deepEqual(await resolvePreviews(client,guildId,[key],{now}),[{key,url:sign(key)}]);assert.equal(reads,1);
+ channel.permissionsFor=()=>({has:()=>false});assert.deepEqual(await resolvePreviews(client,guildId,[key],{now}),[]);assert.equal(reads,1);
+});
