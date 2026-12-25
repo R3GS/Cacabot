@@ -18,12 +18,13 @@ function signedKey(value,now){
   return u.pathname;
  }catch{return null;}
 }
-async function resolvePreviews(client,guildId,targets,{now=Date.now(),stopped=()=>false}={}){
+async function resolvePreviews(client,guildId,targets,{now=Date.now(),stopped=()=>false,diagnostic=(data)=>console.warn('[GIF previews]',JSON.stringify(data))}={}){
  if(!Array.isArray(targets)||targets.length>MAX)return [];
  const parsed=targets.map(parseKey);if(parsed.some(x=>!x))return [];
  const groups=new Map(),wanted=new Set(targets),found=new Map();
  for(const x of parsed){if(!groups.has(x.group)){if(groups.size>=MAX_GROUPS)continue;groups.set(x.group,[]);}groups.get(x.group).push(x);}
  const guild=client.guilds?.cache?.get(guildId);
+ const report=(reason,channel,extra={})=>{try{diagnostic({reason,channel,...extra});}catch{}};
  for(const group of groups.values()){
   if(stopped())break;
   // The midpoint covers nearby uploads while capping reads to one history page per group.
@@ -32,14 +33,21 @@ async function resolvePreviews(client,guildId,targets,{now=Date.now(),stopped=()
   try{
    const channel=anchor.channel===STORAGE_CHANNEL?(client.channels?.cache?.get(anchor.channel)||guild?.channels?.cache?.get(anchor.channel)||await client.channels?.fetch(anchor.channel)||await guild?.channels?.fetch(anchor.channel)):(guild?.channels?.cache?.get(anchor.channel)||await guild?.channels?.fetch(anchor.channel));
    const owner=channel?.guild||(channel?.guildId===guildId?guild:null);
-   if(stopped()||!channel||String(channel.id||anchor.channel)!==anchor.channel||((channel.guildId||owner?.id)!==guildId&&anchor.channel!==STORAGE_CHANNEL)||!channel.messages?.fetch||!owner?.members?.me||!channel.permissionsFor?.(owner.members.me)?.has(['ViewChannel','ReadMessageHistory']))continue;
+   if(stopped())break;
+   if(!channel){report('channel_unavailable',anchor.channel);continue;}
+   if(String(channel.id||anchor.channel)!==anchor.channel||((channel.guildId||owner?.id)!==guildId&&anchor.channel!==STORAGE_CHANNEL)){report('channel_out_of_scope',anchor.channel);continue;}
+   if(!channel.messages?.fetch||!owner?.members?.me||!channel.permissionsFor?.(owner.members.me)?.has(['ViewChannel','ReadMessageHistory'])){report('history_permission_missing',anchor.channel);continue;}
+   let invalid=0;
    const messages=await channel.messages.fetch({around:anchor.id,limit:100,cache:false});
    if(stopped())break;
    for(const message of messages.values())for(const attachment of message.attachments?.values()||[]){
     const key=signedKey(attachment.url,now);
+    if(!key&&group.some(x=>x.id===String(attachment.id)))invalid++;
     if(key&&wanted.has(key)&&parseKey(key).channel===anchor.channel&&String(attachment.id)===parseKey(key).id)found.set(key,attachment.url);
    }
-  }catch{/* Deleted messages, inaccessible channels and transient failures are not destructive. */}
+   const missing=group.filter(x=>!found.has(x.key)).length;
+   if(missing)report('attachments_unresolved',anchor.channel,{missing,invalid,scanned:messages.size});
+  }catch(e){report('discord_request_failed',anchor.channel,{code:typeof e?.code==='number'?e.code:undefined,status:typeof e?.status==='number'?e.status:undefined});}
   if(found.size===wanted.size)break;
  }
  return [...found].map(([key,url])=>({key,url}));
