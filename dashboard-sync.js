@@ -551,16 +551,18 @@ function startDashboardSync({
     }
     // Publish snapshots after the result, so an older in-flight upload
     // cannot postpone the refresh for another five minutes.
-    let nextMediaAt=0,mediaActive=null,nextPreviewAt=0,previewActive=false,pendingPreviews=[];
+    let nextMediaAt=0,mediaActive=null,nextPreviewAt=0,previewActive=false,pendingPreviews=[],importActive=false,pendingImport=null,importRetryAt=0;
     async function mediaTick(){
         if(stopped||mediaActive||now()<nextMediaAt||!isOperational()||typeof executeAction!=='function')return;
         nextMediaAt=now()+60000;
         const controller=new AbortController();mediaActive=controller;
         const timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);timer.unref?.();
         try{const media=require('./social-media.js'),endpoint=new URL(config.url);endpoint.pathname='/v1/social-media';
-            const requested=!previewActive&&now()>=nextPreviewAt,results=pendingPreviews;
+            const requested=!previewActive&&!importActive&&now()>=nextPreviewAt,results=pendingPreviews;
             const packet={revision:media.revision(),usage:media.usageSnapshot()};
-            if(requested||results.length)packet.preview={request:requested,results};
+            const importResult=pendingImport;
+            if(requested||results.length||importResult)packet.preview={request:requested,results};
+            if(now()>=importRetryAt&&packet.preview&&(requested||importResult))packet.messageImport={request:requested&&!importActive&&!importResult,result:importResult};
             if(requested)nextPreviewAt=now()+300000;
             const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(packet),redirect:'error',signal:controller.signal});
             if(response.status===200){
@@ -568,15 +570,22 @@ function startDashboardSync({
                 if(stopped)return;
                 if(Object.hasOwn(data,'revision')&&!media.apply({revision:data.revision,pools:data.pools}))throw Error('media configuration');
                 if(pendingPreviews===results)pendingPreviews=[];
-                if(requested&&!previewActive&&Array.isArray(data.previewTargets)&&data.previewTargets.length>0){
+                if(packet.messageImport&&Object.hasOwn(data,'importJob')){
+                    if(pendingImport===importResult)pendingImport=null;
+                    if(!importActive&&data.importJob){
+                        importActive=true;
+                        void require('./social-previews.js').resolveMessageImport(client,REGAIA_GUILD_ID,data.importJob,{now:now(),stopped:()=>stopped||!isOperational()}).then(result=>{if(!stopped)pendingImport=result;}).catch(noop).finally(()=>{importActive=false;});
+                    }
+                }
+                if(requested&&!previewActive&&!importActive&&Array.isArray(data.previewTargets)&&data.previewTargets.length>0){
                     previewActive=true;nextPreviewAt=now()+60000;
                     // History reads are isolated from the existing snapshot and action queues.
-                    void require('./social-previews.js').resolvePreviews(client,REGAIA_GUILD_ID,data.previewTargets,{now:now(),stopped:()=>stopped||!isOperational(),diagnostic:data=>{console.warn('[GIF previews]',JSON.stringify(data));require('./performance315.js').technical.error('gif_'+data.reason);}}).then(found=>{if(!stopped)pendingPreviews=found;}).catch(noop).finally(()=>{previewActive=false;});
+                    void require('./social-previews.js').resolvePreviews(client,REGAIA_GUILD_ID,data.previewTargets,{now:now(),hints:data.previewHints,stopped:()=>stopped||!isOperational(),diagnostic:data=>{console.warn('[GIF previews]',JSON.stringify(data));require('./performance315.js').technical.error('gif_'+data.reason);}}).then(found=>{if(!stopped)pendingPreviews=found;}).catch(noop).finally(()=>{previewActive=false;});
                 }
             }else{
                 if(response.status===204&&pendingPreviews===results)pendingPreviews=[];
                 // A Worker that has not deployed yet can still receive legacy sync packets.
-                if(response.status===400&&packet.preview){nextPreviewAt=now()+300000;if(pendingPreviews===results)pendingPreviews=[];}
+                if(response.status===400&&packet.messageImport){importRetryAt=now()+300000;nextPreviewAt=now();}else if(response.status===400&&packet.preview){nextPreviewAt=now()+300000;if(pendingPreviews===results)pendingPreviews=[];}
                 if(response.body)await response.body.cancel().catch(noop);
             }
         }catch{/* Keep the last durable configuration. */}finally{clearTimeout(timer);mediaActive=null;}
