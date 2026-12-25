@@ -227,7 +227,7 @@ function encodeArcade315(value,key='',ancestors=new Set()){
     if(Buffer.isBuffer(value))return {__arcade315:'buffer',data:value.toString('base64')};
     if(value instanceof EmbedBuilder)return {__arcade315:'embed',data:value.toJSON()};
     if(value instanceof AttachmentBuilder)return {__arcade315:'attachment',data:encodeArcade315(value.attachment),name:value.name};
-    if(value.id&&(value.missing315||(value.channelId&&value.author&&typeof value.edit==='function')))return {__arcade315:'message',id:value.id,content:value.content||'',embeds:ArcadeVisuals.canonicalEmbeds(value.embeds||[],[...(value.attachments?.values?.()||[])]),components:(value.components||[]).map(c=>typeof c.toJSON==='function'?c.toJSON():c)};
+    if(value.id&&(value.missing315||(value.channelId&&value.author&&typeof value.edit==='function')))return {__arcade315:'message',id:value.id,content:value.content||'',embeds:ArcadeVisuals.messageEmbeds(value),components:(value.components||[]).map(c=>typeof c.toJSON==='function'?c.toJSON():c)};
     if(ancestors.has(value))throw Error('Cycle dans la sauvegarde Arcade : '+key);
     ancestors.add(value);let out;
     if(value instanceof Map)out={__arcade315:'map',data:[...value].map(([k,v])=>[k,encodeArcade315(v,'',ancestors)])};
@@ -243,7 +243,7 @@ async function decodeArcade315(value,channel,messages){
     if(value.__arcade315==='attachment')return new AttachmentBuilder(await decodeArcade315(value.data,channel,messages),{name:value.name});
     if(value.__arcade315==='message'){
         if(!messages.has(value.id))messages.set(value.id,channel.messages.fetch({message:value.id,force:true}).catch(error=>{if(error?.code!==10008)throw error;return {id:value.id,missing315:true,content:value.content||'',embeds:value.embeds||[],components:value.components||[],delete:async()=>{}};}));
-        const msg=await messages.get(value.id);restoredVisualEmbeds315.set(msg,ArcadeVisuals.canonicalEmbeds(value.embeds||[]));return msg;
+        const msg=await messages.get(value.id);restoredVisualEmbeds315.set(msg,ArcadeVisuals.canonicalEmbeds(value.embeds||[]));ArcadeVisuals.rememberEmbeds(msg,restoredVisualEmbeds315.get(msg));return msg;
     }
     if(value.__arcade315==='map')return new Map(await Promise.all(value.data.map(async([k,v])=>[k,await decodeArcade315(v,channel,messages)])));
     if(value.__arcade315==='set')return new Set(await Promise.all(value.data.map(v=>decodeArcade315(v,channel,messages))));
@@ -508,13 +508,13 @@ async function restoreArcade315(client){
             for(const [obj,key] of restartRefs315(session)){
                 const msg=obj[key],embeds=restoredVisualEmbeds315.get(msg);
                 if(session.state?.step==='socialChoices'&&session.phase==='game'&&[session.board?.id,session.state.statusMessage?.id].includes(msg.id))continue;
-                if(msg.missing315||!embeds?.length||!ArcadeVisuals.requiredMedia(embeds).length||ArcadeVisuals.verified(msg,{embeds}))continue;
+                if(msg.missing315||!embeds?.length||!ArcadeVisuals.requiredMedia(embeds).length||(ArcadeVisuals.verified(msg,{embeds})&&!ArcadeVisuals.needsNativeMigration(msg,embeds)))continue;
                 const files=ArcadeVisuals.cachedFiles(session,msg.id);
                 obj[key]=await editPlayMessage(session,msg,files.length?{embeds,files,attachments:[]}:{embeds});
             }
             const refs=[...new Map(restartRefs315(session).map(([obj,key])=>[obj[key].id,obj[key]])).values()];
             const replacements=new Map();
-            for(const msg of refs){if(replacements.has(msg.id))continue;const embeds=(msg.embeds||[]).map(e=>typeof e.toJSON==='function'?e.toJSON():e);const components=(msg.components||[]).map(c=>typeof c.toJSON==='function'?c.toJSON():c);const revised=embeds.map(e=>{const adjust=t=>typeof t==='string'&&oldDeadline&&session.deadline?t.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):t;return {...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{})};});if(msg.missing315){if(!components.length)continue;const saved=ArcadeVisuals.cachedFiles(session,msg.id);const sent=await sendArcadeVisual(session,silent({content:msg.content||undefined,embeds:revised,components,files:saved}));replacements.set(msg.id,sent);}else if(oldDeadline&&session.deadline&&JSON.stringify(embeds)!==JSON.stringify(revised)){await editPlayMessage(session,msg,{embeds:revised});}}
+            for(const msg of refs){if(replacements.has(msg.id))continue;const embeds=ArcadeVisuals.cachedEmbeds(session,msg);const components=(msg.components||[]).map(c=>typeof c.toJSON==='function'?c.toJSON():c);const revised=embeds.map(e=>{const adjust=t=>typeof t==='string'&&oldDeadline&&session.deadline?t.replaceAll('<t:'+Math.ceil(oldDeadline/1000)+':R>','<t:'+Math.ceil(session.deadline/1000)+':R>'):t;return {...e,...(e.description?{description:adjust(e.description)}:{}),...(e.fields?{fields:e.fields.map(f=>({...f,value:adjust(f.value)}))}:{})};});if(msg.missing315){if(!components.length)continue;const saved=ArcadeVisuals.cachedFiles(session,msg.id);const sent=await sendArcadeVisual(session,silent({content:msg.content||undefined,embeds:revised,components,files:saved}));replacements.set(msg.id,sent);}else if(oldDeadline&&session.deadline&&JSON.stringify(embeds)!==JSON.stringify(revised)){await editPlayMessage(session,msg,{embeds:revised});}}
             const replace=m=>m&&replacements.get(m.id)||m;session.board=replace(session.board);if(session.state){session.state.turnPromptMsg=replace(session.state.turnPromptMsg);session.state.statusMessage=replace(session.state.statusMessage);if(session.state.fmkPresentationView)session.state.fmkPresentationView.message=replace(session.state.fmkPresentationView.message);for(const item of session.state.presentationMsgs||[])item.message=replace(item.message);}
             for(const [obj,key] of restartRefs315(session)){if(obj[key]?.missing315)throw Error('Panneau actif introuvable');}
             let notice=null;
@@ -536,7 +536,7 @@ async function restoreArcade315(client){
             const resumeMs=cutoff?Math.min(ms,Math.max(1,publicCutoff(session)-Date.now())):ms;
             const finalDeadline=Date.now()+resumeMs;
             const displayed=session.deadline;
-            for(const msg of new Map(restartRefs315(session).map(([obj,key])=>[obj[key].id,obj[key]])).values()){if(!msg?.embeds?.length)continue;const adjust=v=>typeof v==='string'?v.replaceAll('<t:'+Math.ceil(displayed/1000)+':R>','<t:'+Math.ceil(finalDeadline/1000)+':R>'):v;const embeds=msg.embeds.map(e=>{const d=e.toJSON();if(d.description)d.description=adjust(d.description);if(d.fields)d.fields=d.fields.map(f=>({...f,value:adjust(f.value)}));if(d.footer)d.footer={...d.footer,text:adjust(d.footer.text)};return d;});if(JSON.stringify(embeds)!==JSON.stringify(msg.embeds.map(e=>e.toJSON())))await editPlayMessage(session,msg,{embeds});}
+            for(const msg of new Map(restartRefs315(session).map(([obj,key])=>[obj[key].id,obj[key]])).values()){const logical=ArcadeVisuals.cachedEmbeds(session,msg);if(!logical.length)continue;const adjust=v=>typeof v==='string'?v.replaceAll('<t:'+Math.ceil(displayed/1000)+':R>','<t:'+Math.ceil(finalDeadline/1000)+':R>'):v;const embeds=logical.map(e=>{const d={...e};if(d.description)d.description=adjust(d.description);if(d.fields)d.fields=d.fields.map(f=>({...f,value:adjust(f.value)}));if(d.footer)d.footer={...d.footer,text:adjust(d.footer.text)};return d;});if(JSON.stringify(embeds)!==JSON.stringify(logical))await editPlayMessage(session,msg,{embeds});}
             if(session.state?.choiceDeadline&&session.state.step==='socialChoices')session.state.choiceDeadline=finalDeadline;
             if(notice)noticeCleanup315[id]={id:notice.id,at:Date.now()+10000};
             session.restoring315=false;session.restarting315=false;delete session.restart315;retryRestoreChannels315.delete(id);
@@ -1179,7 +1179,7 @@ function arcadeTrackChat315(session,message,manual=false){
             }
             const active=arcadeBumpTarget315(session);
             if(quoted){
-                if(old.author?.id!==session.channel.client.user.id||!old.embeds?.length||old.createdTimestamp<(session.lobbyOpenedAt||0))return;
+                if(old.author?.id!==session.channel.client.user.id||(!old.embeds?.length&&!old.attachments?.size)||old.createdTimestamp<(session.lobbyOpenedAt||0))return;
                 const refs=arcadeBumpRefs315(session).map(([obj,key])=>obj?.[key]?.id);
                 if(old.components?.length&&!refs.includes(old.id))return;
             }else if(!active||active.id!==old.id||(!old.components?.length&&!(session.game==='cavale'&&session.phase==='game'&&session.state?.step==='guess')))return;
@@ -4063,7 +4063,7 @@ async function sendDevinePrivate(interaction,session,title,description,component
     // Double contrôle : aucun appel à un rendu secret pour un autre joueur.
     if(interaction.user.id!==session.state.mj)return privateResponse(interaction,'La carte secrète est réservée à la personne en charge du jeu.');
     await interaction.deferReply({flags:MessageFlags.Ephemeral});
-    return interaction.editReply({attachments:[],...await devinePrivatePayload(session,title,description,components)});
+    return interaction.editReply(ArcadeVisuals.nativePayload({attachments:[],...await devinePrivatePayload(session,title,description,components)}));
 }
 
 async function rankingVictoryCanvas(...args) { return require('./render-limiter').limitRender(() => rankingVictoryCanvasUnbounded315(...args)); }
@@ -4287,9 +4287,9 @@ async function showBinder(interaction, session, action, parts, pickContext = nul
     if (pickContext) {
         components.push(row(button(controlId(session, 'pback', ...ctxParts), 'Retour', ButtonStyle.Secondary, '⬅️')));
     }
-    await interaction.editReply({
+    await interaction.editReply(ArcadeVisuals.nativePayload({
         embeds: [view], components, attachments: [], files: [new AttachmentBuilder(result.buffer, { name: 'classeur.jpg' })]
-    });
+    }));
 }
 
 async function menuInteraction(interaction, action, menu) {
@@ -4416,7 +4416,7 @@ async function pickInteraction(interaction, session, action, parts) {
     if (action === 'pick') {
         if (session.answers.has(id)) return privateResponse(interaction, 'Ta réponse est déjà verrouillée pour cette manche.');
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        await interaction.editReply(await draftPayload(session, id, draft));return registerPrivatePanel315(session,id,'bmc',interaction);
+        await interaction.editReply(ArcadeVisuals.nativePayload(await draftPayload(session, id, draft)));return registerPrivatePanel315(session,id,'bmc',interaction);
     }
     if(action==='redrawdeck'){
         if(session.answers.has(id)||session.bmcRedrawn315?.has(id))return privateResponse(interaction,'Le changement de deck est indisponible.');
@@ -4424,7 +4424,7 @@ async function pickInteraction(interaction, session, action, parts) {
         if(interaction.deferred||interaction.replied)return interaction.editReply(payload);
         return isEphemeralMsg?interaction.update(payload):interaction.reply({...payload,flags:MessageFlags.Ephemeral});
     }
-    if(action==='redrawcancel'){if(!interaction.deferred&&!interaction.replied)await interaction.deferUpdate();return interaction.editReply(await draftPayload(session,id,draft));}
+    if(action==='redrawcancel'){if(!interaction.deferred&&!interaction.replied)await interaction.deferUpdate();return interaction.editReply(ArcadeVisuals.nativePayload(await draftPayload(session,id,draft)));}
     if(action==='redrawconfirm'){
         session.bmcRedrawn315 ||= new Set();
         if(session.answers.has(id)||session.bmcRedrawn315.has(id))return privateResponse(interaction,'Le changement de deck est indisponible.');
@@ -4433,7 +4433,7 @@ async function pickInteraction(interaction, session, action, parts) {
         if(!interaction.deferred&&!interaction.replied){if(isEphemeralMsg)await interaction.deferUpdate();else await interaction.deferReply({flags:MessageFlags.Ephemeral});}
         session.bmcRedrawn315.add(id);session.bmcDecks.set(id,{Personnages:[],Items:[]});
         await ensureBmcDecks(session,[id]);session.bmcDraftDeckImages?.delete(id);draft.cards=[];draft.query='';draft.page=0;
-        checkpointArcade315(session);return interaction.editReply(await draftPayload(session,id,draft));
+        checkpointArcade315(session);return interaction.editReply(ArcadeVisuals.nativePayload(await draftPayload(session,id,draft)));
     }
     if (action === 'query') {
         return interaction.showModal(searchModal(session, id, draft));
@@ -4443,7 +4443,7 @@ async function pickInteraction(interaction, session, action, parts) {
         draft.page = 0;
         if(isEphemeralMsg) await interaction.deferUpdate();
         else await interaction.deferReply({flags:MessageFlags.Ephemeral});
-        return interaction.editReply(await draftPayload(session,id,draft));
+        return interaction.editReply(ArcadeVisuals.nativePayload(await draftPayload(session,id,draft)));
     }
     if (action === 'clearfilter') {
         draft.query = '';
@@ -4492,14 +4492,14 @@ async function pickInteraction(interaction, session, action, parts) {
             components: [], attachments: [], files: []
         };
         if(confirmImage){confirmPayload.embeds[0].setImage('attachment://phrase.png');confirmPayload.files=[new AttachmentBuilder(confirmImage,{name:'phrase.png'})];}
-        await interaction.editReply(confirmPayload).catch(error=>console.warn('[PLAY] Confirmation BMC :',error));
+        await interaction.editReply(ArcadeVisuals.nativePayload(confirmPayload)).catch(error=>console.warn('[PLAY] Confirmation BMC :',error));
         if (ArcadeQol.allDone(session.roundPlayers,session.afk315,session.answers)) await startRatings(session);
         else await editPlayMessage(session, session.board, await pickPayload(session));
         return;
     }
     if(isEphemeralMsg) await interaction.deferUpdate();
     else await interaction.deferReply({flags:MessageFlags.Ephemeral});
-    return interaction.editReply(await draftPayload(session,id,draft));
+    return interaction.editReply(ArcadeVisuals.nativePayload(await draftPayload(session,id,draft)));
 }
 
 function qolStatePayload315(session,user){
@@ -4563,7 +4563,7 @@ async function sessionInteraction(interaction, session, action, parts) {
         if (!session.results.has(lobby)) return privateResponse(interaction, 'Ce classement a expiré.');
         if (interaction.message.flags?.has(MessageFlags.Ephemeral)) await interaction.deferUpdate();
         else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-                return interaction.editReply(await standingsPayload(session, lobby, page));
+                return interaction.editReply(ArcadeVisuals.nativePayload(await standingsPayload(session, lobby, page)));
     }
     if (action === 'binder' || action === 'browse' || action === 'binderset'||action==='binderfilter') {
         let params=action==='binderset'?[interaction.values[0],0,...parts]:parts;
@@ -6209,7 +6209,7 @@ async function devineAction(interaction, session, op, argument) {
         if(op==='secretreroll'){
             if(!devineReroll315(session))return privateResponse(interaction,'Aucune autre carte disponible.');
             await interaction.deferUpdate();
-            return interaction.editReply({attachments:[],...await devinePrivatePayload(session,'🗝️ Carte secrète',description,devineSecretControls315(session))});
+            return interaction.editReply(ArcadeVisuals.nativePayload({attachments:[],...await devinePrivatePayload(session,'🗝️ Carte secrète',description,devineSecretControls315(session))}));
         }
         if(!session.bots.has(user))await interaction.deferUpdate();
         state.startedAt=Date.now();
@@ -7174,7 +7174,7 @@ async function undercoverAction(interaction,session,op,argument){
         const page=embed('🃏 Ta carte · Undercover',gameColor('undercover')).setDescription('Garde cette carte pour toi. Ton rôle reste secret.');
         if(jpg)page.setImage('attachment://carte-undercover.jpg');
         else page.setDescription('Ta carte : **'+escapeText(state.cards.get(user).name)+'**. Garde cette information pour toi. Ton rôle reste secret.');
-        return interaction.editReply({embeds:[page],attachments:[],files:jpg?[new AttachmentBuilder(jpg,{name:'carte-undercover.jpg'})]:[],allowedMentions:{parse:[]}});
+        return interaction.editReply(ArcadeVisuals.nativePayload({embeds:[page],attachments:[],files:jpg?[new AttachmentBuilder(jpg,{name:'carte-undercover.jpg'})]:[],allowedMentions:{parse:[]}}));
     }
     if(op==='undercoverHistory'||op==='undercoverHistoryPage'){
         const payload=undercoverHistoryPayload(session,op==='undercoverHistoryPage'?argument:0);
@@ -7548,14 +7548,14 @@ async function socialAction(interaction, session, op) {
     if (op === 'socialPanel') {
         touchInteraction(session, interaction);
         if (!interaction.deferred && !interaction.replied) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        if(state.kind==='fmk'){await interaction.editReply(await fmkSelectionPayload(session,slot));return registerPrivatePanel315(session,user,'fmk',interaction);}
+        if(state.kind==='fmk'){await interaction.editReply(ArcadeVisuals.nativePayload(await fmkSelectionPayload(session,slot)));return registerPrivatePanel315(session,user,'fmk',interaction);}
         const art = state.kind==='classement'||!state.common
             ? await drawVoteCards(slot.cards, { header: 'TES CARTES POUR LE CLASSEMENT',subtitle:state.prompt,ranking315:true,player315:session.people.get(user) }).catch(error => { console.warn('[PLAY] Cartes du classement :', error); return null; })
             : null;
         slot.artAvailable = Boolean(art);
         const payload = socialPanel(session, slot);
         if (art) payload.files = [new AttachmentBuilder(art, { name: 'mes-cartes.png' })];
-        return interaction.editReply(payload);
+        return interaction.editReply(ArcadeVisuals.nativePayload(payload));
     }
     const panelUpdate = () => {
         const payload=socialPanel(session,slot);
@@ -7565,9 +7565,9 @@ async function socialAction(interaction, session, op) {
         return payload;
     };
     const refreshPanel = async () => {
-        if(state.kind!=='fmk'||session.bots.has(user))return interaction.update(panelUpdate());
+        if(state.kind!=='fmk'||session.bots.has(user))return interaction.update(ArcadeVisuals.nativePayload(panelUpdate(),[...(interaction.message?.attachments?.values?.()||[])]));
         if (!interaction.deferred && !interaction.replied) await interaction.deferUpdate();
-        return interaction.editReply(await fmkSelectionPayload(session,slot));
+        return interaction.editReply(ArcadeVisuals.nativePayload(await fmkSelectionPayload(session,slot)));
     };
     if (op === 'fmkReasons' && state.kind === 'fmk' && slot.locked) {
         slot.reasons = FMK_LABELS.map((_, i) => normalizeFmkReason(interaction.fields.getTextInputValue('why' + i)));
@@ -7618,7 +7618,7 @@ async function socialAction(interaction, session, op) {
             });
         }
         markArcadeActivity315(session,user);
-        await interaction.update(panelUpdate());
+        await interaction.update(ArcadeVisuals.nativePayload(panelUpdate(),[...(interaction.message?.attachments?.values?.()||[])]));
         if (socialAllReady(state,session)) await finishSocialChoices(session);
         else await renderSocialBoard(session);
         return;
@@ -7777,13 +7777,13 @@ async function gameResultPages(interaction, session, [rawLobby, rawPage, rawRoun
     });
     if(canvas)display.setImage('attachment://fmk-choix.png');
     else display.setDescription(selected.map(([id,slot])=>'**'+escapeText(session.people.get(id)?.name||'Membre')+'**\n'+(slot.locked?socialLines({kind:'fmk'},slot):'*Vote nul*')).join('\n\n')||'Aucun choix.');
-    await interaction.editReply({
+    await interaction.editReply(ArcadeVisuals.nativePayload({
         embeds: [display], attachments: [], files: canvas ? [new AttachmentBuilder(canvas, { name: 'fmk-choix.png' })] : [],
         components: pages > 1 ? [row(
             button(controlId(session, 'pages', lobby, page - 1, rawRound||''), 'Précédente', ButtonStyle.Secondary, '⬅️').setDisabled(!page),
             button(controlId(session, 'pages', lobby, page + 1, rawRound||''), 'Suivante', ButtonStyle.Secondary, '➡️').setDisabled(page + 1 >= pages)
         )] : []
-    });
+    }));
 }
 
 function saveFmkResult(session,state){
@@ -8029,7 +8029,7 @@ async function fmkScoreInteraction(interaction,session,action,parts){
         const snapshot={round:0,entries,history,people:final?.people||history[history.length-1].people,personal:true};
         const payload=await fmkScorePayload(session,lobby,snapshot,id,0,true);
         payload.components=[];
-        return interaction.editReply(payload);
+        return interaction.editReply(ArcadeVisuals.nativePayload(payload));
     }
     const round=action==='fmkScoreRound'?Number(interaction.values?.[0]):Number(parts[1]),snapshot=archive?.get(round);
     if(!snapshot)return privateResponse(interaction,'Ce résultat a expiré.');
@@ -8037,7 +8037,7 @@ async function fmkScoreInteraction(interaction,session,action,parts){
     const page=action==='fmkScoreRound'?0:Number(parts[2])||0;
     if(interaction.message?.flags?.has(MessageFlags.Ephemeral))await interaction.deferUpdate();
     else await interaction.deferReply({flags:MessageFlags.Ephemeral});
-    return interaction.editReply(await fmkScorePayload(session,lobby,snapshot,selected,page,true));
+    return interaction.editReply(ArcadeVisuals.nativePayload(await fmkScorePayload(session,lobby,snapshot,selected,page,true)));
 }
 
 async function finishFmkCombined(session){
@@ -8717,7 +8717,7 @@ async function rankingRecapPages(interaction, session, [rawLobby, rawPage]) {
     touchInteraction(session, interaction);
     const payload = await classementRecapPayload(session, lobby, Number(rawPage) || 0);
     if (!payload) return;
-    await interaction.editReply({ ...payload, allowedMentions: { parse: [] } });
+    await interaction.editReply(ArcadeVisuals.nativePayload({ ...payload, allowedMentions: { parse: [] } }));
 }
 
 async function finishRankingPresentation(session) {
@@ -9151,6 +9151,7 @@ function playCanvasFixture315(channel,game){
 function previewImage315(game,title,description,image,name='apercu.jpg',components=[]){
     const page=embed(title,gameColor(game));
     if(description)page.setDescription(description);
+    if(image&&!Buffer.isBuffer(image))throw Error('Aperçu Canvas : fichier invalide');
     if(image)page.setImage('attachment://'+name);
     return {embeds:[page],files:image?[new AttachmentBuilder(image,{name})]:[],components};
 }
@@ -9257,12 +9258,17 @@ async function renderPlayCanvas315(channel,game,view){
         const slots=new Map(ids.map((id,i)=>[id,{cards:shared,order:shared.map((_,j)=>shared[(j+(i===3?1:0))%shared.length].id),locked:true,reasons:['Un choix évident !','Très bon choix pour le groupe.','Il fallait bien choisir.']}]));
         Object.assign(st,{kind:game,step:'socialChoice',members:ids,slots,prompt:'Du plus au moins drôle.',rankingCategory:'Personnages',choiceDeadline:now+120_000,fmkRound:2});
         const slot=slots.get(a);
-        if(view==='choice'){slots.get(d).locked=false;slots.get(d).order=[];const png=await drawVoteCards(shared,{header:fmk?'FUCK • MARRY • KILL — 2/3':'TIRAGE · PERSONNAGES',subtitle:fmk?'':st.prompt,ranking315:!fmk,cardW:fmk?212:190,accent:fmk?'#ec4899':'#1abc9c',numbered:false});await renderSocialBoard(s,new AttachmentBuilder(png,{name:'tirage-commun.png'}));return rendered();}
+        if(view==='choice'){slots.get(d).locked=false;slots.get(d).order=[];const png=await drawVoteCards(shared,{header:fmk?'FUCK • MARRY • KILL — 2/3':'TIRAGE · PERSONNAGES',subtitle:fmk?'':st.prompt,ranking315:!fmk,cardW:fmk?212:190,accent:fmk?'#ec4899':'#1abc9c',numbered:false});await renderSocialBoard(s,new AttachmentBuilder(png,{name:fmk?'tirage.png':'tirage-commun.png'}));return rendered();}
         if(view==='private'){slot.locked=false;slot.order=slot.order.slice(0,1);return fmk?fmkSelectionPayload(s,slot):socialPanel(s,slot);}
         if(view==='locked'){slot.reasons=null;return fmkSelectionPayload(s,slot);}
         if(view==='present'){
-            const art=fmk?await fmkPresenterCanvas(s,a,slot,1,4):await drawVoteCards(slot.order.map(id=>shared.find(c=>c.id===id)),{header:'TIRAGE · PERSONNAGES',subtitle:st.prompt,ranking315:true,player315:s.people.get(a),cardW:220,numbered:true,accent:'#1abc9c'});
-            return image(fmk?'💌 FMK · Présentation':'📋 Classement impossible · Présentation','**Moka** présente ses choix.',art,'presentation.png',fmk?publicControls(ctrl('skip','Passer à la suite',ButtonStyle.Secondary,'⏩')):publicControls(ctrl('agree','D’accord (+50)',ButtonStyle.Success,'👍'),ctrl('disagree','Pas d’accord (-50)',ButtonStyle.Danger,'👎')));
+            if(fmk){
+                Object.assign(st,{presentIndex:1,presenters:ids,presenter:a});
+                const view=await buildFmkView315(s,a,slot);
+                return {embeds:[view.page],files:view.files,components:fmkContinueComponents(s)};
+            }
+            const art=await drawVoteCards(slot.order.map(id=>shared.find(c=>c.id===id)),{header:'TIRAGE · PERSONNAGES',subtitle:st.prompt,ranking315:true,player315:s.people.get(a),cardW:220,numbered:true,accent:'#1abc9c'});
+            return image('📋 Classement impossible · Présentation','**Moka** présente ses choix.',art,'presentation.png',publicControls(ctrl('agree','D’accord (+50)',ButtonStyle.Success,'👍'),ctrl('disagree','Pas d’accord (-50)',ButtonStyle.Danger,'👎')));
         }
         if(!fmk){
             const recap={prompt:st.prompt,cards:shared,slots,presentationOrder:ids,standings};
@@ -9276,7 +9282,7 @@ async function renderPlayCanvas315(channel,game,view){
             s.fmkScoreResults=new Map([[1,new Map([[0,final],...rounds.map(r=>[r.round,r])])]]);
             if(view==='round'||view==='scoreDetail')return fmkScorePayload(s,1,rounds[1],a,0,view==='scoreDetail');
             if(view==='final'||view==='personal')return fmkScorePayload(s,1,{...final,personal:view==='personal'},a,0,view==='personal');
-            if(view==='podium'){demoRewards(final.entries);return rewardImage('🏆 FMK · Podium final','Classement cumulé des trois manches.',await bmcFinalPodiumCanvas(s,final.entries.filter(e=>e.rank&&e.rank<=3).map(e=>({user:e.id,rank:e.rank,score:e.total})),{fmk:true}),'fmk-podium.jpg');}
+            if(view==='podium'){demoRewards(final.entries);return rewardImage('🏆 FMK · Podium final','Classement cumulé des trois manches.',await bmcFinalPodiumCanvas(s,final.entries.filter(e=>e.rank&&e.rank<=3).map(e=>({user:e.id,rank:e.rank,score:e.total})),{fmk:true}),'fmk-podium.png');}
         }
     }
     throw Error('Aperçu non disponible.');
@@ -9297,8 +9303,8 @@ async function playCanvasGallery315(channel,rawGame,rawView){
             return {...c,custom_id:'play:canvasdisabled:'+i+':'+j,disabled:true};
         })};
     }).filter(r=>r.components.length);
-    return {content:'🧪 **Galerie RegaDex Arcade** · '+GUIDES[game][0]+' · '+views.find(([key])=>key===view)[1]+'\nDonnées fictives • Contrôles de jeu désactivés.',embeds:payload.embeds||[],files:payload.files||[],
-        components:[gameMenu,viewMenu,...originalRows],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}};
+    return ArcadeVisuals.nativePayload({content:'🧪 **Galerie RegaDex Arcade** · '+GUIDES[game][0]+' · '+views.find(([key])=>key===view)[1]+'\nDonnées fictives • Contrôles de jeu désactivés.',embeds:payload.embeds||[],files:payload.files||[],
+        components:[gameMenu,viewMenu,...originalRows],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}});
 }
 
 function dashboardArcadeSettings315(){
@@ -9324,4 +9330,4 @@ function dashboardArcadeStats315(uid){
  if(Array.isArray(list))for(const record of list.slice(0,30)){const index=games.indexOf(record?.game);if(index<0)continue;stats[index][0]++;if(record.rank===1)stats[index][1]++;}
  return stats;
 }
-module.exports = { dashboardArcadeStats315,dashboardArcadeSettings315,dashboardArcadeSet315,prepareArcadeShutdown315,handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315,arcadeHubData315,setArcadeHubPreference315,arcadeTextMalusSuspended315 };
+module.exports = { renderPlayCanvas315,playCanvasViews315,dashboardArcadeStats315,dashboardArcadeSettings315,dashboardArcadeSet315,prepareArcadeShutdown315,handlePlayMessage, handlePlayInteraction, startPlayScheduler,playNotificationPanel,arcadeCalendarEmbed315,arcadeHubData315,setArcadeHubPreference315,arcadeTextMalusSuspended315 };

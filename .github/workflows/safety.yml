@@ -22,3 +22,19 @@ jobs:
         run: find . -maxdepth 2 -name '*.js' -not -path './node_modules/*' -print0 | xargs -0 -n1 node --check
       - name: Tests hors ligne sans connexion Discord
         run: npm test
+
+  arcade-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Installer les bibliothèques de rendu natives
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev
+          npm install --no-audit --no-fund --package-lock=false
+      - name: Canvas natifs et sérialisation Discord des six mini-jeux
+        run: node --test tests/arcade-native.integration.cjs
