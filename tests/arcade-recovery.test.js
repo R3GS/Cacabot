@@ -105,3 +105,24 @@ test('FMK footer refresh changes only embed and controls; archive uploads the ch
  await ctx.updateFmkPresentationFooter(s,'new countdown');assert.equal(calls[0].files,undefined);assert.equal(calls[0].attachments,undefined);assert.equal(view.files[0].attachment,art);
  await ctx.updateFmkPresentationFooter(s,'finished',true);assert.equal(calls[1].files[0].attachment,archived);assert.equal(view.files[0].attachment,archived);assert.equal(calls[1].components.length,0);
 });
+
+test('private Arcade test channels require same guild, hidden visibility and bot image permissions',()=>{
+ const everyone={},me={},config={guildId:'guild',publicId:'public',testId:'testing'};
+ const channel=(id,publicView=false,botAllowed=true,guildId='guild')=>({id,guildId,type:0,isTextBased:()=>true,guild:{roles:{everyone},members:{me}},permissionsFor:r=>({has:()=>r===everyone?publicView:botAllowed})});
+ assert(recovery.testChannelAllowed(channel('testing',true),config));assert(recovery.testChannelAllowed(channel('private'),config));
+ assert(!recovery.testChannelAllowed(channel('public'),config));assert(!recovery.testChannelAllowed(channel('other',true),config));assert(!recovery.testChannelAllowed(channel('private',false,false),config));assert(!recovery.testChannelAllowed(channel('private',false,true,'different'),config));
+});
+test('tcgforce launches zoom and FMK in private test mode without a reason, but no public mutation or duplicate session',async()=>{
+ const calls=[],replies=[],audits=[],locks=new Set();let waiting;
+ const ctx={REGAIA_GUILD_ID:'guild',PLAY_TEST_OWNER_ID:'owner',PLAY_CHANNEL_ID:'public',arcadeTestChannel315:c=>c.id==='private',playReady:true,arcadeShuttingDown315:false,restoreBusy315:false,retryRestoreChannels315:new Set(),launchingChannels315:locks,ArcadeRecovery:recovery,silent:p=>p,GUIDES:{cavale:['Zoom'],fmk:['FMK']},require:()=>({record:v=>audits.push(v)}),console,
+ makeSessionUnlocked315:async(channel,options)=>{calls.push(options);return options;},openLobby:async()=>{},recoverSession:async()=>{}};
+ vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('async function handleArcadeForce315('),source.indexOf('async function handlePlayMessage(')),ctx);
+ const message=(id,owner='owner')=>({guild:{id:'guild'},author:{id:owner},channelId:id,channel:{id},reply:async p=>{replies.push(p.content);}});
+ for(const game of ['zoom','fmk'])assert(await ctx.handleArcadeForce315(message('private'),[null,game],null));
+ assert(calls.every(x=>x.test&&!x.forced&&x.botCount===3));assert(audits.every(x=>x.reason===''));
+ assert(await ctx.handleArcadeForce315(message('public'),[null,'zoom'],null));assert.equal(calls.at(-1).test,false);assert.equal(calls.at(-1).forced,true);
+ assert.equal(await ctx.handleArcadeForce315(message('private','other'),[null,'zoom'],null),false);
+ assert(await ctx.handleArcadeForce315(message('other'),[null,'zoom'],null));assert.equal(calls.length,3);
+ ctx.openLobby=()=>new Promise(resolve=>{waiting=resolve;});const pending=ctx.handleArcadeForce315(message('private'),[null,'fmk'],null);await Promise.resolve();await Promise.resolve();
+ assert(locks.has('private'));await ctx.handleArcadeForce315(message('private'),[null,'zoom'],null);assert.equal(calls.length,4);waiting();await pending;assert(!locks.size);
+});

@@ -1,6 +1,12 @@
 'use strict';
 // The emergency command is intentionally evaluated before the restart guard.
 // Reset is explicit and is never offered for a healthy running session.
+function testChannelAllowed(channel,{guildId,publicId,testId}){
+ if(!channel||channel.guildId!==guildId||channel.id===publicId||!channel.isTextBased?.())return false;
+ if(channel.id===testId)return true;
+ const guild=channel.guild;
+ return channel.type===0&&!!guild&&channel.permissionsFor?.(guild.roles.everyone)?.has('ViewChannel')===false&&!!channel.permissionsFor?.(guild.members.me)?.has(['ViewChannel','SendMessages','AttachFiles','EmbedLinks']);
+}
 function forceDecision({ready,shuttingDown,restoreBusy,retrying,active,reset=false,now=Date.now()}){
  if(shuttingDown||!ready)return 'starting';
  if(restoreBusy&&(retrying||active?.restoring315))return 'restoring';
@@ -41,4 +47,4 @@ function savedSocialChoiceArt(name,...candidates){
  }
  return null;
 }
-module.exports={forceDecision,needsTransitionRecovery,isCurrentFmkPanel,socialChoiceName,isCurrentSocialChoicePanel,savedSocialChoiceArt};
+module.exports={testChannelAllowed,forceDecision,needsTransitionRecovery,isCurrentFmkPanel,socialChoiceName,isCurrentSocialChoicePanel,savedSocialChoiceArt};

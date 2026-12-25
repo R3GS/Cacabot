@@ -137,7 +137,7 @@ function createArcadeAdmin(api){
         }
         const cancel=arg.match(/^annuler\s+(\S+)(?:\s*\|\s*(.+))?$/i);
         if(cancel){
-            const reason=cancel[2]?.trim();if(!reason){await message.reply('Motif obligatoire : !arcadenew annuler AAAA-MM-JJ | motif');return true;}
+            const reason=cancel[2]?.trim()||'';
             if(!validDate(cancel[1])||!canChange(cancel[1])||!getOverride(cancel[1])){await message.reply('Aucune programmation annulable à cette date.');return true;}
             try{const previous=getOverride(cancel[1]);const confirmed=await saveOverride(cancel[1],null);require('./admin-audit.js').record({id:message.id,actor:message.author.id,target:cancel[1],field:'Arcade · annulation',expected:JSON.stringify(previous),value:'Programme normal',reason,state:confirmed?'success':'observed'});await message.reply('Programmation exceptionnelle annulée pour le '+dayLabel(cancel[1])+'. Le programme normal est rétabli.'+(confirmed?'\n✅ Sauvegarde Discord confirmée.':'\n⚠️ Annulation sauvegardée localement. Sauvegarde Discord en attente de confirmation.'));}catch(error){console.error('[ARCADE ADMIN] Annulation :',error);await message.reply('Annulation impossible : la sauvegarde locale a échoué.');}return true;
         }

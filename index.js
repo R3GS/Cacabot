@@ -1627,7 +1627,7 @@ async function memberAdminInteraction(i){
 }
 function memberAuditReasonModal(modal){
  const {ActionRowBuilder,TextInputBuilder,TextInputStyle}=require('discord.js');
- return modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('auditReason').setLabel('Motif administratif').setRequired(true).setMaxLength(250).setStyle(TextInputStyle.Paragraph)));
+ return modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('auditReason').setLabel('Motif administratif (facultatif)').setRequired(false).setMaxLength(250).setStyle(TextInputStyle.Paragraph)));
 }
 async function memberAuditSave(i,s,field,before,after,reason){
  let state='success';try{await saveAll();}catch{state='uncertain';}
@@ -1652,7 +1652,7 @@ async function memberAdminInteractionInner315(i){
  if(action==='birthdaydelete'){s.confirm=true;await i.update(memberAdminPayload(token,s));return true;}
  if(action==='birthdayconfirm'){if(!s.confirm){await i.reply({content:'Confirmation nécessaire.',flags:64});return true;}const {ModalBuilder}=require('discord.js');await i.showModal(memberAuditReasonModal(new ModalBuilder().setCustomId('memberadmin:'+token+':birthdayremove').setTitle('Supprimer l’anniversaire')));return true;}
  if(!i.isModalSubmit()||action==='birthdayremove'&&!s.confirm){await i.reply({content:'Action invalide.',flags:64});return true;}
- const reason=i.fields.getTextInputValue('auditReason').trim();if(!reason){await i.reply({content:'Motif obligatoire.',flags:64});return true;}
+ const reason=i.fields.getTextInputValue('auditReason').trim();
  const date=action==='birthdayapply'?i.fields.getTextInputValue('date').trim():null;
  if(date!==null){const m=/^(\d{2})\/(\d{2})$/.exec(date);const d=m&&new Date(Date.UTC(2000,Number(m[2])-1,Number(m[1])));if(!m||d.getUTCDate()!==Number(m[1])||d.getUTCMonth()+1!==Number(m[2])){await i.reply({content:'Date invalide. Format JJ/MM.',flags:64});return true;}}
  await i.deferUpdate();await saveAll();
@@ -1681,8 +1681,8 @@ async function memberAdminInteractionInner315(i){
  if(typeof old!=='number'&&typeof old!=='string'){await i.reply({content:'Cette donnée structurée ne peut pas être modifiée directement.',flags:64});return true;}
  const modal=new ModalBuilder().setCustomId('memberadmin:'+token+':apply:'+s.page+':'+s.selected).setTitle('Modifier la valeur').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('value').setLabel('Nouvelle valeur').setStyle(TextInputStyle.Short).setValue(String(old).slice(0,4000))));await i.showModal(memberAuditReasonModal(modal));return true;
  }else if(action==='confirm'&&s.confirm){const {ModalBuilder}=require('discord.js');await i.showModal(memberAuditReasonModal(new ModalBuilder().setCustomId('memberadmin:'+token+':deleteapply:'+s.page+':'+s.selected).setTitle('Confirmer la suppression')));return true;}
- else if(action==='deleteapply'&&s.confirm&&i.isModalSubmit()){const reason=i.fields.getTextInputValue('auditReason').trim();if(!reason){await i.reply({content:'Motif obligatoire.',flags:64});return true;}await i.deferUpdate();await saveAll();entry.del();s.confirm=false;const state=await memberAuditSave(i,s,'Member Admin · '+s.page,'Donnée présente','Supprimée',reason);await i.editReply(memberAdminPayload(token,s));if(state!=='success')await i.followUp({content:'Sauvegarde non confirmée.',flags:64});return true;}
- else if(action==='apply'&&i.isModalSubmit()){const reason=i.fields.getTextInputValue('auditReason').trim();if(!reason){await i.reply({content:'Motif obligatoire.',flags:64});return true;}const old=entry.get(),raw=i.fields.getTextInputValue('value'),v=typeof old==='number'?Number(raw):raw;if((typeof old!=='number'&&typeof old!=='string')||(typeof old==='number'&&(!Number.isSafeInteger(v)||v<0))){await i.reply({content:'Valeur invalide.',flags:64});return true;}await i.deferReply({flags:64});await saveAll();entry.set(v);const state=await memberAuditSave(i,s,'Member Admin · '+s.page,typeof old==='number'?old:'Valeur masquée',typeof v==='number'?v:'Valeur masquée',reason);await i.editReply(state==='success'?'Modification enregistrée.':'Sauvegarde non confirmée. Consulte le journal.');return true;}
+ else if(action==='deleteapply'&&s.confirm&&i.isModalSubmit()){const reason=i.fields.getTextInputValue('auditReason').trim();await i.deferUpdate();await saveAll();entry.del();s.confirm=false;const state=await memberAuditSave(i,s,'Member Admin · '+s.page,'Donnée présente','Supprimée',reason);await i.editReply(memberAdminPayload(token,s));if(state!=='success')await i.followUp({content:'Sauvegarde non confirmée.',flags:64});return true;}
+ else if(action==='apply'&&i.isModalSubmit()){const reason=i.fields.getTextInputValue('auditReason').trim();const old=entry.get(),raw=i.fields.getTextInputValue('value'),v=typeof old==='number'?Number(raw):raw;if((typeof old!=='number'&&typeof old!=='string')||(typeof old==='number'&&(!Number.isSafeInteger(v)||v<0))){await i.reply({content:'Valeur invalide.',flags:64});return true;}await i.deferReply({flags:64});await saveAll();entry.set(v);const state=await memberAuditSave(i,s,'Member Admin · '+s.page,typeof old==='number'?old:'Valeur masquée',typeof v==='number'?v:'Valeur masquée',reason);await i.editReply(state==='success'?'Modification enregistrée.':'Sauvegarde non confirmée. Consulte le journal.');return true;}
  }
  await i.update(memberAdminPayload(token,s));return true;
 }
@@ -3007,12 +3007,12 @@ client.once('clientReady', async () => {
             .addSubcommand(sub => sub.setName('set').setDescription('Enregistre un anniversaire (format JJ/MM)')
                 .addStringOption(opt => opt.setName('date').setDescription('Format JJ/MM (ex : 24/07)').setRequired(true))
                 .addUserOption(opt => opt.setName('membre').setDescription('Attribuer à'))
-                .addStringOption(opt => opt.setName('motif').setDescription('Motif obligatoire pour un autre membre').setMaxLength(250)))
+                .addStringOption(opt => opt.setName('motif').setDescription('Motif facultatif pour un autre membre').setMaxLength(250)))
             .addSubcommand(sub => sub.setName('list').setDescription('Liste complète des anniversaires'))
             .addSubcommand(sub => sub.setName('next').setDescription('Prochain anniversaire à fêter'))
             .addSubcommand(sub => sub.setName('remove').setDescription('Supprimer un anniversaire')
                 .addUserOption(opt => opt.setName('membre').setDescription('Le membre'))
-                .addStringOption(opt => opt.setName('motif').setDescription('Motif obligatoire pour un autre membre').setMaxLength(250))),
+                .addStringOption(opt => opt.setName('motif').setDescription('Motif facultatif pour un autre membre').setMaxLength(250))),
 
         // Utilitaires & YouTube
         new SlashCommandBuilder().setName('serveur').setDescription('Informations complètes sur le serveur Regaïa'),

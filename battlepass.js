@@ -1405,7 +1405,6 @@ async function handleBattlePassMessage(message, helpers = {}) {
             return true;
         }
 
-        if(!reasonInput.reason){await message.reply('Motif obligatoire : !bpgive membre bonus [quantité] | motif');return true;}
         if (parts.length < 3) {
             const embedAide = new EmbedBuilder()
                 .setColor(0xe67e22)

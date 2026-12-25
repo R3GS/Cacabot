@@ -1159,7 +1159,6 @@ async function handleMotusMessage(message, response, client, helpers) {
         }
 
         const reason=require('./admin-audit.js').commandReason(rawContent).reason;
-        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const motChoisi = require('./admin-audit.js').commandReason(rawContent).command.split(/\s+/)[2]?.toUpperCase()
             .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
             .replace(/[^A-Z]/g, "");
@@ -1463,7 +1462,6 @@ async function handleMotusMessage(message, response, client, helpers) {
         }
 
         const reason=require('./admin-audit.js').commandReason(rawContent).reason;
-        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const nowParis = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
         const heureActuelle = nowParis.getHours();
         const heureSession = (heureActuelle >= 19) ? 19 : 10;
@@ -2610,7 +2608,6 @@ async function handleRebusMessage(message, response, client, helpers) {
             return true;
         }
         const reason=require('./admin-audit.js').commandReason(rawContent).reason;
-        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const remaining=rebusSession.expireAt-Date.now();
         if(rebusSession.enPause||remaining<=0){await message.reply('Cette manche est terminée.');return true;}
         const final=remaining<=30_000;
@@ -2628,7 +2625,6 @@ async function handleRebusMessage(message, response, client, helpers) {
         }
 
         const reason=require('./admin-audit.js').commandReason(rawContent).reason;
-        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const args=require('./admin-audit.js').commandReason(rawContent).command.split(/\s+/);
         const query = args.slice(2).join(" ").trim();
         if (!query) {
@@ -2828,7 +2824,6 @@ async function handleRebusMessage(message, response, client, helpers) {
         }
 
         const reason=require('./admin-audit.js').commandReason(rawContent).reason;
-        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         // Annulation et nettoyage complet de l'ancienne session
         if (rebusSession.timer) clearTimeout(rebusSession.timer);
         if (rebusSession.limite16hTimer) clearTimeout(rebusSession.limite16hTimer);

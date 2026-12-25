@@ -1427,8 +1427,8 @@ async function handleSecurityMessage(message) {
                 return true;
             }
 
-            const raison = args.slice(2).join(' ').trim();
-            if(!raison){await message.reply('Un motif administratif est obligatoire.');return true;}
+            const raison = args.slice(2).join(' ').trim() || 'Non renseigné';
+            
             try {
                 await message.guild.members.unban(targetId, `${raison} (par ${message.author.tag})`);
             require('./admin-audit.js').commandEvent(message,raison,targetId,'Modération · unban','Banni','Débanni');
@@ -1604,8 +1604,8 @@ async function handleSecurityMessage(message) {
                 return true;
             }
 
-            const raison = info.resteArgs.slice(1).join(' ').trim();
-            if(!raison){await message.reply('Un motif administratif est obligatoire.');return true;}
+            const raison = info.resteArgs.slice(1).join(' ').trim() || 'Non renseigné';
+            
             try {
                 const publicEmbed = await executerMute({
                     guild: message.guild,
@@ -1648,8 +1648,8 @@ async function handleSecurityMessage(message) {
                 return true;
             }
 
-            const raison = info.resteArgs.join(' ').trim();
-            if(!raison){await message.reply('Un motif administratif est obligatoire.');return true;}
+            const raison = info.resteArgs.join(' ').trim() || 'Non renseigné';
+            
             try {
                 await info.targetMember.timeout(null, `${raison} (par ${message.author.tag})`);
             require('./admin-audit.js').commandEvent(message,raison,info.targetId,'Modération · unmute','Mute actif','Mute levé');
@@ -1711,11 +1711,8 @@ async function handleSecurityMessage(message) {
                 return true;
             }
 
-            const raison = info.resteArgs.join(' ').trim();
-            if (!raison) {
-                await message.reply('❌ Merci de préciser la raison de l\'avertissement (ex : `!warn @membre Propos déplacés`).');
-                return true;
-            }
+            const raison = info.resteArgs.join(' ').trim() || 'Non renseigné';
+            
 
             await applyWarning(message,info,raison);
             return true;
@@ -1825,7 +1822,7 @@ async function handleSecurityMessage(message) {
             }
 
             const reason=require('./admin-audit.js').commandReason(raw).reason;
-            if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
+            
             const previous=message.channel.rateLimitPerUser||0;
             try{await message.channel.setRateLimitPerUser(seconds,reason+' (par '+message.author.tag+')');}catch{await message.reply('Discord a refusé la modification du slowmode.');return true;}
             require('./admin-audit.js').commandEvent(message,reason,channelId,'Modération · slowmode',previous,seconds);
@@ -1862,8 +1859,8 @@ async function handleSecurityMessage(message) {
 
         // --- !lock [raison] ---
         if (command === '!lock') {
-            const raison = raw.split(/\s+/).slice(1).join(' ').trim();
-            if(!raison){await message.reply('Un motif administratif est obligatoire.');return true;}
+            const raison = raw.split(/\s+/).slice(1).join(' ').trim() || 'Non renseigné';
+            
             const everyoneRole = message.guild.roles.everyone;
             if (!channelLocks.has(channelId)) {
                 channelLocks.set(channelId,{everyone:sendPermission315(message.channel,everyoneRole.id),staff:sendPermission315(message.channel,MODO_ROLE_ID)});
@@ -1902,7 +1899,7 @@ async function handleSecurityMessage(message) {
 
         // --- !unlock ---
         if (command === '!unlock') {
-            const raison=raw.split(/\s+/).slice(1).join(' ').trim();if(!raison){await message.reply('Un motif administratif est obligatoire.');return true;}
+            const raison=raw.split(/\s+/).slice(1).join(' ').trim() || 'Non renseigné';
             const everyoneRole = message.guild.roles.everyone;
             const prevSend = channelLocks.has(channelId) ? channelLocks.get(channelId) : null;
             if(!channelLocks.has(channelId)){await message.reply('Aucun état de verrouillage sauvegardé. Vérifie les permissions manuellement.');return true;}
@@ -2344,7 +2341,7 @@ async function handleSecurityMessage(message) {
         if (message.author.id !== securityState.EPSYS_ID) return true;
         const audit=require('./admin-audit.js'),parsed=audit.commandReason(raw),args=parsed.command.split(/\s+/);
         const sub=args[1]?.toLowerCase();
-        if(sub&&sub!=='list'&&!parsed.reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
+        
         const reactionRolesData = securityState.getReactionRolesData();
 
         if (args[1]?.toLowerCase() === 'sync' || args[1]?.toLowerCase() === 'rattrapage') {
@@ -2536,7 +2533,7 @@ async function handleSecurityMessage(message) {
             return true;
         }
 
-        if(!parsed.reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
+        
         const msgId = args[2];
         const roleId = args[3]?.replace(/<@&|>/g, '');
         const role = message.guild?.roles.cache.get(roleId);
@@ -2737,7 +2734,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
             .setStyle(TextInputStyle.Paragraph)
             .setPlaceholder('Ex : Suspicion de bot / Raid / Insultes / Non-respect du règlement...')
             .setValue(session.raison || '')
-            .setRequired(true)
+            .setRequired(false)
             .setMaxLength(500);
 
         modal.addComponents(new ActionRowBuilder().addComponents(reasonInput));
@@ -2752,7 +2749,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
 
         if (!session) return interaction.reply({ content: "❌ Cette session a expiré.", flags: 64 });
         if (interaction.user.id !== session.authorId) return interaction.reply({ content: '❌ Cette session appartient à un autre modérateur.', flags: 64 });
-        session.raison = interaction.fields.getTextInputValue('reason_text').trim() || "Suspicion de bot / Comportement inadapté";
+        session.raison = interaction.fields.getTextInputValue('reason_text').trim() || 'Non renseigné';
 
         const { embed, rows } = buildBantempConfigPanel(sessionId);
         await interaction.update({ embeds: [embed], components: rows });
@@ -3314,7 +3311,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
             .setLabel('Précise la raison du bannissement')
             .setStyle(TextInputStyle.Paragraph)
             .setValue(session.raison || '')
-            .setRequired(true)
+            .setRequired(false)
             .setMaxLength(400);
         modal.addComponents(new ActionRowBuilder().addComponents(input));
         await interaction.showModal(modal);
@@ -3326,7 +3323,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
         const session = banSessions.get(sessionId);
         if (!session) return interaction.reply({ content: "❌ Cette session a expiré.", flags: 64 });
         if(interaction.user.id!==session.authorId)return interaction.reply({content:'❌ Ce menu ne t’appartient pas.',flags:64});
-        session.raison = interaction.fields.getTextInputValue('reason_text').trim() || 'Aucune raison précisée';
+        session.raison = interaction.fields.getTextInputValue('reason_text').trim() || 'Non renseigné';
         const { embed, components } = buildBanConfirmPanel(sessionId);
         await interaction.update({ embeds: [embed], components });
         return true;
@@ -3533,7 +3530,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
             .setLabel('Précise la raison')
             .setStyle(TextInputStyle.Short)
             .setValue(session.raison || '')
-            .setRequired(true)
+            .setRequired(false)
             .setMaxLength(300);
         modal.addComponents(new ActionRowBuilder().addComponents(input));
         await interaction.showModal(modal);
@@ -3545,7 +3542,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
         const session = muteSessions.get(sessionId);
         if (!session) return interaction.reply({ content: "❌ Cette session a expiré.", flags: 64 });
         if(interaction.user.id!==session.authorId)return interaction.reply({content:'❌ Ce menu ne t’appartient pas.',flags:64});
-        session.raison = interaction.fields.getTextInputValue('reason_text').trim() || 'Comportement inadapté';
+        session.raison = interaction.fields.getTextInputValue('reason_text').trim() || 'Non renseigné';
         const { embed, components } = buildMuteDurationPanel(sessionId);
         await interaction.update({ embeds: [embed], components });
         return true;
@@ -3599,8 +3596,8 @@ async function handleSecurityInteractionUnchecked(interaction) {
     // --- !unmute : Sélection membre ---
     if (interaction.isUserSelectMenu() && interaction.customId.startsWith('unmute_select_user_')) {
         if(!peutModerer(interaction.member))return interaction.reply({content:'Réservé aux modérateurs.',flags:64});
-        const reason=require('./admin-audit.js').readReason(interaction);
-        if(!reason)return interaction.reply({content:'Un motif administratif est obligatoire.',flags:64});
+        const reason=require('./admin-audit.js').readReason(interaction) || 'Non renseigné';
+        
         const authorId = interaction.customId.replace('unmute_select_user_', '');
         if (interaction.user.id !== authorId) return interaction.reply({ content: "❌ Ce menu ne t'appartient pas.", flags: 64 });
 
@@ -3819,7 +3816,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
         if (!peutModerer(interaction.member)) {
             return interaction.reply({ content: "❌ Réservé aux modérateurs.", flags: 64 });
         }
-        const reason=require('./admin-audit.js').readReason(interaction);if(!reason)return interaction.reply({content:'Un motif administratif est obligatoire.',flags:64});
+        const reason=require('./admin-audit.js').readReason(interaction) || 'Non renseigné';
         const seconds = parseInt(interaction.values[0], 10) || 0;
         const previous=interaction.channel.rateLimitPerUser||0;
         try{await interaction.channel.setRateLimitPerUser(seconds,reason+' (par '+interaction.user.tag+')');}catch{return interaction.reply({content:'Discord a refusé la modification du slowmode.',flags:64});}
@@ -3898,7 +3895,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
         if (!peutModerer(interaction.member)) {
             return interaction.reply({ content: "❌ Seul.es les modérateur.ices peuvent déverrouiller ce salon.", flags: 64 });
         }
-        const reason=require('./admin-audit.js').readReason(interaction);if(!reason)return interaction.reply({content:'Un motif administratif est obligatoire.',flags:64});
+        const reason=require('./admin-audit.js').readReason(interaction) || 'Non renseigné';
         const targetChanId = interaction.customId.replace('channel_unlock_', '');
         const everyoneRole = interaction.guild.roles.everyone;
         const prevSend = channelLocks.has(targetChanId) ? channelLocks.get(targetChanId) : null;
@@ -3962,7 +3959,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
             .setLabel('Explique la raison de ce vote')
             .setStyle(TextInputStyle.Paragraph)
             .setValue(session.raison || '')
-            .setRequired(true)
+            .setRequired(false)
             .setMaxLength(500);
         modal.addComponents(new ActionRowBuilder().addComponents(input));
         await interaction.showModal(modal);
@@ -3974,7 +3971,7 @@ async function handleSecurityInteractionUnchecked(interaction) {
         const session = destiSessions.get(sessionId);
         if (!session) return interaction.reply({ content: "❌ Cette session a expiré.", flags: 64 });
         if(interaction.user.id!==session.authorId)return interaction.reply({content:'❌ Ce menu ne t’appartient pas.',flags:64});
-        session.raison = interaction.fields.getTextInputValue('reason_text').trim() || 'Comportement incompatible avec le rôle de modérateur';
+        session.raison = interaction.fields.getTextInputValue('reason_text').trim() || 'Non renseigné';
         const { embed, components } = buildDestiConfirmPanel(sessionId);
         await interaction.update({ embeds: [embed], components });
         return true;
@@ -4374,9 +4371,9 @@ async function dashboardSanction(guild,a,ready){
     const reject=result=>({state:'rejected',result});
     const uncertain={state:'uncertain',result:'discord_unknown'};
     const success={state:'success',result:'discord_confirmed'};
-    const kind=a.field.slice(11), reason=typeof a.reason==='string'?a.reason.trim():a.reason;
+    const kind=a.field.slice(11), reason=typeof a.reason==='string'?(a.reason.trim()||'Non renseigné'):a.reason;
     const titles={mute:'🔇 Mute',unmute:'🔊 Levée du mute',kick:'👢 Expulsion',ban:'🔨 Bannissement définitif',warn:'⚠️ Avertissement'};
-    if(!Object.hasOwn(titles,kind)||!/^\d{17,20}$/.test(a.target)||typeof reason!=='string'||!reason.trim()||
+    if(!Object.hasOwn(titles,kind)||!/^\d{17,20}$/.test(a.target)||typeof reason!=='string'||
        reason.length>250||/[\x00-\x1f\x7f]/.test(reason)||!Number.isSafeInteger(a.expected)||a.expected<0||
        !Number.isSafeInteger(a.value)||(kind==='mute'?a.value<1||a.value>10080:a.value!==0))return reject('invalid');
     if(!guild?.available||!securityState.EPSYS_ID)return reject('not_ready');

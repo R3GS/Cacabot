@@ -7760,7 +7760,6 @@ async function handleRouletteMessage(message, response, client, helpers) {
     if (!parsed) return false;
 
     const { command, args } = parsed;
-    if(sensitive&&message.author.id===bridge.EPSYS_ID&&!parsedReason.reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
 
     // ==========================================
     //   COMMANDE !roulettechance (EPSYS-ONLY)

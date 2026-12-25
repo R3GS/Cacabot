@@ -13609,7 +13609,7 @@ function tcgAdminPanel(id, session) {
 async function tcgAdminInteraction(i, parts) {
  if(i.user.id!==EPSYS_ID || i.guildId!==GUILD_ID) {await i.reply({content:'Accès interdit.',flags:64});return true;}
  const id=parts[2], action=parts[3], session=tcgAdminSessions.get(id);
- const auditModal=m=>m.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('auditReason').setLabel('Motif administratif').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(250)));
+ const auditModal=m=>m.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('auditReason').setLabel('Motif administratif (facultatif)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(250)));
  const audit=(field,expected,value,reason)=>{try{require('./admin-audit.js').record({id:i.id,actor:i.user.id,target:session.target,field,expected,value,reason,state:'observed'});}catch{console.error('[AUDIT] Écriture locale impossible');}};
  if(!session || Date.now()>=session.expires) {tcgAdminSessions.delete(id);await i.reply({content:'Menu expiré. Relance !tcgadmin.',flags:64});return true;}
  const data=getStoreData(), u=data.users[session.target];
@@ -13633,14 +13633,14 @@ async function tcgAdminInteraction(i, parts) {
   }
   await i.showModal(auditModal(modal));return true;
  }
- if(action==='undo'||action==='confirm'&&session.set){const suffix=action==='undo'?'undoapply':'resetapply~'+session.set+'~'+require('node:crypto').createHash('sha256').update(session.fields.join(',')).digest('hex').slice(0,12);await i.showModal(auditModal(new ModalBuilder().setCustomId('tcg:admin:'+id+':'+suffix).setTitle('Motif de la modification')));return true;}
+ if(action==='undo'||action==='confirm'&&session.set){const suffix=action==='undo'?'undoapply':'resetapply~'+session.set+'~'+require('node:crypto').createHash('sha256').update(session.fields.join(',')).digest('hex').slice(0,12);await i.showModal(auditModal(new ModalBuilder().setCustomId('tcg:admin:'+id+':'+suffix).setTitle('Confirmer la modification')));return true;}
  if(i.isModalSubmit()&&(action==='undoapply'||action==='apply'||action.startsWith('resetapply~')||action.startsWith('applyfield~'))&&isTcgEconomicBusy315(session.target)){
   await i.reply({content:'Une opération RegaDex est en cours pour ce membre. Réessaie après sa fin.',flags:64});return true;
  }
  const snapshot=()=>({user:structuredClone(u),boosts:structuredClone(data.pullBoosts[session.target]??null),discoveries:Object.fromEntries(Object.entries(data.firstDiscoveryRegistry).filter(([,v])=>v?.userId===session.target))});
  const save=()=>{tcgBridge.demanderSauvegarde();armerNotifBooster(session.target,i.client);};
  if(action==='undoapply'&&i.isModalSubmit()){
-  const reason=i.fields.getTextInputValue('auditReason').trim();if(!reason){await i.reply({content:'Motif obligatoire.',flags:64});return true;}
+  const reason=i.fields.getTextInputValue('auditReason').trim();
   if(!session.backup || JSON.stringify(snapshot())!==session.after){await i.reply({content:'Annulation impossible : aucune sauvegarde ou compte modifié depuis.',flags:64});return true;}
   const b=session.backup;data.users[session.target]=b.user;
   if(b.boosts===null)delete data.pullBoosts[session.target];else data.pullBoosts[session.target]=b.boosts;
@@ -13648,7 +13648,7 @@ async function tcgAdminInteraction(i, parts) {
   Object.assign(data.firstDiscoveryRegistry,b.discoveries);session.backup=null;save();audit('RegaDex · annulation','Compte modifié','Restauration demandée',reason);await i.update(tcgAdminPanel(id,session));return true;
  }
  if(action.startsWith('resetapply~')&&i.isModalSubmit()&&session.set){
-  const [,set,hash]=action.split('~'),reason=i.fields.getTextInputValue('auditReason').trim();if(!reason||String(session.set)!==set||hash!==require('node:crypto').createHash('sha256').update(session.fields.join(',')).digest('hex').slice(0,12)){await i.reply({content:'Motif absent ou sélection modifiée.',flags:64});return true;}
+  const [,set,hash]=action.split('~'),reason=i.fields.getTextInputValue('auditReason').trim();if(String(session.set)!==set||hash!==require('node:crypto').createHash('sha256').update(session.fields.join(',')).digest('hex').slice(0,12)){await i.reply({content:'Sélection modifiée.',flags:64});return true;}
   const n=session.set, key=String(n), pool=getSetCatalog(n,true);
   if(!pool.length){await i.reply({content:'Catalogue indisponible.',flags:64});return true;}
   const ids=new Set(pool.map(c=>c.id)), has=k=>session.fields.includes(k);
@@ -13668,7 +13668,7 @@ async function tcgAdminInteraction(i, parts) {
   audit('RegaDex · reset Set '+n,session.fields.join(','),'Réinitialisation demandée',reason);session.set=null;session.page='home';save();session.after=JSON.stringify(snapshot());await i.update(tcgAdminPanel(id,session));return true;
  }
  if((action==='apply'||action.startsWith('applyfield~'))&&i.isModalSubmit()){
-  const reason=i.fields.getTextInputValue('auditReason').trim();if(!reason){await i.reply({content:'Motif obligatoire.',flags:64});return true;}
+  const reason=i.fields.getTextInputValue('auditReason').trim();
   const direct=action.startsWith('applyfield~'), args=action.split('~'), f=direct?args[1]:i.fields.getTextInputValue('field').trim().toLowerCase(), k=direct?(f==='card'?i.fields.getTextInputValue('key').trim():args[2]):i.fields.getTextInputValue('key').trim(), raw=i.fields.getTextInputValue('value').trim(), v=Number(raw);
   if(!/^\d+$/.test(raw)||!Number.isSafeInteger(v)||v>1000000000){await i.reply({content:'Valeur invalide.',flags:64});return true;}
   const before=snapshot();let ok=true;
@@ -13818,7 +13818,6 @@ async function handleAdminTcgCommand(message, lowerContent) {
         if (message.author.id !== EPSYS_ID) return true;
         const audit = require('./admin-audit.js');
         const {command, reason} = audit.commandReason(message.content.trim());
-        if (!reason) { await replySilent(message, 'Motif obligatoire : `!boostergive membre quantité | motif`'); return true; }
         const rawArgs = command.replace(/^!booster\s*give\s*/i, '').trim();
         const tokens = rawArgs.split(/\s+/).filter(Boolean);
         let qty = 1;
@@ -13848,7 +13847,6 @@ async function handleAdminTcgCommand(message, lowerContent) {
         if (message.author.id !== EPSYS_ID) return true;
         const audit = require('./admin-audit.js');
         const {command, reason} = audit.commandReason(message.content.trim());
-        if (!reason) { await replySilent(message, 'Motif obligatoire : `!givebooster rôle quantité | motif`'); return true; }
         const rawArgs = command.replace(/^!give\s*booster\s*/i, '').trim();
         const tokens = rawArgs.split(/\s+/).filter(Boolean);
         let qty = 1;

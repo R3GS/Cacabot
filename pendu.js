@@ -1972,7 +1972,6 @@ async function handlePenduMessage(message, response, client, helpers) {
         }
 
         const reason=require('./admin-audit.js').commandReason(rawContent).reason;
-        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const lettresRestantes = [
             ...new Set(
                 session.mot.split('').filter(
@@ -2047,7 +2046,6 @@ async function handlePenduMessage(message, response, client, helpers) {
         const ancienMessageId = ancienneSession.messageId;
 
         const reason=require('./admin-audit.js').commandReason(rawContent).reason;
-        if(!reason){await message.reply('Motif administratif obligatoire : ajoutez | motif à la commande.');return true;}
         const lancementReussi = await lancerPenduQuotidien(
             message.guild,
             true
