@@ -5,21 +5,21 @@ const pic={name:'fmk.jpg',attachment:Buffer.from('image bytes')};
 const page={image:{url:'attachment://fmk.jpg'},footer:{text:'Discussion'}};
 function harness(){
  let id=0,attachmentId=100,sendCount=0,editCount=0,dropSend=false,dropEdit=false,deleted=0,brokenAttachmentLinks=false,dropAllMedia=false;
- const messages=new Map(),edits=[];
+ const messages=new Map(),edits=[],sends=[];
  function make(payload,previous,drop){
   const files=(payload.files||[]).map(f=>{const id=String(++attachmentId);return {id,name:f.name,size:f.attachment.length,url:'https://cdn.discordapp.com/attachments/1/'+id+'/'+f.name+'?ex=1'};});
   const kept=(payload.attachments||[]).map(a=>previous?.attachments.get(a.id)).filter(Boolean);
   const a=payload.files||payload.attachments?[...kept,...files]:[...(previous?.attachments.values()||[])];
-  const embeds=(payload.embeds||previous?.embeds||[]).map(b=>{const e={...b};for(const k of ['image','thumbnail'])if(e[k]){const n=V.requiredMedia([{[k]:e[k]}])[0]?.name;const f=a.find(x=>n?x.name===n:x.url===e[k].url);if(drop||dropAllMedia||!f||(brokenAttachmentLinks&&n))delete e[k];else e[k]={url:f.url};}return e;});
+  const embeds=(payload.embeds||previous?.embeds||[]).map(b=>{const e={...b};for(const k of ['image','thumbnail'])if(e[k]){const n=V.requiredMedia([{[k]:e[k]}])[0]?.name;const f=a.find(x=>n?x.name===n:x.url.split('?')[0]===String(e[k].url).split('?')[0]);if(drop||dropAllMedia||!f||(brokenAttachmentLinks&&n))delete e[k];else e[k]={url:f.url};}return e;});
   const m={id:previous?.id||String(++id),content:payload.content||previous?.content,components:payload.components||previous?.components||[],embeds,attachments:new Map(a.map(x=>[x.id,x])),delete:async()=>{deleted++;messages.delete(m.id);}};
   messages.set(m.id,m);return m;
  }
- const session={channel:{send:async p=>{sendCount++;return make(p,null,dropSend);},messages:{fetch:async({message})=>{if(!messages.has(message))throw Object.assign(Error('unknown'),{code:10008});return messages.get(message);},edit:async(i,p)=>{editCount++;edits.push(p);if(!messages.has(i))throw Object.assign(Error('unknown'),{code:10008});const m=make(p,messages.get(i),dropEdit);dropEdit=false;return m;}}}};
- return {session,messages,edits,breakAttachmentLinks:()=>brokenAttachmentLinks=true,dropAllMedia:()=>dropAllMedia=true,dropSend:()=>dropSend=true,dropEdit:()=>dropEdit=true,counts:()=>({sendCount,editCount,deleted})};
+ const session={channel:{send:async p=>{sendCount++;sends.push(p);return make(p,null,dropSend);},messages:{fetch:async({message})=>{if(!messages.has(message))throw Object.assign(Error('unknown'),{code:10008});return messages.get(message);},edit:async(i,p)=>{editCount++;edits.push(p);if(!messages.has(i))throw Object.assign(Error('unknown'),{code:10008});const m=make(p,messages.get(i),dropEdit);dropEdit=false;return m;}}}};
+ return {session,messages,edits,sends,breakAttachmentLinks:()=>brokenAttachmentLinks=true,dropAllMedia:()=>dropAllMedia=true,dropSend:()=>dropSend=true,dropEdit:()=>dropEdit=true,counts:()=>({sendCount,editCount,deleted})};
 }
 const {normalizeArcadeEdit:normalize}=require('../arcade-attachments');
-test('FMK native upload does not depend on omitted embed metadata',async()=>{const h=harness();h.dropSend();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});assert(V.verified(m,{embeds:[page],files:[pic]}));assert.deepEqual(h.counts(),{sendCount:1,editCount:0,deleted:0});});
-test('all six Arcade games use the same validated send and image-preserving edit',async()=>{for(const game of ['fmk','classement','vitrine','cavale','devine','undercover']){const h=harness();h.session.game=game;const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});h.dropEdit();const fixed=await V.editVisual(h.session,m,{components:[{id:'vote'}]},normalize);assert(V.verified(fixed,{embeds:[page]}));assert.equal(h.counts().editCount,1);}});
+test('FMK retries a genuinely missing embed association once with matching multipart',async()=>{const h=harness();h.dropSend();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});assert(V.verified(m,{embeds:[page],files:[pic]}));assert.deepEqual(h.counts(),{sendCount:1,editCount:1,deleted:0});assert.equal(h.edits[0].embeds[0].image.url,'attachment://fmk.jpg');});
+test('all six Arcade games use the same validated send and image-preserving edit',async()=>{for(const game of ['fmk','classement','vitrine','cavale','devine','undercover']){const h=harness();h.session.game=game;const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});const fixed=await V.editVisual(h.session,m,{components:[{id:'vote'}]},normalize);assert(V.verified(fixed,{embeds:[page]}));assert.equal(h.counts().editCount,1);}});
 test('deleted public message is rebuilt using its cached bytes and controls',async()=>{const h=harness();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic],components:[{id:'vote'}]});await m.delete();const restored=await V.editVisual(h.session,m,{embeds:[page]},normalize);assert.notEqual(restored.id,m.id);assert(V.verified(restored,{embeds:[page]}));assert.deepEqual(restored.components,[{id:'vote'}]);});
 test('restart snapshot restores bytes, including names with expired CDN references',async()=>{const h=harness();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});const snapshot=JSON.parse(JSON.stringify(V.snapshotFiles(h.session,[m.id])));const other=harness();V.restoreFiles(other.session,snapshot);const old={id:m.id,embeds:V.messageEmbeds(m),components:[],missing315:true};const restored=await V.editVisual(other.session,old,{embeds:old.embeds},normalize);assert(V.verified(restored,{embeds:[page]}));assert.deepEqual(V.cachedFiles(other.session,restored.id)[0].attachment,pic.attachment);});
 test('an absent required attachment cannot be sent as a text-only embed',async()=>{const h=harness();await assert.rejects(V.sendVisual(h.session,{embeds:[page]}),/visuel introuvable/);assert.equal(h.counts().sendCount,0);});
@@ -29,7 +29,7 @@ test('two image panels and a standalone text attachment are verified independent
 test('persistent missing image metadata does not delete a successfully uploaded panel',async()=>{
  const h=harness();h.dropAllMedia();
  const m=await V.sendVisual(h.session,{embeds:[page],files:[pic],components:[{id:'join'}]});
- assert.equal(h.messages.has(m.id),true);assert.deepEqual(h.counts(),{sendCount:1,editCount:0,deleted:0});
+ assert.equal(h.messages.has(m.id),true);assert.deepEqual(h.counts(),{sendCount:1,editCount:1,deleted:0});
  assert.deepEqual(m.components,[{id:'join'}]);assert.equal(V.cachedFiles(h.session,m.id)[0].name,pic.name);
  assert.equal(V.cachedEmbeds(h.session,m)[0].image.url,'attachment://fmk.jpg');
 });
@@ -58,9 +58,9 @@ test('flood capture reconstructs an entire image-only embed omitted from the res
  assert(V.verified(moved,{embeds:[page],files:[pic]}));
 });
 
-test('all six games use native files for lobby, presentation, rounds and results even when all embed media is dropped',async()=>{
+test('all six games retain embedded files for lobby, presentation, rounds and results',async()=>{
  for(const game of ['vitrine','cavale','devine','undercover','fmk','classement']){
-  const h=harness();h.session.game=game;h.breakAttachmentLinks();
+  const h=harness();h.session.game=game;
   for(const phase of ['lobby','presentation','round','result']){
    const files=[{name:game+'-'+phase+'.png',attachment:Buffer.from('canvas')},{name:'details.txt',attachment:Buffer.from('details')}];
    const embeds=[{title:phase,image:{url:'attachment://'+files[0].name}}];
@@ -73,8 +73,8 @@ test('all six games use native files for lobby, presentation, rounds and results
   }
  }
 });
-test('native upload includes both lobby canvases and standalone attachments on the original message',async()=>{
- const h=harness();h.breakAttachmentLinks();
+test('both lobby canvases stay in their individual embeds with standalone exports',async()=>{
+ const h=harness();
  const files=[pic,{name:'members.png',attachment:Buffer.from('members')},{name:'notes.txt',attachment:Buffer.from('notes')}];
  const embeds=[page,{image:{url:'attachment://members.png'}}];
  const m=await V.sendVisual(h.session,{embeds,files,components:[{id:'join'}]});
@@ -101,7 +101,7 @@ test('all six games retain the attachment ID for identical canvas bytes on repea
    m=await V.editVisual(h.session,m,{embeds:[{...page,footer:{text:'Vote '+i}},embeds[1]],files,attachments:[]},normalize);
    assert.deepEqual([...m.attachments.keys()],ids);assert(V.verified(m,{embeds,files}));
    assert.equal(h.edits.at(-1).files?.length||0,0);
-   assert.equal(h.edits.at(-1).embeds[0].image,undefined);assert.equal(h.edits.at(-1).embeds.length,1);
+   assert.equal(h.edits.at(-1).embeds[0].image.url,'attachment://fmk.jpg');assert.equal(h.edits.at(-1).embeds[1].image.url,'attachment://members.png');assert.equal(h.edits.at(-1).embeds.length,2);
   }
   assert.equal(h.counts().editCount,5);
  }
@@ -119,11 +119,14 @@ test('same filename with obsolete CDN attachment ID is not a verified image',asy
  m.embeds[0].image={url:'https://cdn.discordapp.com/attachments/1/99/fmk.jpg'};
  assert.equal(V.verified(m,{embeds:[page],files:[pic]}),false);
 });
-test('missing embed metadata with confirmed bytes never triggers a PATCH or replaces attachments',async()=>{
- const h=harness();h.dropSend();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
+test('delayed embed metadata is confirmed by a GET without another PATCH or upload',async()=>{
+ const h=harness();h.dropSend();const get=h.session.channel.messages.fetch;
+ h.session.channel.messages.fetch=async p=>{const m=await get(p);m.embeds[0].image={url:[...m.attachments.values()][0].url};return m;};
+ let m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
  assert.equal(h.edits.length,0);assert(V.verified(m,{embeds:[page],files:[pic]}));
- h.dropEdit();const next=await V.editVisual(h.session,m,{components:[]},normalize);
- assert.deepEqual([...next.attachments.keys()],[...m.attachments.keys()]);assert(h.edits.every(p=>!p.files?.length));
+ const ids=[...m.attachments.keys()];h.dropEdit();
+ m=await V.editVisual(h.session,m,{components:[]},normalize);
+ assert.deepEqual([...m.attachments.keys()],ids);assert.equal(h.edits[0].files,undefined);assert.equal(h.edits[0].embeds,undefined);
 });
 
 test('identical cached bytes are not reused against an unrecognized attachment ID',async()=>{
@@ -133,33 +136,41 @@ test('identical cached bytes are not reused against an unrecognized attachment I
  assert.equal(h.edits[0].files.length,1);assert(V.verified(edited,{embeds:[page],files:[pic]}));
 });
 
- test('native panels never send a local embed reference, even if Discord CDN signatures expire while idle',async()=>{
- const h=harness();h.dropAllMedia();const files=[pic,{name:'members.png',attachment:Buffer.from('members')},{name:'notes.txt',attachment:Buffer.from('notes')}];
- const embeds=[page,{color:0xffd700,image:{url:'attachment://members.png'}}];let wire;
- const send=h.session.channel.send;h.session.channel.send=async p=>{wire=p;return send(p);};
+ test('lobby images remain under text in two distinct rich embeds, never direct mosaic attachments',async()=>{
+ const h=harness();const files=[pic,{name:'members.png',attachment:Buffer.from('members')},{name:'notes.txt',attachment:Buffer.from('notes')}];
+ const embeds=[{...page,title:'Inscriptions',description:'Texte avant le Canvas'},{color:0xffd700,image:{url:'attachment://members.png'}}];
  let m=await V.sendVisual(h.session,{embeds,files,components:[{id:'join'}]});
- assert.equal(wire.embeds.length,1);assert.equal(wire.embeds[0].image,undefined);assert.equal(wire.files.length,3);assert.equal(h.edits.length,0);
+ const wire=h.sends[0];assert.deepEqual(wire.embeds,embeds);assert.equal(wire.files.length,3);assert.equal(h.edits.length,0);
  const ids=[...m.attachments.keys()];for(const a of m.attachments.values())a.url=a.url.replace('ex=1','ex=2');
  assert(V.verified(m,{embeds,files}));
  m=await V.editVisual(h.session,m,{components:[{id:'play'}]},normalize);
  assert.equal(h.edits[0].embeds,undefined);assert.equal(h.edits[0].files,undefined);assert.deepEqual([...m.attachments.keys()],ids);
  assert.deepEqual(V.messageEmbeds(m),embeds);
+ m=await V.editVisual(h.session,m,{embeds,files,attachments:[],components:[{id:'same'}]},normalize);
+ assert.equal(h.edits[1].embeds,undefined);assert.equal(h.edits[1].files,undefined);assert.deepEqual([...m.attachments.keys()],ids);
  });
- test('an intentional transition to a text-only panel removes outdated native Canvas files',async()=>{
+ test('an intentional transition to a text-only panel removes outdated embedded Canvas files',async()=>{
  const h=harness();let m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
  m=await V.editVisual(h.session,m,{embeds:[{title:'Terminé'}],components:[]},normalize);
  assert.equal(m.attachments.size,0);assert.equal(m.embeds[0].title,'Terminé');assert.equal(V.cachedFiles(h.session,m.id).length,0);
  });
- test('native payload leaves unrelated external media, the text and all buttons untouched',()=>{
+ test('embedded payload leaves unrelated external media, the text and all buttons untouched',()=>{
  const external='https://cdn.discordapp.com/attachments/1/999/external.png?ex=3';const p={embeds:[{title:'Test',image:{url:external},thumbnail:{url:'attachment://fmk.jpg'}}],files:[pic],components:[{id:'vote'}],flags:64};
- const wire=V.nativePayload(p);assert.equal(wire.embeds[0].image.url,external);assert.equal(wire.embeds[0].thumbnail,undefined);assert.deepEqual(wire.files,p.files);assert.deepEqual(wire.components,p.components);assert.equal(wire.flags,64);
+ const wire=V.embeddedPayload(p);assert.equal(wire.embeds[0].image.url,external);assert.equal(wire.embeds[0].thumbnail.url,'attachment://fmk.jpg');assert.deepEqual(wire.files,p.files);assert.deepEqual(wire.components,p.components);assert.equal(wire.flags,64);
  });
 
- test('legacy rich embed migration keeps the native file ID and removes the signed URL',async()=>{
- const h=harness();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});const a=[...m.attachments.values()][0];m.embeds[0].image={url:a.url};
- assert(V.needsNativeMigration(m,[page]));const updated=await V.editVisual(h.session,m,{components:[]},normalize);
- assert.equal(updated.attachments.get(a.id).name,pic.name);assert.equal(h.edits[0].files,undefined);assert.equal(h.edits[0].embeds[0].image,undefined);assert(!V.needsNativeMigration(updated,[page]));
+ test('an active panel from the native release is migrated back into its original embed without losing the attachment',async()=>{
+ const h=harness();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});const a=[...m.attachments.values()][0];delete m.embeds[0].image;
+ assert.equal(V.verified(m,{embeds:[page]}),false);const updated=await V.editVisual(h.session,m,{components:[]},normalize);
+ assert.equal(updated.attachments.get(a.id).name,pic.name);assert.equal(h.edits[0].files,undefined);assert.equal(h.edits[0].embeds[0].image.url,'attachment://fmk.jpg');assert(V.verified(updated,{embeds:[page]}));
+ });
+ test('persistent missing media never reuploads the same file on subsequent button or text refreshes',async()=>{
+ const h=harness();h.dropAllMedia();let m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
+ assert.equal(h.edits.length,1);const ids=[...m.attachments.keys()];
+ for(let i=0;i<3;i++){m=await V.editVisual(h.session,m,{embeds:[{...page,footer:{text:'Vote '+i}}],files:[pic],attachments:[]},normalize);assert.deepEqual([...m.attachments.keys()],ids);}
+ assert.equal(h.edits.filter(p=>p.files?.length).length,1);
+ for(const p of [...h.sends,...h.edits])for(const e of p.embeds||[])if(e.image)assert.equal(e.image.url,'attachment://fmk.jpg');
  });
  test('private payload conversion fails before send on a missing Canvas upload',()=>{
- assert.throws(()=>V.nativePayload({embeds:[page],files:[],flags:64}),{code:'ARCADE_VISUAL_INVALID'});
+ assert.throws(()=>V.embeddedPayload({embeds:[page],files:[],flags:64}),{code:'ARCADE_VISUAL_INVALID'});
  });

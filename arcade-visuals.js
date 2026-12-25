@@ -34,31 +34,15 @@ function assertComplete(payload,existing=[]){
  const names=new Set([...existing.map(f=>f.name),...bytes(payload.files).map(f=>f.name)]);
  for(const e of requiredMedia(payload.embeds))if(!names.has(e.name))throw visualError('Arcade : visuel introuvable ('+e.name+')');
 }
-// Discord's native attachment viewer reads the message's attachments directly.
-// Local Canvas files must never be embedded as CDN URLs (including signed URLs)
-// or attachment:// media. Doing so makes their visibility depend on the embed
-// media proxy, which can disappear independently of the actual upload.
-function nativeEmbeds(embeds=[],existing=[],files=[]){
- const names=new Set([...existing.map(a=>a.name),...bytes(files).map(f=>f.name)]);
- return outboundEmbeds(embeds,existing,files).flatMap(e=>{
-  let removed=false;
-  for(const key of ['image','thumbnail'])if(names.has(localName(e[key]?.url,existing))){delete e[key];removed=true;}
-  // Discord rejects a color-only embed when its sole image has been removed.
-  return !removed||e.title||e.description||e.fields?.length||e.author||e.footer||e.image||e.thumbnail?[e]:[];
- });
-}
-function nativePayload(payload,existing=[]){
+// Embed images must stay inside their original rich embeds. Discord places
+// unreferenced uploads above embeds and crops multiple images into a mosaic.
+// Resolve the message-local filename, never inject a signed CDN link.
+function embeddedPayload(payload,existing=[]){
  if(!payload||typeof payload!=='object'||!Array.isArray(payload.embeds))return payload;
- const canonical=outboundEmbeds(payload.embeds,existing,payload.files);
- assertComplete({...payload,embeds:canonical},existing);
- return {...payload,embeds:nativeEmbeds(canonical,existing,payload.files)};
-}
-function localReferences(message,expected=[]){
- const actual=atts(message),names=new Set(actual.map(a=>a.name)),required=requiredMedia(expected);
- return (message?.embeds||[]).flatMap((e,index)=>['image','thumbnail'].flatMap(key=>{
-  const media=json(e)?.[key],url=media?.url||media?.proxy_url||media?.proxyURL,name=localName(url,actual);
-  return name&&(url.startsWith('attachment://')||names.has(name)||required.some(r=>r.index===index&&r.key===key))?[name]:[];
- }));
+ const retained=Array.isArray(payload.attachments)?existing.filter(a=>payload.attachments.some(k=>String(k.id)===String(a.id))):existing;
+ const embeds=outboundEmbeds(payload.embeds,existing,payload.files);
+ assertComplete({...payload,embeds},retained);
+ return {...payload,embeds};
 }
 function filesConfirmed(message,payload){
  const actual=atts(message);
@@ -80,9 +64,6 @@ function mediaMatches(url,file,actual){
 function verified(message,payload){
  const actual=atts(message);
  if(!filesConfirmed(message,payload))return false;
- // A native upload deliberately has no local image reference in any embed.
- // Legacy messages are verified against their actual attachment ID instead.
- if(!localReferences(message,payload.embeds).length)return true;
  for(const {index,key,name} of requiredMedia(payload.embeds)){
   const media=json(message?.embeds?.[index])?.[key];
   if(!actual.some(a=>a.name===name&&a.size>0&&[media?.url,media?.proxy_url,media?.proxyURL].some(url=>mediaMatches(url,a,actual))))return false;
@@ -94,7 +75,16 @@ async function retryRender(render,valid=v=>Buffer.isBuffer(v)&&v.length>0){
  for(let i=0;i<2;i++)try{const result=await render();if(valid(result))return result;throw Error('Canvas vide');}catch(e){error=e;}
  throw error;
 }
-const caches=new WeakMap(),mediaCaches=new WeakMap(),messageMedia=new WeakMap();
+const caches=new WeakMap(),mediaCaches=new WeakMap(),messageMedia=new WeakMap(),mediaRepairs=new WeakMap();
+// One association repair per exact image generation. Text/controls updates
+// must not keep invalidating a successful upload if Discord omits metadata.
+function claimAssociationRepair(session,message,embeds,files){
+ let claims=mediaRepairs.get(session);if(!claims){claims=new Map();mediaRepairs.set(session,claims);}
+ const known=mergeFiles(cachedFiles(session,message.id),files||[]);
+ const key=requiredMedia(embeds).map(r=>{const f=known.find(k=>k.name===r.name);return r.name+':'+(f?createHash('sha256').update(f.attachment).digest('hex'):atts(message).find(a=>a.name===r.name)?.id||'');}).join('|');
+ if(!key||claims.get(message.id)===key)return false;
+ claims.delete(message.id);claims.set(message.id,key);while(claims.size>24)claims.delete(claims.keys().next().value);return true;
+}
 function rememberEmbeds(message,embeds){if(message&&typeof message==='object')messageMedia.set(message,embeds);}
 function messageEmbeds(message){return messageMedia.get(message)||outboundEmbeds(message?.embeds||[],atts(message));}
 function cache(session){let m=caches.get(session);if(!m){m=new Map();caches.set(session,m);}return m;}
@@ -128,12 +118,15 @@ function restoreFiles(session,record={}){
  for(const [id,files] of Object.entries(record||{}))cache(session).set(id,files.map(f=>({...f,attachment:Buffer.from(f.attachment,'base64')})));
 }
 async function confirm(channel,message,payload){
- if(verified(message,payload)&&!localReferences(message,payload.embeds).length)return {message,complete:true};
+ if(verified(message,payload))return {message,complete:true};
  try{
+  // Let Discord populate rich media asynchronously before treating a missing
+  // image association as a failure. This is a read, not a refresh PATCH.
+  if(filesConfirmed(message,payload)&&requiredMedia(payload.embeds).length)await new Promise(r=>setTimeout(r,250));
   const fresh=await channel.messages.fetch({message:message.id,force:true});
   // Embed image metadata can lag behind the actual upload. Keep the freshest
   // message, but do not discard evidence from the successful POST/PATCH.
-  if(verified(fresh,payload)&&!localReferences(fresh,payload.embeds).length)return {message:fresh,complete:true};
+  if(verified(fresh,payload))return {message:fresh,complete:true};
   return {message:filesConfirmed(fresh,payload)||!filesConfirmed(message,payload)?fresh:message,complete:false};
  }catch(error){
   if(error?.code===10008)throw error;
@@ -142,8 +135,8 @@ async function confirm(channel,message,payload){
  }
 }
 function acceptUploaded(session,result,payload,old=[]){
- if(!result.complete&&(!filesConfirmed(result.message,payload)||localReferences(result.message,payload.embeds).length)&&!result.uncertain)return null;
- if(!result.complete)console.warn('[PLAY] Visuel Discord : état non confirmé',JSON.stringify({game:session.game||null,phase:session.phase||null,message:result.message.id,stage:result.uncertain?'verification-indisponible':'upload',expectedMedia:requiredMedia(payload.embeds).length,actualAttachments:atts(result.message).length}));
+ if(!result.complete&&!filesConfirmed(result.message,payload)&&!result.uncertain)return null;
+ if(!result.complete)console.warn('[PLAY] Visuel Discord : état non confirmé',JSON.stringify({game:session.game||null,phase:session.phase||null,message:result.message.id,stage:result.uncertain?'verification-indisponible':'association-embed',expectedMedia:requiredMedia(payload.embeds).length,actualAttachments:atts(result.message).length}));
  remember(session,result.message,payload,old,result.uncertain);
  return result.message;
 }
@@ -159,21 +152,21 @@ async function sendVisual(session,payload){
  out.enforceNonce=true;
  let message;
  for(let i=0;i<2;i++){
-  try{message=await session.channel.send(nativePayload(out));}catch(error){if(i===0&&(!error?.status||error.status>=500))continue;throw error;}
+  try{message=await session.channel.send(embeddedPayload(out));}catch(error){if(i===0&&(!error?.status||error.status>=500))continue;throw error;}
   const first=await confirm(session.channel,message,out);
   if(first.complete)return acceptUploaded(session,first,out);
-  // Metadata lag is not a failed upload. Never invalidate the existing CDN
-  // attachment by replacing it just because the embed has not resolved yet.
-  if(first.uncertain)return acceptUploaded(session,first,out);
+  // A delayed GET has already checked the association. Allow at most one
+  // atomic multipart repair for this exact image; never relink to the CDN.
+  if(first.uncertain||filesConfirmed(first.message,out)&&!claimAssociationRepair(session,first.message,out.embeds,out.files))return acceptUploaded(session,first,out);
   // Repair in place once. Discord can omit image proxy metadata even when
   // the uploaded files are present; never delete an otherwise playable panel.
   let fixed;
   try{
-   message=await session.channel.messages.edit(message.id,nativePayload({embeds:out.embeds,components:out.components,attachments:[],files:out.files}));
+   message=await session.channel.messages.edit(message.id,embeddedPayload({embeds:out.embeds,components:out.components,attachments:[],files:out.files}));
    fixed=await confirm(session.channel,message,out);
   }catch(error){
    if(error?.code===10008)throw error;
-   if(first.uncertain)return acceptUploaded(session,first,out);
+   if(filesConfirmed(first.message,out)||first.uncertain)return acceptUploaded(session,first,out);
    throw error;
   }
   const accepted=acceptUploaded(session,fixed,out);
@@ -197,8 +190,8 @@ async function downloadFiles(message,known=[]){
 }
 // Keep the identity of byte-identical Canvas uploads across refreshes,
 // even when older callers provide attachments:[] and all rendered files.
-// Normalization first decides which files are retained/replaced. The native
-// transport then removes all local embed media references.
+// Normalization first decides which files are retained/replaced. Preserve
+// attachment:// links in the original embed order, even for retained files.
 function stableEditPayload(payload,message,known,normalize){
  const actual=atts(message);
  let out={...payload};
@@ -219,7 +212,7 @@ function stableEditPayload(payload,message,known,normalize){
   if(!out.files.length)delete out.files;
  }
  out=normalize(out,message);
- return nativePayload(out,actual.filter(a=>!Array.isArray(out.attachments)||out.attachments.some(k=>String(k.id)===String(a.id))));
+ return embeddedPayload(out,actual);
 }
 async function editVisual(session,message,payload,normalize){
  if(session.canvasPreview)return session.channel.messages.edit(message.id,payload);
@@ -252,20 +245,30 @@ async function editVisual(session,message,payload,normalize){
   // Resolve declared media before normalizing so an absent upload is repaired,
   // not stripped by the normalization function.
   let p=payload.embeds?{...payload,embeds}:payload;
-  // Migrate old active panels on their first edit, including control-only edits.
-  // A native panel never needs its embeds resent just to update controls.
-  if(!payload.embeds&&localReferences(message,embeds).length)p={...payload,embeds,attachments:atts(message).map(a=>({id:a.id}))};
+  // A panel written in the briefly deployed native format must be restored
+  // from its original logical embeds, even on a controls-only update.
+  if(!payload.embeds&&required.length&&!verified(message,{embeds})&&filesConfirmed(message,{embeds})&&!mediaRepairs.get(session)?.has(message.id))p={...payload,embeds,attachments:atts(message).map(a=>({id:a.id}))};
   const existing=atts(message).filter(a=>!Array.isArray(payload.attachments)||payload.attachments.some(k=>String(k.id)===String(a.id)));
   try{assertComplete(expected,existing);}catch{p=await repair();uploaded=p.files;}
-  edited=await session.channel.messages.edit(message.id,stableEditPayload(p,message,known,normalize));
+  let wire=stableEditPayload(p,message,known,normalize);
+  // If the logical embeds and file identity did not change, leave the original
+  // rich embeds entirely untouched. This is important for countdown/vote refreshes.
+  const allRetained=!bytes(wire.files).length&&(!Array.isArray(wire.attachments)||wire.attachments.length===atts(message).length&&wire.attachments.every(a=>atts(message).some(k=>String(k.id)===String(a.id))));
+  if(wire.embeds&&allRetained&&verified(message,{embeds})&&JSON.stringify(embeds)===JSON.stringify(mediaCaches.get(session)?.get(message.id)||messageMedia.get(message)||oldEmbeds)){
+   wire={...wire};delete wire.embeds;delete wire.attachments;
+  }
+  edited=await session.channel.messages.edit(message.id,wire);
   const first=await confirm(session.channel,edited,expected);
   if(first.complete)return acceptUploaded(session,first,{...expected,files:uploaded},known);
   // A text/button edit must not cause another upload when the exact files
   // are still present. Repeated multipart replacement caused visible flicker.
   if(first.uncertain)return acceptUploaded(session,first,{...expected,files:uploaded},known);
+  // A control-only update is not a request to replace the image. When the
+  // files are intact, preserve its upload and do not start a repair storm.
+  if(filesConfirmed(first.message,expected)&&(!wire.embeds||!claimAssociationRepair(session,first.message,embeds,uploaded)))return acceptUploaded(session,first,{...expected,files:uploaded},known);
   let fixed,out;
-  try{out=await repair();uploaded=out.files;edited=await session.channel.messages.edit(message.id,nativePayload(out));fixed=await confirm(session.channel,edited,out);}
-  catch(error){if(error?.code===10008)throw error;if(first.uncertain)return acceptUploaded(session,first,expected,known);throw error;}
+  try{out=await repair();uploaded=out.files;edited=await session.channel.messages.edit(message.id,embeddedPayload(out));fixed=await confirm(session.channel,edited,out);}
+  catch(error){if(error?.code===10008)throw error;if(filesConfirmed(first.message,expected)||first.uncertain)return acceptUploaded(session,first,expected,known);throw error;}
   const accepted=acceptUploaded(session,fixed,out,known);
   if(!accepted)throw visualError('Arcade : visuel absent après modification');
   return accepted;
@@ -279,4 +282,4 @@ async function editVisual(session,message,payload,normalize){
 async function publishWithTextFallback(publish,fallback){
  try{return await publish();}catch(error){if(error?.code!=='ARCADE_VISUAL_INVALID')throw error;return fallback();}
 }
-module.exports={nativePayload,needsNativeMigration:(msg,embeds)=>localReferences(msg,embeds).length>0,messageEmbeds,rememberEmbeds,publishWithTextFallback,outboundEmbeds,cachedEmbeds,canonicalEmbeds,requiredMedia,assertComplete,verified,sendVisual,editVisual,cachedFiles,snapshotFiles,restoreFiles,downloadFiles,retryRender};
+module.exports={embeddedPayload,messageEmbeds,rememberEmbeds,publishWithTextFallback,outboundEmbeds,cachedEmbeds,canonicalEmbeds,requiredMedia,assertComplete,verified,sendVisual,editVisual,cachedFiles,snapshotFiles,restoreFiles,downloadFiles,retryRender};

@@ -508,7 +508,7 @@ async function restoreArcade315(client){
             for(const [obj,key] of restartRefs315(session)){
                 const msg=obj[key],embeds=restoredVisualEmbeds315.get(msg);
                 if(session.state?.step==='socialChoices'&&session.phase==='game'&&[session.board?.id,session.state.statusMessage?.id].includes(msg.id))continue;
-                if(msg.missing315||!embeds?.length||!ArcadeVisuals.requiredMedia(embeds).length||(ArcadeVisuals.verified(msg,{embeds})&&!ArcadeVisuals.needsNativeMigration(msg,embeds)))continue;
+                if(msg.missing315||!embeds?.length||!ArcadeVisuals.requiredMedia(embeds).length||ArcadeVisuals.verified(msg,{embeds}))continue;
                 const files=ArcadeVisuals.cachedFiles(session,msg.id);
                 obj[key]=await editPlayMessage(session,msg,files.length?{embeds,files,attachments:[]}:{embeds});
             }
@@ -4063,7 +4063,7 @@ async function sendDevinePrivate(interaction,session,title,description,component
     // Double contrôle : aucun appel à un rendu secret pour un autre joueur.
     if(interaction.user.id!==session.state.mj)return privateResponse(interaction,'La carte secrète est réservée à la personne en charge du jeu.');
     await interaction.deferReply({flags:MessageFlags.Ephemeral});
-    return interaction.editReply(ArcadeVisuals.nativePayload({attachments:[],...await devinePrivatePayload(session,title,description,components)}));
+    return interaction.editReply(ArcadeVisuals.embeddedPayload({attachments:[],...await devinePrivatePayload(session,title,description,components)}));
 }
 
 async function rankingVictoryCanvas(...args) { return require('./render-limiter').limitRender(() => rankingVictoryCanvasUnbounded315(...args)); }
@@ -4287,7 +4287,7 @@ async function showBinder(interaction, session, action, parts, pickContext = nul
     if (pickContext) {
         components.push(row(button(controlId(session, 'pback', ...ctxParts), 'Retour', ButtonStyle.Secondary, '⬅️')));
     }
-    await interaction.editReply(ArcadeVisuals.nativePayload({
+    await interaction.editReply(ArcadeVisuals.embeddedPayload({
         embeds: [view], components, attachments: [], files: [new AttachmentBuilder(result.buffer, { name: 'classeur.jpg' })]
     }));
 }
@@ -4416,7 +4416,7 @@ async function pickInteraction(interaction, session, action, parts) {
     if (action === 'pick') {
         if (session.answers.has(id)) return privateResponse(interaction, 'Ta réponse est déjà verrouillée pour cette manche.');
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        await interaction.editReply(ArcadeVisuals.nativePayload(await draftPayload(session, id, draft)));return registerPrivatePanel315(session,id,'bmc',interaction);
+        await interaction.editReply(ArcadeVisuals.embeddedPayload(await draftPayload(session, id, draft)));return registerPrivatePanel315(session,id,'bmc',interaction);
     }
     if(action==='redrawdeck'){
         if(session.answers.has(id)||session.bmcRedrawn315?.has(id))return privateResponse(interaction,'Le changement de deck est indisponible.');
@@ -4424,7 +4424,7 @@ async function pickInteraction(interaction, session, action, parts) {
         if(interaction.deferred||interaction.replied)return interaction.editReply(payload);
         return isEphemeralMsg?interaction.update(payload):interaction.reply({...payload,flags:MessageFlags.Ephemeral});
     }
-    if(action==='redrawcancel'){if(!interaction.deferred&&!interaction.replied)await interaction.deferUpdate();return interaction.editReply(ArcadeVisuals.nativePayload(await draftPayload(session,id,draft)));}
+    if(action==='redrawcancel'){if(!interaction.deferred&&!interaction.replied)await interaction.deferUpdate();return interaction.editReply(ArcadeVisuals.embeddedPayload(await draftPayload(session,id,draft)));}
     if(action==='redrawconfirm'){
         session.bmcRedrawn315 ||= new Set();
         if(session.answers.has(id)||session.bmcRedrawn315.has(id))return privateResponse(interaction,'Le changement de deck est indisponible.');
@@ -4433,7 +4433,7 @@ async function pickInteraction(interaction, session, action, parts) {
         if(!interaction.deferred&&!interaction.replied){if(isEphemeralMsg)await interaction.deferUpdate();else await interaction.deferReply({flags:MessageFlags.Ephemeral});}
         session.bmcRedrawn315.add(id);session.bmcDecks.set(id,{Personnages:[],Items:[]});
         await ensureBmcDecks(session,[id]);session.bmcDraftDeckImages?.delete(id);draft.cards=[];draft.query='';draft.page=0;
-        checkpointArcade315(session);return interaction.editReply(ArcadeVisuals.nativePayload(await draftPayload(session,id,draft)));
+        checkpointArcade315(session);return interaction.editReply(ArcadeVisuals.embeddedPayload(await draftPayload(session,id,draft)));
     }
     if (action === 'query') {
         return interaction.showModal(searchModal(session, id, draft));
@@ -4443,7 +4443,7 @@ async function pickInteraction(interaction, session, action, parts) {
         draft.page = 0;
         if(isEphemeralMsg) await interaction.deferUpdate();
         else await interaction.deferReply({flags:MessageFlags.Ephemeral});
-        return interaction.editReply(ArcadeVisuals.nativePayload(await draftPayload(session,id,draft)));
+        return interaction.editReply(ArcadeVisuals.embeddedPayload(await draftPayload(session,id,draft)));
     }
     if (action === 'clearfilter') {
         draft.query = '';
@@ -4492,14 +4492,14 @@ async function pickInteraction(interaction, session, action, parts) {
             components: [], attachments: [], files: []
         };
         if(confirmImage){confirmPayload.embeds[0].setImage('attachment://phrase.png');confirmPayload.files=[new AttachmentBuilder(confirmImage,{name:'phrase.png'})];}
-        await interaction.editReply(ArcadeVisuals.nativePayload(confirmPayload)).catch(error=>console.warn('[PLAY] Confirmation BMC :',error));
+        await interaction.editReply(ArcadeVisuals.embeddedPayload(confirmPayload)).catch(error=>console.warn('[PLAY] Confirmation BMC :',error));
         if (ArcadeQol.allDone(session.roundPlayers,session.afk315,session.answers)) await startRatings(session);
         else await editPlayMessage(session, session.board, await pickPayload(session));
         return;
     }
     if(isEphemeralMsg) await interaction.deferUpdate();
     else await interaction.deferReply({flags:MessageFlags.Ephemeral});
-    return interaction.editReply(ArcadeVisuals.nativePayload(await draftPayload(session,id,draft)));
+    return interaction.editReply(ArcadeVisuals.embeddedPayload(await draftPayload(session,id,draft)));
 }
 
 function qolStatePayload315(session,user){
@@ -4563,7 +4563,7 @@ async function sessionInteraction(interaction, session, action, parts) {
         if (!session.results.has(lobby)) return privateResponse(interaction, 'Ce classement a expiré.');
         if (interaction.message.flags?.has(MessageFlags.Ephemeral)) await interaction.deferUpdate();
         else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-                return interaction.editReply(ArcadeVisuals.nativePayload(await standingsPayload(session, lobby, page)));
+                return interaction.editReply(ArcadeVisuals.embeddedPayload(await standingsPayload(session, lobby, page)));
     }
     if (action === 'binder' || action === 'browse' || action === 'binderset'||action==='binderfilter') {
         let params=action==='binderset'?[interaction.values[0],0,...parts]:parts;
@@ -6209,7 +6209,7 @@ async function devineAction(interaction, session, op, argument) {
         if(op==='secretreroll'){
             if(!devineReroll315(session))return privateResponse(interaction,'Aucune autre carte disponible.');
             await interaction.deferUpdate();
-            return interaction.editReply(ArcadeVisuals.nativePayload({attachments:[],...await devinePrivatePayload(session,'🗝️ Carte secrète',description,devineSecretControls315(session))}));
+            return interaction.editReply(ArcadeVisuals.embeddedPayload({attachments:[],...await devinePrivatePayload(session,'🗝️ Carte secrète',description,devineSecretControls315(session))}));
         }
         if(!session.bots.has(user))await interaction.deferUpdate();
         state.startedAt=Date.now();
@@ -7174,7 +7174,7 @@ async function undercoverAction(interaction,session,op,argument){
         const page=embed('🃏 Ta carte · Undercover',gameColor('undercover')).setDescription('Garde cette carte pour toi. Ton rôle reste secret.');
         if(jpg)page.setImage('attachment://carte-undercover.jpg');
         else page.setDescription('Ta carte : **'+escapeText(state.cards.get(user).name)+'**. Garde cette information pour toi. Ton rôle reste secret.');
-        return interaction.editReply(ArcadeVisuals.nativePayload({embeds:[page],attachments:[],files:jpg?[new AttachmentBuilder(jpg,{name:'carte-undercover.jpg'})]:[],allowedMentions:{parse:[]}}));
+        return interaction.editReply(ArcadeVisuals.embeddedPayload({embeds:[page],attachments:[],files:jpg?[new AttachmentBuilder(jpg,{name:'carte-undercover.jpg'})]:[],allowedMentions:{parse:[]}}));
     }
     if(op==='undercoverHistory'||op==='undercoverHistoryPage'){
         const payload=undercoverHistoryPayload(session,op==='undercoverHistoryPage'?argument:0);
@@ -7548,14 +7548,14 @@ async function socialAction(interaction, session, op) {
     if (op === 'socialPanel') {
         touchInteraction(session, interaction);
         if (!interaction.deferred && !interaction.replied) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        if(state.kind==='fmk'){await interaction.editReply(ArcadeVisuals.nativePayload(await fmkSelectionPayload(session,slot)));return registerPrivatePanel315(session,user,'fmk',interaction);}
+        if(state.kind==='fmk'){await interaction.editReply(ArcadeVisuals.embeddedPayload(await fmkSelectionPayload(session,slot)));return registerPrivatePanel315(session,user,'fmk',interaction);}
         const art = state.kind==='classement'||!state.common
             ? await drawVoteCards(slot.cards, { header: 'TES CARTES POUR LE CLASSEMENT',subtitle:state.prompt,ranking315:true,player315:session.people.get(user) }).catch(error => { console.warn('[PLAY] Cartes du classement :', error); return null; })
             : null;
         slot.artAvailable = Boolean(art);
         const payload = socialPanel(session, slot);
         if (art) payload.files = [new AttachmentBuilder(art, { name: 'mes-cartes.png' })];
-        return interaction.editReply(ArcadeVisuals.nativePayload(payload));
+        return interaction.editReply(ArcadeVisuals.embeddedPayload(payload));
     }
     const panelUpdate = () => {
         const payload=socialPanel(session,slot);
@@ -7565,9 +7565,9 @@ async function socialAction(interaction, session, op) {
         return payload;
     };
     const refreshPanel = async () => {
-        if(state.kind!=='fmk'||session.bots.has(user))return interaction.update(ArcadeVisuals.nativePayload(panelUpdate(),[...(interaction.message?.attachments?.values?.()||[])]));
+        if(state.kind!=='fmk'||session.bots.has(user))return interaction.update(ArcadeVisuals.embeddedPayload(panelUpdate(),[...(interaction.message?.attachments?.values?.()||[])]));
         if (!interaction.deferred && !interaction.replied) await interaction.deferUpdate();
-        return interaction.editReply(ArcadeVisuals.nativePayload(await fmkSelectionPayload(session,slot)));
+        return interaction.editReply(ArcadeVisuals.embeddedPayload(await fmkSelectionPayload(session,slot)));
     };
     if (op === 'fmkReasons' && state.kind === 'fmk' && slot.locked) {
         slot.reasons = FMK_LABELS.map((_, i) => normalizeFmkReason(interaction.fields.getTextInputValue('why' + i)));
@@ -7618,7 +7618,7 @@ async function socialAction(interaction, session, op) {
             });
         }
         markArcadeActivity315(session,user);
-        await interaction.update(ArcadeVisuals.nativePayload(panelUpdate(),[...(interaction.message?.attachments?.values?.()||[])]));
+        await interaction.update(ArcadeVisuals.embeddedPayload(panelUpdate(),[...(interaction.message?.attachments?.values?.()||[])]));
         if (socialAllReady(state,session)) await finishSocialChoices(session);
         else await renderSocialBoard(session);
         return;
@@ -7777,7 +7777,7 @@ async function gameResultPages(interaction, session, [rawLobby, rawPage, rawRoun
     });
     if(canvas)display.setImage('attachment://fmk-choix.png');
     else display.setDescription(selected.map(([id,slot])=>'**'+escapeText(session.people.get(id)?.name||'Membre')+'**\n'+(slot.locked?socialLines({kind:'fmk'},slot):'*Vote nul*')).join('\n\n')||'Aucun choix.');
-    await interaction.editReply(ArcadeVisuals.nativePayload({
+    await interaction.editReply(ArcadeVisuals.embeddedPayload({
         embeds: [display], attachments: [], files: canvas ? [new AttachmentBuilder(canvas, { name: 'fmk-choix.png' })] : [],
         components: pages > 1 ? [row(
             button(controlId(session, 'pages', lobby, page - 1, rawRound||''), 'Précédente', ButtonStyle.Secondary, '⬅️').setDisabled(!page),
@@ -8029,7 +8029,7 @@ async function fmkScoreInteraction(interaction,session,action,parts){
         const snapshot={round:0,entries,history,people:final?.people||history[history.length-1].people,personal:true};
         const payload=await fmkScorePayload(session,lobby,snapshot,id,0,true);
         payload.components=[];
-        return interaction.editReply(ArcadeVisuals.nativePayload(payload));
+        return interaction.editReply(ArcadeVisuals.embeddedPayload(payload));
     }
     const round=action==='fmkScoreRound'?Number(interaction.values?.[0]):Number(parts[1]),snapshot=archive?.get(round);
     if(!snapshot)return privateResponse(interaction,'Ce résultat a expiré.');
@@ -8037,7 +8037,7 @@ async function fmkScoreInteraction(interaction,session,action,parts){
     const page=action==='fmkScoreRound'?0:Number(parts[2])||0;
     if(interaction.message?.flags?.has(MessageFlags.Ephemeral))await interaction.deferUpdate();
     else await interaction.deferReply({flags:MessageFlags.Ephemeral});
-    return interaction.editReply(ArcadeVisuals.nativePayload(await fmkScorePayload(session,lobby,snapshot,selected,page,true)));
+    return interaction.editReply(ArcadeVisuals.embeddedPayload(await fmkScorePayload(session,lobby,snapshot,selected,page,true)));
 }
 
 async function finishFmkCombined(session){
@@ -8717,7 +8717,7 @@ async function rankingRecapPages(interaction, session, [rawLobby, rawPage]) {
     touchInteraction(session, interaction);
     const payload = await classementRecapPayload(session, lobby, Number(rawPage) || 0);
     if (!payload) return;
-    await interaction.editReply(ArcadeVisuals.nativePayload({ ...payload, allowedMentions: { parse: [] } }));
+    await interaction.editReply(ArcadeVisuals.embeddedPayload({ ...payload, allowedMentions: { parse: [] } }));
 }
 
 async function finishRankingPresentation(session) {
@@ -9303,7 +9303,7 @@ async function playCanvasGallery315(channel,rawGame,rawView){
             return {...c,custom_id:'play:canvasdisabled:'+i+':'+j,disabled:true};
         })};
     }).filter(r=>r.components.length);
-    return ArcadeVisuals.nativePayload({content:'🧪 **Galerie RegaDex Arcade** · '+GUIDES[game][0]+' · '+views.find(([key])=>key===view)[1]+'\nDonnées fictives • Contrôles de jeu désactivés.',embeds:payload.embeds||[],files:payload.files||[],
+    return ArcadeVisuals.embeddedPayload({content:'🧪 **Galerie RegaDex Arcade** · '+GUIDES[game][0]+' · '+views.find(([key])=>key===view)[1]+'\nDonnées fictives • Contrôles de jeu désactivés.',embeds:payload.embeds||[],files:payload.files||[],
         components:[gameMenu,viewMenu,...originalRows],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}});
 }
 
