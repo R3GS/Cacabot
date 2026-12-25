@@ -4,18 +4,18 @@ const V=require('../arcade-visuals');
 const pic={name:'fmk.jpg',attachment:Buffer.from('image bytes')};
 const page={image:{url:'attachment://fmk.jpg'},footer:{text:'Discussion'}};
 function harness(){
- let id=0,sendCount=0,editCount=0,dropSend=false,dropEdit=false,deleted=0,brokenAttachmentLinks=false,dropAllMedia=false;
- const messages=new Map();
+ let id=0,attachmentId=100,sendCount=0,editCount=0,dropSend=false,dropEdit=false,deleted=0,brokenAttachmentLinks=false,dropAllMedia=false;
+ const messages=new Map(),edits=[];
  function make(payload,previous,drop){
-  const files=(payload.files||[]).map((f,i)=>({id:String(i),name:f.name,size:f.attachment.length,url:'https://cdn.discordapp.com/attachments/1/'+(i+1)+'/'+f.name+'?ex=1'}));
+  const files=(payload.files||[]).map(f=>{const id=String(++attachmentId);return {id,name:f.name,size:f.attachment.length,url:'https://cdn.discordapp.com/attachments/1/'+id+'/'+f.name+'?ex=1'};});
   const kept=(payload.attachments||[]).map(a=>previous?.attachments.get(a.id)).filter(Boolean);
   const a=payload.files||payload.attachments?[...kept,...files]:[...(previous?.attachments.values()||[])];
   const embeds=(payload.embeds||previous?.embeds||[]).map(b=>{const e={...b};for(const k of ['image','thumbnail'])if(e[k]){const n=V.requiredMedia([{[k]:e[k]}])[0]?.name;const f=a.find(x=>n?x.name===n:x.url===e[k].url);if(drop||dropAllMedia||!f||(brokenAttachmentLinks&&n))delete e[k];else e[k]={url:f.url};}return e;});
   const m={id:previous?.id||String(++id),content:payload.content||previous?.content,components:payload.components||previous?.components||[],embeds,attachments:new Map(a.map(x=>[x.id,x])),delete:async()=>{deleted++;messages.delete(m.id);}};
   messages.set(m.id,m);return m;
  }
- const session={channel:{send:async p=>{sendCount++;return make(p,null,dropSend);},messages:{fetch:async({message})=>{if(!messages.has(message))throw Object.assign(Error('unknown'),{code:10008});return messages.get(message);},edit:async(i,p)=>{editCount++;if(!messages.has(i))throw Object.assign(Error('unknown'),{code:10008});const m=make(p,messages.get(i),dropEdit);dropEdit=false;return m;}}}};
- return {session,messages,breakAttachmentLinks:()=>brokenAttachmentLinks=true,dropAllMedia:()=>dropAllMedia=true,dropSend:()=>dropSend=true,dropEdit:()=>dropEdit=true,counts:()=>({sendCount,editCount,deleted})};
+ const session={channel:{send:async p=>{sendCount++;return make(p,null,dropSend);},messages:{fetch:async({message})=>{if(!messages.has(message))throw Object.assign(Error('unknown'),{code:10008});return messages.get(message);},edit:async(i,p)=>{editCount++;edits.push(p);if(!messages.has(i))throw Object.assign(Error('unknown'),{code:10008});const m=make(p,messages.get(i),dropEdit);dropEdit=false;return m;}}}};
+ return {session,messages,edits,breakAttachmentLinks:()=>brokenAttachmentLinks=true,dropAllMedia:()=>dropAllMedia=true,dropSend:()=>dropSend=true,dropEdit:()=>dropEdit=true,counts:()=>({sendCount,editCount,deleted})};
 }
 const {normalizeArcadeEdit:normalize}=require('../arcade-attachments');
 test('FMK upload with image omitted by Discord is repaired on the same message',async()=>{const h=harness();h.dropSend();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});assert(V.verified(m,{embeds:[page],files:[pic]}));assert.deepEqual(h.counts(),{sendCount:1,editCount:1,deleted:0});});
@@ -29,7 +29,7 @@ test('two image panels and a standalone text attachment are verified independent
 test('persistent missing image metadata does not delete a successfully uploaded panel',async()=>{
  const h=harness();h.dropAllMedia();
  const m=await V.sendVisual(h.session,{embeds:[page],files:[pic],components:[{id:'join'}]});
- assert.equal(h.messages.has(m.id),true);assert.deepEqual(h.counts(),{sendCount:1,editCount:2,deleted:0});
+ assert.equal(h.messages.has(m.id),true);assert.deepEqual(h.counts(),{sendCount:1,editCount:1,deleted:0});
  assert.deepEqual(m.components,[{id:'join'}]);assert.equal(V.cachedFiles(h.session,m.id)[0].name,pic.name);
  assert.equal(V.cachedEmbeds(h.session,m)[0].image.url,'attachment://fmk.jpg');
 });
@@ -78,7 +78,7 @@ test('CDN relink retains both lobby canvases and standalone attachments on the o
  const files=[pic,{name:'members.png',attachment:Buffer.from('members')},{name:'notes.txt',attachment:Buffer.from('notes')}];
  const embeds=[page,{image:{url:'attachment://members.png'}}];
  const m=await V.sendVisual(h.session,{embeds,files,components:[{id:'join'}]});
- assert(V.verified(m,{embeds,files}));assert.deepEqual(h.counts(),{sendCount:1,editCount:2,deleted:0});
+ assert(V.verified(m,{embeds,files}));assert.deepEqual(h.counts(),{sendCount:1,editCount:1,deleted:0});
  assert.equal(V.cachedEmbeds(h.session,m)[1].image.url,'attachment://members.png');
  assert.deepEqual(m.components,[{id:'join'}]);
 });
@@ -89,4 +89,46 @@ test('cached intended image repairs a stale CDN reference during component refre
  assert.equal(V.cachedEmbeds(h.session,m)[0].image.url,'attachment://fmk.jpg');
  const edited=await V.editVisual(h.session,m,{components:[{id:'vote'}]},normalize);
  assert(V.verified(edited,{embeds:[page],files:[pic]}));
+});
+
+test('all six games retain the attachment ID for identical canvas bytes on repeated refreshes',async()=>{
+ for(const game of ['vitrine','cavale','devine','undercover','fmk','classement']){
+  const h=harness();h.session.game=game;
+  const files=[pic,{name:'members.png',attachment:Buffer.from('members')},{name:'notes.txt',attachment:Buffer.from('notes')}];
+  const embeds=[page,{image:{url:'attachment://members.png'}}];
+  let m=await V.sendVisual(h.session,{embeds,files});const ids=[...m.attachments.keys()];
+  for(let i=0;i<5;i++){
+   m=await V.editVisual(h.session,m,{embeds:[{...page,footer:{text:'Vote '+i}},embeds[1]],files,attachments:[]},normalize);
+   assert.deepEqual([...m.attachments.keys()],ids);assert(V.verified(m,{embeds,files}));
+   assert.equal(h.edits.at(-1).files?.length||0,0);
+   assert(h.edits.at(-1).embeds[0].image.url.startsWith('https://cdn.discordapp.com/'));
+  }
+  assert.equal(h.counts().editCount,5);
+ }
+});
+test('changing only lobby roster replaces only its file; banner keeps its CDN ID',async()=>{
+ const h=harness();const members={name:'members.png',attachment:Buffer.from('old-roster')};const embeds=[page,{image:{url:'attachment://members.png'}}];
+ let m=await V.sendVisual(h.session,{embeds,files:[pic,members]});const old=[...m.attachments.values()];
+ const fresh={...members,attachment:Buffer.from('new-roster')};m=await V.editVisual(h.session,m,{embeds,files:[pic,fresh],attachments:[]},normalize);
+ assert.equal([...m.attachments.values()].find(a=>a.name===pic.name).id,old[0].id);
+ assert.notEqual([...m.attachments.values()].find(a=>a.name===members.name).id,old[1].id);
+ assert.deepEqual(h.edits.at(-1).files.map(f=>f.name),['members.png']);assert(V.verified(m,{embeds,files:[pic,fresh]}));
+});
+test('same filename with obsolete CDN attachment ID is not a verified image',async()=>{
+ const h=harness();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
+ m.embeds[0].image={url:'https://cdn.discordapp.com/attachments/1/99/fmk.jpg'};
+ assert.equal(V.verified(m,{embeds:[page],files:[pic]}),false);
+});
+test('missing embed metadata with confirmed bytes never replaces attachments',async()=>{
+ const h=harness();h.dropSend();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
+ assert.equal(h.edits.length,1);assert.equal(h.edits[0].files,undefined);assert(V.verified(m,{embeds:[page],files:[pic]}));
+ h.dropEdit();const next=await V.editVisual(h.session,m,{components:[]},normalize);
+ assert.deepEqual([...next.attachments.keys()],[...m.attachments.keys()]);assert(h.edits.every(p=>!p.files?.length));
+});
+
+test('identical cached bytes are not reused against an unrecognized attachment ID',async()=>{
+ const h=harness();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
+ const a=[...m.attachments.values()][0];m.attachments=new Map([['999',{...a,id:'999',url:'https://cdn.discordapp.com/attachments/1/999/fmk.jpg'}]]);
+ const edited=await V.editVisual(h.session,m,{embeds:[page],files:[pic],attachments:[]},normalize);
+ assert.equal(h.edits[0].files.length,1);assert(V.verified(edited,{embeds:[page],files:[pic]}));
 });

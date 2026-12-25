@@ -96,3 +96,12 @@ test('lobby Canvas export failure does not introduce a dangling image reference'
  await ctx.lobbyVisual315({players:new Map()},p);
  assert.equal(p.embeds.length,1);assert.equal(p.files.length,0);
 });
+
+test('FMK footer refresh changes only embed and controls; archive uploads the changed artwork',async()=>{
+ const calls=[];class Attachment{constructor(attachment,{name,description}){Object.assign(this,{attachment,name,description});}}
+ const ctx={EmbedBuilder:Embed,AttachmentBuilder:Attachment,gameColor:()=>1,fmkContinueComponents:()=>[{vote:true}],IGNORABLE_DISCORD_CODES:new Set(),console:{warn(){}},editPlayMessage:async(s,m,p)=>{calls.push(p);return m;}};
+ vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('async function updateFmkPresentationFooter('),source.indexOf('async function archiveFmkPresentation(')),ctx);
+ const art=Buffer.from('active'),archived=Buffer.from('archived'),view={page:new Embed(),message:{id:'fm'},files:[{name:'fmk.jpg',attachment:art},{name:'reasons.txt',attachment:Buffer.from('why')}],archivedImage:archived};const s={state:{fmkPresentationView:view}};
+ await ctx.updateFmkPresentationFooter(s,'new countdown');assert.equal(calls[0].files,undefined);assert.equal(calls[0].attachments,undefined);assert.equal(view.files[0].attachment,art);
+ await ctx.updateFmkPresentationFooter(s,'finished',true);assert.equal(calls[1].files[0].attachment,archived);assert.equal(view.files[0].attachment,archived);assert.equal(calls[1].components.length,0);
+});

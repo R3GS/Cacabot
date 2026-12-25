@@ -8322,15 +8322,14 @@ async function updateFmkPresentationFooter(session,text,final=false){
     if(!view?.message)return;
     const page=new EmbedBuilder(view.page.toJSON()).setFooter({text});
     if(final)page.setColor(gameColor('fmk'));
-    // Discord peut perdre la résolution attachment:// lors d'une édition qui
-    // conserve seulement les anciens IDs. Réattacher les octets déjà en mémoire
-    // dans la même requête que l'embed, en remplaçant les anciennes pièces jointes.
-    const files=view.files.map((file,i)=>new AttachmentBuilder(final&&i===0&&view.archivedImage?view.archivedImage:file.attachment,{name:file.name}));
+    // Le footer ne change aucun fichier. Conserver les IDs actuels évite
+    // d'invalider le CDN à chaque mise à jour. Seul le visuel d'archive change.
+    const files=final&&view.archivedImage?view.files.map((file,i)=>new AttachmentBuilder(i===0?view.archivedImage:file.attachment,{name:file.name,description:file.description})):null;
     try{
         view.message=await editPlayMessage(session,view.message,{
-            embeds:[page],attachments:[],files,components:final?[]:fmkContinueComponents(session)
+            embeds:[page],...(files?{attachments:[],files}:{}),components:final?[]:fmkContinueComponents(session)
         });
-        if(view.message){view.page=page;view.files=files.map(f=>({attachment:f.attachment,name:f.name,description:f.description}));session.board=view.message;}
+        if(view.message){view.page=page;if(files)view.files=files.map(f=>({attachment:f.attachment,name:f.name,description:f.description}));session.board=view.message;}
     }catch(error){if(!IGNORABLE_DISCORD_CODES.has(error?.code))console.warn('[PLAY] Chrono FMK :',error);}
 }
 
