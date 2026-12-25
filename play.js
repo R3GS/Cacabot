@@ -302,7 +302,10 @@ function arcadeSnapshotInvalid315(record,id){
     if(!record||record.version!==1||!record.data||typeof record.data!=='object')return 'Format de sauvegarde inconnu';
     const d=record.data;
     if(!Object.hasOwn(GUIDES,d.game)||!d.runId||!['players','people','pending'].every(k=>d[k]?.__arcade315==='map'&&Array.isArray(d[k].data)))return 'Structure de partie invalide';
-    if(Boolean(d.test)!==(id!==PLAY_CHANNEL_ID)||(d.test&&(d.host!==PLAY_TEST_OWNER_ID||d.forced||d.scheduled))||(d.forced&&d.scheduled))return 'Contexte de partie invalide';
+    const privateRoom=id!==PLAY_CHANNEL_ID;
+    if(d.test ? (!privateRoom||d.host!==PLAY_TEST_OWNER_ID||d.forced||d.scheduled)
+        : (privateRoom && (d.forced!==true||d.privateForceOwner315!==PLAY_TEST_OWNER_ID)) || (d.forced&&d.scheduled))return 'Contexte de partie invalide';
+    if(!d.test && (d.bots?.data?.length || ['players','people','pending'].some(k=>d[k].data.some(([key,value])=>String(key).startsWith('bot-')||String(value?.id).startsWith('bot-')))))return 'Bots hors mode test';
     return null;
 }
 function checkpointArcade315(session,strict=false){
@@ -456,7 +459,7 @@ async function restoreArcade315(client){
     if(restoreBusy315||arcadeShuttingDown315)return;
     restoreBusy315=true;try{
     for(const [id,record] of Object.entries(activeSnapshots315)){
-        if(![PLAY_CHANNEL_ID,PLAY_TEST_CHANNEL_ID].includes(id)&&(!/^\d{17,20}$/.test(id)||record?.data?.test!==true||record?.data?.host!==PLAY_TEST_OWNER_ID))continue;
+        if(![PLAY_CHANNEL_ID,PLAY_TEST_CHANNEL_ID].includes(id)&&(!/^\d{17,20}$/.test(id)||!(record?.data?.test===true||record?.data?.forced===true)))continue;
         if(sessions.get(id)&&sessions.get(id).phase!=='closed'&&!retryRestoreChannels315.has(id))continue;
         retryRestoreChannels315.add(id);
         let session;
@@ -468,7 +471,7 @@ async function restoreArcade315(client){
             if(id!==PLAY_CHANNEL_ID&&!arcadeTestChannel315(channel)){quarantineArcadeSnapshot315(id,record,'Le salon de test n’est plus privé ou accessible.');sessions.delete(id);continue;}
             session=await decodeArcade315(record.data,channel,new Map());session.channel=channel;ArcadeVisuals.restoreFiles(session,record.visuals);
             if(!GUIDES[session.game]||!(session.players instanceof Map)||!(session.people instanceof Map)||!(session.pending instanceof Map)||!session.runId)throw Error('Données de partie Arcade incomplètes');
-            if(Boolean(session.test)!==(id!==PLAY_CHANNEL_ID) || (session.test&&(session.host!==PLAY_TEST_OWNER_ID||session.forced||session.scheduled)) || (session.forced&&session.scheduled))throw Error('Contexte de sauvegarde Arcade invalide.');
+            if(!session.test && session.bots?.size)throw Error('Bots hors mode test.');
             session.queue=Promise.resolve();session.timer=null;session.botTimer=null;session.working315=false;session.transitionError315=false;session.rewardJobs315=new Map();
             session.bmcInteractions=new Map();session.bmcDraftDeckImages=new Map();
             if(session.state){session.state.privateCanvases=new Map();session.state.fmkPresentationCache=new Map();session.state.secretCanvasPromise=null;}
@@ -800,18 +803,22 @@ function arcadeTestChannel315(channel){
     return ArcadeRecovery.testChannelAllowed(channel,{guildId:REGAIA_GUILD_ID,publicId:PLAY_CHANNEL_ID,testId:PLAY_TEST_CHANNEL_ID});
 }
 async function makeSession(channel, options={}){
-    if(launchingChannels315.has(channel.id)||sessions.get(channel.id)&&sessions.get(channel.id).phase!=='closed')return null;
+    if(retryRestoreChannels315.has(channel.id)||launchingChannels315.has(channel.id)||sessions.get(channel.id)&&sessions.get(channel.id).phase!=='closed')return null;
     launchingChannels315.add(channel.id);
     try{return await makeSessionUnlocked315(channel,options);}finally{launchingChannels315.delete(channel.id);}
 }
 async function makeSessionUnlocked315(channel, { host, game, test = false, invited = null, botCount = 0, startRound = 1, scheduled = false, sunday = false, forced = false } = {}) {
     const id = channel.id;
     const existing = sessions.get(id);
-    if (existing && existing.phase !== 'closed') return existing;
-    if(channel.guildId!==REGAIA_GUILD_ID || (test ? !arcadeTestChannel315(channel) || host!==PLAY_TEST_OWNER_ID || scheduled : id!==PLAY_CHANNEL_ID) || (forced && (test || scheduled || host!==PLAY_TEST_OWNER_ID)))throw Error('Contexte de session Arcade interdit.');
+    if (existing && existing.phase !== 'closed') return null;
+    const privateRoom = id !== PLAY_CHANNEL_ID;
+    if (channel.guildId !== REGAIA_GUILD_ID || (privateRoom && (!arcadeTestChannel315(channel) || (!forced && !test))) ||
+        (test && (!privateRoom || forced)) || (!test && botCount !== 0) ||
+        ((test || forced) && (scheduled || host !== PLAY_TEST_OWNER_ID))) throw Error('Contexte de session Arcade interdit.');
     const totalRounds = (game === 'vitrine' || game === 'cavale') ? gameRoundCount(game) : 1;
     const safeStartRound = test ? Math.min(totalRounds, Math.max(1, Number(startRound) || 1)) : 1;
     const member = host && host !== channel.client.user.id ? (channel.guild.members.cache.get(host)||await channel.guild.members.fetch(host).catch(()=>null)) : null;
+    if ((test || forced) && !member) throw Error("Hôte Arcade introuvable.");
     const hostPlayer = member
         ? { id: host, get name(){return canvasDisplayName(member,member.user.username,channel.guild);}, avatar: serverAvatarURL(member,{ extension: 'png', size: 128 }) }
         : { id: channel.client.user.id, name: 'Cacabot', avatar: serverAvatarURL(channel.guild?.members.me||channel.client.user,{ extension: 'png', size: 128 }) };
@@ -821,7 +828,7 @@ async function makeSessionUnlocked315(channel, { host, game, test = false, invit
         channel, phase:'opening', transitionAt315:Date.now(), host: hostPlayer.id, game, invited, test, bots, allowLate: !test && game !== 'undercover', queue: Promise.resolve(),
         players, people: new Map(players), pending: new Map(), optedOut: new Set(), results: new Map(),
         timer: null, botTimer: null, curfewTimer: null, round: 0, startRound: safeStartRound, roundStarted: false,
-        scheduled, sunday, forced, scheduleDate: scheduled ? localDateKey(localParisParts()) : null,
+        scheduled, sunday, forced, privateForceOwner315: privateRoom && forced ? host : null, scheduleDate: scheduled ? localDateKey(localParisParts()) : null,
         runId: Date.now().toString(36) + '-' + randomInt(1_000_000_000).toString(36)
     };
     sessions.set(id, session);
@@ -1231,8 +1238,8 @@ async function resetBlockedArcade315(channel,active){
 }
 async function handleArcadeForce315(message,force,active){
     if(message.guild?.id!==REGAIA_GUILD_ID||message.author.id!==PLAY_TEST_OWNER_ID)return false;
-    const test=message.channelId!==PLAY_CHANNEL_ID;
-    if(test&&!arcadeTestChannel315(message.channel)){await message.reply(silent({content:'Utilise !tcgforce dans le salon Arcade ou dans un salon textuel privé où Cacabot peut envoyer des images.'}));return true;}
+    const privateRoom=message.channelId!==PLAY_CHANNEL_ID;
+    if(privateRoom&&!arcadeTestChannel315(message.channel)){await message.reply(silent({content:'Utilise !tcgforce dans le salon Arcade ou dans un salon textuel privé où Cacabot peut envoyer des images.'}));return true;}
     const aliases={undercover:'undercover',blanc:'vitrine',zoom:'cavale',devine:'devine',classement:'classement',fmk:'fmk'};
     const requested=force[1]?.toLowerCase(),sunday=requested==='dimanche',game=sunday?'vitrine':aliases[requested],reset=Boolean(force[2]);
     const reply=content=>message.reply(silent({content}));
@@ -1252,11 +1259,11 @@ async function handleArcadeForce315(message,force,active){
     launchingChannels315.add(message.channelId);
     try{
         if(decision==='reset'){await resetBlockedArcade315(message.channel,active);audit('réinitialisation',requested);await reply('🛠️ Partie bloquée abandonnée ; ouverture d’un nouveau lobby.');}
-        session=await makeSessionUnlocked315(message.channel,{host:message.author.id,game,forced:!test,test,botCount:test?3:0,sunday});
+        session=await makeSessionUnlocked315(message.channel,{host:message.author.id,game,forced:true,test:false,botCount:0,sunday});
         if(!session){await reply('Une ouverture est déjà en cours.');return true;}
-        if(sunday){if(test)await startTestSundayVote(session);else{session.publicCutoffAt=Date.now()+60*60*1000;await openPublicGameVote(session,true);}}else await openLobby(session);
-        audit(test?'lancement test privé':'lancement forcé',requested);
-        await reply((test?'🧪 Session de test (3 bots, aucune récompense) : **':'🎮 Session publique forcée : **')+(sunday?'Dimanche (vote communautaire)':GUIDES[game][0])+'**.').catch(error=>console.warn('[PLAY] Confirmation du lancement :',error?.message||error));
+        if(sunday){session.publicCutoffAt=Date.now()+60*60*1000;await openPublicGameVote(session,true);}else await openLobby(session);
+        audit(privateRoom?'lancement test privé':'lancement forcé',requested);
+        await reply((privateRoom?'🎮 Session privée (sans bots ni récompenses) : **':'🎮 Session publique forcée : **')+(sunday?'Dimanche (vote communautaire)':GUIDES[game][0])+'**.').catch(error=>console.warn('[PLAY] Confirmation du lancement :',error?.message||error));
     }catch(error){
         console.error('[PLAY] Lancement forcé :',error);
         if(session){session.transitionError315=true;await recoverSession(session,error);}
@@ -1314,6 +1321,10 @@ async function handlePlayMessage(message) {
         if(launchingChannels315.has(message.channelId)){await message.reply(silent({content:'Une ouverture est déjà en cours.'}));return true;}
         const action = testMatch[1]?.toLowerCase();
         const testSession = sessions.get(message.channelId);
+        if (testSession && !testSession.test && testSession.phase !== 'closed') {
+            await message.reply(silent({content:'Une partie entre membres est en cours. !playx ne peut pas la modifier.'}));
+            return true;
+        }
         if (action === 'next') {
             if (!testSession || testSession.phase === 'closed' || !testSession.advancePhase) {
                 await message.reply(silent({ content: 'Aucun chrono de test actif. Lance !playx pour préparer un test.' }));
@@ -1812,7 +1823,7 @@ function lobbyPayload(session, joined = [], textOnly = false) {
         )
         .setFooter({ text: 'RegaDex Arcade • ' + name });
     if (!session.test) page.addFields({ name: '⏳ Départ', value: isPublic ? '5 min maximum après avoir atteint le minimum. Les inscriptions ferment à '+sessionEndLabel315(session)+'.' : '5 min maximum après avoir atteint le minimum. Fermeture du lobby au plus tard après 20 min.', inline: false });
-    page.addFields({name:'🎁 Récompenses RegaDex',value:session.test?'🧪 Partie de test : aucune récompense.':arcadeRewardText315(session.game),inline:false});
+    page.addFields({name:'🎁 Récompenses RegaDex',value:session.test?'🧪 Partie de test : aucune récompense.':session.privateForceOwner315?'Partie privée sans récompenses.':arcadeRewardText315(session.game),inline:false});
     const art = textOnly ? {} : arcadeLobbyArt315(page,session.game);
     if(!art.files)page.addFields({name:'📘 Comment jouer',value:arcadeShortRules(session.game),inline:false});
     const realJoined = joined.filter(id => !session.bots.has(id));
@@ -2733,7 +2744,7 @@ async function finishContinue(session) {
         await closeSession(session, 'La session est terminée. Merci d’avoir joué !');
         return;
     }
-    if (session.forced) return closeSession(session, 'Session forcée terminée — récompenses normales, quota officiel inchangé.');
+    if (session.forced) return closeSession(session, session.privateForceOwner315?'Partie privée terminée sans récompenses.':'Session forcée terminée — récompenses normales, quota officiel inchangé.');
     if (session.test || session.sunday) {
         if (session.sunday && Number(localParisParts().hour) >= SUNDAY_CUTOFF_HOUR) {
             return closeSession(session, 'Le rendez-vous du dimanche se termine à 21 h.');
@@ -5317,7 +5328,7 @@ async function finishGame(session, text, attachment = null, components = [], reu
 async function offerNextPublicRound(session) {
     if (!publicWindowOpen(session)) return closeSession(session, publicClosedReason315(session));
     if (session.sunday&&!isScheduledPublic(session)) {
-        if(session.forced&&Date.now()>=publicCutoff(session))return closeSession(session,'Session du dimanche forcée terminée — récompenses normales, quota officiel inchangé.');
+        if(session.forced&&Date.now()>=publicCutoff(session))return closeSession(session,session.privateForceOwner315?'Partie privée terminée sans récompenses.':'Session du dimanche forcée terminée — récompenses normales, quota officiel inchangé.');
         return isScheduledPublic(session)||session.forced ? openPublicGameVote(session) : nextGamePoll(session, await sessionVoters(session, true));
     }
     session.phase = 'continue';
