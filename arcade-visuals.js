@@ -71,7 +71,7 @@ function cachedEmbeds(session,message){
  // Discord may omit an entire image-only embed, shifting subsequent indexes.
  if(embeds.length!==expected.length)return expected;
  for(const {index,key,name} of requiredMedia(expected)){
-  if(embeds[index]&&!embeds[index][key]?.url)embeds[index][key]={url:'attachment://'+name};
+  if(embeds[index]&&localName(embeds[index][key]?.url,atts(message))!==name)embeds[index][key]={url:'attachment://'+name};
  }
  return embeds;
 }
@@ -94,6 +94,29 @@ async function confirm(channel,message,payload){
   if(error?.code===10008)throw error;
   console.warn('[PLAY] Lecture de confirmation du visuel différée :',error?.code||error?.message);
   return {message,complete:false,uncertain:true};
+ }
+}
+// Some Discord PATCH responses keep the upload but fail to resolve attachment://
+// in the embed. Re-link to the actual, current CDN URL without uploading again.
+// Retain every attachment (including standalone exports) and verify the image
+// against the original canonical payload, not the rewritten CDN payload.
+async function relinkUploaded(session,result,payload){
+ if(result.complete||!filesConfirmed(result.message,payload)||!requiredMedia(payload.embeds).length)return result;
+ const message=result.message,actual=atts(message);
+ const embeds=outboundEmbeds(payload.embeds,actual,payload.files);
+ for(const {index,key,name} of requiredMedia(payload.embeds)){
+  const file=actual.find(a=>a.name===name&&Number(a.size)>0&&a.url);
+  if(!file?.id)return result;
+  embeds[index][key]={url:file.url};
+ }
+ try{
+  const edited=await session.channel.messages.edit(message.id,{embeds,attachments:actual.map(a=>({id:a.id}))});
+  const checked=await confirm(session.channel,edited,payload);
+  return checked.complete||filesConfirmed(checked.message,payload)?checked:result;
+ }catch(error){
+  if(error?.code===10008)throw error;
+  console.warn('[PLAY] Reliaison CDN du visuel Arcade :',error?.code||error?.message);
+  return result;
  }
 }
 function acceptUploaded(session,result,payload,old=[]){
@@ -125,10 +148,10 @@ async function sendVisual(session,payload){
    fixed=await confirm(session.channel,message,out);
   }catch(error){
    if(error?.code===10008)throw error;
-   if(filesConfirmed(first.message,out)||first.uncertain)return acceptUploaded(session,first,out);
+   if(filesConfirmed(first.message,out)||first.uncertain)return acceptUploaded(session,await relinkUploaded(session,first,out),out);
    throw error;
   }
-  const accepted=acceptUploaded(session,fixed,out);
+  const accepted=acceptUploaded(session,await relinkUploaded(session,fixed,out),out);
   if(accepted)return accepted;
   try{await message.delete();}catch(error){if(error?.code!==10008)throw error;}
   break;
@@ -185,8 +208,8 @@ async function editVisual(session,message,payload,normalize){
   if(first.complete)return acceptUploaded(session,first,{...expected,files:uploaded},known);
   let fixed,out;
   try{out=await repair();uploaded=out.files;edited=await session.channel.messages.edit(message.id,out);fixed=await confirm(session.channel,edited,out);}
-  catch(error){if(error?.code===10008)throw error;if(filesConfirmed(first.message,expected)||first.uncertain)return acceptUploaded(session,first,expected,known);throw error;}
-  const accepted=acceptUploaded(session,fixed,out,known);
+  catch(error){if(error?.code===10008)throw error;if(filesConfirmed(first.message,expected)||first.uncertain)return acceptUploaded(session,await relinkUploaded(session,first,expected),expected,known);throw error;}
+  const accepted=acceptUploaded(session,await relinkUploaded(session,fixed,out),out,known);
   if(!accepted)throw visualError('Arcade : visuel absent après modification');
   return accepted;
  }catch(error){
