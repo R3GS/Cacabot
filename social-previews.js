@@ -1,0 +1,44 @@
+'use strict';
+// Only existing attachments requested by the authenticated Dashboard are looked up.
+// Attachment snowflakes are used as anchors for the documented channel history API,
+// never as message IDs. Nothing from unrelated messages is retained or transmitted.
+const MAX=80,MAX_GROUPS=4;
+function parseKey(key){
+ if(typeof key!=='string'||key.length>1000)return null;
+ const match=/^\/attachments\/(\d{17,20})\/(\d{17,20})\/[^/?#]+$/.exec(key);
+ return match?{key,channel:match[1],id:match[2],group:match[1]+':'+(BigInt(match[2])>>22n)/30000n}:null;
+}
+function signedKey(value,now){
+ try{
+  const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!['cdn.discordapp.com','media.discordapp.net'].includes(u.hostname)||value.length>1024||!parseKey(u.pathname))return null;
+  const ex=u.searchParams.get('ex')||'',issued=u.searchParams.get('is')||'',hm=u.searchParams.get('hm')||'';
+  if(!/^[a-f0-9]{1,12}$/i.test(ex)||!/^[a-f0-9]{1,12}$/i.test(issued)||!/^[a-f0-9]{64}$/i.test(hm)||parseInt(ex,16)*1000<=now+60000)return null;
+  return u.pathname;
+ }catch{return null;}
+}
+async function resolvePreviews(client,guildId,targets,{now=Date.now(),stopped=()=>false}={}){
+ if(!Array.isArray(targets)||targets.length>MAX)return [];
+ const parsed=targets.map(parseKey);if(parsed.some(x=>!x))return [];
+ const groups=new Map(),wanted=new Set(targets),found=new Map();
+ for(const x of parsed){if(!groups.has(x.group)){if(groups.size>=MAX_GROUPS)continue;groups.set(x.group,[]);}groups.get(x.group).push(x);}
+ const guild=client.guilds?.cache?.get(guildId);if(!guild||guild.available===false)return [];
+ for(const group of groups.values()){
+  if(stopped())break;
+  // The midpoint covers nearby uploads while capping reads to one history page per group.
+  group.sort((a,b)=>a.id.length-b.id.length||a.id.localeCompare(b.id));
+  const anchor=group[Math.floor(group.length/2)];
+  try{
+   const channel=guild.channels?.cache?.get(anchor.channel)||await guild.channels?.fetch(anchor.channel);
+   if(stopped()||!channel||(channel.guildId||channel.guild?.id)!==guildId||!channel.messages?.fetch||!guild.members?.me||!channel.permissionsFor?.(guild.members.me)?.has(['ViewChannel','ReadMessageHistory']))continue;
+   const messages=await channel.messages.fetch({around:anchor.id,limit:100,cache:false});
+   if(stopped())break;
+   for(const message of messages.values())for(const attachment of message.attachments?.values()||[]){
+    const key=signedKey(attachment.url,now);
+    if(key&&wanted.has(key)&&parseKey(key).channel===anchor.channel&&String(attachment.id)===parseKey(key).id)found.set(key,attachment.url);
+   }
+  }catch{/* Deleted messages, inaccessible channels and transient failures are not destructive. */}
+  if(found.size===wanted.size)break;
+ }
+ return [...found].map(([key,url])=>({key,url}));
+}
+module.exports={resolvePreviews,parseKey,signedKey};

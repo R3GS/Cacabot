@@ -1,7 +1,7 @@
 'use strict';
 
 // Synchronisation opt-in du tableau de bord. Aucun accès aux sauvegardes,
-// aucune commande distante et aucune requête supplémentaire vers Discord.
+// Les lectures Discord sont bornées et réservées aux fonctionnalités activées.
 const REGAIA_GUILD_ID = '720057528351850547';
 const INTERVAL_MS = 30_000;
 const TIMEOUT_MS = 5_000;
@@ -551,16 +551,34 @@ function startDashboardSync({
     }
     // Publish snapshots after the result, so an older in-flight upload
     // cannot postpone the refresh for another five minutes.
-    let nextMediaAt=0,mediaActive=null;
+    let nextMediaAt=0,mediaActive=null,nextPreviewAt=0,previewActive=false,pendingPreviews=[];
     async function mediaTick(){
         if(stopped||mediaActive||now()<nextMediaAt||!isOperational()||typeof executeAction!=='function')return;
         nextMediaAt=now()+60000;
         const controller=new AbortController();mediaActive=controller;
         const timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);timer.unref?.();
         try{const media=require('./social-media.js'),endpoint=new URL(config.url);endpoint.pathname='/v1/social-media';
-            const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify({revision:media.revision(),usage:media.usageSnapshot()}),redirect:'error',signal:controller.signal});
-            if(response.status===200){const raw=await readBoundedResponse(response,1500000);if(!stopped&&!media.apply(JSON.parse(raw)))throw Error('media configuration');}
-            else if(response.body)await response.body.cancel().catch(noop);
+            const requested=!previewActive&&now()>=nextPreviewAt,results=pendingPreviews;
+            const packet={revision:media.revision(),usage:media.usageSnapshot()};
+            if(requested||results.length)packet.preview={request:requested,results};
+            if(requested)nextPreviewAt=now()+300000;
+            const response=await fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body:JSON.stringify(packet),redirect:'error',signal:controller.signal});
+            if(response.status===200){
+                const raw=await readBoundedResponse(response,1500000),data=JSON.parse(raw);
+                if(stopped)return;
+                if(Object.hasOwn(data,'revision')&&!media.apply({revision:data.revision,pools:data.pools}))throw Error('media configuration');
+                if(pendingPreviews===results)pendingPreviews=[];
+                if(requested&&!previewActive&&Array.isArray(data.previewTargets)&&data.previewTargets.length>0){
+                    previewActive=true;nextPreviewAt=now()+60000;
+                    // History reads are isolated from the existing snapshot and action queues.
+                    void require('./social-previews.js').resolvePreviews(client,REGAIA_GUILD_ID,data.previewTargets,{now:now(),stopped:()=>stopped||!isOperational()}).then(found=>{if(!stopped)pendingPreviews=found;}).catch(noop).finally(()=>{previewActive=false;});
+                }
+            }else{
+                if(response.status===204&&pendingPreviews===results)pendingPreviews=[];
+                // A Worker that has not deployed yet can still receive legacy sync packets.
+                if(response.status===400&&packet.preview){nextPreviewAt=now()+300000;if(pendingPreviews===results)pendingPreviews=[];}
+                if(response.body)await response.body.cancel().catch(noop);
+            }
         }catch{/* Keep the last durable configuration. */}finally{clearTimeout(timer);mediaActive=null;}
     }
     let nextAuditAt=0,auditActive=null;

@@ -1,0 +1,14 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {resolvePreviews,parseKey,signedKey}=require('../social-previews.js');
+const guildId='720057528351850547',channelId='1128032964924670053',id='1505016959584964811',id2='1505016959584964812',key='/attachments/'+channelId+'/'+id+'/a.gif',key2='/attachments/'+channelId+'/'+id2+'/other.gif',now=Date.now();
+const sign=k=>'https://cdn.discordapp.com'+k+'?ex='+Math.floor((now+3600000)/1000).toString(16)+'&is='+Math.floor(now/1000).toString(16)+'&hm='+'a'.repeat(64);
+test('only requested attachments from the authorized guild are returned; one grouped history request',async()=>{
+ const calls=[],attachments=new Map([[id,{id,url:sign(key)}],[id2,{id:id2,url:sign(key2)}],['unrelated',{id:'unrelated',url:sign(key)}]]);
+ const channel={guildId,permissionsFor:()=>({has:()=>true}),messages:{fetch:async options=>{calls.push(options);return new Map([['msg',{attachments}]]);}}};
+ const guild={members:{me:{}},channels:{cache:new Map([[channelId,channel]])}},client={guilds:{cache:new Map([[guildId,guild]])}};
+ assert.deepEqual(await resolvePreviews(client,guildId,[key,key2],{now}),[{key,url:sign(key)},{key:key2,url:sign(key2)}]);assert.equal(calls.length,1);assert.equal(calls[0].limit,100);assert.equal(calls[0].cache,false);
+ assert.equal(parseKey('/attachments/bad/1/a'),null);assert.equal(signedKey('https://evil.test'+key,now),null);
+ assert.deepEqual(await resolvePreviews(client,guildId,[key],{now}),[{key,url:sign(key)}]);
+ channel.guildId='other';assert.deepEqual(await resolvePreviews(client,guildId,[key],{now}),[]);assert.equal(calls.length,2);
+});
+test('unavailable or malformed targets do not trigger Discord reads',async()=>{const client={guilds:{cache:new Map()}};assert.deepEqual(await resolvePreviews(client,guildId,[key],{now}),[]);assert.deepEqual(await resolvePreviews(client,guildId,['https://localhost'],{now}),[]);});

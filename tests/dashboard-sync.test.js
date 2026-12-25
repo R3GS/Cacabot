@@ -147,3 +147,18 @@ test('roulette uses native zero defaults but never replaces malformed stored tot
  assert.equal(sumRouletteCounter(stats,'rien'),null);
  assert.equal(sumRouletteCounter(new Map(),'rien'),0);
 });
+
+test('preview signatures use the existing media tick, retry without new polling, and never replace the library',async()=>{
+ let tick,at=Date.now(),reads=0;const packets=[],channelId='1128032964924670053',attachmentId='1505016959584964811',key='/attachments/'+channelId+'/'+attachmentId+'/a.gif';
+ const signed='https://cdn.discordapp.com'+key+'?ex='+Math.floor((at+3600000)/1000).toString(16)+'&is='+Math.floor(at/1000).toString(16)+'&hm='+'a'.repeat(64);
+ const guildId='720057528351850547',channel={guildId,permissionsFor:()=>({has:()=>true}),messages:{fetch:async()=>{reads++;return new Map([['msg',{attachments:new Map([[attachmentId,{id:attachmentId,url:signed}]])}]]);}}};
+ const client={...mockClient,guilds:{cache:new Map([[guildId,{available:true,memberCount:1,members:{me:{}},channels:{cache:new Map([[channelId,channel]])}}]])}};
+ const stop=startDashboardSync({client,env,logger:{},now:()=>at,executeAction:async()=>({}),setIntervalImpl:fn=>{tick=fn;return{}},clearIntervalImpl:()=>{},
+ fetchImpl:async(url,opts)=>{if(!url.endsWith('/v1/social-media'))return{status:204};packets.push(JSON.parse(opts.body));return packets.length===1?{status:200,text:async()=>JSON.stringify({previewTargets:[key]})}:{status:204};}});
+ try{
+  await flush();await flush();assert.equal(reads,1);assert.equal(packets.length,1);assert.equal(packets[0].preview.request,true);
+  at+=30000;tick();await flush();assert.equal(packets.length,1);
+  at+=30000;tick();await flush();assert.equal(packets.length,2);assert.deepEqual(packets[1].preview.results,[{key,url:signed}]);assert.equal(packets[1].revision,packets[0].revision);
+  at+=60000;tick();await flush();assert.equal(packets.length,3);assert.equal(packets[2].preview,undefined);assert.equal(reads,1);
+ }finally{stop();}
+});
