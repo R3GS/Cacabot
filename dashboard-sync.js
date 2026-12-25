@@ -571,7 +571,7 @@ function startDashboardSync({
                 if(requested&&!previewActive&&Array.isArray(data.previewTargets)&&data.previewTargets.length>0){
                     previewActive=true;nextPreviewAt=now()+60000;
                     // History reads are isolated from the existing snapshot and action queues.
-                    void require('./social-previews.js').resolvePreviews(client,REGAIA_GUILD_ID,data.previewTargets,{now:now(),stopped:()=>stopped||!isOperational()}).then(found=>{if(!stopped)pendingPreviews=found;}).catch(noop).finally(()=>{previewActive=false;});
+                    void require('./social-previews.js').resolvePreviews(client,REGAIA_GUILD_ID,data.previewTargets,{now:now(),stopped:()=>stopped||!isOperational(),diagnostic:data=>{console.warn('[GIF previews]',JSON.stringify(data));require('./performance315.js').technical.error('gif_'+data.reason);}}).then(found=>{if(!stopped)pendingPreviews=found;}).catch(noop).finally(()=>{previewActive=false;});
                 }
             }else{
                 if(response.status===204&&pendingPreviews===results)pendingPreviews=[];

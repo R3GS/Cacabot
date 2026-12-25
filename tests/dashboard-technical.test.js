@@ -15,3 +15,5 @@ test('CPU, bounded event categories, immutable snapshots, acknowledgement and pe
 test('bounded outage queue reports losses without fabricating events',()=>{
  const t=createTechnical({limit:2});t.error('runtime');t.error('discord');t.error('node');assert.equal(t.snapshot().dropped,1);assert.equal(t.snapshot().events.length,2);
 });
+
+ test('GIF diagnostic categories survive technical snapshot and acknowledgement',()=>{const {createTechnical}=require('../dashboard-technical.js');const tech=createTechnical();for(const reason of ['channel_unavailable','channel_out_of_scope','history_permission_missing','attachments_unresolved','discord_request_failed'])tech.error('gif_'+reason);tech.error('gif_attachments_unresolved');const snap=tech.snapshot();assert.equal(snap.events.length,5);assert.equal(snap.events.find(e=>e.category==='gif_attachments_unresolved').count,2);tech.acknowledge(snap);assert.equal(tech.snapshot().events.length,0);});

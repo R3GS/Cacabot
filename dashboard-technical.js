@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const {writeDurableSync}=require('./durable-json');
-const categories=['interaction','expired','backup','backup_remote','duplicate','runtime','discord','node','other'];
+const categories=['interaction','expired','backup','backup_remote','duplicate','runtime','discord','node','other','gif_channel_unavailable','gif_channel_out_of_scope','gif_history_permission_missing','gif_attachments_unresolved','gif_discord_request_failed'];
 const targets=['local','discord','validation'];
 const integrity=['verified','legacy','invalid','unknown'];
 const clamp=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max?v:null;
