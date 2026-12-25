@@ -103,8 +103,8 @@ function buildHelpxCategoryEmbed(category, user, botAvatarUrl = null) {
                 `\`!jeupts [@membre]\` *(ou \`!points\`)* • Panneau interactif des points Motus, Rébus & Pendu\n\n` +
                 `### 🃏 Mini-jeux RegaDex\n` +
                 `\`!play\` dans <#1575601558458994758> • Calendrier des mini-jeux publics à 20 h, calendrier hebdomadaire et notifications dans !jeux.\n` +
-                `\`!playx\` dans <#1480756332373213275> • Choisir un jeu et 1 à 3 bots (Epsys uniquement). Le bouton **Tester le dimanche** simule les votes aléatoires.\n\`!playx next\` avance le chrono, \`!playx stop\` arrête le test.\n` +
-                `\`!tcgforce [undercover|blanc|zoom|devine|classement|fmk]\` • Forcer un jeu public dans le salon dédié (Epsys uniquement, lobby jusqu’à 20 min).\n\n` +
+                `\`!playx\` dans <#1480756332373213275> ou un salon privé • Choisir un jeu et 1 à 3 bots (Epsys uniquement). Le bouton **Tester le dimanche** simule les votes aléatoires.\n\`!playx next\` avance le chrono, \`!playx stop\` arrête le test.\n` +
+                `\`!tcgforce [undercover|blanc|zoom|devine|classement|fmk]\` • Forcer le jeu public dans le salon dédié, ou lancer un test privé avec 3 bots sans récompense (Epsys uniquement).\n\n` +
                 `\`!motustest [6/7]\` • \`!rebustest\` • \`!pendutest\` • Parties de test dans le salon actuel\n\n` +
                 `### 🔐 Solutions privées\n` +
                 `\`!motussolve\` • \`!pendusolve\` • Mot secret en cours, envoyé en MP.\n` +

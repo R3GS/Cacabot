@@ -107,10 +107,15 @@ test('précontrôle économie : un solde incohérent est refusé sans être ré�
 });
 test('Arcade : snapshot irrécupérable isolé seulement après écriture durable',()=>{
  const record={version:1,data:{game:'unknown'}},active={public:record},quarantine={},retry=new Set(['public']);let fail=true;
- const run=segment('play.js','function quarantineArcadeSnapshot315','function checkpointArcade315',{exportName:'({quarantineArcadeSnapshot315,arcadeSnapshotInvalid315})',activeSnapshots315:active,quarantinedSnapshots315:quarantine,retryRestoreChannels315:retry,createHash:require('node:crypto').createHash,writeArcadeSnapshots315:()=>{if(fail)throw Error('disk')},GUIDES:{fmk:[]},PLAY_TEST_CHANNEL_ID:'test',PLAY_TEST_OWNER_ID:'owner',console:quiet});
+ const run=segment('play.js','function quarantineArcadeSnapshot315','function checkpointArcade315',{exportName:'({quarantineArcadeSnapshot315,arcadeSnapshotInvalid315})',activeSnapshots315:active,quarantinedSnapshots315:quarantine,retryRestoreChannels315:retry,createHash:require('node:crypto').createHash,writeArcadeSnapshots315:()=>{if(fail)throw Error('disk')},GUIDES:{fmk:[]},PLAY_CHANNEL_ID:'public',PLAY_TEST_CHANNEL_ID:'test',PLAY_TEST_OWNER_ID:'owner',console:quiet});
  assert.ok(run.arcadeSnapshotInvalid315(record,'public'));
  const map={__arcade315:'map',data:[]};
- assert.equal(run.arcadeSnapshotInvalid315({version:1,data:{game:'fmk',runId:'1',players:map,people:map,pending:map}},'public'),null);
+ const data={game:'fmk',runId:'1',players:map,people:map,pending:map};
+ assert.equal(run.arcadeSnapshotInvalid315({version:1,data},'public'),null);
+ assert.equal(run.arcadeSnapshotInvalid315({version:1,data:{...data,test:true,host:'owner'}},'private'),null);
+ assert.ok(run.arcadeSnapshotInvalid315({version:1,data:{...data,test:true,host:'other'}},'private'));
+ assert.ok(run.arcadeSnapshotInvalid315({version:1,data},'private'));
+ assert.ok(run.arcadeSnapshotInvalid315({version:1,data:{...data,test:true,host:'owner',scheduled:true}},'private'));
  assert.throws(()=>run.quarantineArcadeSnapshot315('public',record,'schema'),/disk/);
  assert.equal(active.public,record);assert.equal(Object.keys(quarantine).length,0);assert.ok(retry.has('public'));
  fail=false;run.quarantineArcadeSnapshot315('public',record,'schema');
