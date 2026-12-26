@@ -927,6 +927,7 @@ const {
     verifierInactiviteTradesTcg,
     verifierBoosterHebdoTcg,
     verifierBoostersFestifsTcg,
+    verifierSecretPantheonTcg,
     verifierQueteCommunautaireTcg,
     verifierRegaDex315, grantBattlePass315, migrateRegaDex315,
     backfillRecentOpeningsTcg,
@@ -3191,6 +3192,8 @@ client.once('clientReady', async () => {
     await scanSet1Cards(client);
     startPurgatory();
     await backfillRecentOpeningsTcg(client);
+    void verifierSecretPantheonTcg(client).catch(err=>console.error('[TCG] Initialisation Panthéon secrètes :',err));
+    scheduleNonOverlappingCheck('Panthéon secrètes',()=>verifierSecretPantheonTcg(client),60*1000);
     restaurerNotifsTcg(client);
     scheduleNonOverlappingCheck('inactivité des échanges TCG', () => verifierInactiviteTradesTcg(client), 10 * 60 * 1000);
     // Une vérification lente ne doit pas multiplier les appels Discord au tick suivant.

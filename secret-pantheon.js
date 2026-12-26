@@ -1,0 +1,109 @@
+const WINDOW_MS=96*60*60*1000;
+const SNOW=/^\d{17,20}$/;
+function validId(id){return typeof id==='string'&&SNOW.test(id);}
+function ledger(data){
+    if(!data.secretPantheon||typeof data.secretPantheon!=='object'||Array.isArray(data.secretPantheon))data.secretPantheon={events:{},backfill:null};
+    const state=data.secretPantheon;
+    if(!state.events||typeof state.events!=='object'||Array.isArray(state.events))state.events={};
+    return state;
+}
+function enqueue(data,{userId,cardId,messageId,at,source='booster',quantity=1},lookup){
+    if(!validId(userId)||!validId(messageId)||!Number.isSafeInteger(at)||at<=0||!Number.isSafeInteger(quantity)||quantity<1)return false;
+    const card=lookup(cardId);
+    if(!card||card.rarity!=='Secrète'||card.isPerso)return false;
+    // Un booster ne contient jamais deux fois la même carte. Une relance ne remplace qu'une Commune.
+    const key='secret:'+source+':'+messageId+':'+userId+':'+cardId+(source==='trade'?':'+at:'');
+    const events=ledger(data).events;
+    if(events[key])return false;
+    events[key]={key,userId,cardId,messageId,at,source,quantity};
+    return true;
+}
+function fromAudit(data,entry,lookup){
+    if(!entry)return false;
+    const {action,uid,at,messageId}=entry;
+    let changed=false;
+    const add=(userId,cardId,id,source,quantity=1)=>{
+        if(enqueue(data,{userId,cardId,messageId:id,at,source,quantity},lookup))changed=true;
+    };
+    if(action==='booster'&&Array.isArray(entry.cards)){
+        for(const id of entry.cards)add(uid,id,messageId,'booster');
+    }else if(action==='secondchance'){
+        add(uid,entry.to,messageId,'booster');
+    }else if(action==='secret-fidelity'){
+        add(uid,entry.cardId,messageId,'fidelity');
+    }else if(action==='trade'){
+        for(const [id,q] of Object.entries(entry.received||{}))add(uid,id,entry.threadId,'trade',q);
+        for(const [id,q] of Object.entries(entry.given||{}))add(entry.partner,id,entry.threadId,'trade',q);
+    }
+    return changed;
+}
+function recoverHistory(data,lookup,from,to){
+    const within=at=>Number.isSafeInteger(at)&&at>=from&&at<=to;
+    for(const entry of data.economyAudit315||[])if(within(entry?.at))fromAudit(data,entry,lookup);
+    for(const [cardId,e] of Object.entries(data.firstDiscoveryRegistry||{})){
+        if(e&&!e.preExisting&&within(e.timestamp))enqueue(data,{cardId,userId:e.userId,messageId:e.messageId,at:e.timestamp},lookup);
+    }
+    for(const e of data.recentOpenings||[]){
+        if(!e||!within(e.timestamp)||!Array.isArray(e.cards))continue;
+        for(const card of e.cards)enqueue(data,{cardId:card.id,userId:e.userId,messageId:e.messageId,at:e.timestamp},lookup);
+    }
+}
+function recapEvidence(message,botId,lookup){
+    if(!message||message.author?.id!==botId)return [];
+    const embed=message.embeds?.[0];
+    if(!embed||!(/^(📊 Récapitulatif du Booster|🌟 RÉCAPITULATIF — GOD PACK)/u.test(embed.title||'')))return [];
+    // Le propriétaire est fourni par le bouton réel, jamais déduit d'un pseudo.
+    const ids=new Set((message.components||[]).flatMap(r=>r.components||[]).map(b=>/^(?:tcg:bstep:back3:|tcg:brecap:theme:)(\d{17,20})$/.exec(b.customId||b.custom_id||'')?.[1]).filter(Boolean));
+    if(ids.size!==1)return [];
+    const userId=[...ids][0],result=[];
+    for(const line of String(embed.description||'').split('\n')){
+        const match=/^\S+\s+\*\*([^*]+)\*\*\s+—\s+\*\*.+?\*\*(?:\s+\(\*[^*]+\*\))?\s+•\s+/u.exec(line.trim());
+        if(match&&lookup(match[1])?.rarity==='Secrète')result.push({userId,cardId:match[1],messageId:message.id,at:message.createdTimestamp,source:'booster'});
+    }
+    return result;
+}
+function visibleBounds(rgba,width,height){
+    let left=width,top=height,right=-1,bottom=-1;
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(rgba[(y*width+x)*4+3]>0){
+        left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+    }
+    if(right<left)throw Error('PNG entièrement transparent');
+    return {x:left,y:top,w:right-left+1,h:bottom-top+1};
+}
+function centeredRect(bounds,width,height,maxW,maxH){
+    const scale=Math.min(maxW/bounds.w,maxH/bounds.h);
+    return {x:(width-bounds.w*scale)/2,y:(height-bounds.h*scale)/2,w:bounds.w*scale,h:bounds.h*scale};
+}
+function renderCard(sourcePath,mode='pantheon',canvasLib=require('canvas')){
+    return (async()=>{
+        const {createCanvas,loadImage}=canvasLib;
+        const img=await loadImage(sourcePath),source=createCanvas(img.width,img.height);
+        let output;
+        try{
+            const sc=source.getContext('2d');sc.drawImage(img,0,0);
+            const bounds=visibleBounds(sc.getImageData(0,0,img.width,img.height).data,img.width,img.height);
+            const flex=mode==='flex',W=flex?314:1080,H=flex?414:720;
+            output=createCanvas(W,H);const ctx=output.getContext('2d');
+            ctx.imageSmoothingEnabled=true;ctx.patternQuality='best';
+            if(!flex){
+                const bg=ctx.createRadialGradient(W/2,H/2,10,W/2,H/2,640);
+                bg.addColorStop(0,'#30374a');bg.addColorStop(1,'#080c18');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+                const halo=ctx.createRadialGradient(W/2,H/2,0,W/2,H/2,445);
+                halo.addColorStop(0,'rgba(233,196,119,.50)');halo.addColorStop(1,'rgba(214,166,76,0)');ctx.fillStyle=halo;ctx.fillRect(0,0,W,H);
+                ctx.strokeStyle='rgba(215,181,114,.20)';ctx.lineWidth=1.5;
+                for(const radius of [245,294,333]){ctx.beginPath();ctx.arc(W/2,H/2,radius,0,Math.PI*2);ctx.stroke();}
+                ctx.strokeStyle='rgba(191,161,107,.30)';ctx.lineWidth=1.5;
+                const p=17,r=25;ctx.beginPath();ctx.moveTo(p+r,p);ctx.arcTo(W-p,p,W-p,H-p,r);ctx.arcTo(W-p,H-p,p,H-p,r);ctx.arcTo(p,H-p,p,p,r);ctx.arcTo(p,p,W-p,p,r);ctx.closePath();ctx.stroke();
+                for(let i=0;i<100;i++){
+                    const x=30+(i*233.7)%(W-60),y=30+(i*134.3)%(H-60),r=.8+(i%5)*.64;
+                    ctx.fillStyle='rgba(243,215,148,'+(.25+(i%5)*.10)+')';ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
+                }
+            }
+            const dest=centeredRect(bounds,W,H,flex?250:820,flex?350:574);
+            if(flex){ctx.shadowColor='rgba(176,0,255,.70)';ctx.shadowBlur=22;}
+            ctx.drawImage(source,bounds.x,bounds.y,bounds.w,bounds.h,dest.x,dest.y,dest.w,dest.h);
+            return output.toBuffer('image/png');
+        }finally{source.width=source.height=0;if(output)output.width=output.height=0;}
+    })();
+}
+module.exports={WINDOW_MS,ledger,enqueue,fromAudit,recoverHistory,recapEvidence,visibleBounds,centeredRect,renderCard};

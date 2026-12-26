@@ -22,6 +22,7 @@ const {
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
 const P315 = require('./regadex315.js');
+const secretPantheon = require('./secret-pantheon.js');
 const {MAX_FESTIVE_BOOSTERS,festiveStock,createFestiveScheduler}=require('./festive-boosters.js');
 const verifierBoostersFestifsTcg = createFestiveScheduler({getData:getStoreData,getUser:getOrCreateTcgUser,save:()=>tcgBridge.saveAll()});
 
@@ -6101,7 +6102,9 @@ function auditEconomy315(action, uid, details = {}) {
     if (isSandboxId(uid)) return;
     const data = getStoreData();
     if (!Array.isArray(data.economyAudit315)) data.economyAudit315 = [];
-    data.economyAudit315.push({at:Date.now(),action,uid,...details});
+    const entry={at:Date.now(),action,uid,...details};
+    data.economyAudit315.push(entry);
+    secretPantheon.fromAudit(data,entry,getCardByIdAny);
     if (data.economyAudit315.length > 5000) data.economyAudit315.splice(0,data.economyAudit315.length-5000);
 }
 function auditBalance315(uid,u) {
@@ -8961,7 +8964,15 @@ async function findPantheonReceiptMessage(salon, key, legacyMatch, since, receip
             oldest = Math.min(oldest, message.createdTimestamp);
             if (message.author?.id !== salon.client.user?.id || message.createdTimestamp < since) continue;
             const embed = message.embeds?.[0];
-            if (embed?.footer?.text?.endsWith(marker)||require('./daily-game-safety').hasMarker(message,'pantheon',key)) return message;
+            const safety=require('./daily-game-safety');
+            // Discord peut consommer la pièce jointe dans l'embed et renvoyer attachments=[].
+            const imageUrl=embed?.image?.url;
+            let embeddedMarker=false;
+            try{
+                const url=new URL(imageUrl);
+                embeddedMarker=url.protocol==='https:'&&['cdn.discordapp.com','media.discordapp.net'].includes(url.hostname)&&decodeURIComponent(url.pathname.split('/').pop()).startsWith(safety.marker('pantheon',key)+'.');
+            }catch{}
+            if (embed?.footer?.text?.endsWith(marker)||safety.hasMarker(message,'pantheon',key)||embeddedMarker) return message;
             if (legacyMatch && !claimed.has(message.id) && embed?.footer?.text === 'Panthéon RegaDex • Regaïa' && legacyMatch(embed)) legacy = message;
         }
         if (batch.size < 100 || oldest < since) return legacy;
@@ -9015,6 +9026,77 @@ function pantheonBoosterOptions(session, legacyMatch) {
         reconcileOnly: Boolean(session.pantheonRecoveryOnly)
     };
 }
+
+async function buildSecretPantheonPayload(userId,card,at,source='booster',quantity=1){
+    const buffer=await require('./render-limiter').limitRender(()=>secretPantheon.renderCard(card.filePath));
+    const description= 'Au-delà des légendes subsistent des trésors dont seuls quelques rares collectionneureuses peuvent revendiquer la possession.\n\n'+
+        '<@'+userId+'> rejoint leurs rangs en obtenant '+(quantity>1?'**'+quantity+' exemplaires** d’une':'une')+' **carte secrète** : **'+card.id+' — '+card.name+'**.\n\n'+
+        '*Son nom s’inscrit désormais dans l’histoire de RegaDex.*';
+    const embed=new EmbedBuilder().setColor(0xD6B66C).setTitle('✦ Une découverte d’exception')
+        .setDescription(description+'\n\n-# '+getSetConfig(card.setNumber).name+' • '+({booster:'Ouverture de booster',fidelity:'Fidélité',trade:'Échange'}[source]||'Obtention')+' • <t:'+Math.floor(at/1000)+':F>')
+        .setImage('attachment://secret_pantheon.png').setFooter({text:'Panthéon RegaDex • Regaïa'}).setTimestamp(at);
+    return {embeds:[embed],files:[new AttachmentBuilder(buffer,{name:'secret_pantheon.png'})],allowedMentions:{parse:[]}};
+}
+let secretPantheonTask=null;
+function verifierSecretPantheonTcg(client){
+    if(secretPantheonTask)return secretPantheonTask;
+    const task=runSecretPantheonTcg(client);
+    secretPantheonTask=task;
+    return task.finally(()=>{if(secretPantheonTask===task)secretPantheonTask=null;});
+}
+async function runSecretPantheonTcg(client){
+    if(!client?.user||!cardCatalog.length||boosterShutdown)return;
+    const data=getStoreData(),state=secretPantheon.ledger(data);
+    // Fenêtre fixée au premier lancement de la fonctionnalité, même si le réseau échoue.
+    if(!state.backfill)state.backfill={from:Date.now()-secretPantheon.WINDOW_MS,to:Date.now(),done:false};
+    if(!state.backfill.done){
+        const {from,to}=state.backfill;
+        secretPantheon.recoverHistory(data,getCardByIdAny,from,to);
+        await tcgBridge.saveAll();
+        try{
+            const channel=client.channels.cache.get(TCG_CHANNEL_ID)||await client.channels.fetch(TCG_CHANNEL_ID);
+            let before;
+            for(;;){
+                const batch=await channel.messages.fetch({limit:100,...(before?{before}:{})});
+                if(!batch.size)break;
+                let oldest=Infinity;
+                for(const msg of batch.values()){
+                    oldest=Math.min(oldest,msg.createdTimestamp);
+                    if(msg.createdTimestamp<from||msg.createdTimestamp>to)continue;
+                    for(const e of secretPantheon.recapEvidence(msg,client.user.id,getCardByIdAny)){
+                        if(data.users[e.userId])secretPantheon.enqueue(data,e,getCardByIdAny);
+                    }
+                }
+                if(batch.size<100||oldest<from)break;
+                const next=batch.last()?.id;if(!next||next===before)throw Error('Pagination historique secrètes incomplète');
+                before=next;
+            }
+            state.backfill.done=true;
+            await tcgBridge.saveAll();
+        }catch(error){console.error('[TCG] Rattrapage historique des secrètes à reprendre :',error);}
+    }
+    const pending=Object.values(state.events).filter(e=>e&&!e.sentAt).sort((a,b)=>a.at-b.at);
+    if(!pending.length)return;
+    const salon=client.channels.cache.get(TCG_PANTHEON_CHANNEL_ID)||await client.channels.fetch(TCG_PANTHEON_CHANNEL_ID);
+    for(const event of pending){
+        if(boosterShutdown)break;
+        try{
+            const card=getCardByIdAny(event.cardId);
+            if(!card||card.rarity!=='Secrète')throw Error('Carte secrète indisponible : '+event.cardId);
+            if(!event.publishSince)event.publishSince=Date.now()-60000;
+            // Une intention et l'acquisition doivent être durables avant tout envoi.
+            await tcgBridge.saveAll();
+            if(!pantheonReceipts()[event.key]?.messageId){
+                const payload=await buildSecretPantheonPayload(event.userId,card,event.at,event.source,event.quantity);
+                await sendPantheonOnce(salon,event.key,payload,{since:event.publishSince});
+            }
+            if(!pantheonReceipts()[event.key]?.messageId)throw Error('Publication secrète non confirmée');
+            event.sentAt=Date.now();
+            await tcgBridge.saveAll();
+        }catch(error){console.error('[TCG] Annonce secrète à reprendre :',event.key,error);tcgBridge.demanderSauvegarde();}
+    }
+}
+
 async function envoyerPantheonTcg(client, member, card, isNew, luckyUsed = false, session = null, cardIndex = null) {
     if (!card || (card.rarity !== 'Full Art' && card.rarity !== 'Négative')) return;
     if (!member || isSandboxId(member.id) || !session?.message?.id || !Number.isInteger(cardIndex)) return;
@@ -10249,6 +10331,7 @@ async function runBoosterOpening(
             wrappedRecordDraws315(u,draw.cards,{godpack:Boolean(draw.isGodPack),setNumber});
             const acq=P315.acquire(u,draw.cards,getCardByIdAny,'booster');
             const fidelity=P315.fidelity(u,parisDateKey(),Date.now(),cardCatalog.filter(c=>c.isSecret && isSetAccessible(c.setNumber,false)));
+            if(fidelity.secret)auditEconomy315('secret-fidelity',userId,{messageId:sentMsg.id,cardId:fidelity.secret.id});
             const quests=progress315(userId,u,[...boosterQuestEvents,{type:'new_cards',amount:acq.newCount}]);
             session.personalDiscoveries315=acq.discoveries;
             session.progress315Notes=[...acq.notes,...fidelity.notes,...quests.notes];
@@ -11347,6 +11430,10 @@ async function handleCarteCommand(targetResponder, authorMember, rawArg, channel
 
 async function buildFlexCardAttachment(card){
     if(!card?.filePath||!fs.existsSync(card.filePath))return null;
+    if(card.rarity==='Secrète'){
+        try{return new AttachmentBuilder(await require('./render-limiter').limitRender(()=>secretPantheon.renderCard(card.filePath,'flex')),{name:'flex_card.png'});}
+        catch(error){console.warn('[TCG] Flex secrète :',error);return new AttachmentBuilder(card.filePath,{name:'flex_card.png'});}
+    }
     const w=250,h=350,pad=32,meta=RARITY_META[card.rarity]||RARITY_META.Commune;
     try{
         const job=marketCardJob(card,w,h,false);
@@ -14578,6 +14665,21 @@ async function handleTcgMessage(message) {
         return true;
     }
 
+    if (/^!tcgsecretetest\s*$/i.test(raw)) {
+        if (message.author.id !== EPSYS_ID) return true;
+        if (message.channel.id === TCG_PANTHEON_CHANNEL_ID) {
+            await replySilent(message,'❌ Fais le test dans un autre salon pour préserver le Panthéon.');
+            return true;
+        }
+        const cards=cardCatalog.filter(c=>c.rarity==='Secrète'&&isSetPublic(c.setNumber));
+        if(!cards.length){await replySilent(message,'❌ Aucune secrète chargée.');return true;}
+        try{
+            const card=cards[Math.floor(Math.random()*cards.length)];
+            await sendSilent(message.channel,await buildSecretPantheonPayload(message.author.id,card,Date.now()));
+        }catch(error){console.error('[TCG] Test secrète :',error);await replySilent(message,'❌ Impossible de générer le Canvas de la secrète.');}
+        return true;
+    }
+
     if (await handleAdminTcgCommand(message, raw.toLowerCase())) return true;
     const special315=raw.match(/^!(?:(?:tcg|regadex|rgdx)\s*(quest(?:s)?|collection|wrapped)|(wrapped))\s*$/i);
     if(special315){
@@ -16120,7 +16222,6 @@ async function handleTcgInteractionInner(interaction) {
 
         // Retirer l'ancienne carte, puis recalculer le statut du nouvel exemplaire.
         const oldWasDuplicate = !session.isNewFlags[cardIndex];
-        auditEconomy315('secondchance',ownerId,{from:oldCard.id,to:newCard.id,messageId:interaction.message.id});
         u.cards[oldCard.id] = Math.max(0, (u.cards[oldCard.id] || 0) - 1);
         if (u.cards[oldCard.id] === 0) delete u.cards[oldCard.id];
         const newWasDuplicate = (u.cards[newCard.id] || 0) > 0;
@@ -16129,6 +16230,7 @@ async function handleTcgInteractionInner(interaction) {
         session.personalDiscoveries315=getRecapDiscoveries315(session);
         session.cards[cardIndex] = newCard;
         session.isNewFlags[cardIndex] = !newWasDuplicate;
+        auditEconomy315('secondchance',ownerId,{from:oldCard.id,to:newCard.id,messageId:interaction.message.id});
         if (!isSandboxId(ownerId)) {
             wrappedRecordDraws315(u,[newCard],{reroll:true});
             const acq=P315.acquire(u,[newCard],getCardByIdAny,'booster');
@@ -20205,6 +20307,7 @@ function dashboardSetCard315(userId,cardId,expected,value){
 
 module.exports = {
     verifierBoostersFestifsTcg,
+    verifierSecretPantheonTcg,
     dashboardCollection315, dashboardSetCard315, isTcgEconomicBusy315,
     verifierRegaDex315, grantBattlePass315, migrateRegaDex315, prepareBoosterShutdown,
     buildMemberTcgAdmin: (member) => {
