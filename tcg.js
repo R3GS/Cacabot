@@ -9004,7 +9004,9 @@ async function sendPantheonOnce(salon, key, payload, options = {}) {
                 embed.setFooter({ text: 'Panthéon RegaDex • Regaïa' });
             }
             const nonce = require('node:crypto').createHash('sha256').update(key).digest('hex').slice(0, 25);
-            sent = await sendSilent(salon, { ...require('./daily-game-safety').markPayload(payload,'pantheon',key), nonce, enforceNonce: true });
+            const outbound={ ...require('./daily-game-safety').markPayload(payload,'pantheon',key), nonce, enforceNonce: true };
+            // Seules les secrètes doivent envoyer une notification réelle au destinataire.
+            sent = options.notifyUser ? await salon.send(outbound) : await sendSilent(salon,outbound);
         }
         if (!sent?.id) throw new Error('Annonce Panthéon non confirmée');
         receipts[key] = { messageId: sent.id, at: Date.now() };
@@ -9027,16 +9029,15 @@ function pantheonBoosterOptions(session, legacyMatch) {
     };
 }
 
-async function buildSecretPantheonPayload(userId,card,at,source='booster',quantity=1){
+async function buildSecretPantheonPayload(userId,card,at,source='booster',quantity=1,variant=0,notify=true){
     const buffer=await require('./render-limiter').limitRender(()=>secretPantheon.renderCard(card.filePath));
-    const description= 'Au-delà des légendes subsistent des trésors dont seuls quelques rares collectionneureuses peuvent revendiquer la possession.\n\n'+
-        '<@'+userId+'> rejoint leurs rangs en obtenant '+(quantity>1?'**'+quantity+' exemplaires** d’une':'une')+' **carte secrète** : **'+card.id+' — '+card.name+'**.\n\n'+
-        '*Son nom s’inscrit désormais dans l’histoire de RegaDex.*';
-    const embed=new EmbedBuilder().setColor(0xD6B66C).setTitle('✦ Une découverte d’exception')
-        .setDescription(description+'\n\n-# '+getSetConfig(card.setNumber).name+' • '+({booster:'Ouverture de booster',fidelity:'Fidélité',trade:'Échange'}[source]||'Obtention')+' • <t:'+Math.floor(at/1000)+':F>')
+    const message=secretPantheon.announcementText(userId,card,quantity,variant,notify);
+    const embed=new EmbedBuilder().setColor(0xD6B66C).setTitle(message.title)
+        .setDescription(message.description+'\n\n-# '+getSetConfig(card.setNumber).name+' • '+({booster:'Ouverture de booster',fidelity:'Fidélité',trade:'Échange'}[source]||'Obtention')+' • <t:'+Math.floor(at/1000)+':F>')
         .setImage('attachment://secret_pantheon.png').setFooter({text:'Panthéon RegaDex • Regaïa'}).setTimestamp(at);
-    return {embeds:[embed],files:[new AttachmentBuilder(buffer,{name:'secret_pantheon.png'})],allowedMentions:{parse:[]}};
+    return {content:message.content,embeds:[embed],files:[new AttachmentBuilder(buffer,{name:'secret_pantheon.png'})],allowedMentions:message.allowedMentions};
 }
+const secretTestRotation={};
 let secretPantheonTask=null;
 function verifierSecretPantheonTcg(client){
     if(secretPantheonTask)return secretPantheonTask;
@@ -9084,12 +9085,13 @@ async function runSecretPantheonTcg(client){
             const card=getCardByIdAny(event.cardId);
             if(!card||card.rarity!=='Secrète')throw Error('Carte secrète indisponible : '+event.cardId);
             // Une intention et l'acquisition doivent être durables avant tout envoi.
+            secretPantheon.reserveMessageVariant(state,event);
             await secretPantheon.deliverEvent(event,{
                 save:()=>tcgBridge.saveAll(),
                 receipt:key=>pantheonReceipts()[key]?.messageId,
                 publish:async e=>{
-                    const payload=await buildSecretPantheonPayload(e.userId,card,e.at,e.source,e.quantity);
-                    await sendPantheonOnce(salon,e.key,payload,{since:e.publishSince});
+                    const payload=await buildSecretPantheonPayload(e.userId,card,e.at,e.source,e.quantity,e.messageVariant,true);
+                    await sendPantheonOnce(salon,e.key,payload,{since:e.publishSince,notifyUser:true});
                 }
             });
         }catch(error){console.error('[TCG] Annonce secrète à reprendre :',event.key,error);tcgBridge.demanderSauvegarde();}
@@ -14674,7 +14676,8 @@ async function handleTcgMessage(message) {
         if(!cards.length){await replySilent(message,'❌ Aucune secrète chargée.');return true;}
         try{
             const card=cards[Math.floor(Math.random()*cards.length)];
-            await sendSilent(message.channel,await buildSecretPantheonPayload(message.author.id,card,Date.now()));
+            const variant=secretPantheon.reserveMessageVariant(secretTestRotation,{});
+            await sendSilent(message.channel,await buildSecretPantheonPayload(message.author.id,card,Date.now(),'booster',1,variant,false));
         }catch(error){console.error('[TCG] Test secrète :',error);await replySilent(message,'❌ Impossible de générer le Canvas de la secrète.');}
         return true;
     }

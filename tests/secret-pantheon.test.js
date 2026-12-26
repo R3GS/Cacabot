@@ -47,3 +47,26 @@ test('reprise : intention sauvegardée avant envoi et reçu empêchant un doublo
  await S.deliverEvent(restored,opts);
  assert.equal(calls.filter(c=>c==='send').length,1);assert.equal(restored.sentAt,at);
 });
+
+test('rotation des messages : chaque variante avant le retour, même texte après redémarrage',()=>{
+  const state={},events=Array.from({length:S.SECRET_MESSAGE_COUNT},()=>({}));
+  const indexes=events.map(e=>S.reserveMessageVariant(state,e));
+  assert.equal(new Set(indexes).size,S.SECRET_MESSAGE_COUNT);
+  assert.equal(state.nextMessageVariant,0);
+  const restored=JSON.parse(JSON.stringify({state,event:events[2]}));
+  assert.equal(S.reserveMessageVariant(restored.state,restored.event),2);
+  assert.equal(restored.state.nextMessageVariant,0);
+  const messages=indexes.map(v=>S.announcementText(uid,{id:'2-S1',name:'Trésor'},1,v));
+  assert.equal(new Set(messages.map(m=>m.title)).size,S.SECRET_MESSAGE_COUNT);
+  assert.equal(new Set(messages.map(m=>m.description)).size,S.SECRET_MESSAGE_COUNT);
+  for(const m of messages){assert.match(m.description,/2-S1 — Trésor/);assert.ok(!m.description.includes('{carte}'));}
+});
+test('mention réelle ciblée dans le contenu, aucun ping en test',()=>{
+  const card={id:'2-S2',name:'Secret'};
+  const live=S.announcementText(uid,card,2,0,true),preview=S.announcementText(uid,card,2,0,false);
+  assert.equal(live.content,'✦ Félicitations à <@'+uid+'> !');
+  assert.deepEqual(live.allowedMentions,{parse:[],users:[uid],roles:[],repliedUser:false});
+  assert.deepEqual(preview.allowedMentions.users,[]);
+  assert.equal(preview.content,live.content);assert.equal(preview.description,live.description);
+  assert.match(live.description,/2 exemplaires/);
+});

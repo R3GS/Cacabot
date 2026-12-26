@@ -63,6 +63,37 @@ function recapEvidence(message,botId,lookup){
     }
     return result;
 }
+
+const SECRET_MESSAGES=Object.freeze([
+    ['Une découverte d’exception','Au-delà des légendes subsistent des trésors dont seuls quelques rares collectionneureuses peuvent revendiquer la possession.','Cette collection accueille désormais {carte}.','Son nom s’inscrit désormais dans l’histoire de RegaDex.'],
+    ['Un trésor au-delà des légendes','Certains joyaux de RegaDex échappent même aux regards des collectionneureuses les plus aguerries.','Le Panthéon célèbre aujourd’hui l’obtention de {carte}.','Les plus grandes collections se bâtissent aussi sur de tels instants.'],
+    ['Les secrets de RegaDex','Un voile vient de se lever sur l’un des trésors les plus mystérieux de notre univers.','Une nouvelle page s’écrit avec {carte}.','Qu’une telle découverte demeure dans les mémoires.'],
+    ['Une place parmi les légendes','Il est des cartes dont la seule présence suffit à rendre une collection remarquable.','Voici le trésor qui fait aujourd’hui son entrée au Panthéon : {carte}.','Une acquisition digne des plus belles collections de Regaïa.'],
+    ['Un joyau de rareté absolue','Au cœur des collections RegaDex se cachent des pièces que bien peu ont l’occasion d’admirer.','L’exception est à l’honneur avec {carte}.','Cet instant mérite toute la lumière du Panthéon.'],
+    ['Un éclat dans le Panthéon','Le Panthéon accueille un nouveau chapitre, écrit sous le signe de la rareté.','À l’honneur de cette célébration : {carte}.','Que cette pièce précieuse brille longtemps dans sa collection.'],
+    ['Le privilège de l’inouï','Les cartes les plus mystérieuses de RegaDex ne se dévoilent pas à tout le monde.','Aujourd’hui, une collection s’enrichit de {carte}.','Le Panthéon salue cette acquisition hors du commun.'],
+    ['L’exception devient réalité','Les trésors les plus convoités ne sont pas de simples cartes : ils marquent les collections.','La preuve en est aujourd’hui avec {carte}.','Une découverte qui mérite d’être célébrée.']
+]);
+function reserveMessageVariant(state,event){
+    const valid=n=>Number.isInteger(n)&&n>=0&&n<SECRET_MESSAGES.length;
+    if(valid(event.messageVariant))return event.messageVariant;
+    const index=valid(state.nextMessageVariant)?state.nextMessageVariant:0;
+    event.messageVariant=index;
+    state.nextMessageVariant=(index+1)%SECRET_MESSAGES.length;
+    return index;
+}
+function announcementText(userId,card,quantity=1,variant=0,notify=true){
+    if(!validId(userId))throw Error('Destinataire Panthéon invalide');
+    const [title,intro,body,closing]=SECRET_MESSAGES[variant]||SECRET_MESSAGES[0];
+    const label=(quantity>1?'**'+quantity+' exemplaires** de la':'la')+' **carte secrète '+card.id+' — '+card.name+'**';
+    return {
+        title:'✦ '+title,
+        description:intro+'\n\n'+body.replace('{carte}',()=>label)+'\n\n*'+closing+'*',
+        content:'✦ Félicitations à <@'+userId+'> !',
+        allowedMentions:{parse:[],users:notify?[userId]:[],roles:[],repliedUser:false}
+    };
+}
+
 function visibleBounds(rgba,width,height){
     let left=width,top=height,right=-1,bottom=-1;
     for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(rgba[(y*width+x)*4+3]>0){
@@ -116,4 +147,4 @@ async function deliverEvent(event,{save,receipt,publish,now=Date.now}){
     event.sentAt=now();
     await save();
 }
-module.exports={WINDOW_MS,ledger,enqueue,fromAudit,recoverHistory,recapEvidence,visibleBounds,centeredRect,renderCard,deliverEvent};
+module.exports={WINDOW_MS,ledger,enqueue,fromAudit,recoverHistory,recapEvidence,visibleBounds,centeredRect,renderCard,deliverEvent,reserveMessageVariant,announcementText,SECRET_MESSAGE_COUNT:SECRET_MESSAGES.length};
