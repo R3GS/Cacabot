@@ -106,6 +106,9 @@ function centeredRect(bounds,width,height,maxW,maxH){
     const scale=Math.min(maxW/bounds.w,maxH/bounds.h);
     return {x:(width-bounds.w*scale)/2,y:(height-bounds.h*scale)/2,w:bounds.w*scale,h:bounds.h*scale};
 }
+function adaptiveSize(bounds){
+    return {width:Math.ceil(bounds.w*1.16-1e-9),height:Math.ceil(bounds.h*1.16-1e-9)};
+}
 function renderCard(sourcePath,mode='pantheon',canvasLib=require('canvas')){
     return (async()=>{
         const {createCanvas,loadImage}=canvasLib;
@@ -114,24 +117,25 @@ function renderCard(sourcePath,mode='pantheon',canvasLib=require('canvas')){
         try{
             const sc=source.getContext('2d');sc.drawImage(img,0,0);
             const bounds=visibleBounds(sc.getImageData(0,0,img.width,img.height).data,img.width,img.height);
-            const flex=mode==='flex',W=flex?314:1080,H=flex?414:720;
+            const flex=mode==='flex',size=adaptiveSize(bounds),W=flex?314:size.width,H=flex?414:size.height;
+            const unit=Math.min(W,H)/720;
             output=createCanvas(W,H);const ctx=output.getContext('2d');
             ctx.imageSmoothingEnabled=true;ctx.patternQuality='best';
             if(!flex){
-                const bg=ctx.createRadialGradient(W/2,H/2,10,W/2,H/2,640);
+                const bg=ctx.createRadialGradient(W/2,H/2,10*unit,W/2,H/2,640*unit);
                 bg.addColorStop(0,'#30374a');bg.addColorStop(1,'#080c18');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
-                const halo=ctx.createRadialGradient(W/2,H/2,0,W/2,H/2,445);
+                const halo=ctx.createRadialGradient(W/2,H/2,0,W/2,H/2,445*unit);
                 halo.addColorStop(0,'rgba(233,196,119,.50)');halo.addColorStop(1,'rgba(214,166,76,0)');ctx.fillStyle=halo;ctx.fillRect(0,0,W,H);
-                ctx.strokeStyle='rgba(215,181,114,.20)';ctx.lineWidth=1.5;
-                for(const radius of [245,294,333]){ctx.beginPath();ctx.arc(W/2,H/2,radius,0,Math.PI*2);ctx.stroke();}
-                ctx.strokeStyle='rgba(191,161,107,.30)';ctx.lineWidth=1.5;
-                const p=17,r=25;ctx.beginPath();ctx.moveTo(p+r,p);ctx.arcTo(W-p,p,W-p,H-p,r);ctx.arcTo(W-p,H-p,p,H-p,r);ctx.arcTo(p,H-p,p,p,r);ctx.arcTo(p,p,W-p,p,r);ctx.closePath();ctx.stroke();
+                ctx.strokeStyle='rgba(215,181,114,.20)';ctx.lineWidth=1.5*unit;
+                for(const radius of [245,294,333]){ctx.beginPath();ctx.arc(W/2,H/2,radius*unit,0,Math.PI*2);ctx.stroke();}
+                ctx.strokeStyle='rgba(191,161,107,.30)';ctx.lineWidth=1.5*unit;
+                const p=17*unit,r=25*unit;ctx.beginPath();ctx.moveTo(p+r,p);ctx.arcTo(W-p,p,W-p,H-p,r);ctx.arcTo(W-p,H-p,p,H-p,r);ctx.arcTo(p,H-p,p,p,r);ctx.arcTo(p,p,W-p,p,r);ctx.closePath();ctx.stroke();
                 for(let i=0;i<100;i++){
-                    const x=30+(i*233.7)%(W-60),y=30+(i*134.3)%(H-60),r=.8+(i%5)*.64;
+                    const x=(30+(i*233.7)%(W/unit-60))*unit,y=(30+(i*134.3)%(H/unit-60))*unit,r=(.8+(i%5)*.64)*unit;
                     ctx.fillStyle='rgba(243,215,148,'+(.25+(i%5)*.10)+')';ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
                 }
             }
-            const dest=centeredRect(bounds,W,H,flex?250:820,flex?350:574);
+            const dest=centeredRect(bounds,W,H,flex?250:bounds.w,flex?350:bounds.h);
             if(flex){ctx.shadowColor='rgba(176,0,255,.70)';ctx.shadowBlur=22;}
             ctx.drawImage(source,bounds.x,bounds.y,bounds.w,bounds.h,dest.x,dest.y,dest.w,dest.h);
             return output.toBuffer('image/png');
@@ -147,4 +151,4 @@ async function deliverEvent(event,{save,receipt,publish,now=Date.now}){
     event.sentAt=now();
     await save();
 }
-module.exports={WINDOW_MS,ledger,enqueue,fromAudit,recoverHistory,recapEvidence,visibleBounds,centeredRect,renderCard,deliverEvent,reserveMessageVariant,announcementText,SECRET_MESSAGE_COUNT:SECRET_MESSAGES.length};
+module.exports={WINDOW_MS,ledger,enqueue,fromAudit,recoverHistory,recapEvidence,visibleBounds,centeredRect,adaptiveSize,renderCard,deliverEvent,reserveMessageVariant,announcementText,SECRET_MESSAGE_COUNT:SECRET_MESSAGES.length};

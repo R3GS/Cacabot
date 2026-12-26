@@ -70,3 +70,10 @@ test('mention réelle ciblée dans le contenu, aucun ping en test',()=>{
   assert.equal(preview.content,live.content);assert.equal(preview.description,live.description);
   assert.match(live.description,/2 exemplaires/);
 });
+
+test('dimensions adaptatives : portrait, paysage, carré et arrondi pixel',()=>{
+ for(const [w,h,width,height] of [[750,1050,870,1218],[1050,750,1218,870],[500,500,580,580],[34,30,40,35]]){
+  const b={w,h};assert.deepEqual(S.adaptiveSize(b),{width,height});
+  const d=S.centeredRect(b,width,height,w,h);assert.equal(d.w,w);assert.equal(d.h,h);assert.equal(d.x+d.w/2,width/2);assert.equal(d.y+d.h/2,height/2);
+ }
+});
