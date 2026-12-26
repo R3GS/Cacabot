@@ -362,7 +362,7 @@ function replaceRestartRef315(session,id,msg){
 async function captureRestartPanel315(msg,session,original=msg){
     const cached=ArcadeVisuals.cachedFiles(session,msg.id);
     const embeds=ArcadeVisuals.cachedEmbeds(session,original);
-    const downloaded=await ArcadeVisuals.downloadFiles(msg,cached);
+    const downloaded=await ArcadeVisuals.downloadFiles(msg,cached,embeds);
     const files=[...new Map([...cached,...downloaded].map(f=>[f.name,f])).values()];
     ArcadeVisuals.assertComplete({embeds,files});
     return {id:msg.id,content:msg.content||'',embeds,components:msg.components.map(c=>c.toJSON()),files:files.map(f=>({name:f.name,description:f.description,data:f.attachment}))};
@@ -442,10 +442,10 @@ async function restoreRestartPanels315(session,oldDeadline){
         if(!msg){
             msg=await sendArcadeVisual(session,silent({nonce:createHash('sha256').update(session.runId+':'+restart.pausedAt+':'+panel.id).digest('hex').slice(0,24),enforceNonce:true,content:panel.content||undefined,embeds,components:panel.components,files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description})),allowedMentions:{parse:[]}}));
         }else {
-            const missing=!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length));
+            const missing=!ArcadeVisuals.filesConfirmed(msg,{embeds,files:panel.files.map(f=>({name:f.name,attachment:f.data}))});
             msg=await editPlayMessage(session,msg,{embeds,components:panel.components,allowedMentions:{parse:[]},...(missing?{attachments:[],files:panel.files.map(f=>new AttachmentBuilder(f.data,{name:f.name,description:f.description}))}:{})});
         }
-        if(!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length))){msg=await fetchRestartMessage315(channel,msg.id);if(!msg||!panel.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length)))throw Error('Panneau restauré incomplet ou pièce jointe incorrecte');}
+        if(!ArcadeVisuals.filesConfirmed(msg,{embeds,files:panel.files.map(f=>({name:f.name,attachment:f.data}))})){msg=await fetchRestartMessage315(channel,msg.id);if(!msg||!ArcadeVisuals.filesConfirmed(msg,{embeds,files:panel.files.map(f=>({name:f.name,attachment:f.data}))}))throw Error('Panneau restauré incomplet ou pièce jointe incorrecte');}
         replaceRestartRef315(session,panel.id,msg);
         if(panel.restoredId)replaceRestartRef315(session,panel.restoredId,msg);
         panel.restoredId=msg.id;
@@ -1199,7 +1199,7 @@ function arcadeTrackChat315(session,message,manual=false){
                 allowedMentions:{parse:[],repliedUser:false},flags:MessageFlags.SuppressNotifications};
             const moved=await sendArcadeVisual(session,resend);
             let verified=moved;
-            const hasAllFiles=msg=>captured.files.every(file=>[...msg.attachments.values()].some(att=>att.name===file.name&&att.size===file.data.length));
+            const hasAllFiles=msg=>ArcadeVisuals.filesConfirmed(msg,{embeds:captured.embeds,files:captured.files.map(f=>({name:f.name,attachment:f.data}))});
             // A successful POST already contains attachment metadata. Only perform a GET when incomplete.
             if(!hasAllFiles(moved)){
                 try{verified=await session.channel.messages.fetch({message:moved.id,force:true});}
@@ -7324,7 +7324,8 @@ async function restoreSocialChoices315(session,message=session.board,panel=null,
 }
 async function renderSocialBoard(session, attachment = undefined, options={}) {
     const state=session.state,name=ArcadeRecovery.socialChoiceName(state);
-    const existing=name&&[...(session.board?.attachments?.values?.()||[])].find(a=>a.name===name&&a.size>0);
+    const listed=name&&[...(session.board?.attachments?.values?.()||[])].find(a=>a.name===name&&a.size>0);
+    const existing=listed||(name&&session.board&&ArcadeVisuals.filesConfirmed(session.board,{embeds:[{image:{url:'attachment://'+name}}]})?{name}:null);
     if(name&&!options.textFallback&&!attachment&&!existing){
         attachment=ArcadeRecovery.savedSocialChoiceArt(name,state.fmkChoiceArt||[],ArcadeVisuals.cachedFiles(session,session.board?.id));
         if(!attachment&&!state.socialChoiceFallback315)try{attachment=await socialChoiceArt315(session);}catch(error){console.warn('[PLAY] Tirage Arcade indisponible :',error);}
@@ -7359,7 +7360,7 @@ async function renderSocialBoard(session, attachment = undefined, options={}) {
             allowedMentions: { parse: [] }
         };
         if (!fallback&&attachment) {payload.attachments=[];payload.files=[attachment];}
-        else if (existingImage) {payload.attachments=[{id:existingImage.id}];}
+        else if (existingImage?.id) {payload.attachments=[{id:existingImage.id}];}
         if (session.board) {
             const updated = await editPlayMessage(session, session.board, payload);
             if (updated) session.board = updated;
@@ -7575,6 +7576,7 @@ async function socialAction(interaction, session, op) {
         const payload=socialPanel(session,slot);
         const image=interaction.message?.attachments?.find(a=>a.name==='mes-cartes.png');
         if(slot.artAvailable&&image){payload.embeds[0].setImage('attachment://'+image.name);payload.attachments=[{id:image.id}];}
+        else if(slot.artAvailable){const media=ArcadeVisuals.embeddedAsset(interaction.message,{index:0,key:'image',name:'mes-cartes.png'});if(media)payload.embeds[0].setImage(media.url);}
         else if(!slot.artAvailable)payload.attachments=[];
         return payload;
     };

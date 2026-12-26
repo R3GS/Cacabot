@@ -44,8 +44,8 @@ test('a verification GET timeout cannot abort an already accepted message',async
 });
 test('a genuinely missing upload after repair is still rejected and removed',async()=>{
  const h=harness();const send=h.session.channel.send,edit=h.session.channel.messages.edit;
- h.session.channel.send=async p=>{const m=await send(p);m.attachments.clear();return m;};
- h.session.channel.messages.edit=async(i,p)=>{const m=await edit(i,p);m.attachments.clear();return m;};
+ h.session.channel.send=async p=>{const m=await send(p);m.attachments.clear();m.embeds=m.embeds.map(({image,thumbnail,...e})=>e);return m;};
+ h.session.channel.messages.edit=async(i,p)=>{const m=await edit(i,p);m.attachments.clear();m.embeds=m.embeds.map(({image,thumbnail,...e})=>e);return m;};
  await assert.rejects(V.sendVisual(h.session,{embeds:[page],files:[pic]}),/n’a pas confirmé/);
  assert.equal(h.counts().deleted,1);
 });
@@ -225,4 +225,70 @@ test('concurrent edits of an old message reference keep the most recent image ID
  assert(V.verified(b,{embeds:[page],files:[changed]}));
  assert.equal(b.embeds[0].footer.text,'Vote');
  assert.equal(h.edits.filter(p=>p.files?.length).length,1);
+});
+
+// Production trace IMG_0269: attachments:[], two resolved CDN image IDs,
+// then the old engine mistakenly PATCHed missing-upload and deleted the panel.
+function consumedHarness(){
+ let next=1586173188386070608n,stored,posts=0,deletes=0;
+ const edits=[];
+ function apply(p){
+  const uploads=new Map((p.files||[]).map(f=>[f.name,{id:String(next++),name:f.name,size:f.attachment.length}]));
+  const listed=new Map(p.attachments===undefined?stored?.attachments||[]:[...stored?.attachments||[]].filter(([id])=>p.attachments.some(a=>String(a.id)===id)));
+  const embeds=p.embeds===undefined?stored?.embeds||[]:p.embeds.map(e=>{
+   const out={...e};
+   for(const k of ['image','thumbnail']){
+    const url=e[k]?.url;if(!url?.startsWith('attachment://'))continue;
+    const name=url.slice(13),f=uploads.get(name)||[...listed.values()].find(a=>a.name===name);
+    assert.ok(f,'attachment:// must resolve a real upload or a listed attachment');
+    out[k]={url:'https://cdn.discordapp.com/attachments/1480756332373213275/'+f.id+'/'+encodeURIComponent(f.name)+'?ex=123'};
+    uploads.delete(name);listed.delete(f.id);
+   }
+   return out;
+  });
+  for(const a of uploads.values())listed.set(a.id,a);
+  stored={id:'1586173188893708381',channelId:'1480756332373213275',flags:4096,embeds,attachments:listed,components:p.components??stored?.components??[],delete:async()=>{deletes++;stored=null;}};
+  return stored;
+ }
+ return {session:{channel:{send:async p=>{posts++;return apply(p)},messages:{edit:async(id,p)=>{edits.push(p);return apply(p)},fetch:async()=>stored}}},edits,counts:()=>({posts,deletes})};
+}
+for(const game of ['vitrine','cavale','devine','undercover','classement','fmk']){
+ test(game+' : production Discord consumes embed uploads, not missing canvases',async()=>{
+  const h=consumedHarness();h.session.game=game;
+  const roster={name:'roster.png',attachment:Buffer.from('roster bytes')};
+  const notes={name:'notes.txt',attachment:Buffer.from('notes')};
+  const embeds=[{...page,title:'Lobby '+game},{image:{url:'attachment://roster.png'}}];
+  let m=await V.sendVisual(h.session,{embeds,files:[pic,roster]});
+  assert.equal(m.attachments.size,0);
+  assert(V.verified(m,{embeds,files:[pic,roster]}));
+  assert.deepEqual(h.counts(),{posts:1,deletes:0});assert.equal(h.edits.length,0);
+  const urls=m.embeds.map(e=>e.image.url),files=V.cachedFiles(h.session,m.id);
+  assert.equal(files.length,2);
+  assert.deepEqual((await V.downloadFiles(m,files,embeds)).map(f=>f.attachment),[pic.attachment,roster.attachment]);
+  m=await V.editVisual(h.session,m,{components:[]},normalize);
+  assert.equal(h.edits.at(-1).embeds,undefined);
+  m=await V.editVisual(h.session,m,{embeds,files:[pic,roster],attachments:[]},normalize);
+  assert.equal(h.edits.at(-1).embeds,undefined);assert.equal(h.edits.at(-1).files,undefined);
+  m=await V.editVisual(h.session,m,{embeds:[{...embeds[0],footer:{text:'Vote'}},embeds[1]]},normalize);
+  assert.deepEqual(h.edits.at(-1).embeds.map(e=>e.image.url),urls);
+  assert.equal(h.edits.at(-1).files,undefined);
+  const newRoster={...roster,attachment:Buffer.from('new roster bytes')};
+  m=await V.editVisual(h.session,m,{embeds,files:[pic,newRoster,notes],attachments:[]},normalize);
+  assert.deepEqual(h.edits.at(-1).files.map(f=>f.name),['roster.png','notes.txt']);
+  assert.equal(m.embeds[0].image.url,urls[0]);assert.notEqual(m.embeds[1].image.url,urls[1]);
+  assert(V.verified(m,{embeds,files:[pic,newRoster,notes]}));
+  assert.equal(m.attachments.size,1);
+  assert.equal(h.counts().deletes,0);
+ });
+}
+test('consumed evidence requires requested slot filename and the same Discord channel',()=>{
+ const message={channelId:'123',attachments:new Map(),embeds:[{image:{url:'https://cdn.discordapp.com/attachments/456/789/fmk.jpg'}}]};
+ assert.equal(V.verified(message,{embeds:[page],files:[pic]}),false);
+ message.embeds[0].image.url='https://evil.example/attachments/123/789/fmk.jpg';
+ assert.equal(V.verified(message,{embeds:[page],files:[pic]}),false);
+ message.embeds[0].image.url='https://cdn.discordapp.com/attachments/123/789/other.jpg';
+ assert.equal(V.verified(message,{embeds:[page],files:[pic]}),false);
+ message.embeds[0].image.url='https://cdn.discordapp.com/attachments/123/789/fmk.jpg';
+ assert.equal(V.verified(message,{embeds:[page],files:[pic]}),true);
+ assert.equal(V.filesConfirmed(message,{embeds:[page],files:[pic,{name:'notes.txt',attachment:Buffer.from('notes')}]}),false);
 });
