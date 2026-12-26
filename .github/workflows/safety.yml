@@ -37,4 +37,4 @@ jobs:
           sudo apt-get install -y --no-install-recommends libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev
           npm install --no-audit --no-fund --package-lock=false
       - name: Canvas natifs et sérialisation Discord des six mini-jeux
-        run: node --test tests/arcade-native.integration.cjs
+        run: node --test tests/arcade-native.integration.cjs tests/secret-pantheon-native.integration.cjs

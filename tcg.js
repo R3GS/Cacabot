@@ -9083,16 +9083,15 @@ async function runSecretPantheonTcg(client){
         try{
             const card=getCardByIdAny(event.cardId);
             if(!card||card.rarity!=='Secrète')throw Error('Carte secrète indisponible : '+event.cardId);
-            if(!event.publishSince)event.publishSince=Date.now()-60000;
             // Une intention et l'acquisition doivent être durables avant tout envoi.
-            await tcgBridge.saveAll();
-            if(!pantheonReceipts()[event.key]?.messageId){
-                const payload=await buildSecretPantheonPayload(event.userId,card,event.at,event.source,event.quantity);
-                await sendPantheonOnce(salon,event.key,payload,{since:event.publishSince});
-            }
-            if(!pantheonReceipts()[event.key]?.messageId)throw Error('Publication secrète non confirmée');
-            event.sentAt=Date.now();
-            await tcgBridge.saveAll();
+            await secretPantheon.deliverEvent(event,{
+                save:()=>tcgBridge.saveAll(),
+                receipt:key=>pantheonReceipts()[key]?.messageId,
+                publish:async e=>{
+                    const payload=await buildSecretPantheonPayload(e.userId,card,e.at,e.source,e.quantity);
+                    await sendPantheonOnce(salon,e.key,payload,{since:e.publishSince});
+                }
+            });
         }catch(error){console.error('[TCG] Annonce secrète à reprendre :',event.key,error);tcgBridge.demanderSauvegarde();}
     }
 }

@@ -44,7 +44,8 @@ function recoverHistory(data,lookup,from,to){
         if(e&&!e.preExisting&&within(e.timestamp))enqueue(data,{cardId,userId:e.userId,messageId:e.messageId,at:e.timestamp},lookup);
     }
     for(const e of data.recentOpenings||[]){
-        if(!e||!within(e.timestamp)||!Array.isArray(e.cards))continue;
+        // Les récaps importés par ancien pseudo n'ont pas de setNumber : ne pas leur faire confiance.
+        if(!e||!Number.isInteger(e.setNumber)||!within(e.timestamp)||!Array.isArray(e.cards))continue;
         for(const card of e.cards)enqueue(data,{cardId:card.id,userId:e.userId,messageId:e.messageId,at:e.timestamp},lookup);
     }
 }
@@ -106,4 +107,13 @@ function renderCard(sourcePath,mode='pantheon',canvasLib=require('canvas')){
         }finally{source.width=source.height=0;if(output)output.width=output.height=0;}
     })();
 }
-module.exports={WINDOW_MS,ledger,enqueue,fromAudit,recoverHistory,recapEvidence,visibleBounds,centeredRect,renderCard};
+async function deliverEvent(event,{save,receipt,publish,now=Date.now}){
+    if(event.sentAt)return;
+    if(!event.publishSince)event.publishSince=now()-60000;
+    await save();
+    if(!receipt(event.key))await publish(event);
+    if(!receipt(event.key))throw Error('Publication secrète non confirmée');
+    event.sentAt=now();
+    await save();
+}
+module.exports={WINDOW_MS,ledger,enqueue,fromAudit,recoverHistory,recapEvidence,visibleBounds,centeredRect,renderCard,deliverEvent};

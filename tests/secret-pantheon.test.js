@@ -4,7 +4,7 @@ const S=require('../secret-pantheon');
 const uid='123456789012345678',partner='223456789012345678',msg='323456789012345678',at=1700000000000;
 const lookup=id=>({'2-S1':{id,rarity:'Secrète'},'2-S2':{id,rarity:'Secrète'},'2-1':{id,rarity:'Commune'}}[id]);
 test('historique 96h : preuve datée, déduplication et reprise JSON',()=>{
-  const data={economyAudit315:[{action:'booster',uid,at,messageId:msg,cards:['2-1','2-S1'],godPack:true},{action:'booster',uid,at:at-S.WINDOW_MS-1,messageId:'423456789012345678',cards:['2-S2']}],recentOpenings:[{userId:uid,messageId:msg,timestamp:at+10,cards:[{id:'2-S1'}]}],firstDiscoveryRegistry:{'2-S1':{userId:uid,messageId:msg,timestamp:at-10},'2-S2':{preExisting:true,timestamp:at}}};
+  const data={economyAudit315:[{action:'booster',uid,at,messageId:msg,cards:['2-1','2-S1'],godPack:true},{action:'booster',uid,at:at-S.WINDOW_MS-1,messageId:'423456789012345678',cards:['2-S2']}],recentOpenings:[{userId:uid,messageId:msg,setNumber:2,timestamp:at+10,cards:[{id:'2-S1'}]}],firstDiscoveryRegistry:{'2-S1':{userId:uid,messageId:msg,timestamp:at-10},'2-S2':{preExisting:true,timestamp:at}}};
   S.recoverHistory(data,lookup,at-S.WINDOW_MS,at+100);
   const events=Object.values(S.ledger(data).events);
   assert.equal(events.length,1);assert.equal(events[0].at,at);
@@ -30,12 +30,20 @@ test('centrage exact sur les pixels alpha, proportions conservées',()=>{
   const d=S.centeredRect(b,1080,720,820,574);assert.equal(d.x+d.w/2,540);assert.equal(d.y+d.h/2,360);assert.equal(d.w/d.h,3/4);
   assert.throws(()=>S.visibleBounds(new Uint8ClampedArray(4),1,1));
 });
-test('Canvas PNG : 1080x720 et flex sans cadre rectangulaire',async()=>{
-  const {createCanvas,loadImage}=require('canvas');
-  const src=createCanvas(90,80),ctx=src.getContext('2d');ctx.fillStyle='#ff0000';ctx.fillRect(10,12,16,30);ctx.fillRect(26,35,18,7);
-  const buf=src.toBuffer();
-  const png=await S.renderCard(buf),img=await loadImage(png);assert.equal(img.width,1080);assert.equal(img.height,720);
-  const flex=await loadImage(await S.renderCard(buf,'flex'));const out=createCanvas(314,414),outCtx=out.getContext('2d');outCtx.drawImage(flex,0,0);
-  assert.equal(outCtx.getImageData(0,0,1,1).data[3],0);
-  assert.equal(outCtx.getImageData(270,60,1,1).data[3],0);
+test('historique importé par pseudo : aucune attribution sans preuve indépendante',()=>{
+ const data={recentOpenings:[{userId:uid,messageId:msg,timestamp:at,cards:[{id:'2-S1'}]}]};
+ S.recoverHistory(data,lookup,at-100,at+100);
+ assert.equal(Object.keys(S.ledger(data).events).length,0);
+});
+test('reprise : intention sauvegardée avant envoi et reçu empêchant un doublon',async()=>{
+ const event={key:'secret:example'},receipts={},calls=[];
+ let fail=true;
+ const opts={now:()=>at,save:async()=>{calls.push('save');if(fail)throw Error('offline');},receipt:k=>receipts[k],publish:async e=>{calls.push('send');receipts[e.key]=msg;}};
+ await assert.rejects(S.deliverEvent(event,opts),/offline/);
+ assert.deepEqual(calls,['save']);assert.equal(event.sentAt,undefined);
+ fail=false;await S.deliverEvent(event,opts);
+ assert.deepEqual(calls,['save','save','send','save']);
+ const restored={key:event.key,publishSince:event.publishSince};
+ await S.deliverEvent(restored,opts);
+ assert.equal(calls.filter(c=>c==='send').length,1);assert.equal(restored.sentAt,at);
 });
