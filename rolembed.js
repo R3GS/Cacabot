@@ -227,8 +227,9 @@ async function handleRolembedInteraction(interaction) {
         const hasRole = member.roles.cache.has(roleId);
 
         try{
-            if(hasRole)await member.roles.remove(roleId);
-            else await member.roles.add(roleId);
+            const reason=roleId==='1558968669751615528'?'Gameplay : choix du rôle Roulette':undefined;
+            if(hasRole)await member.roles.remove(roleId,reason);
+            else await member.roles.add(roleId,reason);
             const refreshed=await interaction.guild.members.fetch(member.id);
             await interaction.editReply(buildCategoryEphemeralPayload(refreshed,catKey));
         }catch(error){await interaction.followUp({content:"Impossible de modifier ou de vérifier ce rôle. Réessaie après actualisation.",flags:64});}
