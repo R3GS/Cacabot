@@ -1,5 +1,6 @@
 require('dotenv').config();
 const {closePersonalMenu}=require('./qol.js');
+const { deployedCommit, updateIdentity } = require('./deployment-commit.js');
 const perf315=require('./performance315.js');
 const perfPanel315=require('./perf-dashboard.js');
 const { startDashboardSync,readRouletteCounters,sumRouletteCounter } = require('./dashboard-sync.js');
@@ -3245,34 +3246,37 @@ client.once('clientReady', async () => {
         try {
             const salonNotif = await client.channels.fetch('1480756332373213275').catch(() => null);
             if (salonNotif) {
-                let nouveauCommitDetecte = false;
-                if (process.env.GITHUB_TOKEN) {
-                    const resCommits = await fetch('https://api.github.com/repos/R3GS/Cacabot/commits?per_page=1', {
+                const commitDeploie = deployedCommit();
+                let commitDistant = null;
+                if (!commitDeploie && process.env.GITHUB_TOKEN) {
+                    const resCommits = await fetch('https://api.github.com/repos/R3GS/Cacabot/commits?sha=main&per_page=1', {
                         headers: {
                             'Authorization': `token ${process.env.GITHUB_TOKEN}`,
                             'Accept': 'application/vnd.github.v3+json'
-                        }
-                    }).then(r => r.json()).catch(() => null);
-
-                    const shaActuel = Array.isArray(resCommits) && resCommits[0]?.sha ? resCommits[0].sha : null;
-                    if (shaActuel && shaActuel !== dernierCommitSha) {
-                        dernierCommitSha = shaActuel;
-                        nouveauCommitDetecte = true;
-                        demanderSauvegarde();
-                    }
-                } else {
-                    nouveauCommitDetecte = true;
+                        },
+                        signal: AbortSignal.timeout(5000)
+                    }).then(r => r.ok ? r.json() : null).catch(() => null);
+                    commitDistant = Array.isArray(resCommits) ? resCommits[0]?.sha : null;
                 }
+                const retour = updateIdentity({
+                    deployed: commitDeploie, remote: commitDistant,
+                    previous: dernierCommitSha, hasGithubToken: !!process.env.GITHUB_TOKEN
+                });
 
-                if (nouveauCommitDetecte) {
+                if (retour.announce) {
                     const versionTexte = ` *(Version ${getVersionString()})*`;
+                    const enTete = `✅ Mise à jour faite, je suis de retour !${versionTexte}\n${retour.line}`;
                     const msgRetour = await salonNotif.send({
-                        content: `✅ Mise à jour faite, je suis de retour !${versionTexte}\nLaisse-moi encore 10 secondes et tu pourras exécuter des commandes...`,
+                        content: `${enTete}\nLaisse-moi encore 10 secondes et tu pourras exécuter des commandes...`,
                         components: construireBoutonsRedeploiement()
                     });
+                    if (retour.sha) {
+                        dernierCommitSha = retour.sha;
+                        demanderSauvegarde();
+                    }
                     await retirerAnciensBoutonsRedeploiement(salonNotif, msgRetour.id);
                     setTimeout(async () => {
-                        await msgRetour.edit(`✅ Mise à jour faite, je suis de retour !${versionTexte}\nTout est prêt :)`).catch(() => {});
+                        await msgRetour.edit(`${enTete}\nTout est prêt :)`).catch(() => {});
                     }, 10000);
 
                     // Envoi automatique du fichier index.js dans le salon d'archives de code
