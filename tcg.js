@@ -34,6 +34,7 @@ const GUILD_ID = '720057528351850547';
 const EPSYS_ID = '436218312574107658';
 const TCG_ROLE_ID = '1572007430152261672'; // Collectionneur.euse
 const TCG_CHANNEL_ID = '1572007962199851059'; // Salon TCG
+const TCG_TRADE_CHANNEL_ID = '1586824289795969246'; // Salon dédié à !trade
 const ROLE_CHANNEL_ID = '1559082682313474059'; // Salon choix des rôles
 const TCG_TEST_CHANNEL_ID = '1480756332373213275'; // Crash-test & Alertes intégrité
 const TCG_TRADE_LOG_CHANNEL_ID = '1572168354435964928'; // Salon privé Epsys
@@ -14649,6 +14650,17 @@ async function handleTcgMessage(message) {
     if (!message.guild || message.guild.id !== GUILD_ID) return false;
     const raw = message.content.trim();
     if (!raw.startsWith('!')) return false;
+    const inTradeChannel = message.channel?.id === TCG_TRADE_CHANNEL_ID;
+    const directTrade = /^!trade(?:\s|$)/i.test(raw);
+    if (inTradeChannel && !directTrade) {
+        // Filtrer avant les commandes spéciales/admin qui précèdent le contrôle habituel.
+        const tcgCommand = parseTcgCommand(raw) ||
+            /^!(?:tcg|regadex|rgdx|rgx)/i.test(raw) ||
+            /^!(?:market|recycle|recycler|rec|wrapped|mpmarkettest|cartes?\s*perso|booster\s*(?:give|remove)|give\s*booster)(?:\s|$)/i.test(raw);
+        if (!tcgCommand) return false;
+        await replyTempSilent(message, '🔄 Seule la commande `!trade` est autorisée ici pour RegaDex. Pour le reste, utilise <#' + TCG_CHANNEL_ID + '>.', 8000, true);
+        return true;
+    }
     if (/^!tcgsim\s*$/i.test(raw)) {
         if (message.author.id === EPSYS_ID) await runTcgSimulation(message);
         return true;
@@ -14927,7 +14939,7 @@ async function handleTcgMessage(message) {
         return true;
     }
 
-    if (parsed.sub !== 'flex' && !isAllowedTcgChannel(message.channel)) {
+    if (parsed.sub !== 'flex' && !isAllowedTcgChannel(message.channel) && !(inTradeChannel && directTrade && parsed.sub === 'trade')) {
         await replyTempSilent(
             message,
             `🃏 <@${message.author.id}>, le **RegaDex TCG** et ses commandes se passent exclusivement dans le salon dédié : <#${TCG_CHANNEL_ID}> *(seul \`!flex\` / \`!tcg flex\` est autorisé dans <#${TCG_CHANNEL_ID}> et <#${SHITPOST_CHANNEL_ID}>)*.\n(Si tu n'as pas accès à ce salon, c'est que tu n'as pas encore choisi le rôle <@&${TCG_ROLE_ID}> dans <#${ROLE_CHANNEL_ID}>)`,
@@ -15064,6 +15076,11 @@ async function handleTcgSlash(interaction) {
 
     const sub = interaction.options.getSubcommand();
     const member = interaction.member;
+
+    if (interaction.channel?.id === TCG_TRADE_CHANNEL_ID) {
+        await interaction.reply({ content: '🔄 Utilise uniquement `!trade` ici pour RegaDex. Les autres commandes restent dans <#' + TCG_CHANNEL_ID + '>.', flags: 64 });
+        return true;
+    }
 
     if (!hasTcgRole(member)) {
         await interaction.reply({ content: `🔒 Le **RegaDex TCG** est réservé aux membres ayant le rôle <@&${TCG_ROLE_ID}> ! (Récupère-le dans <#${ROLE_CHANNEL_ID}> pour accéder à <#${TCG_CHANNEL_ID}>.)`, flags: 64 });
