@@ -1,6 +1,30 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { handleTcgMessage, handleTcgSlash, initTcgState, TCG_ROLE_ID, TCG_CHANNEL_ID, TCG_TEST_CHANNEL_ID } = require('../tcg.js');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(require.resolve('../tcg.js'), 'utf8');
+
+// La CI de sécurité n'installe pas Discord.js ni Canvas : exécuter les vrais
+// handlers et leur parseur, avec les effets Discord et le stockage simulés.
+function extract(name) {
+    const start = source.search(new RegExp('^(?:async )?function ' + name + '\\(', 'm'));
+    assert.notEqual(start, -1, name);
+    const end = source.indexOf('\n}', start);
+    assert.notEqual(end, -1, name);
+    return source.slice(start, end + 2);
+}
+const constants = ['GUILD_ID', 'EPSYS_ID', 'TCG_ROLE_ID', 'TCG_CHANNEL_ID', 'TCG_TRADE_CHANNEL_ID', 'TCG_TEST_CHANNEL_ID', 'SHITPOST_CHANNEL_ID', 'ROLE_CHANNEL_ID']
+    .map(name => source.match(new RegExp('^const ' + name + ' = .*?;', 'm'))[0]).join('\n');
+let currentData;
+const context = vm.createContext({
+    handleAdminTcgCommand: async () => false,
+    getOrCreateTcgUser: id => ((currentData.users ||= {})[id] ||= {}),
+    replyTempSilent: async (message, content) => message.reply({ content }),
+    initiateTradePrompt: async (message, member, target) => message.reply({ trade: { initiator: member.id, target } }),
+});
+const handlers = ['hasTcgRole', 'isAllowedTcgChannel', 'isAllowedFlexChannel', 'normalizeTcgSubcommand', 'parseTcgCommand', 'handleTcgMessage', 'handleTcgSlash'];
+vm.runInContext(constants + '\n' + handlers.map(extract).join('\n') + '\nObject.assign(globalThis, { handleTcgMessage, handleTcgSlash, TCG_ROLE_ID, TCG_CHANNEL_ID, TCG_TEST_CHANNEL_ID });', context);
+const { handleTcgMessage, handleTcgSlash, TCG_ROLE_ID, TCG_CHANNEL_ID, TCG_TEST_CHANNEL_ID } = context;
 
 const TRADE = '1586824289795969246';
 const OTHER = '720079691041472572';
@@ -10,7 +34,7 @@ const GUILD = '720057528351850547';
 function makeMessage(content, channelId = TRADE, collector = true) {
     const replies = [];
     const data = {};
-    initTcgState({ getTcgData: () => data });
+    currentData = data;
     const message = {
         content, guild: { id: GUILD }, channel: { id: channelId },
         author: { id: UID }, member: { id: UID, roles: { cache: new Set(collector ? [TCG_ROLE_ID] : []) } },
@@ -36,11 +60,12 @@ test('salon échanges : les commandes non TCG et les discussions traversent le f
     }
 });
 
-test('le vrai menu !trade reste utilisable dans le nouveau salon et les deux salons existants', async () => {
+test("!trade dirige vers le menu d'échange dans le nouveau salon et les deux salons existants", async () => {
     for (const channelId of [TRADE, TCG_CHANNEL_ID, TCG_TEST_CHANNEL_ID]) {
         const { message, replies } = makeMessage('!TrAdE', channelId);
         assert.equal(await handleTcgMessage(message), true);
-        assert.equal(replies[0].components[0].toJSON().components[0].custom_id, 'tcg:tradepick:' + UID);
+        assert.equal(replies[0].trade.initiator, UID);
+        assert.equal(replies[0].trade.target, null);
     }
 });
 
