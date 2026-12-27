@@ -162,3 +162,13 @@ test('preview signatures use the existing media tick, retry without new polling,
   at+=60000;tick();await flush();assert.equal(packets.length,3);assert.equal(packets[2].preview,undefined);assert.equal(reads,1);
  }finally{stop();}
 });
+
+test('small unchanged consultations are omitted temporarily without stopping tools polling',async()=>{
+ let tick,at=100000,consultations={amas:[],suggestions:[],channels:[]};const packets=[];
+ const stop=startDashboardSync({client:mockClient,env,logger:{},now:()=>at,isOperational:()=>true,getToolsData:()=>({bugs:[],lists:[],consultations}),executeToolsAction:async()=>({}),setIntervalImpl:fn=>{tick=fn;return{}},clearIntervalImpl:()=>{},fetchImpl:async(url,opts)=>{if(!url.endsWith('/v1/tools'))return {status:204};packets.push(JSON.parse(opts.body));return new Response(JSON.stringify({job:null}));}});
+ try{await flush();await flush();assert.equal(packets.length,1);assert.deepEqual(packets[0].consultations,consultations);
+ at+=30000;tick();await flush();await flush();assert.equal(packets.length,2);assert.equal(packets[1].consultations,undefined);
+ at+=60000;tick();await flush();await flush();assert.deepEqual(packets[2].consultations,consultations);
+ consultations={...consultations,amas:[{id:'changed'}]};at+=30000;tick();await flush();await flush();assert.deepEqual(packets[3].consultations,consultations);
+ }finally{stop();}
+});
