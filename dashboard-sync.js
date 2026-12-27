@@ -377,7 +377,7 @@ function startDashboardSync({
             if(!payload.consultations)omitConsultations();
             const request=body=>fetchImpl(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+config.secret,'content-type':'application/json'},body,redirect:'error',signal:controller.signal});
             let body=JSON.stringify(payload),largeDigest=null;
-            if(payload.consultations&&Buffer.byteLength(body,'utf8')>1500000){
+            if(payload.consultations){
                 largeDigest=createHash('sha256').update(JSON.stringify(payload.consultations)).digest('hex');
                 if(largeDigest===lastLargeConsultationDigest&&now()-lastLargeConsultationAt<90000&&!(toolsReceiptCommunity&&toolsReceipt?.state==='success')){omitConsultations();body=JSON.stringify(payload);}
             }
