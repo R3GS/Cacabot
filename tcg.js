@@ -2514,7 +2514,7 @@ function buildOpenLastDetailPayload(entry, index, guild) {
 
     if (entry.isGodPack) tags.push('🌟 God Pack');
     if (entry.luckyUsed) tags.push('🍀 Chanceux');
-    if (entry.pityUsed) tags.push('✨ Pity Rare');
+    if (entry.pityUsed) tags.push('✨ Pity (1 Commune max.)');
 
     if (entry.focusUsed && entry.focusCategory) {
         tags.push(`🎯 Focus : ${entry.focusCategory}`);
@@ -4394,6 +4394,19 @@ function drawGodPackCards(
     return ordered;
 }
 
+// Conserver la clé persistante pityRare pour migrer les anciennes garanties.
+function resolveBoosterPity(cards, cardCount, pityWasActive) {
+    const complete = cards.length === cardCount;
+    const commonCount = cards.filter(c => c.rarity === 'Commune').length;
+    const pityUsed = Boolean(pityWasActive && complete && commonCount <= 1);
+    return {
+        pityWasActive: Boolean(pityWasActive),
+        pityUsed,
+        triggeredNextPity: (complete && commonCount === cardCount) ||
+            Boolean(pityWasActive && !pityUsed)
+    };
+}
+
 function drawBoosterCards(
     u,
     userId = null,
@@ -4402,6 +4415,7 @@ function drawBoosterCards(
     cardCount = 3,
     focusCategory = null
 ) {
+    const pityActive = Boolean(u.pityRare);
     // Les tirages forcés ne doivent utiliser que les cartes
     // appartenant au set du booster en cours.
     const tripleCards = getTripleTrollCards(userId, member)
@@ -4410,7 +4424,6 @@ function drawBoosterCards(
         );
 
     if (tripleCards.length > 0) {
-        const pityWasActive = Boolean(u.pityRare);
         const pickedTriple = [];
 
         for (let i = 0; i < cardCount; i++) {
@@ -4419,25 +4432,13 @@ function drawBoosterCards(
             );
         }
 
-        const allCommunes =
-            pickedTriple.length === cardCount &&
-            pickedTriple.every(c => c.rarity === 'Commune');
-
-        const rareObtained = pickedTriple.some(
-            c => c.rarity === 'Rare'
-        );
-
-        // Un tirage forcé ne doit pas faire disparaître
-        // une pity si aucune Rare n'a été obtenue.
-        u.pityRare =
-            allCommunes ||
-            (pityWasActive && !rareObtained);
+        const pity = resolveBoosterPity(pickedTriple, cardCount, pityActive);
+        u.pityRare = pity.triggeredNextPity;
 
         return {
             cards: pickedTriple,
             luckyUsed: false,
-            pityUsed: pityWasActive && rareObtained,
-            triggeredNextPity: u.pityRare,
+            ...pity,
             isGodPack: false,
             godBoostUsed: false,
             consumedGuaranteeCards: []
@@ -4528,38 +4529,25 @@ function drawBoosterCards(
                 else if (secretCard) orderedGodCards.push(secretCard);
                 godCards.splice(0, godCards.length, ...orderedGodCards);
 
-                // Les garanties à usage unique ne sont pas encore consommées.
-            // Elles seront validées après publication du booster.
-            // Conserver la pity en attente si le God Pack
-            // n'a pas satisfait la garantie d'une carte Rare.
-            const rareObtainedInGodPack = godCards.some(
-                c => c.rarity === 'Rare'
-            );
+                // Un God Pack satisfait naturellement la limite de Communes.
+                const pity = resolveBoosterPity(godCards, cardCount, pityActive);
+                u.pityRare = pity.triggeredNextPity;
 
-            const pityUsedInGodPack =
-                Boolean(u.pityRare) && rareObtainedInGodPack;
-
-            if (pityUsedInGodPack) {
-                u.pityRare = false;
-            }
-
-            return {
-                cards: godCards,
-                luckyUsed: false,
-                pityUsed: pityUsedInGodPack,
-                triggeredNextPity: Boolean(u.pityRare),
-                isGodPack: true,
-                godBoostUsed: godBoostActive,
-                consumedGuaranteeCards: onceCards.filter(c =>
-                    godCards.some(g => g.id === c.id)
-                )
-            };
+                return {
+                    cards: godCards,
+                    luckyUsed: false,
+                    ...pity,
+                    isGodPack: true,
+                    godBoostUsed: godBoostActive,
+                    consumedGuaranteeCards: onceCards.filter(c =>
+                        godCards.some(g => g.id === c.id)
+                    )
+                };
             }
         }
     }
 
     const luckyActive = Boolean(u.activeBonuses?.luckyBooster);
-    const pityActive = Boolean(u.pityRare);
     const raritySums = getRarityBaseWeightSums(setNumber, includePrivate);
     const picked = [];
     const pickedIds = new Set();
@@ -4571,52 +4559,6 @@ function drawBoosterCards(
             picked.push(gCard);
             pickedIds.add(gCard.id);
             slots--;
-        }
-    }
-
-    // Si pityRare est actif : tenter de garantir une Rare
-    // parmi les cartes effectivement autorisées.
-    if (pityActive && slots > 0 && !picked.some(c => c.rarity === 'Rare')) {
-        const rarityWeights = focusCategory
-            ? FOCUS_RARITY_WEIGHTS
-            : RARITY_WEIGHTS;
-
-        const rareCandidates = setPool.filter(c =>
-            (!focusCategory || c.category === focusCategory) &&
-            c.rarity === 'Rare' &&
-            !pickedIds.has(c.id) &&
-            getEffectiveCardWeight(
-                c,
-                raritySums,
-                userId,
-                member,
-                rarityWeights
-            ) > 0
-        );
-
-        if (rareCandidates.length > 0) {
-            const c = focusCategory
-                ? pickFocusCard(
-                    rareCandidates,
-                    raritySums,
-                    userId,
-                    member,
-                    focusCategory,
-                    'Rare'
-                )
-                : pickWeightedCard(
-                    rareCandidates,
-                    raritySums,
-                    userId,
-                    member
-                );
-
-            // Ne jamais ajouter une carte inexistante.
-            if (c) {
-                picked.push(c);
-                pickedIds.add(c.id);
-                slots--;
-            }
         }
     }
 
@@ -4637,6 +4579,14 @@ function drawBoosterCards(
                 rarityWeights
             ) > 0
         );
+
+        // Après la première Commune, privilégier exclusivement les
+        // raretés supérieures. Si les restrictions ou garanties rendent
+        // la limite impossible, conserver la pity pour le prochain booster.
+        if (pityActive && picked.some(c => c.rarity === 'Commune')) {
+            const nonCommonPool = pool.filter(c => c.rarity !== 'Commune');
+            if (nonCommonPool.length) pool = nonCommonPool;
+        }
 
         // Ne jamais annuler silencieusement la promesse
         // du Booster Chanceux : aucune Commune.
@@ -4700,17 +4650,8 @@ function drawBoosterCards(
         return a.sortIndex - b.sortIndex;
     });
 
-    // Une pity active n'est consommée que si le booster
-    // contient effectivement une carte Rare.
-    const allCommunes =
-        picked.length === cardCount &&
-        picked.every(c => c.rarity === 'Commune');
-
-    const rareObtained = picked.some(c => c.rarity === 'Rare');
-
-    const pityStillPending = pityActive && !rareObtained;
-
-    u.pityRare = allCommunes || pityStillPending;
+    const pity = resolveBoosterPity(picked, cardCount, pityActive);
+    u.pityRare = pity.triggeredNextPity;
 
     // Reporter la consommation des garanties jusqu'à la publication.
     const consumedGuaranteeCards = onceCards.filter(c =>
@@ -4720,8 +4661,7 @@ function drawBoosterCards(
     return {
         cards: picked,
         luckyUsed: luckyActive,
-        pityUsed: pityActive && rareObtained,
-        triggeredNextPity: u.pityRare,
+        ...pity,
         isGodPack: false,
         godBoostUsed: godBoostActive,
         consumedGuaranteeCards
@@ -5954,7 +5894,7 @@ function buildHubEmbed(member, u) {
     if (u.activeBonuses?.godPackBoostUntil && Date.now() < u.activeBonuses.godPackBoostUntil) {
         activeEffects.push(`🌟 **Taux God Pack ×10** *(jusqu'au premier God Pack, expiration <t:${Math.floor(u.activeBonuses.godPackBoostUntil / 1000)}:R> au plus tard)*`);
     }
-    if (u.pityRare) activeEffects.push('✨ **Pity Rare garantie**');
+    if (u.pityRare) activeEffects.push('✨ **Pity : 1 Commune maximum**');
 
     const favCard = u.favoriteCardId && (u.cards?.[u.favoriteCardId] || 0) > 0
         ? getCardByIdAny(u.favoriteCardId)
@@ -7590,8 +7530,8 @@ function buildGuidePayload(userId, fromHub = true, chapter = 'home') {
                 `• Les cartes sont révélées de la plus commune à la plus rare.\n` +
                 `• **God Pack :** **0,1 %** de chance de base, ou **1 %** avec le bonus ×10 actif (5 jours maximum, jusqu'au premier God Pack obtenu).\n\n` +
                 `### ✨ Pity\n` +
-                `Si ton booster contient **uniquement des Communes**, une garantie Rare s'active pour le prochain booster.\n` +
-                `Si une punition empêche d'obtenir une Rare, la garantie reste en attente jusqu'à ce qu'une Rare soit obtenue.\n\n` +
+                `Si ton booster contient **uniquement des Communes**, le prochain contiendra **au maximum une Commune**, toutes les autres cartes seront Rares ou supérieures.\n` +
+                `Si une punition ou une garantie administrative empêche de respecter cette limite, la pity reste en attente.\n\n` +
                 `### 🔔 Notifications\n` +
                 `Avec \`!tcgnotif\`, choisis d'être prévenu.e à chaque recharge ou lorsque ta réserve atteint sa **capacité maximale (2/2, 3/3 ou 4/4)**.\n` +
                 `Tes préférences sont conservées et modifiables à tout moment.`
@@ -8724,7 +8664,7 @@ function buildBoosterRecapEmbed(member, session, u) {
     }
 
     if (session.pityUsed) {
-        bonusInfo.push('✨ Pity appliquée (Rare garantie)');
+        bonusInfo.push('✨ Pity appliquée (1 Commune maximum)');
     }
 
     if (session.halfCdUsed) {
@@ -8735,7 +8675,9 @@ function buildBoosterRecapEmbed(member, session, u) {
 
     if (session.triggeredNextPity) {
         bonusInfo.push(
-            '🛡️ Que des Communes : ton **prochain** booster aura une **Rare** garantie !'
+            session.cards.every(c => c.rarity === 'Commune')
+                ? '🛡️ Que des Communes : **1 Commune maximum** dans ton prochain booster !'
+                : '🛡️ Pity conservée : **1 Commune maximum** dès que les restrictions le permettent.'
         );
     }
 
@@ -9750,7 +9692,7 @@ function persistBoosterSession(session) {
     if (isSandboxId(session.userId)) return;
     const data = getStoreData();
     data.savedBoosterSessions ??= {};
-    const fields = ['userId','setNumber','isNewFlags','firstDiscoveryFlags','ptsEarned','boosterSequence','unlockedMilestones','milestoneBonusPts','pendingMasterSets','milestoneAnnounced','luckyUsed','pityUsed','fiveCardUsed','focusUsed','focusCategory','isGodPack','godBoostUsed','halfCdUsed','secondChanceAvailable','secondChanceUsed','triggeredNextPity','fromHub','step','hasReachedRecap','skipUsed','pantheonSent','pantheonReceiptVersion','pantheonRecoveryChecked','restartNotice','progress315Notes','completed315','personalDiscoveries315'];
+    const fields = ['userId','setNumber','isNewFlags','firstDiscoveryFlags','ptsEarned','boosterSequence','unlockedMilestones','milestoneBonusPts','pendingMasterSets','milestoneAnnounced','luckyUsed','pityUsed','pityWasActive','fiveCardUsed','focusUsed','focusCategory','isGodPack','godBoostUsed','halfCdUsed','secondChanceAvailable','secondChanceUsed','triggeredNextPity','fromHub','step','hasReachedRecap','skipUsed','pantheonSent','pantheonReceiptVersion','pantheonRecoveryChecked','restartNotice','progress315Notes','completed315','personalDiscoveries315'];
     const record = Object.fromEntries(fields.map(key=>[key,session[key]]));
     data.savedBoosterSessions[session.message.id] = {...record, cardIds:session.cards.map(c=>c.id), channelId:session.message.channelId, expires:session.expires || (session.expires=Date.now()+7200000)};
     tcgBridge.demanderSauvegarde();
@@ -10285,6 +10227,7 @@ async function runBoosterOpening(
             milestoneTimer: null,
             luckyUsed: draw.luckyUsed,
             pityUsed: draw.pityUsed,
+            pityWasActive: draw.pityWasActive,
             fiveCardUsed: isFiveCard,
             focusUsed: Boolean(focusCategory),
             focusCategory: focusCategory || null,
@@ -13681,7 +13624,7 @@ function tcgAdminPanel(id, session) {
   embed.setDescription('**'+(page==='inventory'?'📦 Inventaire':'📊 Statistiques')+'**\n'+sep+'\n'+entries.map(([k,v])=>'• '+(tcgAdminLabels[k]||k)+' : **'+fmt(v)+'**').join('\n'));
   rows.push(row(new StringSelectMenuBuilder().setCustomId('tcg:admin:'+id+':pick').setPlaceholder('Choisir une valeur à modifier').addOptions(entries.slice(0,25).map(([k,v])=>({label:tcgAdminLabels[k]||k,value:page+'~'+k,description:'Actuellement : '+fmt(v)})))),back());
  }else if(page==='bonuses'){
-  embed.setDescription('**🎯 Bonus et garanties**\n'+sep+'\nPity rare : **'+(u.pityRare?'Actif':'Inactif')+'**\n'+Object.entries(u.activeBonuses).map(([k,v])=>'• '+(tcgAdminLabels[k]||k)+' : '+(typeof v==='boolean'?(v?'Actif':'Inactif'):(v>Date.now()?'<t:'+Math.floor(v/1000)+':R>':'Inactif'))).join('\n')+'\nGaranties individuelles : '+Object.keys(getStoreData().pullBoosts[session.target]||{}).length);
+  embed.setDescription('**🎯 Bonus et garanties**\n'+sep+'\nPity (1 Commune max.) : **'+(u.pityRare?'Actif':'Inactif')+'**\n'+Object.entries(u.activeBonuses).map(([k,v])=>'• '+(tcgAdminLabels[k]||k)+' : '+(typeof v==='boolean'?(v?'Actif':'Inactif'):(v>Date.now()?'<t:'+Math.floor(v/1000)+':R>':'Inactif'))).join('\n')+'\nGaranties individuelles : '+Object.keys(getStoreData().pullBoosts[session.target]||{}).length);
   rows.push(row(edit('pity','','Modifier le pity','🎯')),back());
  }else if(page==='cooldown'){
   embed.setDescription('**⏳ Recharge**\n'+sep+'\nBoosters gratuits : **'+u.freeBoosters+'/'+getMaxFreeBoosters(u)+'**\nDurée : '+Math.round(u.currentRechargeMs/60000)+' minutes\nRéserve améliorée : '+u.freeReserveLevel);
@@ -16247,6 +16190,12 @@ async function handleTcgInteractionInner(interaction) {
         u.cards[newCard.id] = (u.cards[newCard.id] || 0) + 1;
         // Récupérer les gains d'un ancien récap avant de remplacer sa carte.
         session.personalDiscoveries315=getRecapDiscoveries315(session);
+        // Les sessions antérieures au changement n'ont pas ce champ.
+        const pityWasActive = session.pityWasActive ?? (
+            Boolean(session.pityUsed) ||
+            (Boolean(session.triggeredNextPity) &&
+                !session.cards.every(c => c.rarity === 'Commune'))
+        );
         session.cards[cardIndex] = newCard;
         session.isNewFlags[cardIndex] = !newWasDuplicate;
         auditEconomy315('secondchance',ownerId,{from:oldCard.id,to:newCard.id,messageId:interaction.message.id});
@@ -16270,19 +16219,10 @@ async function handleTcgInteractionInner(interaction) {
 
         // Recalculer la pity de cette session sans modifier
         // celle d'un booster ouvert ultérieurement.
-        const allCommunesAfterSecondChance =
-            session.cards.length > 0 &&
-            session.cards.every(c => c.rarity === 'Commune');
-
-        const rarePresentAfterSecondChance =
-            session.cards.some(c => c.rarity === 'Rare');
-
-        const pityForThisSession =
-            allCommunesAfterSecondChance ||
-            (
-                Boolean(session.triggeredNextPity) &&
-                !rarePresentAfterSecondChance
-            );
+        const pity = resolveBoosterPity(session.cards, session.cards.length, pityWasActive);
+        const pityForThisSession = pity.triggeredNextPity;
+        session.pityWasActive = pity.pityWasActive;
+        session.pityUsed = pity.pityUsed;
 
         // La pity globale ne peut être recalculée que si
         // aucune ouverture plus récente n'a eu lieu.
