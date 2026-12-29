@@ -2720,10 +2720,10 @@ client.once('clientReady', async () => {
             const rouletteItem=typeof a?.field==='string'&&a.field.startsWith('config:rouletteItem:')?a.field.slice(20):null;
             const rouletteInventoryEdit=["bouclier_1","bouclier_5","freeRoll1Min","ticketSkip","trefle20","eponge","miniHH","pityBoost","coupTriple","superBouclier","redirectChoix5","redirectChoix","redirectBonusChoix","partageBonus","pseudoChoix","pseudoLockSemaine","echangeurPoison","diviseur","epingleSalon","palierUltime"].includes(rouletteItem);
             const rouletteBatch=typeof a?.field==='string'&&/^config:rouletteBatch:(?:\d{1,2},\d{1,10},\d{1,10};){0,19}\d{1,2},\d{1,10},\d{1,10}$/.test(a.field);
-            const bpEdit=a?.field==='config:bpProgress';
+            const bpEdit=a?.field==='config:bpProgress',rouletteNext=a?.field==='config:rouletteNext';
             const timeout=a?.field==='timeout';
             const valid=(v,max)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
-            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout||collection||arcade||roulette||rouletteInventoryEdit||rouletteBatch||bpEdit||backup||warn||(cardId&&/^[A-Za-z0-9_-]{1,64}$/.test(cardId)))||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
+            if(!a||!(['points','gems'].includes(a.field)||inventoryKeys.includes(inventoryKey)||timeout||collection||arcade||roulette||rouletteNext||rouletteInventoryEdit||rouletteBatch||bpEdit||backup||warn||(cardId&&/^[A-Za-z0-9_-]{1,64}$/.test(cardId)))||typeof a.target!=='string'||!/^\d{17,20}$/.test(a.target)||
                 !valid(a.expected,timeout?Date.now()+29*86400000:1000000000)||!valid(a.value,timeout?10080:1000000000))return reject('invalid');
             if(!Number.isSafeInteger(a.expiresAt)||Date.now()>=a.expiresAt)return reject('expired');
             const guild=client.guilds.cache.get('720057528351850547');
@@ -2770,6 +2770,11 @@ client.once('clientReady', async () => {
                 if((inv[rouletteItem]??0)!==a.expected)return reject('conflict');
                 if(a.value===0)delete inv[rouletteItem];else inv[rouletteItem]=a.value;
                 if(Object.keys(inv).length)inventory.set(a.target,inv);else inventory.delete(a.target);
+                return await persistDashboardEdit315();
+            }
+            if(rouletteNext){
+                const problem=require('./roulette.js').dashboardRouletteNext315(a.target,a.expected,a.value,hasTcgRole(member));
+                if(problem)return reject(problem);
                 return await persistDashboardEdit315();
             }
             if(roulette){
@@ -2858,7 +2863,7 @@ client.once('clientReady', async () => {
         getMembersData: () => dashboardMembersReady ? {
             messages: topData.messages, today: dailyData[getTodayKey()] || {},
             tcg: tcgData.users, battle: battlePassData.mois===new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit'}).format(new Date())?battlePassData.joueurs:{}, rouletteInventory: require('./roulette.js').rouletteInventaire, rouletteItemStatus: require('./roulette.js').rouletteItemStatus,
-            arcadeStats: require('./play.js').dashboardArcadeStats315, motus: motusStats, rebus: rebusStats, pendu: penduStats, rouletteRules: uid=>require('./roulette.js').dashboardRouletteRules315(uid), rouletteStats:uid=>readRouletteCounters(rouletteStats,uid), warns:uid=>Array.isArray(warnsData[uid])?warnsData[uid]:[], botActivity:{total:dashboardBotActivity.total,today:dashboardBotActivity.date===getTodayKey()?dashboardBotActivity.today:{}}
+            arcadeStats: require('./play.js').dashboardArcadeStats315, motus: motusStats, rebus: rebusStats, pendu: penduStats, rouletteRules: (uid,member)=>require('./roulette.js').dashboardRouletteRules315(uid,hasTcgRole(member)), rouletteStats:uid=>readRouletteCounters(rouletteStats,uid), warns:uid=>Array.isArray(warnsData[uid])?warnsData[uid]:[], botActivity:{total:dashboardBotActivity.total,today:dashboardBotActivity.date===getTodayKey()?dashboardBotActivity.today:{}}
         } : null
     });
     console.log(`✅ ${client.user.tag} est connecté`);

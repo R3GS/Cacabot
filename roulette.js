@@ -1169,6 +1169,9 @@ const ROULETTE_ETATS = {
 const rouletteDiviseurUntil = new Map();
 const rouletteDiscovered = new Map();
 const rouletteChanceModifiers = new Map();
+const rouletteNextOutcomes = new Map();
+const nextOutcomeState = require('./roulette-next').createNextOutcomeState(ROULETTE_TABLE,rouletteNextOutcomes);
+ROULETTE_ETATS.nextOutcomes = rouletteNextOutcomes;
 
 ROULETTE_ETATS.diviseur = rouletteDiviseurUntil;
 ROULETTE_ETATS.discovered = rouletteDiscovered;
@@ -1948,7 +1951,7 @@ function chanceStore315(uid,legacy,rules){
  else rouletteChanceModifiers.set(uid,{...(legacy||{}),rules});
  bridge.demanderSauvegarde();
 }
-function tirerRoulette(userId, guildId = null, isTcgCollector = false) {
+function tirerRoulette(userId, guildId = null, isTcgCollector = false, programmedId = null) {
     const pity = roulettePity.get(userId) ?? { malus: 0, nuls: 0 };
     const garanti = pity.malus >= ROULETTE_PITY_MALUS || pity.nuls >= ROULETTE_PITY_NULS;
     const rules=chanceRules315(userId);
@@ -1963,7 +1966,7 @@ function tirerRoulette(userId, guildId = null, isTcgCollector = false) {
         modifierActif = null;
     }
 
-    let outcomeId;
+    let outcomeId = programmedId;
 
     const tirerBonus = () => {
         const bonus = poolEligible.filter(e => e.type === 'bonus');
@@ -1974,7 +1977,7 @@ function tirerRoulette(userId, guildId = null, isTcgCollector = false) {
         );
     };
 
-    if (pityAvailable) {
+    if (!programmedId && pityAvailable) {
         if (
             modifierActif?.type === 'force_bonus' &&
             poolEligible.some(e => e.id === modifierActif.outcomeId && e.type === 'bonus')
@@ -1983,10 +1986,10 @@ function tirerRoulette(userId, guildId = null, isTcgCollector = false) {
         } else {
             outcomeId = tirerBonus();
         }
-    } else if (
+    } else if (!programmedId && (
         modifierActif?.type === 'force_bonus' ||
         modifierActif?.type === 'force_malus'
-    ) {
+    )) {
         const cible = poolEligible.find(e =>
             e.id === modifierActif.outcomeId &&
             e.type === (modifierActif.type === 'force_bonus' ? 'bonus' : 'malus')
@@ -2086,7 +2089,7 @@ function tirerRoulette(userId, guildId = null, isTcgCollector = false) {
 
     // Consommation au moment du tirage effectif.
     // Le malus garanti reporté par la pity reste enregistré.
-    if(modifier){
+    if(modifier&&!programmedId){
         const legacy=modifierActif?null:(modifier.type?{type:modifier.type,outcomeId:modifier.outcomeId}:null);
         const remaining=rules.filter(r=>!r.once);
         if(modifierActif||remaining.length!==(modifier.rules||[]).length)chanceStore315(userId,legacy,remaining);
@@ -6018,6 +6021,19 @@ async function tirerEtConstruireResultatRouletteInner(authorId, guild, channel, 
         }
     }
 
+    let membre = guild?.members?.cache?.get(authorId);
+    if (!membre && guild) {
+        membre = await guild.members.fetch(authorId).catch(() => null);
+    }
+    const auteurNom = membre?.displayName ?? 'Quelqu\'un';
+    const isTcgCollector = bridge.hasTcgCollectorRole ? bridge.hasTcgCollectorRole(membre) : false;
+    const programmed = nextOutcomeState.claim(authorId,isTcgCollector);
+    if(programmed){
+        // Claim before any effect; serialize spins and do not issue a result until the claim is durable.
+        try{await bridge.saveAll();}catch(error){bridge.demanderSauvegarde();throw error;}
+        try{require('./admin-audit').record({actor:client?.user?.id||bridge.EPSYS_ID,target:authorId,field:'Roulette · résultat programmé consommé',expected:programmed.id,value:'consommé',state:'observed'});}catch(error){console.error('[ROULETTE] Audit privé',error?.message);}
+    }
+
     let resteChargesTriple = chargesTriple;
     if (chargesTriple > 0) {
         resteChargesTriple = chargesTriple - 1;
@@ -6071,18 +6087,12 @@ async function tirerEtConstruireResultatRouletteInner(authorId, guild, channel, 
         }
     }
 
-    let membre = guild?.members?.cache?.get(authorId);
-    if (!membre && guild) {
-        membre = await guild.members.fetch(authorId).catch(() => null);
-    }
-    const auteurNom = membre?.displayName ?? 'Quelqu\'un';
 
     if (client) rouletteClient = client;
     const pityAvant = roulettePity.get(authorId) ?? { malus: 0, nuls: 0 };
-    const estPityActive = (pityAvant.malus >= ROULETTE_PITY_MALUS || pityAvant.nuls >= ROULETTE_PITY_NULS);
-    const isTcgCollector = bridge.hasTcgCollectorRole ? bridge.hasTcgCollectorRole(membre) : false;
+    const estPityActive = !programmed && (pityAvant.malus >= ROULETTE_PITY_MALUS || pityAvant.nuls >= ROULETTE_PITY_NULS);
 
-    const outcomeId = tirerRoulette(authorId, guild?.id, isTcgCollector);
+    const outcomeId = tirerRoulette(authorId, guild?.id, isTcgCollector, programmed?.id);
 
     // +1 point RegaDex par tirage, indépendant du Battle Pass.
     const recompenseTcgRoulette = bridge.trackTcgRoulettePoint?.(authorId, membre);
@@ -6116,7 +6126,7 @@ async function tirerEtConstruireResultatRouletteInner(authorId, guild, channel, 
         if (outcomeId === 'bonus-gif-ou-audio') {
             bridge.trackBattlePassProgress(authorId, 'papayou', 1);
         }
-        if (pityAvant.malus >= ROULETTE_PITY_MALUS || pityAvant.nuls >= ROULETTE_PITY_NULS) {
+        if (estPityActive) {
             bridge.trackBattlePassProgress(authorId, 'pity_win', 1);
         }
         const bActif = (rouletteBouclierActif.get(authorId) || 0) > 0;
@@ -10861,10 +10871,10 @@ function restaurerNotifsRoulette(client) {
 }
 
 async function prepareRouletteCollectorsShutdown(){for(const entry of [...rouletteEpingleCollectors.values()])entry.collector.stop('shutdown');}
-function dashboardRouletteRules315(uid){
+function dashboardRouletteRules315(uid,collector=false){
  const rules=chanceRules315(uid).sort((a,b)=>a.scope.localeCompare(b.scope));
  const token=require('node:crypto').createHash('sha256').update(JSON.stringify(rules)).digest().readUInt32BE(0)%1000000000;
- return {token,rules:rules.map(x=>[x.scope,x.kind,x.once,x.until])};
+ return {token,rules:rules.map(x=>[x.scope,x.kind,x.once,x.until]),next:nextOutcomeState.current(uid),tcg:!!collector};
 }
 function dashboardRouletteSet315(uid,scope,expected,value){
  const kinds=["block","0.5","0.2","2","5"],durations=["next","12","24","168","720","forever"];
@@ -10879,8 +10889,12 @@ function dashboardRouletteSet315(uid,scope,expected,value){
  chanceStore315(uid,saved?.type?{type:saved.type,outcomeId:saved.outcomeId}:null,rules);
  return null;
 }
+function dashboardRouletteNext315(uid,expected,value,collector){
+ if(rouletteSpinQueues.has(uid))return 'conflict';
+ return nextOutcomeState.set(uid,expected,value,collector);
+}
 module.exports = {
-    dashboardRouletteRules315,dashboardRouletteSet315,rouletteItemStatus,
+    dashboardRouletteNext315,dashboardRouletteRules315,dashboardRouletteSet315,rouletteItemStatus,
     prepareRouletteCollectorsShutdown,
     buildRouletteStatsSetEmbed, buildRouletteStatsSetComponents,
     ROULETTE_ETATS,
