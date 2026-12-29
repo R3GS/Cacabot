@@ -15,7 +15,7 @@ test('the immutable image stamp wins over a moved checkout and remote metadata',
     assert.equal(result.announce, true);
     assert.equal(result.sha, A);
     assert.match(result.line, /Commit déployé/);
-    assert.ok(result.line.includes('/commit/' + A));
+    assert.ok(result.line.includes('](<https://github.com/R3GS/Cacabot/commit/' + A + '>)'));
     assert.ok(!result.line.includes(B));
 });
 
@@ -36,7 +36,7 @@ test('unverified GitHub head is explicitly labelled, never presented as deployed
     const result = updateIdentity({ deployed: null, remote: B, previous: A, hasGithubToken: true });
     assert.equal(result.announce, true);
     assert.match(result.line, /déploiement non vérifié/);
-    assert.ok(result.line.includes('/commit/' + B));
+    assert.ok(result.line.includes('](<https://github.com/R3GS/Cacabot/commit/' + B + '>)'));
     assert.equal(updateIdentity({ deployed: null, remote: null, previous: A, hasGithubToken: true }).announce, false);
     const unknown = updateIdentity({ deployed: null, remote: null, hasGithubToken: false });
     assert.equal(unknown.announce, true);
@@ -47,7 +47,10 @@ test('startup notification and ten-second edit share the exact same version and 
     const src = fs.readFileSync(require.resolve('../index.js'), 'utf8');
     assert.match(src, /const enTete = `[^\n]*\\n\$\{retour\.line\}`/);
     assert.ok(src.includes('content: `\${enTete}\\nLaisse-moi'));
-    assert.ok(src.includes('msgRetour.edit(`\${enTete}\\nTout est prêt'));
+    const send = src.slice(src.indexOf('const msgRetour = await salonNotif.send'), src.indexOf('if (retour.sha)',src.indexOf('const msgRetour = await salonNotif.send')));
+    assert.ok(send.includes('flags: MessageFlags.SuppressEmbeds'));
+    assert.ok(send.includes('components: construireBoutonsRedeploiement()'));
+    assert.ok(src.includes('msgRetour.edit({ content: `\${enTete}\\nTout est prêt :)`, flags: MessageFlags.SuppressEmbeds })'));
     assert.ok(src.indexOf('dernierCommitSha = retour.sha') > src.indexOf('const msgRetour = await salonNotif.send'));
     const docker = fs.readFileSync(require.resolve('../Dockerfile'), 'utf8');
     assert.match(docker, /git rev-parse --verify HEAD[^\n]*> \/app\/\.cacabot-deploy-commit/);

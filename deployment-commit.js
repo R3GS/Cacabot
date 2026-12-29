@@ -27,7 +27,7 @@ function commitLine(sha, verified) {
     sha = validCommit(sha);
     if (!sha) return '-# Commit déployé : indisponible';
     const label = verified ? 'Commit déployé' : 'Dernier commit GitHub (déploiement non vérifié)';
-    return '-# ' + label + ' : [`' + sha.slice(0, 7) + '`](https://github.com/R3GS/Cacabot/commit/' + sha + ')';
+    return '-# ' + label + ' : [`' + sha.slice(0, 7) + '`](<https://github.com/R3GS/Cacabot/commit/' + sha + '>)';
 }
 
 function updateIdentity({ deployed, remote, previous, hasGithubToken }) {

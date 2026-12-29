@@ -3268,7 +3268,8 @@ client.once('clientReady', async () => {
                     const enTete = `✅ Mise à jour faite, je suis de retour !${versionTexte}\n${retour.line}`;
                     const msgRetour = await salonNotif.send({
                         content: `${enTete}\nLaisse-moi encore 10 secondes et tu pourras exécuter des commandes...`,
-                        components: construireBoutonsRedeploiement()
+                        components: construireBoutonsRedeploiement(),
+                        flags: MessageFlags.SuppressEmbeds
                     });
                     if (retour.sha) {
                         dernierCommitSha = retour.sha;
@@ -3276,7 +3277,7 @@ client.once('clientReady', async () => {
                     }
                     await retirerAnciensBoutonsRedeploiement(salonNotif, msgRetour.id);
                     setTimeout(async () => {
-                        await msgRetour.edit(`${enTete}\nTout est prêt :)`).catch(() => {});
+                        await msgRetour.edit({ content: `${enTete}\nTout est prêt :)`, flags: MessageFlags.SuppressEmbeds }).catch(() => {});
                     }, 10000);
 
                     // Envoi automatique du fichier index.js dans le salon d'archives de code
