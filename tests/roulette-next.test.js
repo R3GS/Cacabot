@@ -14,3 +14,13 @@ test('neutral is distinct from cancellation and TCG eligibility remains enforced
  assert.equal(s.set('u',0,t,true),null);assert.equal(s.claim('u',false),null);assert.equal(s.current('u'),t);
  assert.equal(s.set('u',t,n,false),null);assert.equal(s.claim('u',false).id,'aucun-resultat');
 });
+test('failed persistence or audit restores the programmed result before any effect',async()=>{
+ const s=createNextOutcomeState(entries),v=outcomeValue('malus-x');
+ assert.equal(s.set('u',0,v,false),null);
+ await assert.rejects(s.claimDurably('u',false,async()=>{throw Error('save failed');}),/save failed/);
+ assert.equal(s.current('u'),v);
+ let persisted=0;
+ const claim=s.claimDurably('u',false,async()=>{persisted++;assert.equal(s.current('u'),0);});
+ assert.equal(await s.claimDurably('u',false,async()=>{persisted++;}),null);
+ assert.equal((await claim).id,'malus-x');assert.equal(persisted,1);
+});

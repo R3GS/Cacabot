@@ -19,6 +19,13 @@ function createNextOutcomeState(entries,map=new Map()){
   map.delete(uid);
   return entry;
  }
- return {current,set,claim,byValue};
+ // The caller serializes each member's spin and administrative writes.
+ async function claimDurably(uid,collector,persist){
+  const entry=claim(uid,collector);
+  if(!entry)return null;
+  try{await persist(entry);return entry;}
+  catch(error){if(!map.has(uid))map.set(uid,outcomeValue(entry.id));throw error;}
+ }
+ return {current,set,claim,claimDurably,byValue};
 }
 module.exports={outcomeValue,createNextOutcomeState};

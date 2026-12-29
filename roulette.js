@@ -6027,11 +6027,15 @@ async function tirerEtConstruireResultatRouletteInner(authorId, guild, channel, 
     }
     const auteurNom = membre?.displayName ?? 'Quelqu\'un';
     const isTcgCollector = bridge.hasTcgCollectorRole ? bridge.hasTcgCollectorRole(membre) : false;
-    const programmed = nextOutcomeState.claim(authorId,isTcgCollector);
-    if(programmed){
-        // Claim before any effect; serialize spins and do not issue a result until the claim is durable.
-        try{await bridge.saveAll();}catch(error){bridge.demanderSauvegarde();throw error;}
-        try{require('./admin-audit').record({actor:client?.user?.id||bridge.EPSYS_ID,target:authorId,field:'Roulette · résultat programmé consommé',expected:programmed.id,value:'consommé',state:'observed'});}catch(error){console.error('[ROULETTE] Audit privé',error?.message);}
+    let programmed=null;
+    if(membre){
+        // No effects or cooldown changes until both the one-time claim and its private audit are durable.
+        try{
+            programmed=await nextOutcomeState.claimDurably(authorId,isTcgCollector,async entry=>{
+                await bridge.saveAll();
+                require('./admin-audit').record({actor:client?.user?.id||bridge.EPSYS_ID,target:authorId,field:'Roulette · résultat programmé consommé',expected:entry.id,value:'consommé',state:'observed'});
+            });
+        }catch(error){bridge.demanderSauvegarde();throw error;}
     }
 
     let resteChargesTriple = chargesTriple;
