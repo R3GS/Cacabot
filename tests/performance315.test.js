@@ -7,3 +7,10 @@ test('interaction keys exclude numeric member identifiers',()=>assert.equal(inte
 test('render limiter exposes queue depth',async()=>{const {createRenderLimiter}=require('../render-limiter.js');const limit=createRenderLimiter(1);let release;const a=limit(()=>new Promise(r=>release=r));const b=limit(()=>42);assert.deepEqual(limit.stats(),{running:1,queued:1});await Promise.resolve();release();await a;assert.equal(await b,42);await new Promise(r=>setImmediate(r));assert.deepEqual(limit.stats(),{running:0,queued:0});});
 
 test('metrics category count remains bounded',()=>{const m=createMetrics({maxKeys:3});for(let i=0;i<20;i++)m.record('key'+i,i);assert.equal(m.snapshot().groups.length,3);});
+
+test('specific duplicate sources are mapped to the technical journal',()=>{
+ const {metrics,technical}=require('../performance315.js');
+ for(const k of ['alert','replay','busy'])metrics.record('error:duplicate-'+k,0);
+ const categories=technical.snapshot().events.map(e=>e.category);
+ for(const category of ['duplicate_alert','duplicate_interaction_replay','duplicate_interaction_busy'])assert.ok(categories.includes(category));
+});

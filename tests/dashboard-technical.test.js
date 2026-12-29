@@ -17,3 +17,8 @@ test('bounded outage queue reports losses without fabricating events',()=>{
 });
 
  test('GIF diagnostic categories survive technical snapshot and acknowledgement',()=>{const {createTechnical}=require('../dashboard-technical.js');const tech=createTechnical();for(const reason of ['channel_unavailable','channel_out_of_scope','history_permission_missing','attachments_unresolved','discord_request_failed'])tech.error('gif_'+reason);tech.error('gif_attachments_unresolved');const snap=tech.snapshot();assert.equal(snap.events.length,5);assert.equal(snap.events.find(e=>e.category==='gif_attachments_unresolved').count,2);tech.acknowledge(snap);assert.equal(tech.snapshot().events.length,0);});
+
+test('specific duplicate and GIF diagnostics stay allowlisted',()=>{
+ const t=createTechnical();for(const category of ['duplicate_alert','duplicate_interaction_replay','duplicate_interaction_busy','gif_discord_temporarily_unavailable','gif_index_write_failed'])t.error(category);
+ assert.equal(t.snapshot().events.length,5);assert.ok(t.snapshot().events.every(e=>e.category!=='other'));
+});

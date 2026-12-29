@@ -27,11 +27,12 @@ async function resolvePreviews(client,guildId,targets,{now=Date.now(),indexFile=
  if(!Array.isArray(targets)||targets.length>MAX)return [];
  const parsed=targets.map(parseKey);if(parsed.some(x=>!x))return [];
  const index=loadIndex(indexFile);let changed=false;
- for(const x of parsed)if(snowflake(hints?.[x.key]))index.set(x.key,hints[x.key]);
+ for(const x of parsed)if(!index.has(x.key)&&snowflake(hints?.[x.key]))index.set(x.key,hints[x.key]);
  const groups=new Map(),wanted=new Set(targets),found=new Map();
  for(const x of parsed){if(!groups.has(x.group)){if(groups.size>=MAX_GROUPS)continue;groups.set(x.group,[]);}groups.get(x.group).push(x);}
  const guild=client.guilds?.cache?.get(guildId);
- const report=(reason,channel,extra={})=>{try{diagnostic({reason,channel,...extra});}catch{}};
+ const report=(reason,channel,extra={})=>{try{diagnostic({reason,...extra});}catch{}};
+ const reportRequest=(e,channel)=>{const code=Number(e?.code),status=Number(e?.status);const reason=code===50001||code===50013||status===403?'history_permission_missing':code===10003||status===404?'channel_unavailable':status===429||status>=500?'discord_temporarily_unavailable':'discord_request_failed';report(reason,channel);};
  for(const group of groups.values()){
   if(stopped())break;
   // The midpoint covers nearby uploads while capping reads to one history page per group.
@@ -45,7 +46,7 @@ async function resolvePreviews(client,guildId,targets,{now=Date.now(),indexFile=
    if(String(channel.id||anchor.channel)!==anchor.channel||((channel.guildId||owner?.id)!==guildId&&anchor.channel!==STORAGE_CHANNEL)){report('channel_out_of_scope',anchor.channel);continue;}
    if(!channel.messages?.fetch||!owner?.members?.me||!channel.permissionsFor?.(owner.members.me)?.has(['ViewChannel','ReadMessageHistory'])){report('history_permission_missing',anchor.channel);continue;}
    const invalid=new Set();
-   let scanned=0;
+   let scanned=0,requestFailed=false;
    const inspect=message=>{for(const attachment of message?.attachments?.values()||[]){
     const key=signedKey(attachment.url,now);
     if(!key)for(const x of group)if(x.id===String(attachment.id))invalid.add(x.key);
@@ -55,26 +56,32 @@ async function resolvePreviews(client,guildId,targets,{now=Date.now(),indexFile=
     }
    }};
    const known=[...new Set(group.map(x=>index.get(x.key)).filter(Boolean))].slice(0,8);
-   for(const id of known){if(stopped())break;try{inspect(await channel.messages.fetch({message:id,cache:false,force:true}));}catch(e){if(e?.code===10008){for(const x of group)if(index.get(x.key)===id){index.delete(x.key);changed=true;}}else report('discord_request_failed',anchor.channel,{code:typeof e?.code==='number'?e.code:undefined,status:typeof e?.status==='number'?e.status:undefined});}}
+   for(const id of known){
+    if(stopped())break;
+    if(group.every(x=>found.has(x.key)))break;
+    try{inspect(await channel.messages.fetch({message:id,cache:false,force:true}));}
+    catch(e){if(Number(e?.code)===10008){for(const x of group)if(index.get(x.key)===id){index.delete(x.key);changed=true;}}else{requestFailed=true;reportRequest(e,anchor.channel);}}
+   }
    if(group.some(x=>!found.has(x.key))&&!stopped()){
-    let options={around:anchor.id,limit:100,cache:false};
-    for(let page=0;page<3&&!stopped();page++){
-     const messages=await channel.messages.fetch(options);scanned+=messages.size;
-     for(const message of messages.values())inspect(message);
-     if(group.every(x=>found.has(x.key))||messages.size<100)break;
-     const ids=[...messages.values()].map(m=>m.id).filter(snowflake).sort((a,b)=>BigInt(a)<BigInt(b)?-1:1);
-     if(!ids.length||ids[0]===options.before)break;
-     options={before:ids[0],limit:100,cache:false};
+    const messages=await channel.messages.fetch({around:anchor.id,limit:100,cache:false});scanned+=messages.size;
+    for(const message of messages.values())inspect(message);
+    // Attachments can be uploaded before their containing message is sent. Search both sides of a full page.
+    const ids=[...messages.values()].map(m=>m.id).filter(snowflake).sort((a,b)=>BigInt(a)<BigInt(b)?-1:1);
+    if(messages.size===100&&ids.length)for(const boundary of [{after:ids.at(-1)},{before:ids[0]}]){
+     if(stopped()||group.every(x=>found.has(x.key)))break;
+     const page=await channel.messages.fetch({...boundary,limit:100,cache:false});scanned+=page.size;
+     for(const message of page.values())inspect(message);
     }
    }
+   if(stopped())break;
    const missing=group.filter(x=>!found.has(x.key)).length;
    const bad=group.filter(x=>!found.has(x.key)&&invalid.has(x.key)).length;
    if(bad)report('signature_invalid',anchor.channel,{missing:bad,scanned});
-   if(missing>bad)report('attachment_missing',anchor.channel,{missing:missing-bad,scanned});
-  }catch(e){report('discord_request_failed',anchor.channel,{code:typeof e?.code==='number'?e.code:undefined,status:typeof e?.status==='number'?e.status:undefined});}
+   if(missing>bad&&!requestFailed)report('attachment_missing',anchor.channel,{missing:missing-bad,scanned});
+  }catch(e){if(!stopped())reportRequest(e,anchor.channel);}
   if(found.size===wanted.size)break;
  }
- if(changed&&indexFile)try{writeDurableSync(indexFile,JSON.stringify(Object.fromEntries([...index].slice(-MAX_INDEX))));}catch{report('discord_request_failed',STORAGE_CHANNEL);}
+ if(changed&&indexFile)try{writeDurableSync(indexFile,JSON.stringify(Object.fromEntries([...index].slice(-MAX_INDEX))));}catch{report('index_write_failed',STORAGE_CHANNEL);}
  return [...found].map(([key,url])=>({key,url}));
 }
 async function resolveMessageImport(client,guildId,job,{now=Date.now(),stopped=()=>false}={}){

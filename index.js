@@ -1049,7 +1049,7 @@ function queueDiscordErrorReport(args) {
     const key = [title, detail, location].join('|');
     const now = Date.now();
     const previous = errorReportRecent.get(key);
-    if (previous && now - previous < 10 * 60 * 1000) {perf315.metrics.record('error:duplicate',0);return;}
+    if (previous && now - previous < 10 * 60 * 1000) {perf315.metrics.record('error:duplicate-alert',0);return;}
     errorReportRecent.set(key, now);
     // Limiter la mémoire : retirer d'abord les anciennes erreurs, puis les plus vieilles.
     if (errorReportRecent.size > 200) {
@@ -2336,7 +2336,7 @@ function construireDiagnosticSpecialise(type, ownerId) {
 const interactionGuard315=require('./interaction-guard.js').createInteractionGuard();
 client.on('interactionCreate', async (interaction) => {
 const reservation315=interactionGuard315.begin(interaction);
-if(reservation315.state==='replay'){perf315.metrics.record('error:duplicate',0);return;}
+if(reservation315.state==='replay'){perf315.metrics.record('error:duplicate-replay',0);return;}
 const rejectionFeedback315=reservation315.state!=='accepted'?interactionGuard315.reserveFeedback():null;
 if(reservation315.state!=='accepted'&&!rejectionFeedback315){
     perf315.metrics.record('error:interaction-saturated',0);return;
@@ -2350,7 +2350,7 @@ try {
         return;
     }
     if(reservation315.state==='busy'){
-        perf315.metrics.record('error:duplicate',0);
+        perf315.metrics.record('error:duplicate-busy',0);
         if(interaction.isRepliable())await interaction.reply({content:'Cette action est déjà en cours. Attends sa fin avant de réessayer.',flags:MessageFlags.Ephemeral}).catch(()=>{});
         return;
     }

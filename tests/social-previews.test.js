@@ -24,8 +24,8 @@ test('known GIF storage channel can be in a separate guild without permitting un
 test('preview diagnostics distinguish permissions, missing attachments and Discord failures without leaking URLs',async()=>{
  const events=[],owner={id:guildId,members:{me:{}}};const channel={id:channelId,guild:owner,guildId,permissionsFor:()=>({has:()=>false}),messages:{fetch:async()=>new Map()}};const client={channels:{cache:new Map([[channelId,channel]])},guilds:{cache:new Map()}};const opts={now,diagnostic:x=>events.push(x)};
  await resolvePreviews(client,guildId,[key],opts);assert.equal(events.pop().reason,'history_permission_missing');
- channel.permissionsFor=()=>({has:()=>true});await resolvePreviews(client,guildId,[key],opts);assert.deepEqual(events.pop(),{reason:'attachment_missing',channel:channelId,missing:1,scanned:0});
- channel.messages.fetch=async()=>{throw Object.assign(new Error(sign(key)),{code:50001,status:403});};await resolvePreviews(client,guildId,[key],opts);assert.deepEqual(events.pop(),{reason:'discord_request_failed',channel:channelId,code:50001,status:403});
+ channel.permissionsFor=()=>({has:()=>true});await resolvePreviews(client,guildId,[key],opts);assert.deepEqual(events.pop(),{reason:'attachment_missing',missing:1,scanned:0});
+ channel.messages.fetch=async()=>{throw Object.assign(new Error(sign(key)),{code:50001,status:403});};await resolvePreviews(client,guildId,[key],opts);assert.deepEqual(events.pop(),{reason:'history_permission_missing'});
 });
 
 test('original message ID is persisted and reused directly after restart',async()=>{const fs=require('node:fs'),os=require('node:os'),path=require('node:path');const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gif-index-'));try{const indexFile=path.join(dir,'index.json'),messageId='1505016959584964800',message={id:messageId,attachments:new Map([[id,{id,url:sign(key)}]])},calls=[];const owner={id:guildId,members:{me:{}}},channel={id:channelId,guild:owner,guildId,permissionsFor:()=>({has:()=>true}),messages:{fetch:async opts=>{calls.push(opts);return opts.message?message:new Map([[messageId,message]]);}}};const client={channels:{cache:new Map([[channelId,channel]])},guilds:{cache:new Map()}};assert.equal((await resolvePreviews(client,guildId,[key],{now,indexFile})).length,1);assert.equal(JSON.parse(fs.readFileSync(indexFile))[key],messageId);assert.equal((await resolvePreviews(client,guildId,[key],{now,indexFile})).length,1);assert.equal(calls.length,2);assert.equal(calls[1].message,messageId);assert.equal(calls[1].force,true);}finally{fs.rmSync(dir,{recursive:true,force:true});}});
@@ -41,4 +41,19 @@ test('durable Dashboard hint resolves directly even without a local index',async
  const message='1505016959584964800',owner={id:guildId,members:{me:{}}},calls=[],channel={id:channelId,guild:owner,guildId,permissionsFor:()=>({has:()=>true}),messages:{fetch:async opts=>{calls.push(opts);return {id:message,attachments:new Map([[id,{id,url:sign(key)}]])};}}};
  const client={channels:{cache:new Map([[channelId,channel]])},guilds:{cache:new Map()}};
  assert.deepEqual(await resolvePreviews(client,guildId,[key],{now,indexFile:null,hints:{[key]:message}}),[{key,url:sign(key)}]);assert.equal(calls.length,1);assert.equal(calls[0].message,message);
+});
+
+test('full history page checks newer messages as well as older ones',async()=>{
+ const messageId='1505016959584964999',calls=[],owner={id:guildId,members:{me:{}}};
+ const page=new Map(Array.from({length:100},(_,i)=>{const mid=String(BigInt(id)-100n+BigInt(i));return [mid,{id:mid,attachments:new Map()}];}));
+ const channel={id:channelId,guild:owner,guildId,permissionsFor:()=>({has:()=>true}),messages:{fetch:async opts=>{calls.push(opts);return opts.after?new Map([[messageId,{id:messageId,attachments:new Map([[id,{id,url:sign(key)}]])}]]):page;}}};
+ const client={channels:{cache:new Map([[channelId,channel]])},guilds:{cache:new Map()}};
+ assert.deepEqual(await resolvePreviews(client,guildId,[key],{now,indexFile:null}),[{key,url:sign(key)}]);assert.equal(calls.length,2);assert.ok(calls[1].after);
+});
+test('failed direct lookup is not falsely reported as a missing attachment',async()=>{
+ const events=[],messageId='1505016959584964800',owner={id:guildId,members:{me:{}}};
+ const channel={id:channelId,guild:owner,guildId,permissionsFor:()=>({has:()=>true}),messages:{fetch:async opts=>{if(opts.message)throw Object.assign(Error('private'),{status:503});return new Map();}}};
+ const client={channels:{cache:new Map([[channelId,channel]])},guilds:{cache:new Map()}};
+ await resolvePreviews(client,guildId,[key],{now,indexFile:null,hints:{[key]:messageId},diagnostic:x=>events.push(x)});
+ assert.deepEqual(events,[{reason:'discord_temporarily_unavailable'}]);
 });
