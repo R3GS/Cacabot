@@ -2906,7 +2906,7 @@ client.once('clientReady', async () => {
         new SlashCommandBuilder().setName('rebusstats').setDescription('Consulter les victoires et points au Rébus Regaïen')
             .addUserOption(opt => opt.setName('membre').setDescription('Le membre à inspecter')),
         new SlashCommandBuilder().setName('rebustop').setDescription('Classement général du Rébus Regaïen'),
-        new SlashCommandBuilder().setName('pendu').setDescription('Statut du Pendu Quotidien (21h00) et mot en cours'),
+        new SlashCommandBuilder().setName('pendu').setDescription('Statut du Pendu Quotidien (20h00) et mot en cours'),
         new SlashCommandBuilder().setName('pendustats').setDescription('Consulter les statistiques du Pendu')
             .addUserOption(opt => opt.setName('membre').setDescription('Le membre à inspecter')),
         new SlashCommandBuilder().setName('pendutop').setDescription('Classement hebdomadaire des mini-jeux et Top 10 global'),
@@ -3429,9 +3429,9 @@ client.once('clientReady', async () => {
             await saveAll().catch(err => console.error('[INDEX] Sauvegarde quotidienne échouée :', err));
         }
 
-        // 4. Lancement du Pendu Quotidien à 21h00 (7 lettres - 1h)
+        // 4. Lancement du Pendu Quotidien à 20h00 (7 lettres - 1h)
         if (
-            h === 21 &&
+            h === 20 &&
             m >= 0 &&
             m < dailyLaunchGraceMinutes &&
             penduData.dateKey !== dateKey

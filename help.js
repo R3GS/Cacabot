@@ -492,7 +492,7 @@ function buildHelpHomeEmbed(user, botAvatarUrl = null) {
             `-# Boosters, classeur, Store, flex & échanges de cartes.\n` +
             `────────────────────────────────────────\n` +
             `🎮 **Rendez-vous & Jeux Quotidiens**\n` +
-            `-# Sessions automatiques : Motus (10h/19h), Rébus (15h) et Pendu (21h).\n` +
+            `-# Sessions automatiques : Motus (10h/19h), Rébus (15h) et Pendu (20h).\n` +
             `────────────────────────────────────────\n` +
             `👥 **Profils & Vie du Serveur**\n` +
             `-# Fiches membres, podiums d'activité, anniversaires et citations mythiques.\n` +
@@ -581,7 +581,7 @@ function buildHelpCategoryEmbed(category, user, botAvatarUrl = null) {
                 `*Pas besoin de commande pour jouer : écris directement ta proposition dans le salon !*\n\n` +
                 `-# 🔒 Accès : Récupère tes rôles de jeux dans <#1559082682313474059> ou <#1559324422165373008> pour voir les salons et participer !\n\n` +
                 `### 🃏 Mini-jeux RegaDex\n` +
-                `\`!play\` dans <#1575601558458994758> • Horaires et guides. Jeux publics à 20 h (Paris), inscriptions et votes jusqu’à 21 h.\n\n` +
+                `\`!play\` dans <#1575601558458994758> • Horaires et guides. Jeux publics à 21 h 30 (Paris), inscriptions et votes jusqu’à 22 h 45.\n\n` +
                 `### 🟩 Le Motus\n` +
                 `📅 Tous les jours à **10h00** (6 lettres) et **19h00** (7 lettres).\n` +
                 `Écris simplement ton mot dans le chat pendant la session.\n` +
@@ -591,7 +591,7 @@ function buildHelpCategoryEmbed(category, user, botAvatarUrl = null) {
                 `Déchiffre l'image et écris la réponse exacte dans le salon pour marquer des points.\n` +
                 `📊 **\`!rebusstats [@membre]\`** • 🏆 **\`!rebustop\`**\n\n` +
                 `### 🪢 Le Pendu\n` +
-                `📅 Tous les soirs à **21h00** (mot de 7 lettres, 3 essais max par joueur).\n` +
+                `📅 Tous les soirs à **20h00** (mot de 7 lettres, 3 essais max par joueur).\n` +
                 `Propose une lettre ou le mot complet directement dans le chat !\n` +
                 `📊 **\`!pendustats [@membre]\`** • 🏆 **\`!pendutop\`**`
             );
@@ -712,7 +712,7 @@ function buildHelpMenu(authorId, currentCategory = 'home', originalMessageId = '
             },
             {
                 label: 'Rendez-vous & Jeux Quotidiens',
-                description: 'Motus (10h/19h), Rébus (15h), Pendu (21h) et tops',
+                description: 'Motus (10h/19h), Rébus (15h), Pendu (20h) et tops',
                 emoji: '🎮',
                 value: 'minijeux',
                 default: currentCategory === 'minijeux'

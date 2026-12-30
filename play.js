@@ -53,9 +53,6 @@ const FMK_ROUNDS = 3;
 const FMK_SCORE_PAGE_SIZE = 7;
 const CONTINUE_MS = 60_000;
 const DEVINE_TURN_MS = 90_000;
-const PUBLIC_START_HOUR = 20;
-const PUBLIC_END_HOUR = 21;
-const SUNDAY_CUTOFF_HOUR = PUBLIC_END_HOUR;
 const WRITE_MS = 75_000;
 const STOP_VOTE_MS = 120_000;
 const ROUND_COUNT = 5;
@@ -630,7 +627,7 @@ function localParisParts(date = new Date()) {
 function localDateKey(parts) { return parts.year + '-' + parts.month + '-' + parts.day; }
 function isScheduledPublic(session) { return session.scheduled && !session.test; }
 // Scope the exemption to the actual public Arcade channel and session lifetime,
-// not the clock: ongoing games may continue past 21h / 21h30.
+// not the clock: ongoing games may continue past the public cutoff.
 function arcadeTextMalusSuspended315(channel) {
     if(channel?.id!==PLAY_CHANNEL_ID||(channel.guildId||channel.guild?.id)!==REGAIA_GUILD_ID)return false;
     const session=sessions.get(PLAY_CHANNEL_ID);
@@ -640,10 +637,10 @@ function arcadeTextMalusSuspended315(channel) {
     return !playReady&&pending?.version===1&&Boolean(pending.data?.phase&&pending.data.phase!=='closed');
 }
 function specialFor315(date){return ArcadeAdmin315.specialRecord(scheduleState.overrides315?.[date],GUIDES);}
-function endMinute315(date){return specialFor315(date)?.endMinute||PUBLIC_END_HOUR*60;}
-function endLabel315(date){return endMinute315(date)===1290?'21 h 30':'21 h';}
-function sessionEndLabel315(session){return session.special315?'21 h 30':'21 h';}
-function canChangeSpecial315(date){const now=localParisParts(),today=localDateKey(now);return playReady&&ArcadeAdmin315.validDate(date)&&date>=today&&date<=ArcadeAdmin315.addDays(today,90)&&(date>today||Number(now.hour)<PUBLIC_START_HOUR)&&!scheduleState.started[date];}
+function endMinute315(date){return specialFor315(date)?.endMinute||ArcadeAdmin315.PUBLIC_END_MINUTE;}
+function endLabel315(date){return ArcadeAdmin315.timeLabel(endMinute315(date));}
+function sessionEndLabel315(session){return session.publicCutoffAt!=null&&isScheduledPublic(session)?new Intl.DateTimeFormat('fr-FR',{timeZone:PARIS_TZ,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(session.publicCutoffAt)).replace(':',' h ').replace(/ h 00$/,' h'):ArcadeAdmin315.timeLabel(session.special315?ArcadeAdmin315.SPECIAL_END_MINUTE:ArcadeAdmin315.PUBLIC_END_MINUTE);}
+function canChangeSpecial315(date){const now=localParisParts(),today=localDateKey(now);return playReady&&ArcadeAdmin315.validDate(date)&&date>=today&&date<=ArcadeAdmin315.addDays(today,90)&&(date>today||Number(now.hour)*60+Number(now.minute)<ArcadeAdmin315.PUBLIC_START_MINUTE)&&!scheduleState.started[date];}
 async function saveSpecial315(date,record){
     if(!canChangeSpecial315(date)||record&&!ArcadeAdmin315.specialRecord(record,GUIDES))throw Error('Programmation invalide');
     const previous=scheduleState.overrides315,next={...previous};
@@ -659,13 +656,13 @@ const arcadeAdmin315=ArcadeAdmin315.createArcadeAdmin({guides:GUIDES,minPlayers:
 function publicCutoff(session, now = Date.now()) {
     if (session.publicCutoffAt != null) return session.publicCutoffAt;
     const key=session.scheduleDate||localDateKey(localParisParts(new Date(now)));
-    return session.publicCutoffAt=ArcadeAdmin315.parisCutoff(key,session.special315?1290:PUBLIC_END_HOUR*60);
+    return session.publicCutoffAt=ArcadeAdmin315.parisCutoff(key,session.special315?ArcadeAdmin315.SPECIAL_END_MINUTE:ArcadeAdmin315.PUBLIC_END_MINUTE);
 }
 function publicWindowOpen(session, now = Date.now()) {
     return !isScheduledPublic(session) || now < publicCutoff(session, now);
 }
 function publicDayLimitReached(session) { return false; }
-const publicClosedReason315=session=>'Les inscriptions et votes publics ferment à '+sessionEndLabel315(session)+'. Rendez-vous demain à 20 h !';
+const publicClosedReason315=session=>'Les inscriptions et votes publics ferment à '+sessionEndLabel315(session)+'. Rendez-vous demain à 21 h 30 !';
 function mondayOf(dateKey) {
     const [year, month, day] = dateKey.split('-').map(Number);
     const date = new Date(Date.UTC(year, month - 1, day));
@@ -758,7 +755,7 @@ function arcadeCalendarEmbed315(){
         const date=new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long',timeZone:PARIS_TZ}).format(new Date(d.date+'T12:00:00Z'));
         const plan=plannedGame315(d.date);
         const game=plan.sunday?'🗳️ Vote de la communauté':(GUIDES[plan.game]?.[2]||'🎮')+' '+(GUIDES[plan.game]?.[0]||'À annoncer');
-        return (d.date===today?'**'+date+' — Aujourd’hui**':date)+' : '+game+' • 20 h – '+plan.end+(plan.special?' • ⭐ Exceptionnel':'');
+        return (d.date===today?'**'+date+' — Aujourd’hui**':date)+' : '+game+' • 21 h 30 – '+plan.end+(plan.special?' • ⭐ Exceptionnel':'');
     }).join('\n')).setFooter({text:'Heure de Paris • Nouveau programme chaque lundi'});
 }
 function playInfoEmbed(activeSession = null) {
@@ -775,12 +772,12 @@ function playInfoEmbed(activeSession = null) {
     return embed('🎮 RegaDex Arcade · Les mini-jeux', 0x9b59b6)
         .setAuthor({ name: 'Les rendez-vous RegaDex' })
         .setDescription(
-            'Chaque jour à **20 h (heure de Paris)**, Cacabot ouvre une session publique dans <#' + PLAY_CHANNEL_ID + '>. Les inscriptions et les votes de sélection restent accessibles jusqu’à **21 h**, ou **21 h 30** lors d’une soirée exceptionnelle. Une partie lancée peut se terminer après la clôture.\n' +
+            'Chaque jour à **21 h 30 (heure de Paris)**, Cacabot ouvre une session publique dans <#' + PLAY_CHANNEL_ID + '>. Les inscriptions et les votes de sélection restent accessibles jusqu’à **22 h 45**, ou **23 h 15** lors d’une soirée exceptionnelle. Une partie lancée peut se terminer après la clôture.\n' +
             'Dès que le minimum est atteint, départ dans **5 minutes maximum** (plus tôt à l’approche de la clôture). Sans assez de joueur.euses, le lobby reste ouvert jusqu’à la fin des inscriptions.\n\n' +
             '### 🎲 Au programme\n' +
             Object.entries(GUIDES).map(([id, [name, summary, icon]]) => icon + ' **' + name + '** — ' + summary).join('\n') +
             '\n\n' + SEP + '\n\n### ⏰ Prochaine session\n' + chosen +
-            '\n📅 **' + dateLabel + ' • 20 h – '+next.end+'**'+(next.special?' • ⭐ Session exceptionnelle':'')+'\n\nRejoins <#' + PLAY_CHANNEL_ID + '> et appuie sur **Rejoindre** quand les inscriptions ouvrent.' +
+            '\n📅 **' + dateLabel + ' • 21 h 30 – '+next.end+'**'+(next.special?' • ⭐ Session exceptionnelle':'')+'\n\nRejoins <#' + PLAY_CHANNEL_ID + '> et appuie sur **Rejoindre** quand les inscriptions ouvrent.' +
             '\nSi tu ne vois pas ce salon, prends le rôle correspondant dans <#' + PLAY_ROLE_CHANNEL_ID + '>. ' +
             'Les tests Epsys se font avec !playx dans <#' + PLAY_TEST_CHANNEL_ID + '>. ' + active
         )
@@ -795,8 +792,8 @@ async function announceTomorrow(channel) {
     const game = sunday ? '🗳️ **Vote de la communauté** pour choisir le mini-jeu' :
         '🎮 **' + (GUIDES[plan.game]?.[0]||'Jeu annoncé lundi à la rotation du calendrier') + '**';
     await channel.send(silent({ embeds: [embed('📅 Prochain rendez-vous RegaDex', 0x5865f2)
-        .setDescription('La prochaine session aura lieu **' + dateLabel + ' de 20 h à '+plan.end+' (heure de Paris)**.'+(plan.special?' ⭐ Session exceptionnelle.':'')+'\n' + game)
-        .setFooter({ text: 'Rendez-vous dans le salon des mini-jeux à 20 h • !play pour le programme' })] }))
+        .setDescription('La prochaine session aura lieu **' + dateLabel + ' de 21 h 30 à '+plan.end+' (heure de Paris)**.'+(plan.special?' ⭐ Session exceptionnelle.':'')+'\n' + game)
+        .setFooter({ text: 'Rendez-vous dans le salon des mini-jeux à 21 h 30 • !play pour le programme' })] }))
         .catch(error => console.warn('[PLAY] Annonce du prochain rendez-vous :', error));
 }
 function arcadeTestChannel315(channel){
@@ -853,11 +850,11 @@ async function tickPlaySchedule315(client) {
     if(!playReady)return;
     const parts=localParisParts(),dateKey=localDateKey(parts),minute=Number(parts.hour)*60+Number(parts.minute);
     ensureScheduleWeek(dateKey);
-    if(minute<PUBLIC_START_HOUR*60)return;
+    if(minute<ArcadeAdmin315.PUBLIC_START_MINUTE)return;
     const active=sessions.get(PLAY_CHANNEL_ID);
     if(retryRestoreChannels315.has(PLAY_CHANNEL_ID)||active?.restoring315)return;
     if(active&&active.phase!=='closed'){
-        if(active.scheduled&&minute>=endMinute315(dateKey)&&!active.lastSessionNotice315&&!['lobby','ballot','continue','idle'].includes(active.phase)){
+        if(active.scheduled&&!publicWindowOpen(active)&&!active.lastSessionNotice315&&!['lobby','ballot','continue','idle'].includes(active.phase)){
             active.lastSessionNotice315=true;
             await active.channel.send(silent({embeds:[embed('⏰ Dernière partie de la soirée',0xFFD700).setDescription('Il est '+sessionEndLabel315(active)+'. La partie en cours se termine normalement ; aucun nouveau lobby ne sera ouvert.')] })).catch(()=>{});
             checkpointArcade315(active);
@@ -2766,13 +2763,7 @@ async function finishContinue(session) {
     }
     if (session.forced) return closeSession(session, session.privateForceOwner315?'Partie privée terminée sans récompenses.':'Session forcée terminée — récompenses normales, quota officiel inchangé.');
     if (session.test || session.sunday) {
-        if (session.sunday && Number(localParisParts().hour) >= SUNDAY_CUTOFF_HOUR) {
-            return closeSession(session, 'Le rendez-vous du dimanche se termine à 21 h.');
-        }
         return nextGamePoll(session, await sessionVoters(session, true));
-    }
-    if (session.scheduled && Number(localParisParts().hour) >= PUBLIC_END_HOUR) {
-        return closeSession(session, 'La session publique est terminée. Aucun nouveau lobby ne s’ouvre après 21 h ; rendez-vous demain à 20 h.');
     }
     const day = session.scheduleDate || localDateKey(localParisParts());
     const daily = scheduleState.daily[day] || { sessions: 1, game: session.game };
@@ -5481,7 +5472,7 @@ async function nextGamePoll(session, voters) {
     await openBallot(session, {
         resumeKind315:'next',title: '🎮 Prochain mini-jeu',
         description: session.sunday
-            ? 'Votez pour le prochain mini-jeu à jouer avant 21 h. Le scrutin se ferme quand tout le monde a voté ou après une minute. En cas d’égalité, Cacabot tire au sort.'
+            ? 'Votez pour le prochain mini-jeu. Le scrutin se ferme quand tout le monde a voté ou après une minute. En cas d’égalité, Cacabot tire au sort.'
             : 'Choisissez le prochain jeu à enchaîner. En cas d’égalité, Cacabot départage au hasard.',
         voters, options, choose: async (leaders, votes) => {
             if (!leaders.length) return closeSession(session, 'Aucun vote enregistré. La session est terminée.');
@@ -9347,7 +9338,7 @@ async function dashboardArcadeSet315(date,expected,value){
  const actual=specialFor315(date),current=actual?options.indexOf(actual.game)+1:0;
  if(current!==expected)return {state:'rejected',result:'conflict'};
  if(current===value)return {state:'rejected',result:'invalid'};
- try{const saved=await saveSpecial315(date,value?{game:options[value-1],endMinute:1290}:null);return saved?{state:'success',result:'config_saved'}:{state:'uncertain',result:'save_failed'};}
+ try{const saved=await saveSpecial315(date,value?{game:options[value-1],endMinute:ArcadeAdmin315.SPECIAL_END_MINUTE}:null);return saved?{state:'success',result:'config_saved'}:{state:'uncertain',result:'save_failed'};}
  catch{return {state:'uncertain',result:'unknown'};}
 }
 function dashboardArcadeStats315(uid){

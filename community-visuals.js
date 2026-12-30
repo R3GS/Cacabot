@@ -276,7 +276,7 @@ function arcadePresentation({spec,page,pages,games,rewards}){
             controller(640,382,.82);
             text('LES MINI-JEUX DU REGADEX',640,507,27,GOLD,'center',1120,true);
             games.forEach((g,i)=>{const x=52+(i%3)*397,y=540+Math.floor(i/3)*53;panel(x,y,382,44,'#4975B4','#102655',false,12);text(g,x+191,y+22,19,WHITE,'center',360);});
-            text('TOUS LES JOURS À 20 H • POINTS ET GEMMES À GAGNER',640,689,22,CYAN,'center',1160);
+            text('TOUS LES JOURS À 21 H 30 • POINTS ET GEMMES À GAGNER',640,689,22,CYAN,'center',1160);
         }else if(spec.type==='game'){
             text(spec.title,54,143,54,GOLD,'left',1172,true);text(spec.subtitle,56,203,21,color,'left',1150,true);
             panel(52,241,430,436,color,'#0B1C46',true);art(spec.icon,267,437);
@@ -291,7 +291,7 @@ function arcadePresentation({spec,page,pages,games,rewards}){
         }else{
             text(spec.title,640,150,55,GOLD,'center',1170,true);text(spec.subtitle,640,209,24,CYAN,'center',1150,true);
             spec.lines.forEach((value,i)=>{const y=253+i*104;panel(70,y,1140,90,i===0?GOLD:color,'#102550',i===0);circle(123,y+45,27,'#18356B',i===0?GOLD:color,true);text(i+1,123,y+45,28,i===0?GOLD:color,'center',50);bodyText(value,177,y+13,1000,64,25);});
-            text('HORAIRES HABITUELS : 20 H – 21 H • SOIRÉES EXCEPTIONNELLES POSSIBLES',640,699,18,MUTED,'center',1140);
+            text('HORAIRES HABITUELS : 21 H 30 – 22 H 45 • SOIRÉES EXCEPTIONNELLES POSSIBLES',640,699,18,MUTED,'center',1140);
         }
         line(52,731,1228,731,'#426BA9',2);
         text('REGAÏA • COLLECTIONNEZ, JOUEZ, PARTAGEZ',54,759,15,MUTED,'left',560);
@@ -307,7 +307,7 @@ function arcadeHub({data,name}){
         icon('clock',97,217,46,GOLD);
         text(next.active?'SESSION EN COURS':'PROCHAINE SESSION',151,189,19,GOLD,'left',680,true);
         text(data.ready?next.name:'CHARGEMENT DU PROGRAMME',151,231,32,WHITE,'left',680);
-        text(next.label+' • 20 H – '+next.end,1128,200,20,CYAN,'right',335);
+        text(next.label+' • 21 H 30 – '+next.end,1128,200,20,CYAN,'right',335);
         text(next.special?'SOIRÉE EXCEPTIONNELLE':'HEURE DE PARIS',1128,234,17,next.special?GOLD:MUTED,'right',335,next.special);
         const colors=['#BC8CFF','#FFAC60','#AE94FF','#65CFFF','#57E4BF','#FF88BE'];
         text('LES 6 MINI-JEUX',48,304,23,GOLD,'left',550,true);
@@ -326,7 +326,7 @@ function arcadeHub({data,name}){
             if(d.today)panel(672,y,472,45,'#FFD700','#192D56',false,10);
             text(d.label,683,y+22,16,ink,'left',110);
             text(d.name,802,y+15,17,ink,'left',325);
-            text('20 H – '+d.end+(d.special?' • EXCEPTIONNEL':''),802,y+33,12,d.special?GOLD:MUTED,'left',325);
+            text('21 H 30 – '+d.end+(d.special?' • EXCEPTIONNEL':''),802,y+33,12,d.special?GOLD:MUTED,'left',325);
             if(i<6&&!d.today)line(680,y+46,1136,y+46,'#29436F',1);
         });
         panel(46,720,1108,84,enabled?GREEN:'#647D9F','#0C224A',enabled);

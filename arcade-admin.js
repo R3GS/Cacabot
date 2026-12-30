@@ -2,6 +2,8 @@
 const {randomUUID}=require('node:crypto');
 const DRAFT_TTL=15*60_000;
 const PAGE_COUNT=9;
+const PUBLIC_START_MINUTE=21*60+30, PUBLIC_END_MINUTE=22*60+45, SPECIAL_END_MINUTE=23*60+15;
+function timeLabel(minutes){return Math.floor(minutes/60)+' h'+(minutes%60?' '+String(minutes%60).padStart(2,'0'):'');}
 // Keep at most one encoded image per page. Never retain Discord builders:
 // each upload receives a new builder around the same immutable PNG bytes.
 function createPresentationCache(renderPage,pageCount){
@@ -22,9 +24,9 @@ function validDate(key){
     const d=new Date(key+'T12:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===key;
 }
 function addDays(key,n){const d=new Date(key+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
-function specialRecord(record,guides){return record&&record.endMinute===1290&&(record.game==='vote'||Object.hasOwn(guides,record.game))?record:null;}
+function specialRecord(record,guides){return record&&[1290,SPECIAL_END_MINUTE].includes(record.endMinute)&&(record.game==='vote'||Object.hasOwn(guides,record.game))?{...record,endMinute:SPECIAL_END_MINUTE}:null;}
 function cleanOverrides(records,guides,minDate='0000-01-01'){
-    return Object.fromEntries(Object.entries(records&&typeof records==='object'?records:{}).filter(([date,r])=>validDate(date)&&date>=minDate&&specialRecord(r,guides)));
+    return Object.fromEntries(Object.entries(records&&typeof records==='object'?records:{}).filter(([date,r])=>validDate(date)&&date>=minDate&&specialRecord(r,guides)).map(([date,r])=>[date,specialRecord(r,guides)]));
 }
 function parisCutoff(key,minutes){
     if(!validDate(key))throw Error('Date Arcade invalide.');
@@ -41,10 +43,10 @@ function pageSpecs(guides,minPlayers){
         classement:['OPINIONS & DÉBATS','Classez quatre cartes selon une consigne donnée.','Découvrez les classements des autres et votez pour ceux qui vous convainquent.','Les classements les mieux notés forment le podium.','#57E4BF','ranking'],
         fmk:['AFFINITÉS & DISCUSSION','Attribuez Fuck, Marry et Kill à trois cartes, puis justifiez vos choix.','Découvrez les choix des autres et discutez des résultats.','3 manches • Les affinités et les bonus déterminent le score.','#FF88BE','heart']
     };
-    return [{type:'cover',title:'REGADEX ARCADE',subtitle:'LES MINI-JEUX DU REGADEX',lines:['6 mini-jeux autour des cartes de Regaïa','Tous les jours à 20 h • Heure de Paris','Des points et des gemmes à gagner'],accent:'#FFD700'},
+    return [{type:'cover',title:'REGADEX ARCADE',subtitle:'LES MINI-JEUX DU REGADEX',lines:['6 mini-jeux autour des cartes de Regaïa','Tous les jours à 21 h 30 • Heure de Paris','Des points et des gemmes à gagner'],accent:'#FFD700'},
         ...Object.entries(guides).map(([id,g])=>({type:'game',title:g[0],subtitle:details[id][0],lines:details[id].slice(1,4),accent:details[id][4],icon:details[id][5],min:minPlayers[id]})),
         {type:'rewards',title:'LES RÉCOMPENSES',subtitle:'JOUEZ • GAGNEZ • COLLECTIONNEZ',accent:'#FFD700'},
-        {type:'join',title:'COMMENT PARTICIPER ?',subtitle:'RENDEZ-VOUS À 20 H',accent:'#62DFFF',lines:['Consultez !play ou le calendrier dans !jeux.','Dans le salon Arcade, cliquez sur Rejoindre à l’ouverture des inscriptions.','Minimum de participant.e.s atteint : départ dans 5 minutes maximum.','Les notifications sont personnalisables dans !jeux.']}];
+        {type:'join',title:'COMMENT PARTICIPER ?',subtitle:'RENDEZ-VOUS À 21 H 30',accent:'#62DFFF',lines:['Consultez !play ou le calendrier dans !jeux.','Dans le salon Arcade, cliquez sur Rejoindre à l’ouverture des inscriptions.','Minimum de participant.e.s atteint : départ dans 5 minutes maximum.','Les notifications sont personnalisables dans !jeux.']}];
 }
 // Choose one complete snapshot so an old backup cannot resurrect a cancellation.
 function chooseScheduleSnapshot(local,remote){
@@ -62,7 +64,7 @@ async function confirmScheduleBackup(bridge,mirrored){
 function welcomeEmbed315(EmbedBuilder,arcadeChannel,roleChannel){
     return new EmbedBuilder().setColor(0xFFD700).setTitle('🎮 Bienvenue dans le RegaDex Arcade !').setDescription([
         'Le RegaDex ne se résume plus à ouvrir des boosters ! Retrouvez ici **6 mini-jeux** autour des cartes de Regaïa, pour jouer ensemble et gagner des points et des gemmes.',
-        '**🕗 Rendez-vous tous les jours à 20h** (heure de Paris) dans <#'+arcadeChannel+'> ! Consultez le programme avec \x60!play\x60 et gérez vos notifications dans \x60!jeux\x60. Le rôle Arcade est disponible dans <#'+roleChannel+'>.',
+        '**🕗 Rendez-vous tous les jours à 21h30** (heure de Paris) dans <#'+arcadeChannel+'> ! Consultez le programme avec \x60!play\x60 et gérez vos notifications dans \x60!jeux\x60. Le rôle Arcade est disponible dans <#'+roleChannel+'>.',
         '**📖 Comment lire la présentation ?**\nUtilisez les boutons Précédent / Suivant ou le menu « Accéder à une page » sous le canvas pour découvrir les jeux, leurs règles et les récompenses. Une fois la présentation publiée, chaque membre peut la parcourir sans changer la page des autres.'
     ].join('\n\n'));
 }
@@ -114,7 +116,7 @@ function createArcadeAdmin(api){
     function planPayload(d){
         const prev=getOverride(d.date);
         const title=d.game==='vote'?'Vote libre de la communauté':guides[d.game]?.[0]||'À choisir';
-        const embed=new EmbedBuilder().setColor(0xFFD700).setTitle('📅 Soirée exceptionnelle RegaDex Arcade').setDescription('**'+dayLabel(d.date)+' • 20 h – 21 h 30 (Paris)**\nJeu : **'+title+'**\n\nCette session remplace le rendez-vous normal de cette date. Les récompenses officielles restent inchangées. '+(d.game==='vote'?'La communauté choisit les jeux au fil de la soirée.':'Le jeu choisi reste le même, sans limite de parties avant la fermeture des inscriptions.')).addFields({name:'Programmation actuelle',value:prev?(prev.game==='vote'?'Vote libre':guides[prev.game]?.[0]||'—')+' • 20 h – 21 h 30':'Programme hebdomadaire normal'});
+        const embed=new EmbedBuilder().setColor(0xFFD700).setTitle('📅 Soirée exceptionnelle RegaDex Arcade').setDescription('**'+dayLabel(d.date)+' • 21 h 30 – 23 h 15 (Paris)**\nJeu : **'+title+'**\n\nCette session remplace le rendez-vous normal de cette date. Les récompenses officielles restent inchangées. '+(d.game==='vote'?'La communauté choisit les jeux au fil de la soirée.':'Le jeu choisi reste le même, sans limite de parties avant la fermeture des inscriptions.')).addFields({name:'Programmation actuelle',value:prev?(prev.game==='vote'?'Vote libre':guides[prev.game]?.[0]||'—')+' • 21 h 30 – 23 h 15':'Programme hebdomadaire normal'});
         return {embeds:[embed],components:[row(new StringSelectMenuBuilder().setCustomId('play:arcadenew:'+d.id+':game').setPlaceholder('Choisir le jeu de la soirée').addOptions([{label:'Vote libre de la communauté',value:'vote',default:d.game==='vote'},...Object.entries(guides).map(([value,g])=>({label:g[0],value,emoji:g[2],default:d.game===value}))])),row(btn('play:arcadenew:'+d.id+':save','Confirmer',ButtonStyle.Success,!d.game),btn('play:arcadenew:'+d.id+':cancel','Annuler',ButtonStyle.Danger))],...quiet};
     }
     function createDraft(kind,message,extra){
@@ -133,7 +135,7 @@ function createArcadeAdmin(api){
         const arg=(match[2]||'').trim(),now=parts(),today=now.year+'-'+now.month+'-'+now.day;
         if(arg==='list'||arg==='liste'){
             const list=Object.entries(allOverrides()).filter(([k])=>k>=today).sort(([a],[b])=>a.localeCompare(b));
-            await message.reply({...quiet,content:list.length?list.slice(0,15).map(([k,r])=>'• '+dayLabel(k)+' : '+(r.game==='vote'?'Vote libre':guides[r.game][0])+' • 20 h–21 h 30').join('\n')+(list.length>15?'\n… et '+(list.length-15)+' autre(s) soirée(s).':''):'Aucune soirée exceptionnelle prévue.'});return true;
+            await message.reply({...quiet,content:list.length?list.slice(0,15).map(([k,r])=>'• '+dayLabel(k)+' : '+(r.game==='vote'?'Vote libre':guides[r.game][0])+' • 21 h 30–23 h 15').join('\n')+(list.length>15?'\n… et '+(list.length-15)+' autre(s) soirée(s).':''):'Aucune soirée exceptionnelle prévue.'});return true;
         }
         const cancel=arg.match(/^annuler\s+(\S+)(?:\s*\|\s*(.+))?$/i);
         if(cancel){
@@ -141,9 +143,9 @@ function createArcadeAdmin(api){
             if(!validDate(cancel[1])||!canChange(cancel[1])||!getOverride(cancel[1])){await message.reply('Aucune programmation annulable à cette date.');return true;}
             try{const previous=getOverride(cancel[1]);const confirmed=await saveOverride(cancel[1],null);require('./admin-audit.js').record({id:message.id,actor:message.author.id,target:cancel[1],field:'Arcade · annulation',expected:JSON.stringify(previous),value:'Programme normal',reason,state:confirmed?'success':'observed'});await message.reply('Programmation exceptionnelle annulée pour le '+dayLabel(cancel[1])+'. Le programme normal est rétabli.'+(confirmed?'\n✅ Sauvegarde Discord confirmée.':'\n⚠️ Annulation sauvegardée localement. Sauvegarde Discord en attente de confirmation.'));}catch(error){console.error('[ARCADE ADMIN] Annulation :',error);await message.reply('Annulation impossible : la sauvegarde locale a échoué.');}return true;
         }
-        const date=arg||(Number(now.hour)<20?today:addDays(today,1));
+        const date=arg||(Number(now.hour)*60+Number(now.minute)<PUBLIC_START_MINUTE?today:addDays(today,1));
         if(!validDate(date)||date<today||date>addDays(today,90)||!canChange(date)){
-            await message.reply('Date non disponible. Utilisez !arcadenew AAAA-MM-JJ (jusqu’à 90 jours à l’avance, avant 20 h le jour choisi).');return true;
+            await message.reply('Date non disponible. Utilisez !arcadenew AAAA-MM-JJ (jusqu’à 90 jours à l’avance, avant 21 h 30 le jour choisi).');return true;
         }
         const d=createDraft('arcadenew',message,{date,game:getOverride(date)?.game||null,originalGame:getOverride(date)?.game||null});
         const sent=await message.reply(planPayload(d));d.message=sent.id;return true;
@@ -184,8 +186,8 @@ function createArcadeAdmin(api){
                     if((getOverride(d.date)?.game||null)!==d.originalGame){await priv(i,'La programmation a changé depuis cet aperçu. Rouvrez !arcadenew.');return true;}
                     await i.deferUpdate();
                     if(!canChange(d.date)||(getOverride(d.date)?.game||null)!==d.originalGame){await priv(i,'La programmation a changé. Rouvrez !arcadenew.');return true;}
-                    const confirmed=await saveOverride(d.date,{game:d.game,endMinute:1290});auditDrafts.set(id,d);setTimeout(()=>auditDrafts.delete(id),300000).unref?.();drafts.delete(id);
-                    await i.editReply({content:'✅ Soirée exceptionnelle programmée le '+dayLabel(d.date)+' de 20 h à 21 h 30.'+(confirmed?'\n💾 Sauvegardée localement et dans le salon de backup Discord.':'\n⚠️ Sauvegardée localement. La sauvegarde Discord n’est pas encore confirmée ; une nouvelle tentative est prévue.'),embeds:[],components:[],...quiet});return true;
+                    const confirmed=await saveOverride(d.date,{game:d.game,endMinute:SPECIAL_END_MINUTE});auditDrafts.set(id,d);setTimeout(()=>auditDrafts.delete(id),300000).unref?.();drafts.delete(id);
+                    await i.editReply({content:'✅ Soirée exceptionnelle programmée le '+dayLabel(d.date)+' de 21 h 30 à 23 h 15.'+(confirmed?'\n💾 Sauvegardée localement et dans le salon de backup Discord.':'\n⚠️ Sauvegardée localement. La sauvegarde Discord n’est pas encore confirmée ; une nouvelle tentative est prévue.'),embeds:[],components:[],...quiet});return true;
                 }
             }else{
                 if(op==='channel'&&i.isChannelSelectMenu()){
@@ -214,4 +216,4 @@ function createArcadeAdmin(api){
     }
     return {message,interaction};
 }
-module.exports={createArcadeAdmin,validDate,addDays,cleanOverrides,specialRecord,parisCutoff,pageSpecs,createPresentationCache,chooseScheduleSnapshot,confirmScheduleBackup};
+module.exports={PUBLIC_START_MINUTE,PUBLIC_END_MINUTE,SPECIAL_END_MINUTE,timeLabel,createArcadeAdmin,validDate,addDays,cleanOverrides,specialRecord,parisCutoff,pageSpecs,createPresentationCache,chooseScheduleSnapshot,confirmScheduleBackup};

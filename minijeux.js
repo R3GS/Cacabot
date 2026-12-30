@@ -531,7 +531,7 @@ async function envoyerSolutionPrivee(message, titre, description, couleur) {
     return true;
 }
 
-const DAILY_GAMES_QOL=[['motus-am','🟩 Motus du matin','10h00',MOTUS_CHANNEL_ID],['rebus','🧩 Rébus','15h00',REBUS_CHANNEL_ID],['motus-pm','🟥 Motus du soir','19h00',MOTUS_CHANNEL_ID],['pendu','🪢 Pendu','21h00','1559041872868024370']];
+const DAILY_GAMES_QOL=[['motus-am','🟩 Motus du matin','10h00',MOTUS_CHANNEL_ID],['rebus','🧩 Rébus','15h00',REBUS_CHANNEL_ID],['motus-pm','🟥 Motus du soir','19h00',MOTUS_CHANNEL_ID],['pendu','🪢 Pendu','20h00','1559041872868024370']];
 // Bouton public : chacun ouvre ses propres préférences, sans toucher à l'annonce.
 function buildDailyGameNotificationButton(){
     return new ButtonBuilder().setCustomId('dailygames:open-notifications').setLabel('Notifications').setEmoji('🔔').setStyle(ButtonStyle.Secondary);
@@ -675,7 +675,7 @@ const DailyEnd315=require('./daily-end-embeds.js');
 function dailyResultNext315(game,hour,round,total){
     if(round&&total&&round<total)return 'PROCHAINE MANCHE DANS 15 SECONDES';
     if(game==='motus')return Number(hour)===10?'PROCHAIN MOTUS : CE SOIR À 19H00':'PROCHAIN MOTUS : DEMAIN À 10H00';
-    return game==='rebus'?'PROCHAIN RÉBUS : DEMAIN À 15H00':'PROCHAIN PENDU : DEMAIN À 21H00';
+    return game==='rebus'?'PROCHAIN RÉBUS : DEMAIN À 15H00':'PROCHAIN PENDU : DEMAIN À 20H00';
 }
 function rebusRewardGroups315(scores,participants){
     const ordered=Object.entries(scores||{}).filter(([,n])=>Number(n)>0).sort((a,b)=>b[1]-a[1]);
@@ -941,16 +941,16 @@ async function dailyGameHub(uid,guild,mode='home',ownerName=''){
                 }else{
                     txt(g.label+(g.today?' • AUJOURD’HUI':''),72,y+20,17,color,340,'left');
                     txt(g.name+(g.special?' • Exceptionnel':''),72,y+45,21,white,650,'left');
-                    txt('20H – '+g.end,908,y+32,19,color,250);
+                    txt('21H30 – '+g.end,908,y+32,19,color,250);
                 }
             });
-            txt(notifications?'CHOISIS TES JEUX • AUCUNE ALERTE SANS ACTIVATION':'RENDEZ-VOUS CHAQUE SOIR À 20H',W/2,H-35,17,gold,W-100);
+            txt(notifications?'CHOISIS TES JEUX • AUCUNE ALERTE SANS ACTIVATION':'RENDEZ-VOUS CHAQUE SOIR À 21H30',W/2,H-35,17,gold,W-100);
             const file=new AttachmentBuilder(canvas.toBuffer('image/png',{compressionLevel:1}),{name:'jeux-'+mode+'.png'});
             page.setImage('attachment://'+file.name);
             return {embeds:[page],components,files:[file],allowedMentions:{parse:[]}};
         }catch(error){
             console.warn('[JEUX] Canvas Arcade :',error?.message||error);
-            page.setTitle(notifications?'Notifications Arcade':'Planning Arcade').addFields({name:notifications?'Mini-jeux suivis':'Programme',value:rows.map(g=>notifications?g.name+' — '+(data.selected.includes(g.key)&&data.route!=='off'?'Activées':'Désactivées'):g.label+' — '+g.name+' • 20h – '+g.end+(g.special?' • Exceptionnel':'')).join('\n')||'Indisponible'});
+            page.setTitle(notifications?'Notifications Arcade':'Planning Arcade').addFields({name:notifications?'Mini-jeux suivis':'Programme',value:rows.map(g=>notifications?g.name+' — '+(data.selected.includes(g.key)&&data.route!=='off'?'Activées':'Désactivées'):g.label+' — '+g.name+' • 21h30 – '+g.end+(g.special?' • Exceptionnel':'')).join('\n')||'Indisponible'});
             return {embeds:[page],components,files:[],allowedMentions:{parse:[]}};
         }finally{if(art)art.canvas.width=art.canvas.height=0;}
     }
@@ -2070,7 +2070,7 @@ function prepareRebusPlan(dateKey){
 }
 function dashboardNextGames(motus,pendu,rebus,now=Date.now(),rebusLastDateKey){
     const ms=nextSlot(now,[10,19],motus.dateKey,(day,h)=>day+'_'+h+'h');
-    const ps=nextSlot(now,[21],pendu.dateKey);
+    const ps=nextSlot(now,[20],pendu.dateKey);
     const rs=nextSlot(now,[15],rebusLastDateKey||rebus?.dateKey);
     const activeMotus=motus.mot?remainingWords(motus,sessionMotusWords(motus),now):null;
     const activePendu=pendu.mot&&pendu.expireAt>now?(!pendu.termine?(pendu.manche===2?[pendu.mot]:(pendu.plannedWords315||penduWords(pendu.dateKey,[pendu.mot]))):pendu.manche===1&&pendu.totalManches===2&&now+15000<pendu.expireAt?[(pendu.plannedWords315||penduWords(pendu.dateKey,[pendu.mot]))[1]]:null):null;

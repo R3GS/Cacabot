@@ -2,7 +2,7 @@ const {parisEnd,marker,markPayload,hasMarker}=require('./daily-game-safety');
 const {closeButton: qolCloseButton,closeRow: qolCloseRow,closePersonalMenu,sendPersonalMenu}=require('./qol.js');
 /**
  * Module Pendu Quotidien pour Cacabot (Regaïa)
- * Rendez-vous tous les soirs à 21h00 dans #pendu (1559041872868024370)
+ * Rendez-vous tous les soirs à 20h00 dans #pendu (1559041872868024370)
  * Mots de 7 lettres • 3 essais par joueur • Durée : 1h
  * Modification sur place de l'embed • Suppression des lettres uniques
  * Victoire au plus grand nombre de bonnes lettres trouvées
@@ -141,23 +141,16 @@ function getMotDuPendu(dateKey) {
 }
 
 function tempsAvantProchainPendu() {
-    const now = new Date();
-    const parisNow = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
-    const h = parisNow.getHours();
-
-    const cible = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Paris' }));
-    cible.setHours(21, 0, 0, 0);
-
-    let jourStr = "ce soir";
-    if (h >= 21) {
-        cible.setDate(cible.getDate() + 1);
-        jourStr = "demain";
+    const now=Date.now(),dateKey=getPenduDateKey();
+    let target=parisEnd(dateKey,20),jourStr="ce soir";
+    if(now>=target){
+        const date=new Date(String(dateKey).replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3')+'T12:00:00Z');
+        date.setUTCDate(date.getUTCDate()+1);
+        target=parisEnd(date.toISOString().slice(0,10).replace(/-/g,''),20);
+        jourStr="demain";
     }
-
-    const diff = cible - parisNow;
-    const heures = Math.floor(diff / 3600000);
-    const minutes = Math.floor((diff % 3600000) / 60000);
-    return { jourStr, heures, minutes, timestamp: Math.floor((Date.now() + diff) / 1000) };
+    const diff=target-now;
+    return {jourStr,heures:Math.floor(diff/3600000),minutes:Math.floor((diff%3600000)/60000),timestamp:Math.floor(target/1000)};
 }
 
 function buildMasqueMot(mot, lettresTrouvees) {
@@ -282,7 +275,7 @@ function buildPenduEmbed(session) {
         .setFooter({
             text: estModeTest
                 ? 'Mode test du Pendu • Aucun classement officiel'
-                : 'Rendez-vous tous les soirs à 21h00 ! • !pendu pour voir le statut • !jeux pour les horaires, stats et notifications'
+                : 'Rendez-vous tous les soirs à 20h00 ! • !pendu pour voir le statut • !jeux pour les horaires, stats et notifications'
         });
 }
 
@@ -492,7 +485,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
             y=panelY+panelH+12;if(others.length>visibleOthers.length){plain('ET '+(others.length-visibleOthers.length)+' AUTRES MEMBRES',W/2,y+10,15,muted);y+=24;}
         }
         plain(s.termine?'RÉCOMPENSES REGADEX - RÔLE COLLECTIONNEUR.EUSE REQUIS':'* GAINS INDICATIFS SI VICTOIRE - RÔLE COLLECTIONNEUR.EUSE REQUIS',W/2,podiumH-65,14,muted);
-        const footer=s.termine?(s.manche===1&&s.totalManches===2&&Date.now()+15000<s.expireAt?'PROCHAINE MANCHE DANS 15 SECONDES':'PROCHAIN PENDU : DEMAIN À 21H00'):'FIN DE MANCHE : '+new Date(s.expireAt).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'});
+        const footer=s.termine?(s.manche===1&&s.totalManches===2&&Date.now()+15000<s.expireAt?'PROCHAINE MANCHE DANS 15 SECONDES':'PROCHAIN PENDU : DEMAIN À 20H00'):'FIN DE MANCHE : '+new Date(s.expireAt).toLocaleTimeString('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'});
         glowingClockFooter(footer,podiumH-40);
         const file=new AttachmentBuilder(await penduPng315(canvas),{name:'pendu-podium.png'});
         const color=parseInt((won?green:s.termine?red:accent).slice(1),16);
@@ -500,7 +493,7 @@ async function penduCanvasPayload315(guild,s,preview=false){
     }catch(error){console.warn('[PENDU] Canvas :',error?.message||error);return fallback();}
 }
 
-function penduLaunchContent315(manche){return (manche===1?'📢 **LE PENDU QUOTIDIEN DE 21H EST LANCÉ !** 🪢\n':'')+'**MANCHE '+manche+'/2 — '+(manche===2?'C’EST REPARTI ! Vos 3 essais sont réinitialisés.':'C’EST PARTI !')+'**\nVenez deviner le mot mystère de 7 lettres !';}
+function penduLaunchContent315(manche){return (manche===1?'📢 **LE PENDU QUOTIDIEN DE 20H EST LANCÉ !** 🪢\n':'')+'**MANCHE '+manche+'/2 — '+(manche===2?'C’EST REPARTI ! Vos 3 essais sont réinitialisés.':'C’EST PARTI !')+'**\nVenez deviner le mot mystère de 7 lettres !';}
 function buildPenduRow(session) {
     // Aucun bouton pour une session absente, terminée ou expirée.
     if (
@@ -527,6 +520,11 @@ function buildPenduRow(session) {
     return [new ActionRowBuilder().addComponents(btnPacte,buildDailyGameNotificationButton())];
 }
 
+// Keep an already-published session's original deadline during the schedule migration.
+function penduSessionCutoff315(session){
+    const legacy=parisEnd(session.dateKey,22);
+    return legacy&&session.expireAt===legacy?legacy:parisEnd(session.dateKey,21);
+}
 let lancementPenduEnCours = false;
 
 async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false) {
@@ -543,7 +541,7 @@ async function lancerPenduQuotidien(guild, force = false, mancheSuivante = false
 
     const dateKey = getPenduDateKey();
     const sessionActuelle = penduBridge.getPenduData();
-    const cutoff=parisEnd(dateKey,22);
+    const cutoff=mancheSuivante?penduSessionCutoff315(sessionActuelle):parisEnd(dateKey,21);
     if(!force&&Date.now()>=cutoff)return false;
 
     // Cette protection s'applique également à !penduforce.
@@ -853,7 +851,7 @@ function buildPenduGuideEmbed() {
         .setColor(0x9b59b6)
         .setTitle('📘 Guide du Pendu Quotidien')
         .setDescription(
-            `Le Pendu se joue tous les soirs à **21h00** dans <#${PENDU_CHANNEL_ID}> (**2 manches**, 1 heure maximum chacune) :\n\n` +
+            `Le Pendu se joue tous les soirs à **20h00** dans <#${PENDU_CHANNEL_ID}> (**2 manches**, jusqu’à 21h00 au total) :\n\n` +
             `• **Mot mystère :** strictement **7 lettres**.\n` +
             `• **Essais personnels :** **3 essais** par joueur *(1 lettre unique ou directement le mot de 7 lettres)*.\n` +
             `• **Potence collective :** **6 erreurs max** pour tout le salon *(indice de survie auto à 4/6 erreurs + bouton Pacte à 3 votes)*.\n\n` +
@@ -901,7 +899,7 @@ function buildPenduStatsEmbed(cible) {
             { name: '📈 Taux de réussite', value: `**${pct}%**`, inline: true }
         )
         .setFooter({
-            text: 'Pendu Quotidien tous les soirs à 21h00 • Regaïa'
+            text: 'Pendu Quotidien tous les soirs à 20h00 • Regaïa'
         });
 }
 
@@ -961,7 +959,7 @@ function buildClassementHebdomadaireEmbed(guild, authorId) {
     });
 
     const userRankIndex = table.findIndex(item => item.uid === authorId);
-    let footerTxt = "Participe au Motus (10h/19h), Rébus (15h) et Pendu (21h) pour marquer des points !";
+    let footerTxt = "Participe au Motus (10h/19h), Rébus (15h) et Pendu (20h) pour marquer des points !";
     if (userRankIndex !== -1) {
         footerTxt = `Ta position : #${userRankIndex + 1} avec ${table[userRankIndex].total} points cumulés cette semaine !`;
     }
@@ -1397,7 +1395,7 @@ async function handlePenduMessage(message, response, client, helpers) {
 
     // 1. Détection des propositions dans le salon officiel #pendu
     if (message.channel.id === PENDU_CHANNEL_ID && !message.content.startsWith('!')) {
-        const cutoff=parisEnd(session.dateKey,22);if(cutoff&&!session.forceSession315)session.expireAt=Math.min(session.expireAt||cutoff,cutoff);
+        const cutoff=penduSessionCutoff315(session);if(cutoff&&!session.forceSession315)session.expireAt=Math.min(session.expireAt||cutoff,cutoff);
 
         // Fermer une session officielle expirée dès le prochain message.
         if (
@@ -1802,7 +1800,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                             `📝 **Mots tentés :** \`${motsTentesFinal}\`\n\n` +
                             `👥 **__Bilan des participant(e)s :__**\n${lignesParticipants || '*Aucun participant*'}`
                         )
-                        .setFooter({ text: (session.manche === 1 && session.totalManches === 2 ? 'La manche 2/2 démarre dans 15 secondes !' : 'Rendez-vous demain soir à 21h00 pour le prochain Pendu !')+' • !jeux pour les horaires, stats et notifications' });
+                        .setFooter({ text: (session.manche === 1 && session.totalManches === 2 ? 'La manche 2/2 démarre dans 15 secondes !' : 'Rendez-vous demain soir à 20h00 pour le prochain Pendu !')+' • !jeux pour les horaires, stats et notifications' });
 
                     const rowStats = new ActionRowBuilder().addComponents(
                         new ButtonBuilder()
@@ -1897,7 +1895,7 @@ async function handlePenduMessage(message, response, client, helpers) {
                             `❌ **Lettres refusées :** \`${faussesLettresFinal}\`\n` +
                             `📝 **Mots tentés :** \`${motsTentesFinal}\`\n\n` +
                             `👥 **__Bilan des participant(e)s :__**\n${lignesDefaite || '*Aucune*'}\n\n` +
-                            (session.manche === 1 && session.totalManches === 2 ? `La manche 2/2 démarre dans 15 secondes : une nouvelle chance !` : `Rendez-vous demain soir à **21h00** pour prendre votre revanche !`)
+                            (session.manche === 1 && session.totalManches === 2 ? `La manche 2/2 démarre dans 15 secondes : une nouvelle chance !` : `Rendez-vous demain soir à **20h00** pour prendre votre revanche !`)
                         )
                         .setFooter({text:'!jeux pour les horaires, stats et notifications'});
 
@@ -2138,15 +2136,15 @@ async function handlePenduMessage(message, response, client, helpers) {
         const { jourStr, heures, minutes, timestamp } = tempsAvantProchainPendu();
         const embedAttente = new EmbedBuilder()
             .setColor(0x9b59b6)
-            .setTitle('🪢 Pendu Quotidien de Regaïa (21h00)')
+            .setTitle('🪢 Pendu Quotidien de Regaïa (20h00)')
             .setDescription(
-                `Le prochain Pendu aura lieu **${jourStr} à 21h00** (dans **${heures}h ${minutes}min**, <t:${timestamp}:R>) !\n\n` +
+                `Le prochain Pendu aura lieu **${jourStr} à 20h00** (dans **${heures}h ${minutes}min**, <t:${timestamp}:R>) !\n\n` +
                 `• **Longueur :** Strictement 7 lettres\n` +
                 `• **Essais :** 3 essais personnels par membre\n` +
                 `• **Durée :** 2 manches, 1 heure maximum chacune\n` +
                 `• **Salon :** <#${PENDU_CHANNEL_ID}>`
             )
-            .setFooter({ text: 'Rendez-vous tous les soirs à 21h00 • Tape !pendutop pour le classement' });
+            .setFooter({ text: 'Rendez-vous tous les soirs à 20h00 • Tape !pendutop pour le classement' });
 
         const row = new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId('pendu_my_stats').setLabel('Mes stats').setEmoji('📊').setStyle(ButtonStyle.Primary),
@@ -2236,15 +2234,15 @@ async function handlePenduSlash(interaction) {
         const { jourStr, heures, minutes, timestamp } = tempsAvantProchainPendu();
         const embedAttente = new EmbedBuilder()
             .setColor(0x9b59b6)
-            .setTitle('🪢 Pendu Quotidien de Regaïa (21h00)')
+            .setTitle('🪢 Pendu Quotidien de Regaïa (20h00)')
             .setDescription(
-                `Le prochain Pendu aura lieu **${jourStr} à 21h00** (dans **${heures}h ${minutes}min**, <t:${timestamp}:R>) !\n\n` +
+                `Le prochain Pendu aura lieu **${jourStr} à 20h00** (dans **${heures}h ${minutes}min**, <t:${timestamp}:R>) !\n\n` +
                 `• **Longueur :** Strictement 7 lettres\n` +
                 `• **Essais :** 3 essais individuels par joueur\n` +
                 `• **Durée :** 2 manches, 1 heure maximum chacune\n` +
                 `• **Salon :** <#${PENDU_CHANNEL_ID}>`
             )
-            .setFooter({ text: 'Rendez-vous tous les soirs à 21h00' });
+            .setFooter({ text: 'Rendez-vous tous les soirs à 20h00' });
 
         const row = new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId('pendu_my_stats').setLabel('Mes stats').setEmoji('📊').setStyle(ButtonStyle.Primary),
@@ -2959,7 +2957,7 @@ async function verifierManchesPendu(guild) {
     if (!guild) return false;
     const session = penduBridge.getPenduData();
     if (!session?.mot || !session.dateKey) return false;
-    const cutoff=parisEnd(session.dateKey,22);
+    const cutoff=penduSessionCutoff315(session);
     if(cutoff&&!session.forceSession315)session.expireAt=Math.min(session.expireAt||cutoff,cutoff);
     const channel = guild.channels.cache.get(PENDU_CHANNEL_ID);
     if (!channel) return false;

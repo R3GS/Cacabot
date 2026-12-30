@@ -13,5 +13,5 @@ function resultFields({rounds=[],solution,participants,points,gems,next,roundOnl
  if(next)fields.push({name:roundOnly?'⏳ Suite':'🕒 Prochain rendez-vous',value:next,inline:false});
  return fields;
 }
-function nextLabel(game,hour){return game==='motus'?(Number(hour)===10?'Ce soir à **19h00**':'Demain à **10h00**'):game==='rebus'?'Demain à **15h00**':'Demain à **21h00**';}
+function nextLabel(game,hour){return game==='motus'?(Number(hour)===10?'Ce soir à **19h00**':'Demain à **10h00**'):game==='rebus'?'Demain à **15h00**':'Demain à **20h00**';}
 module.exports={names,footer,rewardText,resultFields,nextLabel};
