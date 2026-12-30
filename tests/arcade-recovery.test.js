@@ -175,3 +175,31 @@ for(const game of ['vitrine','cavale','devine','undercover','classement','fmk'])
   }
  });
 }
+
+test('lobby threshold transitions refresh once and report that the panel is already updated',async()=>{
+ const calls=[];const ctx={MIN_PLAYERS:{vitrine:2},Date,clearTimeout,phaseTimer:(s,ms)=>{s.deadline=Date.now()+ms;},updateLobby:async()=>calls.push('update'),lobbyCountdownDuration:()=>300000,armLobbyReminder(){},sendArcadeVisual:async()=>{},silent:x=>x,expiry:()=>''};
+ vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('async function maybeStartLobbyCountdown('),source.indexOf('async function checkLobbyDeadline(')),ctx);
+ const s={phase:'lobby',game:'vitrine',players:new Map([['a',{}]]),signupDeadline:Date.now()+600000,lobbyHardDeadline:Date.now()+1200000};
+ assert.equal(await ctx.maybeStartLobbyCountdown(s),false);s.players.set('b',{});
+ assert.equal(await ctx.maybeStartLobbyCountdown(s),true);assert.equal(calls.length,1);
+ assert.equal(await ctx.maybeStartLobbyCountdown(s),false);s.players.delete('b');
+ assert.equal(await ctx.maybeStartLobbyCountdown(s),true);assert.equal(calls.length,2);
+});
+test('public idle clears all live panel controls, not merely lobby and continue controls',async()=>{
+ const edited=[];const ctx={isScheduledPublic:()=>true,publicWindowOpen:()=>true,clearTimeout,editPlayMessage:async(s,m,p)=>{edited.push([m.id,p.components.length]);},restoreSlowmode:async()=>{},publicCutoff:()=>Date.now()+60000,checkpointArcade315(){},sendArcadeVisual:async()=>({id:'idle'}),idlePayload315:()=>({}),phaseTimer(){},Date};
+ vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('async function enterArcadeIdle315('),source.indexOf('async function closeSession(')),ctx);
+ const m=id=>({id});const s={phase:'game',lobby:m('lobby'),board:m('board'),continueMessage:m('continue'),state:{statusMessage:m('status'),turnPromptMsg:m('turn'),fmkPresentationView:{message:m('board')},presentationMsgs:[{message:m('present')}]},players:new Map(),pending:new Map(),optedOut:new Set()};
+ await ctx.enterArcadeIdle315(s);assert.deepEqual(edited.map(x=>x[0]).sort(),['board','continue','lobby','present','status','turn']);assert(edited.every(x=>x[1]===0));assert.equal(s.phase,'idle');
+});
+
+test('lobby reuses roster art across unchanged controls and renders only when a player changes',async()=>{
+ let renders=0;
+ class Attachment{constructor(attachment,options){Object.assign(this,{attachment},options);}}
+ class E{constructor(){this.fields=[{name:'Participants',value:'Names'}];}setColor(){return this;}setImage(){return this;}spliceFields(...args){this.fields.splice(...args);return this;}}
+ const ctx={Buffer,Date,createCanvas:()=>({getContext:()=>({}),width:1,height:1}),cavaleArcadeBackground(){},drawGlassCard(){},cavaleText(){},drawAvatar(){},loadAvatar:async()=>null,exportPng:()=>Buffer.from('render '+(++renders)),AttachmentBuilder:Attachment,EmbedBuilder:E,cut:(s,n)=>s.slice(0,n)};
+ vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('async function renderLobbyVisual315('),source.indexOf('function lobbyPayload(')),ctx);
+ const s={players:new Map([['a',{id:'a',name:'A'}]])};
+ const build=()=>ctx.renderLobbyVisual315(s,{embeds:[new E()],files:[]});
+ const a=await build(),b=await build();assert.equal(renders,1);assert(a.files[0].attachment.equals(b.files[0].attachment));assert.equal(a.embeds[0].fields[0].value,'Liste dans le visuel ci-dessous.');
+ s.players.set('b',{id:'b',name:'B'});const c=await build();assert.equal(renders,2);assert(!c.files[0].attachment.equals(a.files[0].attachment));assert.equal(c.files[0].description,'Participants : A, B');
+});

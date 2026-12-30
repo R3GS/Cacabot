@@ -220,7 +220,7 @@ let playBgCache = null;
 const ACTIVE_PLAY_PATH315=STATE_PATH+'.active.json';
 const restoredVisualEmbeds315=new WeakMap();
 const restoredSocialChoiceSessions315=new WeakSet();
-const runtimeKeys315=new Set(['channel','queue','timer','botTimer','curfewTimer','lobbyReminderTimer','qolReminder315','advancePhase','choose','canFinishEarly','rewardJobs315','bmcInteractions','bmcDraftDeckImages','privateCanvases','secretCanvasPromise','fmkPresentationCache','privatePanels315']);
+const runtimeKeys315=new Set(['channel','queue','timer','botTimer','curfewTimer','lobbyReminderTimer','qolReminder315','advancePhase','choose','canFinishEarly','rewardJobs315','bmcInteractions','bmcDraftDeckImages','privateCanvases','secretCanvasPromise','fmkPresentationCache','privatePanels315','lobbyRosterCache315']);
 function encodeArcade315(value,key='',ancestors=new Set()){
     if(runtimeKeys315.has(key)||value===undefined||typeof value==='function'||(key==='image'&&value&&typeof value==='object'&&!value.url&&!value.proxy_url&&!value.proxyURL))return undefined;
     if(value===null||typeof value!=='object')return value;
@@ -1769,23 +1769,36 @@ async function lobbyVisual315(session, payload){
 async function renderLobbyVisual315(session,payload){
     {
         const players=[...session.players.values()],shown=players.slice(0,100),W=1200,cols=8,H=160+Math.max(1,Math.ceil(shown.length/cols))*112;
-        const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
-        cavaleArcadeBackground(ctx,W,H,'#FFD700',{minimal:true});
-        drawGlassCard(ctx,18,18,W-36,H-36,{radius:22,fill:'rgba(12,14,30,.76)',border:'#FFD700',lineWidth:2});
-        cavaleText(ctx,'LOBBY • '+players.length+' PARTICIPANT.E.S',W/2,54,30,'#FFD700',W-100,true);
-        const avatars=await Promise.all(shown.map(loadAvatar));
-        for(let i=0;i<shown.length;i++){
-            const start=Math.floor(i/cols)*cols,n=Math.min(cols,shown.length-start),x=W/2+(i-start-(n-1)/2)*140,y=130+Math.floor(i/cols)*112;
-            drawAvatar(ctx,avatars[i],shown[i],x,y,34,'#FFD700');
-            cavaleText(ctx,shown[i].name,x,y+49,14,'#FFFFFF',132);
+        const signature=JSON.stringify([players.length,...shown.map(p=>[p.id,p.name,p.avatar||null])]);
+        let image=session.lobbyRosterCache315?.signature===signature&&session.lobbyRosterCache315.until>Date.now()?session.lobbyRosterCache315.image:null;
+        if(!image){
+            const canvas=createCanvas(W,H),ctx=canvas.getContext('2d');
+            try{
+                cavaleArcadeBackground(ctx,W,H,'#FFD700',{minimal:true});
+                drawGlassCard(ctx,18,18,W-36,H-36,{radius:22,fill:'rgba(12,14,30,.76)',border:'#FFD700',lineWidth:2});
+                cavaleText(ctx,'LOBBY • '+players.length+' PARTICIPANT.E.S',W/2,54,30,'#FFD700',W-100,true);
+                const avatars=await Promise.all(shown.map(loadAvatar));
+                for(let i=0;i<shown.length;i++){
+                    const start=Math.floor(i/cols)*cols,n=Math.min(cols,shown.length-start),x=W/2+(i-start-(n-1)/2)*140,y=130+Math.floor(i/cols)*112;
+                    drawAvatar(ctx,avatars[i],shown[i],x,y,34,'#FFD700');
+                    cavaleText(ctx,shown[i].name,x,y+49,14,'#FFFFFF',132);
+                }
+                if(!shown.length)cavaleText(ctx,'EN ATTENTE DES INSCRIPTIONS',W/2,150,22,'#C3BAD7',W-100);
+                if(players.length>shown.length)cavaleText(ctx,'+'+(players.length-shown.length)+' AUTRES MEMBRES',W/2,H-25,14,'#FFFFFF',W-100);
+                image=exportPng(canvas);
+                if(!Buffer.isBuffer(image)||!image.length)throw Error('Canvas lobby vide');
+                session.lobbyRosterCache315={signature,image,until:shown.some((p,i)=>p.avatar&&!avatars[i])?Date.now()+30_000:Infinity};
+            }finally{canvas.width=canvas.height=0;}
         }
-        if(!shown.length)cavaleText(ctx,'EN ATTENTE DES INSCRIPTIONS',W/2,150,22,'#C3BAD7',W-100);
-        if(players.length>shown.length)cavaleText(ctx,'+'+(players.length-shown.length)+' AUTRES MEMBRES',W/2,H-25,14,'#FFFFFF',W-100);
         const name='arcade-lobby-members.png';
-        const image=exportPng(canvas);
-        if(!Buffer.isBuffer(image)||!image.length)throw Error('Canvas lobby vide');
-        const file=new AttachmentBuilder(image,{name});
+        const file=new AttachmentBuilder(image,{name,description:cut('Participants : '+(shown.map(p=>p.name).join(', ')||'aucune inscription'),1024)});
         const panel=new EmbedBuilder().setColor(0xFFD700).setImage('attachment://'+name);
+        // Keep the readable full list for a render failure / text-only fallback.
+        // When the roster is present, avoid showing every name twice.
+        const first=payload.embeds[0];
+        if(players.length&&players.length<=100&&typeof first?.spliceFields==='function'){
+            first.spliceFields(0,1,{name:'👥 Participant.e.s ('+players.length+')',value:'Liste dans le visuel ci-dessous.',inline:true});
+        }
         return {...payload,embeds:[...payload.embeds,panel],files:[...(payload.files||[]),file],attachments:[]};
     }
 }
@@ -1871,7 +1884,7 @@ async function openLobby(session) {
     session.privatePanels315=new Map();session.bmcDraftDeckImages?.clear();session.bmcInteractions?.clear();session.bmcRedrawn315=new Set();session.bmcDecks=new Map();session.bmcSeen=new Map();session.bmcDealt=new Set();session.bmcWarned=new Set();
     const joined = promotePending(session);
     session.phase = 'lobby';
-    session.lobby=null;
+    session.lobby=null;session.lobbyRosterCache315=null;
     session.board = null; session.state = null; session.ballot = null;
     session.lobbyId = (session.lobbyId || (Date.now()*1000+randomInt(1000))) + 1; session.round = 0;
     session.participants315=new Set();
@@ -1917,25 +1930,26 @@ function armLobbyReminder(session) {
 }
 
 async function maybeStartLobbyCountdown(session) {
-    if (session.phase !== 'lobby' || session.test) return;
+    if (session.phase !== 'lobby' || session.test) return false;
     const enoughPlayers = session.players.size >= MIN_PLAYERS[session.game];
     if (session.lobbyCountdownStarted && !enoughPlayers) {
         session.lobbyCountdownStarted = false;session.quickAccepted315=false;session.quickVotes315=new Set();
         clearTimeout(session.lobbyReminderTimer);
         const nextDeadline = Date.now() < session.signupDeadline ? session.signupDeadline : session.lobbyHardDeadline;
-        if (nextDeadline <= Date.now()) return checkLobbyDeadline(session);
+        if (nextDeadline <= Date.now()) {await checkLobbyDeadline(session);return true;}
         phaseTimer(session, nextDeadline - Date.now(), () => checkLobbyDeadline(session),'lobbyDeadline');
         await updateLobby(session);
-        return;
+        return true;
     }
-    if (session.lobbyCountdownStarted || !enoughPlayers) return;
+    if (session.lobbyCountdownStarted || !enoughPlayers) return false;
     session.lobbyCountdownStarted = true;
     const ms = lobbyCountdownDuration(session);
-    if (ms <= 0) return prepareGameStart(session);
+    if (ms <= 0) {await prepareGameStart(session);return true;}
     phaseTimer(session, ms, () => prepareGameStart(session),'lobbyStart');
     armLobbyReminder(session);
     await updateLobby(session);
     await sendArcadeVisual(session,silent({ content: '⏳ Le minimum de participant.e.s est atteint. **Départ ' + expiry(session.deadline) + '** ; les inscriptions restent ouvertes jusque-là.' })).catch(() => {});
+    return true;
 }
 
 async function checkLobbyDeadline(session) {
@@ -2780,10 +2794,10 @@ async function enterArcadeIdle315(session){
     if(!isScheduledPublic(session)||!publicWindowOpen(session))return closeSession(session,publicClosedReason315(session));
     if(session.phase==='idle')return;
     clearTimeout(session.timer);clearTimeout(session.botTimer);clearTimeout(session.lobbyReminderTimer);clearTimeout(session.qolReminder315);
-    const old=[session.lobby,session.continueMessage,session.ballot?.message].filter(Boolean);
+    const old=[...new Map([session.lobby,session.board,session.continueMessage,session.ballot?.message,session.pausedState?.ballot?.message,session.state?.statusMessage,session.state?.turnPromptMsg,session.state?.fmkPresentationView?.message,...(session.state?.presentationMsgs||[]).map(x=>x.message)].filter(m=>m?.id).map(m=>[m.id,m])).values()];
     await Promise.allSettled(old.map(m=>editPlayMessage(session,m,{components:[]})));
     await restoreSlowmode(session);
-    session.phase='idle';session.stopVoteActive=false;session.pausedState=null;session.state=null;session.ballot=null;session.lobby=null;session.continueMessage=null;session.board=null;session.players.clear();session.pending.clear();session.optedOut.clear();session.idleId315=(session.idleId315||Date.now()*1000)+1;
+    session.phase='idle';session.stopVoteActive=false;session.pausedState=null;session.state=null;session.ballot=null;session.lobby=null;session.lobbyRosterCache315=null;session.continueMessage=null;session.board=null;session.players.clear();session.pending.clear();session.optedOut.clear();session.idleId315=(session.idleId315||Date.now()*1000)+1;
     session.deadline=publicCutoff(session);session.resumeTimer315='idleClose';checkpointArcade315(session);
     session.idleMessage315=await sendArcadeVisual(session,idlePayload315(session));
     phaseTimer(session,Math.max(1,publicCutoff(session)-Date.now()),()=>closeSession(session,publicClosedReason315(session)),'idleClose');
@@ -4647,8 +4661,7 @@ async function sessionInteraction(interaction, session, action, parts) {
         session.people.set(user, player);
         if (session.phase === 'lobby') {
             await privateResponse(interaction, '✅ Tu es inscrit.e !');
-            await updateLobby(session);
-            await maybeStartLobbyCountdown(session);
+            if(!await maybeStartLobbyCountdown(session))await updateLobby(session);
             return;
         }
         if (session.phase === 'ballot' && session.ballot?.allowPendingVoter && Date.now() < session.deadline) {
@@ -4684,8 +4697,7 @@ async function sessionInteraction(interaction, session, action, parts) {
                 return;
             }
             await privateResponse(interaction, '🚪 Tu as quitté les inscriptions.');
-            await updateLobby(session);
-            await maybeStartLobbyCountdown(session);
+            if(!await maybeStartLobbyCountdown(session))await updateLobby(session);
             return;
         }
         await privateResponse(interaction, '🚪 Tu as quitté la partie.');
@@ -9154,7 +9166,7 @@ function playCanvasFixture315(channel,game){
     const cards=(characters.length>=4?characters:catalog).slice(0,8),picked=cards.slice(0,4);
     const captures=[];
     // Aucun appel Discord réel depuis les fonctions de rendu qui écrivent normalement dans un salon.
-    const capture=async payload=>{captures.push(payload);return {id:'canvas-preview',attachments:new Map(),delete:async()=>{},edit:async p=>capture(p)};};
+    const capture=async payload=>{if(payload.files?.length)ArcadeVisuals.assertComplete(payload);captures.push(payload);return {id:'canvas-preview',attachments:new Map(),delete:async()=>{},edit:async p=>capture(p)};};
     const fakeChannel={id:'canvas-preview',client:{user:channel.client.user},send:capture,messages:{edit:async(id,p)=>capture(p)}};
     const session={canvasPreview:true,channel:fakeChannel,host:ids[0],game,test:false,scheduled:true,sunday:false,allowLate:game!=='undercover',invited:null,
         phase:'lobby',people,players:new Map(people),bots:new Map(people),pending:new Map(),optedOut:new Set(),scores:new Map(ids.map((id,i)=>[id,150-i*35])),

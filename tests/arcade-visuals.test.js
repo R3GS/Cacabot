@@ -292,3 +292,56 @@ test('consumed evidence requires requested slot filename and the same Discord ch
  assert.equal(V.verified(message,{embeds:[page],files:[pic]}),true);
  assert.equal(V.filesConfirmed(message,{embeds:[page],files:[pic,{name:'notes.txt',attachment:Buffer.from('notes')}]}),false);
 });
+
+test('partial lobby association is relinked in place without uploading either canvas again',async()=>{
+ const h=harness(),files=[pic,{name:'roster.png',attachment:Buffer.from('roster')},{name:'notes.txt',attachment:Buffer.from('notes')}];
+ const embeds=[{...page,title:'Inscriptions'},{image:{url:'attachment://roster.png'}}];
+ const send=h.session.channel.send;
+ h.session.channel.send=async p=>{const m=await send(p);delete m.embeds[0].image;return m;};
+ const m=await V.sendVisual(h.session,{embeds,files,components:[{id:'join'}]});
+ assert.equal(V.verified(m,{embeds,files}),false);
+ const ids=[...m.attachments.keys()];
+ const fixed=await V.reconcileAssociation(h.session,m,{});
+ assert(V.verified(fixed,{embeds,files}));assert.deepEqual([...fixed.attachments.keys()],ids);
+ assert.deepEqual(fixed.components,[{id:'join'}]);assert.equal(h.edits.length,1);assert.equal(h.edits[0].files,undefined);
+ assert.equal(h.counts().sendCount,1);assert.equal(h.counts().deleted,0);
+});
+test('deferred repair does nothing if the original media has already resolved or the session ended',async()=>{
+ const h=harness(),m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
+ assert.equal((await V.reconcileAssociation(h.session,m,{})).id,m.id);
+ assert.equal(h.edits.length,0);
+ h.session.phase='closed';delete m.embeds[0].image;
+ assert.equal(await V.reconcileAssociation(h.session,m,{}),null);assert.equal(h.edits.length,0);
+});
+test('a late stale consumed CDN ID cannot confirm or cache new image bytes',async()=>{
+ const h=consumedHarness();const initial=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
+ const oldId=initial.embeds[0].image.url;
+ const edit=h.session.channel.messages.edit;
+ let calls=0;
+ h.session.channel.messages.edit=async(id,p)=>{const updated=await edit(id,p);if(++calls===1)return {...updated,embeds:[{...updated.embeds[0],image:{url:oldId}}]};return updated;};
+ const replacement={...pic,attachment:Buffer.from('different canvas bytes')};
+ const updated=await V.editVisual(h.session,initial,{embeds:[page],files:[replacement],attachments:[]},normalize);
+ assert.notEqual(updated.embeds[0].image.url,oldId);assert.equal(calls,1);
+ const cached=V.cachedFiles(h.session,updated.id)[0];assert(cached.attachment.equals(replacement.attachment));assert.notEqual(cached.discordId,V.embeddedAsset(initial,{index:0,key:'image',name:pic.name}).id);
+});
+test('persistently obsolete consumed upload is not accepted as a successful replacement',async()=>{
+ const h=consumedHarness();const m=await V.sendVisual(h.session,{embeds:[page],files:[pic]});
+ h.session.channel.messages.edit=async()=>m;
+ h.session.channel.messages.fetch=async()=>m;
+ await assert.rejects(V.editVisual(h.session,m,{embeds:[page],files:[{...pic,attachment:Buffer.from('new')}],attachments:[]},normalize),{code:'ARCADE_VISUAL_INVALID'});
+ assert(V.cachedFiles(h.session,m.id)[0].attachment.equals(pic.attachment));
+});
+
+test('partial consumed lobby upload is given time and only its missing canvas is repaired',async()=>{
+ const h=consumedHarness(),roster={name:'roster.png',attachment:Buffer.from('roster')};
+ const embeds=[page,{image:{url:'attachment://roster.png'}}],files=[pic,roster];
+ const send=h.session.channel.send;
+ h.session.channel.send=async p=>{const m=await send(p);delete m.embeds[0].image;return m;};
+ const m=await V.sendVisual(h.session,{embeds,files,components:[{id:'join'}]});
+ assert.equal(h.edits.length,0);assert.equal(V.verified(m,{embeds,files}),false);
+ const existing=m.embeds[1].image.url;
+ const fixed=await V.reconcileAssociation(h.session,m,{});
+ assert(V.verified(fixed,{embeds,files}));assert.equal(fixed.embeds[1].image.url,existing);
+ assert.deepEqual(h.edits[0].files.map(f=>f.name),[pic.name]);
+ assert.deepEqual(fixed.components,[{id:'join'}]);assert.deepEqual(h.counts(),{posts:1,deletes:0});
+});
