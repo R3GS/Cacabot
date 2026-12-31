@@ -22,7 +22,7 @@ const {
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
 const P315 = require('./regadex315.js');
-const {personalQuestFields}=require('./regadex-quest-menu.js');
+const {personalQuestFields,questProgressBar,questSectionDivider}=require('./regadex-quest-menu.js');
 const secretPantheon = require('./secret-pantheon.js');
 const {MAX_FESTIVE_BOOSTERS,festiveStock,createFestiveScheduler}=require('./festive-boosters.js');
 const verifierBoostersFestifsTcg = createFestiveScheduler({getData:getStoreData,getUser:getOrCreateTcgUser,save:()=>tcgBridge.saveAll()});
@@ -6810,20 +6810,21 @@ async function build315Page(member,uid,page,arg='',context='',previewUser=null){
         if(P315.expirePause(f)&&!previewUser)tcgBridge.demanderSauvegarde();
         const streak=f.day+' jour'+(f.day===1?'':'s');
         const status=f.pauseUntil?'⚠️ Série interrompue — restauration possible':f.last===today?'✅ Récompense du jour obtenue':'🎁 Récompense du jour disponible';
-        const payload=panel315(member,'📜 Quêtes RegaDex','Les récompenses des quêtes personnelles sont attribuées automatiquement.',[
-            row315(buildAccueilButton(uid),btn315(uid,'fidelity','Fidélité','🔥',ButtonStyle.Success),buildCloseButton(uid))
-        ]);
-        payload.embeds[0].addFields(
+        const embed=new EmbedBuilder().setColor(0xD4AF37).setTitle('📜 Quêtes RegaDex')
+            .setAuthor({name:member.displayName||'RegaDex',iconURL:member.displayAvatarURL?.()});
+        embed.addFields(
             ...personalQuestFields(quests,week.nextResetTs),
+            questSectionDivider(),
             {
                 name:'🌍 Quête communautaire',
-                value:q.label+'\n`'+buildProgressBar(q.progress,q.target,12)+'`  **'+q.progress+'/'+q.target+'**'+(q.completed?'  ✅':'')+
+                value:q.label+'\n**'+q.progress+'/'+q.target+'**  `'+questProgressBar(q.progress,q.target,10)+'`'+(q.completed?'  ✅':'')+
                     '\n-# '+COMMUNITY_QUEST_POINTS+' pts · '+COMMUNITY_QUEST_GEMS+' 💎 · jusqu’à 2 boosters communautaires',
                 inline:false
             },
+            questSectionDivider(),
             {name:'🔥 Fidélité quotidienne',value:'**'+streak+' de fidélité**\n-# '+status,inline:false}
         );
-        return payload;
+        return {embeds:[embed],components:[row315(buildAccueilButton(uid),btn315(uid,'fidelity','Fidélité','🔥',ButtonStyle.Success),buildCloseButton(uid))]};
     }
     case 'fidelity':{
         if(P315.expirePause(p.fidelity)&&!previewUser)tcgBridge.demanderSauvegarde();
