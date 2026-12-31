@@ -8,11 +8,13 @@ const SHORT_LABELS=Object.freeze({
 function questProgressBar(progress,target,length=5){
     const ratio=target>0?Math.max(0,Math.min(1,progress/target)):0;
     const filled=Math.floor(ratio*length);
-    return '█'.repeat(filled)+'░'.repeat(length-filled);
+    return '▰'.repeat(filled)+'▱'.repeat(length-filled);
 }
 
-function questSectionDivider(){
-    return {name:'\u200b',value:'-# ──────────────────────────',inline:false};
+function questSectionField(name,value,separated=true){
+    return separated
+        ? {name:'──────────────────────────',value:'**'+name+'**\n'+value,inline:false}
+        : {name,value,inline:false};
 }
 
 function personalQuestFields(quests,nextResetTs){
@@ -21,19 +23,18 @@ function personalQuestFields(quests,nextResetTs){
         ['daily','📅 Quêtes quotidiennes','Renouvellement à minuit'],
         ['weekly','🗓️ Quêtes hebdomadaires','Renouvellement <t:'+nextResetTs+':R>']
     ]){
-        if(fields.length)fields.push(questSectionDivider());
         const items=quests[kind].items;
-        fields.push({name:title+' · '+items.filter(t=>t.claimed).length+'/'+items.length,value:'-# '+reset,inline:false});
+        fields.push(questSectionField(title+' · '+items.filter(t=>t.claimed).length+'/'+items.length,'-# '+reset,kind==='weekly'));
         for(const t of items){
             const name=(t.claimed?'✅ ':'')+(SHORT_LABELS[t.type]||t.label);
             const progress=t.progress||0;
             fields.push({
                 name,
-                value:'**'+progress+'/'+t.target+'**  `'+questProgressBar(progress,t.target)+'`\n-# +'+t.reward+' pts '+(t.claimed?'obtenus':'à gagner'),
+                value:'`'+questProgressBar(progress,t.target)+'`  **'+progress+'/'+t.target+'**\n-# +'+t.reward+' pts '+(t.claimed?'obtenus':'à gagner'),
                 inline:true
             });
         }
     }
     return fields;
 }
-module.exports={personalQuestFields,questProgressBar,questSectionDivider};
+module.exports={personalQuestFields,questProgressBar,questSectionField};

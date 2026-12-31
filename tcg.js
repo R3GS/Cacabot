@@ -22,7 +22,7 @@ const {
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
 const P315 = require('./regadex315.js');
-const {personalQuestFields,questProgressBar,questSectionDivider}=require('./regadex-quest-menu.js');
+const {personalQuestFields,questProgressBar,questSectionField}=require('./regadex-quest-menu.js');
 const secretPantheon = require('./secret-pantheon.js');
 const {MAX_FESTIVE_BOOSTERS,festiveStock,createFestiveScheduler}=require('./festive-boosters.js');
 const verifierBoostersFestifsTcg = createFestiveScheduler({getData:getStoreData,getUser:getOrCreateTcgUser,save:()=>tcgBridge.saveAll()});
@@ -6814,15 +6814,9 @@ async function build315Page(member,uid,page,arg='',context='',previewUser=null){
             .setAuthor({name:member.displayName||'RegaDex',iconURL:member.displayAvatarURL?.()});
         embed.addFields(
             ...personalQuestFields(quests,week.nextResetTs),
-            questSectionDivider(),
-            {
-                name:'🌍 Quête communautaire',
-                value:q.label+'\n**'+q.progress+'/'+q.target+'**  `'+questProgressBar(q.progress,q.target,10)+'`'+(q.completed?'  ✅':'')+
-                    '\n-# '+COMMUNITY_QUEST_POINTS+' pts · '+COMMUNITY_QUEST_GEMS+' 💎 · jusqu’à 2 boosters communautaires',
-                inline:false
-            },
-            questSectionDivider(),
-            {name:'🔥 Fidélité quotidienne',value:'**'+streak+' de fidélité**\n-# '+status,inline:false}
+            questSectionField('🌍 Quête communautaire',q.label+'\n`'+questProgressBar(q.progress,q.target,10)+'`  **'+q.progress+'/'+q.target+'**'+(q.completed?'  ✅':'')+
+                '\n-# '+COMMUNITY_QUEST_POINTS+' pts · '+COMMUNITY_QUEST_GEMS+' 💎 · jusqu’à 2 boosters communautaires'),
+            questSectionField('🔥 Fidélité quotidienne','**'+streak+' de fidélité**\n-# '+status)
         );
         return {embeds:[embed],components:[row315(buildAccueilButton(uid),btn315(uid,'fidelity','Fidélité','🔥',ButtonStyle.Success),buildCloseButton(uid))]};
     }
