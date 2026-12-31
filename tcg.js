@@ -22,6 +22,7 @@ const {
 } = require('discord.js');
 const { createCanvas, loadImage } = require('canvas');
 const P315 = require('./regadex315.js');
+const {personalQuestFields}=require('./regadex-quest-menu.js');
 const secretPantheon = require('./secret-pantheon.js');
 const {MAX_FESTIVE_BOOSTERS,festiveStock,createFestiveScheduler}=require('./festive-boosters.js');
 const verifierBoostersFestifsTcg = createFestiveScheduler({getData:getStoreData,getUser:getOrCreateTcgUser,save:()=>tcgBridge.saveAll()});
@@ -6803,42 +6804,26 @@ async function build315Page(member,uid,page,arg='',context='',previewUser=null){
         return {embeds:[embed],files:[file],components:[collectionSelect315(uid,def?.id||'',context),row315(btn315(uid,(def?'collections':'binderback')+(context?':'+context:''),'Retour','↩️',ButtonStyle.Secondary),...(def?[btn315(uid,'binderback'+(context?':'+context:''),'Classeur','📖',ButtonStyle.Secondary)]:[]),buildAccueilButton(uid),buildCloseButton(uid))]};
     }
     case 'quest':case 'daily':case 'weekly':case 'community':{
-        const week=getCurrentQuestWeekInfoParis();
-        const quests=P315.ensureQuests(u,uid,parisDateKey(),week.weekKey),q=getOrEnsureCommunityQuest(),f=p.fidelity;
-        if(P315.expirePause(f))tcgBridge.demanderSauvegarde();
-        const daily=quests.daily.items.filter(t=>t.claimed).length,weekly=quests.weekly.items.filter(t=>t.claimed).length;
-        const bar=(current,total,length=12)=>'\x60'+buildProgressBar(current,total,length)+'\x60  **'+current+'/'+total+'**';
+        // Les anciens boutons restent compatibles et ouvrent le menu unifié.
+        const today=parisDateKey(),week=getCurrentQuestWeekInfoParis();
+        const quests=P315.ensureQuests(u,uid,today,week.weekKey),q=getOrEnsureCommunityQuest(),f=p.fidelity;
+        if(P315.expirePause(f)&&!previewUser)tcgBridge.demanderSauvegarde();
         const streak=f.day+' jour'+(f.day===1?'':'s');
-        const status=f.pauseUntil?'⚠️ Série interrompue — restauration possible':f.last===parisDateKey()?'✅ Récompense du jour obtenue':'🎁 Récompense du jour disponible';
-        const format=(kind)=>quests[kind].items.map(t=>menuSection315((t.claimed?'✅':'📜')+' '+t.label,bar(t.progress,t.target),'**+'+t.reward+' pts** '+(t.claimed?'· Récompense obtenue':'· À gagner'))).join(MENU315_SEPARATOR);
-        let description,title='📜 Quêtes RegaDex';
-        if(page==='daily'){
-            title='📅 Quêtes quotidiennes';
-            description='Trois objectifs personnels à terminer avant minuit pour obtenir automatiquement tes récompenses.\n'+bar(daily,3)+MENU315_SEPARATOR+format('daily');
-        }else if(page==='weekly'){
-            title='🗓️ Quêtes hebdomadaires';
-            description='Progresse à ton rythme dans tes trois objectifs de la semaine. Renouvellement <t:'+week.nextResetTs+':R>.\n'+bar(weekly,3)+MENU315_SEPARATOR+format('weekly');
-        }else if(page==='community'){
-            title='🌍 Quête communautaire';
-            description=menuSections315('Un objectif commun à tous les collectionneur.euses ! Participe à sa réalisation pour obtenir ta part des récompenses.',[
-                menuSection315('🎯 Objectif de la semaine',q.label,bar(q.progress,q.target,16)),
-                menuSection315('🎁 Récompenses','**'+COMMUNITY_QUEST_POINTS+' points RegaDex**, **'+COMMUNITY_QUEST_GEMS+' gemmes** et jusqu’à **2 boosters communautaires**.',q.completed?'✅ Quête terminée':'-# Renouvellement <t:'+week.nextResetTs+':R>')
-            ]);
-        }else{
-            description=menuSections315('De nouveaux objectifs et des récompenses t’attendent chaque jour ! Choisis une catégorie pour consulter ta progression.',[
-                menuSection315('📅 Quêtes quotidiennes','Trois objectifs personnels à réaliser avant minuit pour gagner des points RegaDex.',bar(daily,3)),
-                menuSection315('🗓️ Quêtes hebdomadaires','Trois objectifs sur la semaine, renouvelés chaque lundi à 8h, avec des récompenses plus importantes.',bar(weekly,3)),
-                menuSection315('🌍 Quête communautaire','Un objectif à réaliser ensemble pour gagner des points et des boosters communautaires.',q.label+'\n'+bar(q.progress,q.target)+(q.completed?'  ✅':'')),
-                menuSection315('🔥 Fidélité quotidienne','Ouvre un booster chaque jour pour entretenir ta série et débloquer des récompenses de plus en plus intéressantes.','**'+streak+' de fidélité**\n-# '+status)
-            ]);
-        }
-        const questButton=(key,label,emoji)=>btn315(uid,key,label,emoji,page===key?ButtonStyle.Secondary:key==='fidelity'?ButtonStyle.Success:ButtonStyle.Primary,page===key);
-        return panel315(member,title,description,menuRows315(uid,[
-            questButton('daily','Quotidiennes','📅'),
-            questButton('weekly','Hebdomadaires','🗓️'),
-            questButton('community','Communautaire','🌍'),
-            questButton('fidelity','Fidélité','🔥')
-        ],page==='quest'?'hub':'quest'));
+        const status=f.pauseUntil?'⚠️ Série interrompue — restauration possible':f.last===today?'✅ Récompense du jour obtenue':'🎁 Récompense du jour disponible';
+        const payload=panel315(member,'📜 Quêtes RegaDex','Les récompenses des quêtes personnelles sont attribuées automatiquement.',[
+            row315(buildAccueilButton(uid),btn315(uid,'fidelity','Fidélité','🔥',ButtonStyle.Success),buildCloseButton(uid))
+        ]);
+        payload.embeds[0].addFields(
+            ...personalQuestFields(quests,week.nextResetTs),
+            {
+                name:'🌍 Quête communautaire',
+                value:q.label+'\n`'+buildProgressBar(q.progress,q.target,12)+'`  **'+q.progress+'/'+q.target+'**'+(q.completed?'  ✅':'')+
+                    '\n-# '+COMMUNITY_QUEST_POINTS+' pts · '+COMMUNITY_QUEST_GEMS+' 💎 · jusqu’à 2 boosters communautaires',
+                inline:false
+            },
+            {name:'🔥 Fidélité quotidienne',value:'**'+streak+' de fidélité**\n-# '+status,inline:false}
+        );
+        return payload;
     }
     case 'fidelity':{
         if(P315.expirePause(p.fidelity)&&!previewUser)tcgBridge.demanderSauvegarde();
