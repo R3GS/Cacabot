@@ -14427,7 +14427,7 @@ function buildOwnFlexEmbed315(authorMember,fav){
         .setAuthor({ name: `${authorMember.displayName} flex sa carte préférée !`, iconURL: authorMember.displayAvatarURL({ dynamic: true }) })
         .setTitle(`⭐ ${fav.id} — ${fav.name}`)
         .setImage('attachment://flex_card.png')
-        .setFooter({ text: `Modifie avec !flex modify [carte] • ${SET1_NAME}` });
+        .setFooter({ text: 'Modifie avec !flex modify [carte]' });
 }
 
 async function tcgCanvasGalleryPayload(member,key='',wrappedPage=0,wrappedVisitedLast=false){
