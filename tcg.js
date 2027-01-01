@@ -479,9 +479,22 @@ function initTcgState(bridge) {
 const MARKET_STOCK_LIMIT = 10;
 const MARKET_STOCK_VERSION = 2;
 
+function migrateRecycleKeep3271(data) {
+    if (data.recycleKeepMigration3271 === true) return false;
+    for (const u of Object.values(data.users || {})) {
+        if (!u || typeof u !== 'object') continue;
+        if (!u.progress315 || typeof u.progress315 !== 'object') u.progress315 = {};
+        const p = u.progress315.recycleSettings;
+        u.progress315.recycleSettings = { ...(p && typeof p === 'object' ? p : {}), keep: 2 };
+    }
+    data.recycleKeepMigration3271 = true;
+    return true;
+}
+
 function getStoreData() {
     const data = tcgBridge.getTcgData();
     if (!data.users) data.users = {};
+    if (migrateRecycleKeep3271(data)) tcgBridge.demanderSauvegarde?.();
     if (!data.notifs) data.notifs = {};
     if (!data.activeTrades) data.activeTrades = {};
     if (!data.market || typeof data.market !== 'object') data.market = { cards: {}, showcase: null, gems: {} };
