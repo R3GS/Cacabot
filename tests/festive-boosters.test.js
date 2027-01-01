@@ -41,7 +41,7 @@ function fixture(){
 test('Paris 09:00 including DST and no prelaunch rewards',()=>{
  assert.deepEqual(dueFestiveDates(new Date('2026-12-24T07:59:59Z')),[]);
  assert.deepEqual(dueFestiveDates(new Date('2026-12-24T08:00:00Z')),['2026-12-24']);
- for(const [day,hour] of [['2026-12-25',8],['2027-04-01',7],['2027-05-13',7],['2027-07-14',7],['2027-10-31',8],['2027-11-11',8],['2027-12-24',8]]){
+ for(const [day,hour] of [['2026-12-25',8],['2027-01-01',8],['2027-04-01',7],['2027-05-13',7],['2027-07-14',7],['2027-10-31',8],['2027-11-11',8],['2027-12-24',8]]){
   const at=new Date(day+'T'+String(hour).padStart(2,'0')+':00:00Z');
   assert.ok(dueFestiveDates(at).includes(day));assert.ok(!dueFestiveDates(new Date(+at-1)).includes(day));
   assert.match(announcement(day),/Boosters offerts selon votre stock disponible/);
@@ -204,11 +204,26 @@ test('30 days of festive ticks, daily process restarts and midnight cleanup',asy
   await tick(f.client,at);
   await tick(f.client,at);
  }
- assert.equal(f.data.users.c.inventory.festiveBooster,4);
+ assert.equal(f.data.users.c.inventory.festiveBooster,6);
  assert.equal(f.data.users.a.inventory.booster,11);
- assert.deepEqual(Object.keys(f.data.festiveBoosterLedger),['2026-12-24','2026-12-25']);
+ assert.deepEqual(Object.keys(f.data.festiveBoosterLedger),['2026-12-24','2026-12-25','2027-01-01']);
  assert.ok(Object.values(f.data.festiveBoosterLedger).every(e=>e.announced&&e.closed));
- assert.equal(f.sent.filter(m=>!m.reference).length,2);
- assert.equal(f.sent.filter(m=>m.reference).length,8);
+ assert.equal(f.sent.filter(m=>!m.reference).length,3);
+ assert.equal(f.sent.filter(m=>m.reference).length,12);
  assert.equal(f.sent.filter(m=>m.pinned).length,0);
+});
+
+test('New Year catches up after 09:00 and does not credit twice',async()=>{
+ const f=fixture(),tick=f.make();
+ await tick(f.client,new Date('2026-12-24T08:00:00Z'));
+ await tick(f.client,new Date('2026-12-25T08:00:00Z'));
+ f.data.users.c.inventory.festiveBooster=0;
+ const late=new Date('2027-01-01T11:00:00Z');
+ await tick(f.client,late);
+ assert.equal(f.data.users.c.inventory.festiveBooster,2);
+ assert.match(f.sent.at(-1).content,/Bonne année, Regaïa/);
+ assert.equal(f.sent.at(-1).pinned,true);
+ await f.restart()(f.client,late);
+ assert.equal(f.data.users.c.inventory.festiveBooster,2);
+ assert.equal(f.sent.filter(m=>m.content.includes('Bonne année, Regaïa')).length,1);
 });
