@@ -3048,6 +3048,24 @@ function communityQuestCanvas315(quest,nextResetTs){
     return finishCanvas315(canvas,'quete-communautaire.png');
 }
 
+async function loadWishlistCardImage315(card,w,h) {
+    const proxy=await loadMarketCardProxy(card,w,h,false).catch(()=>null);
+    if(proxy?.img)return proxy;
+    if(card?.filePath){
+        try {
+            const img=await loadImage(card.filePath);
+            if(img?.width&&img?.height)return {img,pad:0,original:true};
+        } catch(error) {
+            console.warn('[RegaDex] Illustration Wishlist indisponible :',card.id,error.message);
+        }
+    }
+    return null;
+}
+function drawWishlistCardImage315(ctx,image,x,y,w,h,card) {
+    if(image?.original)ctx.drawImage(image.img,x,y,w,h);
+    else if(image?.img)ctx.drawImage(image.img,x-image.pad,y-image.pad);
+    else drawMissingMarketCard(ctx,x,y,w,h,card);
+}
 async function wishlistDuplicateCanvas315(card,name,copies,opener=null){
     const W=1100,H=590,{canvas,ctx,gold,round,txt}=tcgAnnouncementStyle(W,H,'UN DOUBLON DE TA WISHLIST !','REGADEX  •  CARTE DISPONIBLE POUR UN ÉCHANGE');
     for(const y of [18,H-18]){ctx.save();ctx.fillStyle=TCG_CANVAS_TEXT_GOLD;ctx.shadowColor=TCG_CANVAS_GOLD_GLOW;ctx.shadowBlur=18;ctx.beginPath();ctx.moveTo(W/2,y-9);ctx.lineTo(W/2+7,y);ctx.lineTo(W/2,y+9);ctx.lineTo(W/2-7,y);ctx.closePath();ctx.fill();ctx.restore();}
@@ -3057,11 +3075,9 @@ async function wishlistDuplicateCanvas315(card,name,copies,opener=null){
     const accent=rarity.hex,glow=rarity.glow;
     ctx.save();ctx.fillStyle='#110C1C';ctx.shadowColor=glow;ctx.shadowBlur=21;
     drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,25);ctx.fill();ctx.restore();
-    const proxy=await loadMarketCardProxy(card,cardW,cardH,false);
+    const image=await loadWishlistCardImage315(card,cardW,cardH);
     ctx.save();drawRoundRect(ctx,cardX,cardY,cardW,cardH,17);ctx.clip();
-    if(proxy?.img)ctx.drawImage(proxy.img,cardX-proxy.pad,cardY-proxy.pad);
-    else if(original)ctx.drawImage(original,cardX,cardY,cardW,cardH);
-    else drawMissingMarketCard(ctx,cardX,cardY,cardW,cardH,card);
+    drawWishlistCardImage315(ctx,image,cardX,cardY,cardW,cardH,card);
     ctx.restore();
     ctx.save();ctx.strokeStyle=accent;ctx.lineWidth=2.5;ctx.shadowColor=glow;ctx.shadowBlur=18;
     drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,25);ctx.stroke();ctx.restore();
@@ -6976,12 +6992,10 @@ async function wishlistMarketCanvas315(card,quote){
     // Cadre arrondi à 25 px, sans cercles ni socle décoratif.
     ctx.save();ctx.fillStyle='#110C1C';ctx.shadowColor=rarity.glow;ctx.shadowBlur=23;
     drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,25);ctx.fill();ctx.restore();
-    const proxy=await loadMarketCardProxy(card,cardW,cardH,false);
-    const original=proxy?.img?null:await loadImage(card.filePath).catch(()=>null);
+    const image=await loadWishlistCardImage315(card,cardW,cardH);
     // Masquer uniquement les coins de l'image pour éviter qu'ils dépassent du cadre.
     ctx.save();drawRoundRect(ctx,cardX,cardY,cardW,cardH,17);ctx.clip();
-    if(proxy?.img)ctx.drawImage(proxy.img,cardX-proxy.pad,cardY-proxy.pad);
-    else drawMissingMarketCard(ctx,cardX,cardY,cardW,cardH,card);
+    drawWishlistCardImage315(ctx,image,cardX,cardY,cardW,cardH,card);
     ctx.restore();
     ctx.save();ctx.strokeStyle=rarity.hex;ctx.lineWidth=2.5;ctx.shadowColor=rarity.glow;ctx.shadowBlur=18;
     drawRoundRect(ctx,cardX-8,cardY-8,cardW+16,cardH+16,25);ctx.stroke();ctx.restore();
