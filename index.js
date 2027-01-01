@@ -3093,6 +3093,13 @@ client.once('clientReady', async () => {
     // tout fonctionnement sans données validées.
     try {
         await loadAll();
+        const quoteMigration = repairQuotes(quotesData, {guildId: '720057528351850547',
+            provenance: client.webhookMessagesAuthors});
+        if (quoteMigration.repaired || quoteMigration.reverted) {
+            demanderSauvegarde();
+            await saveAll().catch(error=>console.error('[QUOTES] Sauvegarde de migration à réessayer :',error?.message));
+        }
+        console.log('[QUOTES] Migration : '+quoteMigration.repaired+' réparées, '+quoteMigration.reverted+' attributions annulées, '+quoteMigration.unresolved+' non attribuées.');
         await require('./security.js').synchroniserTribunauxExistants();
     } catch (error) {
         donneesChargees = false;
@@ -3476,35 +3483,15 @@ client.once('clientReady', async () => {
     scheduleNonOverlappingCheck('mini-jeux', verifierMotusAutomatique, 5 * 1000, true);
 
     // Tâches de fond sans bloquer l'état du bot
-    const completeMembers = new Map();
     for (const guild of client.guilds.cache.values()) {
-        const members = await guild.members.fetch().catch(() => null);
-        if (members) completeMembers.set(guild.id, members);
+        await guild.members.fetch().catch(() => {});
     }
     dashboardMembersReady = true;
     console.log(`✅ Membres fetchés`);
 
     for (const guild of client.guilds.cache.values()) {
         await initialiserWebhooksRoulette(guild);
-        if (guild.id === '720057528351850547') {
-            try {
-                const members = completeMembers.get(guild.id);
-                const webhooks = await guild.fetchWebhooks().catch(() => null);
-                const webhookIds = new Set([...(webhooks?.values() || [])]
-                    .filter(w => w.name === 'Cacabot Roulette' && w.owner?.id === client.user.id)
-                    .map(w => w.id));
-                const result = repairQuotes(quotesData, {guildId:guild.id,
-                    provenance:client.webhookMessagesAuthors, webhookIds, members,
-                    locks:ROULETTE_ETATS.pseudoLock});
-                if (result.repaired) {
-                    demanderSauvegarde();
-                    await saveAll();
-                }
-                console.log('[QUOTES] Migration : '+result.repaired+' réparées, '+result.unresolved+' non attribuées.');
-            } catch (error) {
-                console.warn('[QUOTES] Migration historique non terminée :', error?.message);
-            }
-        }
+
     }
 
     scheduleBirthdayCheck(client);

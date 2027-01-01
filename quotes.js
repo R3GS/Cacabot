@@ -24,7 +24,7 @@ function initQuotesState(bridge) {
 }
 
 const {fresh:chooseQuote315}=require('./community-qol.js');
-const {resolveMessageAuthor}=require('./quote-authors.js');
+const {resolveMessageAuthor,confirmQuoteAuthor}=require('./quote-authors.js');
 async function buildQuoteEmbedAndRow(quote, totalQuotes, filterId, guild) {
     const auteurMembre = !quote.isWebhook ? (guild?.members.cache.get(quote.authorId) || await guild?.members.fetch(quote.authorId).catch(()=>null)) : null;
     const avatarUrl = serverAvatarURL(auteurMembre,{ dynamic: true, size: 256 }) ?? quote.avatarUrl;
@@ -50,7 +50,7 @@ async function buildQuoteEmbedAndRow(quote, totalQuotes, filterId, guild) {
             .setCustomId(`quote_random_${filterId}`)
             .setLabel('🎲 Une autre citation')
             .setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`quote_author_${quote.authorId}_0`).setLabel('Toutes ses citations').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`quote_author_${quote.authorId}_0`).setLabel('Toutes ses citations').setStyle(ButtonStyle.Secondary).setDisabled(Boolean(quote.isWebhook)),
         new ButtonBuilder()
             .setCustomId(`quote_delete_${quote.id}`)
             .setLabel('🗑️ Supprimer')
@@ -74,6 +74,51 @@ async function handleQuotesMessage(message, response) {
     const quotesData = quotesState.getQuotesData();
     const args = raw.split(/\s+/);
     const sub = args[1]?.toLowerCase();
+
+    // Attribution explicite d'une citation relayée, réservée à la modération.
+    if (sub === 'repair' || sub === 'reparer') {
+        if (message.author.id !== quotesState.EPSYS_ID && !quotesState.estModo(message.member)) {
+            await message.reply("Seule la modération peut corriger l’auteur d’une citation.");
+            return true;
+        }
+        if (args[2]?.toLowerCase() === 'pending') {
+            const pending = quotesData.filter(q=>q.isWebhook);
+            const page = Math.max(1, Number.parseInt(args[3],10)||1);
+            const lines = pending.slice((page-1)*15,page*15).map(q=>'#'+q.id+' — '+String(q.authorName||'Webhook').slice(0,80));
+            await message.reply({content:'Citations de webhooks non attribuées : '+pending.length+' · Page '+page+'/'+Math.max(1,Math.ceil(pending.length/15))+'\n'+(lines.join('\n')||'Aucune.')+'\n!quote repair [numéro] @membre',allowedMentions:{parse:[]}});
+            return true;
+        }
+        const id = /^#?\d+$/.test(args[2]||'') ? Number(args[2].replace('#','')) : null;
+        const targetId = /^<@!?(\d{17,20})>$/.exec(args[3]||'')?.[1];
+        const quote = quotesData.find(q=>q.id===id);
+        if (!quote || (!quote.isWebhook && !quote.sourceWebhookId) || !targetId || args.length!==4) {
+            await message.reply("Usage : `!quote repair 4 @membre` (citation relayée uniquement), ou `!quote repair pending`.");
+            return true;
+        }
+        const target = await message.guild?.members.fetch(targetId).catch(()=>null);
+        if (!target || target.user.bot) {
+            await message.reply("Membre humain introuvable.");
+            return true;
+        }
+        if (!quotesData.includes(quote)) { await message.reply('Citation supprimée entre-temps.'); return true; }
+        if (confirmQuoteAuthor(quote,target.id,'moderator')) {
+            if (quote.messageUrl) {
+                const source = /^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/channels\/(\d+)\/(\d+)\/(\d+)\/?$/.exec(quote.messageUrl);
+                if (source && source[1]===message.guild.id && source[2]===quote.channelId) {
+                    const provenance = message.client.webhookMessagesAuthors;
+                    if (provenance) {
+                        provenance.delete(source[3]);
+                        provenance.set(source[3],target.id);
+                        while (provenance.size > require('./quote-authors.js').MAX_WEBHOOK_AUTHORS) provenance.delete(provenance.keys().next().value);
+                    }
+                }
+            }
+            quotesState.demanderSauvegarde();
+        }
+        if (quote.authorId!==target.id || quote.isWebhook) { await message.reply('Attribution impossible.'); return true; }
+        await message.reply({content:'Citation #'+id+' attribuée à <@'+target.id+'>.',allowedMentions:{parse:[]}});
+        return true;
+    }
 
     // 1. Suppression : !quote remove [ID]
     if (sub === 'remove' || sub === 'delete' || sub === 'del') {
@@ -126,7 +171,9 @@ async function handleQuotesMessage(message, response) {
             return true;
         }
 
-        const existeDeja = quotesData.some(q => q.texte === (texteCité || '(Image)') && q.authorId === authorId && q.imageUrl === imagePieceJointe);
+        const existeDeja = quotesData.some(q => estWebhook
+            ? q.messageUrl === repliedMsg.url && Boolean(repliedMsg.url)
+            : !q.isWebhook && q.texte === (texteCité || '(Image)') && q.authorId === authorId && q.imageUrl === imagePieceJointe);
         if (existeDeja) {
             await message.reply("Cette phrase ou image est déjà enregistrée dans les archives du serveur !");
             return true;
@@ -141,7 +188,7 @@ async function handleQuotesMessage(message, response) {
             id: nextId,
             texte: texteCité || '(Image)',
             authorId,
-            ...(repliedMsg.webhookId && !estWebhook ? {sourceWebhookId: repliedMsg.webhookId} : {}),
+            ...(repliedMsg.webhookId && !estWebhook ? {sourceWebhookId: repliedMsg.webhookId, authorEvidence:'message'} : {}),
             authorName: auteurNom,
             avatarUrl: auteurAvatar,
             isWebhook: estWebhook,
@@ -284,9 +331,14 @@ async function handleQuotesButton(interaction) {
         const [, ,oldUid,rawPage]=interaction.customId.split('_');
         // An embed sent before the migration may still carry the old webhook ID.
         const oldQuoteId = /Citation N°(\d+)/.exec(interaction.message.embeds?.[0]?.title || '')?.[1];
-        const origin = oldQuoteId && quotesState.getQuotesData().find(q => String(q.id) === oldQuoteId && q.sourceWebhookId === oldUid && !q.isWebhook);
-        const uid = origin?.authorId || oldUid;
-        const list=quotesState.getQuotesData().filter(q=>q.authorId===uid);
+        const data = quotesState.getQuotesData();
+        const origin = oldQuoteId && data.find(q => String(q.id) === oldQuoteId);
+        if (origin?.isWebhook || (!origin && data.some(q=>q.isWebhook && q.authorId===oldUid))) {
+            await interaction.reply({content:'Auteur du webhook non identifié avec certitude. Ses citations ne peuvent pas être regroupées.',flags:64});
+            return true;
+        }
+        const uid = origin && origin.sourceWebhookId === oldUid ? origin.authorId : oldUid;
+        const list=data.filter(q=>!q.isWebhook && q.authorId===uid);
         const pages=Math.max(1,Math.ceil(list.length/8)),page=Math.min(pages-1,Math.max(0,Number(rawPage)||0));
         const lines=list.slice(page*8,page*8+8).map(q=>'**#'+q.id+'** — '+String(q.texte||'Image').slice(0,300)+(q.messageUrl?' · [Source]('+q.messageUrl+')':''));
         const embed=new EmbedBuilder().setColor(0xf1c40f).setTitle('📜 Toutes ses citations ('+list.length+')').setDescription('<@'+uid+'>\n\n'+(lines.join('\n\n')||'Aucune citation.')).setFooter({text:'Page '+(page+1)+'/'+pages+' • !quote [numéro] pour voir une citation'});
