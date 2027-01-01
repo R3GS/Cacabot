@@ -100,10 +100,15 @@ async function handleQuotesMessage(message, response) {
         if (targetId) {
             target = await message.guild?.members.fetch(targetId[1] || targetId[2]).catch(()=>null);
         } else {
-            const members = await message.guild?.members.fetch().catch(()=>null);
-            if (!members) { await message.reply("Impossible de vérifier les membres. Utilise leur ID Discord."); return true; }
             const normalize = value => String(value || '').trim().toLowerCase();
+            const cached = message.guild?.members.cache;
+            const searched = await message.guild?.members.search({query,limit:100}).catch(()=>null);
+            const members = new Map([...(cached || []), ...(searched || [])]);
             const matches = [...members.values()].filter(m => !m.user.bot && [m.displayName,m.user.username,m.user.globalName].some(n => normalize(n) === normalize(query)));
+            if (!matches.length) {
+                await message.reply("Aucun membre trouvé avec ce pseudo exact. Essaie son nom d’utilisateur ou son ID Discord.");
+                return true;
+            }
             if (matches.length > 1) {
                 await message.reply({content:"Plusieurs membres correspondent. Utilise leur ID Discord :\n"+matches.slice(0,15).map(m=>m.user.username+" — "+m.id).join("\n"),allowedMentions:{parse:[]}});
                 return true;
