@@ -1540,7 +1540,7 @@ function recycleSettings315(u){
     const p=u?.progress315?.recycleSettings||{};
     return {set:['all','1','2'].includes(p.set)?p.set:'all',
         protectedRarities:RECYCLE_RARITIES315.filter(r=>Array.isArray(p.protectedRarities)&&p.protectedRarities.includes(r)),
-        keep:[1,2,3,4].includes(p.keep)?p.keep:1,
+        keep:[1,2,3,4].includes(p.keep)?p.keep:2,
         variant:['all','normal','holo'].includes(p.variant)?p.variant:'all',
         wishlist:p.wishlist===true,flex:p.flex===true};
 }
@@ -1637,7 +1637,7 @@ function buildRecycleSettings315(uid,u){
     return {content:null,embeds:[embed],files:[],components:[
         select('set','Sets concernés',setOptions),
         select('rarities','Raretés protégées (0 à 7)',RECYCLE_RARITIES315.map((r,i)=>({label:r,value:r,emoji:RECYCLE_EMOJI315[i],default:p.protectedRarities.includes(r)})),0,7),
-        select('keep','Exemplaires à conserver',[1,2,3,4].map(n=>({label:n+' exemplaire(s) — '+(n-1)+' doublon(s) conservés',value:String(n),default:p.keep===n}))),
+        select('keep','Exemplaires à conserver',[1,2,3,4].map(n=>({label:n===1?'Recycler tous les doublons':n+' exemplaire(s) — '+(n-1)+' doublon(s) conservés',...(n===1?{description:'Attention : réduit les possibilités d’échange.'}:{}),value:String(n),default:p.keep===n}))),
         select('variant','Variantes à recycler',[['all','Toutes les cartes'],['normal','Cartes classiques uniquement'],['holo','Cartes Holo uniquement']].map(([value,label])=>({label,value,default:p.variant===value}))),
         row315(recycleButton315(uid,'recyclewish','Wishlist','🤝',p.wishlist?ButtonStyle.Success:ButtonStyle.Secondary),
             recycleButton315(uid,'recycleflex','Flex','⭐',p.flex?ButtonStyle.Success:ButtonStyle.Secondary),
@@ -15425,6 +15425,7 @@ async function handleTcgInteractionInner(interaction) {
                 else if(action==='recyclereset'){Object.assign(prefs,recycleSettings315({}));changed=true;}
                 if(changed){P315.ensure(u).recycleSettings=prefs;if(!isSandboxId(marketUserId))tcgBridge.demanderSauvegarde?.();}
                 await interaction.editReply({attachments:[],...(action==='recycletariffs'?buildRecycleTariffs315(marketUserId):buildRecycleSettings315(marketUserId,u))});
+                if(changed&&action==='recyclesetting'&&parts[3]==='keep'&&prefs.keep===1)await interaction.followUp({content:'⚠️ Recycler tous tes doublons peut constituer un gros frein aux échanges et à la complétion des collections des autres collectionneur.euses. Il est recommandé de conserver au moins un doublon de chaque carte.',flags:64});
             });return true;
         }
         // Les anciens menus ne peuvent plus contourner les protections : ils rouvrent le centre.
