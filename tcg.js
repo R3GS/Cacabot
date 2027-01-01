@@ -11389,7 +11389,7 @@ async function buildFlexCardAttachment(card){
         const img=proxy?.img||await loadImage(card.filePath);
         const canvas=createCanvas(w+pad*2,h+pad*2),ctx=canvas.getContext('2d');
         ctx.imageSmoothingEnabled=true;ctx.patternQuality='best';
-        ctx.save();ctx.shadowColor=meta.glow;ctx.shadowBlur=8;
+        ctx.save();ctx.shadowColor=meta.hex;ctx.shadowBlur=8;
         ctx.drawImage(img,pad,pad,w,h);ctx.restore();
         return new AttachmentBuilder(toPng(canvas),{name:'flex_card.png'});
     }catch(error){console.warn('[TCG] Flex image :',error?.message||error);return new AttachmentBuilder(card.filePath,{name:'flex_card.png'});}
