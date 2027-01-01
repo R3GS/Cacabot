@@ -41,6 +41,7 @@ let penduStats = {};
 let penduPublicationPending = null;
 
 let twitchLiveEnCours = false;
+const {restoreWebhookAuthors,repairQuotes}=require('./quote-authors.js');
 let quotesData = []; // [{ id, texte, authorId, authorName, addedById, timestamp, channelId }]
 let welcomeData = { channelId: null, actif: true };
 let warnsData = {}; // userId -> [{ id, reason, modoId, modoTag, timestamp, expiredNotified }]
@@ -269,6 +270,7 @@ async function loadAll() {
                 : {};
 
         quotesData = jsonRecord.quotes ?? [];
+        client.webhookMessagesAuthors = restoreWebhookAuthors(jsonRecord.quoteWebhookAuthors);
         welcomeData = jsonRecord.welcomeData ?? { channelId: null, actif: true };
         warnsData = jsonRecord.warns ?? {};
         destitutionVotesData = jsonRecord.destitutionVotes ?? {};
@@ -380,6 +382,7 @@ async function writeBackup315(){
             penduPublicationPending,
             avertissementsRedemarrageMinijeux,
             quotes: quotesData,
+            quoteWebhookAuthors: Object.fromEntries(client.webhookMessagesAuthors || []),
             welcomeData: welcomeData,
             warns: warnsData,
             destitutionVotes: destitutionVotesData,
@@ -3473,14 +3476,35 @@ client.once('clientReady', async () => {
     scheduleNonOverlappingCheck('mini-jeux', verifierMotusAutomatique, 5 * 1000, true);
 
     // Tâches de fond sans bloquer l'état du bot
+    const completeMembers = new Map();
     for (const guild of client.guilds.cache.values()) {
-        await guild.members.fetch().catch(() => {});
+        const members = await guild.members.fetch().catch(() => null);
+        if (members) completeMembers.set(guild.id, members);
     }
     dashboardMembersReady = true;
     console.log(`✅ Membres fetchés`);
 
     for (const guild of client.guilds.cache.values()) {
         await initialiserWebhooksRoulette(guild);
+        if (guild.id === '720057528351850547') {
+            try {
+                const members = completeMembers.get(guild.id);
+                const webhooks = await guild.fetchWebhooks().catch(() => null);
+                const webhookIds = new Set([...(webhooks?.values() || [])]
+                    .filter(w => w.name === 'Cacabot Roulette' && w.owner?.id === client.user.id)
+                    .map(w => w.id));
+                const result = repairQuotes(quotesData, {guildId:guild.id,
+                    provenance:client.webhookMessagesAuthors, webhookIds, members,
+                    locks:ROULETTE_ETATS.pseudoLock});
+                if (result.repaired) {
+                    demanderSauvegarde();
+                    await saveAll();
+                }
+                console.log('[QUOTES] Migration : '+result.repaired+' réparées, '+result.unresolved+' non attribuées.');
+            } catch (error) {
+                console.warn('[QUOTES] Migration historique non terminée :', error?.message);
+            }
+        }
     }
 
     scheduleBirthdayCheck(client);

@@ -10787,10 +10787,11 @@ async function handleRouletteTransfoMessage(message, client) {
         if (msgWebhook?.id) {
             if (!client.webhookMessagesAuthors) client.webhookMessagesAuthors = new Map();
             client.webhookMessagesAuthors.set(msgWebhook.id, message.author.id);
-            if (client.webhookMessagesAuthors.size > 2000) {
+            if (client.webhookMessagesAuthors.size > require('./quote-authors.js').MAX_WEBHOOK_AUTHORS) {
                 const premier = client.webhookMessagesAuthors.keys().next().value;
                 client.webhookMessagesAuthors.delete(premier);
             }
+            bridge.demanderSauvegarde();
         }
         if (!client.webhookDeletedMessages) client.webhookDeletedMessages = new Set();
         client.webhookDeletedMessages.add(message.id);

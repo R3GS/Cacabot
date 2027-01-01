@@ -24,6 +24,7 @@ function initQuotesState(bridge) {
 }
 
 const {fresh:chooseQuote315}=require('./community-qol.js');
+const {resolveMessageAuthor}=require('./quote-authors.js');
 async function buildQuoteEmbedAndRow(quote, totalQuotes, filterId, guild) {
     const auteurMembre = !quote.isWebhook ? (guild?.members.cache.get(quote.authorId) || await guild?.members.fetch(quote.authorId).catch(()=>null)) : null;
     const avatarUrl = serverAvatarURL(auteurMembre,{ dynamic: true, size: 256 }) ?? quote.avatarUrl;
@@ -111,8 +112,8 @@ async function handleQuotesMessage(message, response) {
             return true;
         }
 
-        const estWebhook = Boolean(repliedMsg.webhookId);
-        if (repliedMsg.author.bot && !estWebhook) {
+        const {authorId, isWebhook: estWebhook} = resolveMessageAuthor(repliedMsg, message.client?.webhookMessagesAuthors);
+        if (repliedMsg.author.bot && !repliedMsg.webhookId) {
             await message.reply("On ne cite pas les bots, seulement les membres et les webhooks !");
             return true;
         }
@@ -125,20 +126,22 @@ async function handleQuotesMessage(message, response) {
             return true;
         }
 
-        const existeDeja = quotesData.some(q => q.texte === texteCité && q.authorId === repliedMsg.author.id && q.imageUrl === imagePieceJointe);
+        const existeDeja = quotesData.some(q => q.texte === (texteCité || '(Image)') && q.authorId === authorId && q.imageUrl === imagePieceJointe);
         if (existeDeja) {
             await message.reply("Cette phrase ou image est déjà enregistrée dans les archives du serveur !");
             return true;
         }
 
         const nextId = quotesData.length > 0 ? Math.max(...quotesData.map(q => q.id)) + 1 : 1;
-        const auteurNom = repliedMsg.member?.displayName ?? repliedMsg.author.username;
-        const auteurAvatar = estWebhook ? repliedMsg.author.displayAvatarURL({ dynamic: true, size: 256 }) : await fetchServerAvatarURL(repliedMsg.member||repliedMsg.author,{ dynamic: true, size: 256 },message.guild);
+        const membreAuteur = !estWebhook ? (message.guild?.members.cache.get(authorId) || await message.guild?.members.fetch(authorId).catch(()=>null)) : null;
+        const auteurNom = membreAuteur?.displayName ?? repliedMsg.member?.displayName ?? repliedMsg.author.username;
+        const auteurAvatar = membreAuteur ? await fetchServerAvatarURL(membreAuteur,{ dynamic: true, size: 256 },message.guild) : repliedMsg.author.displayAvatarURL({ dynamic: true, size: 256 });
 
         const nouvelleCitation = {
             id: nextId,
             texte: texteCité || '(Image)',
-            authorId: repliedMsg.author.id,
+            authorId,
+            ...(repliedMsg.webhookId && !estWebhook ? {sourceWebhookId: repliedMsg.webhookId} : {}),
             authorName: auteurNom,
             avatarUrl: auteurAvatar,
             isWebhook: estWebhook,
@@ -154,7 +157,7 @@ async function handleQuotesMessage(message, response) {
 
         const descriptionConf = estWebhook
             ? `> *« ${texteCité || 'Image'} »*\n\n— **${auteurNom}** *(Webhook)* dans <#${message.channel.id}>`
-            : `> *« ${texteCité || 'Image'} »*\n\n— <@${repliedMsg.author.id}> dans <#${message.channel.id}>`;
+            : `> *« ${texteCité || 'Image'} »*\n\n— <@${authorId}> dans <#${message.channel.id}>`;
 
         const embedConf = new EmbedBuilder()
             .setColor(0xf1c40f)
@@ -244,10 +247,16 @@ async function handleQuotesSlash(interaction) {
     let customFilterId = 'all';
 
     if (query) {
-        const idDirect = parseInt(query, 10);
-        if (!isNaN(idDirect)) {
+        const mentionId = /^<@!?(\d{17,20})>$/.exec(query)?.[1];
+        const member = mentionId ? null : quotesState.findMemberByName(interaction.guild, query).found;
+        const memberId = mentionId || member?.id;
+        const idDirect = /^\d+$/.test(query) ? Number(query) : NaN;
+        if (memberId) {
+            pool = quotesData.filter(q => q.authorId === memberId && !q.isWebhook);
+            customFilterId = memberId;
+        } else if (!isNaN(idDirect)) {
             const q = quotesData.find(x => x.id === idDirect);
-            if (q) pool = [q];
+            pool = q ? [q] : [];
         } else {
             const parMot = quotesData.filter(x => x.texte?.toLowerCase().includes(query) || x.authorName?.toLowerCase().includes(query));
             if (parMot.length > 0) {
@@ -257,6 +266,7 @@ async function handleQuotesSlash(interaction) {
         }
     }
 
+    if (!pool.length) { await interaction.reply({content:'Aucune citation trouvée !', flags:64}); return true; }
     await interaction.deferReply();
     const quoteChoisie = chooseQuote315(pool,'quote:'+customFilterId,q=>String(q.id));
     const { embed, row } = await buildQuoteEmbedAndRow(quoteChoisie, quotesData.length, customFilterId, interaction.guild);
@@ -271,7 +281,11 @@ async function handleQuotesButton(interaction) {
     if (!interaction.isButton()) return false;
 
     if(interaction.customId.startsWith('quote_author_')){
-        const [, ,uid,rawPage]=interaction.customId.split('_');
+        const [, ,oldUid,rawPage]=interaction.customId.split('_');
+        // An embed sent before the migration may still carry the old webhook ID.
+        const oldQuoteId = /Citation N°(\d+)/.exec(interaction.message.embeds?.[0]?.title || '')?.[1];
+        const origin = oldQuoteId && quotesState.getQuotesData().find(q => String(q.id) === oldQuoteId && q.sourceWebhookId === oldUid && !q.isWebhook);
+        const uid = origin?.authorId || oldUid;
         const list=quotesState.getQuotesData().filter(q=>q.authorId===uid);
         const pages=Math.max(1,Math.ceil(list.length/8)),page=Math.min(pages-1,Math.max(0,Number(rawPage)||0));
         const lines=list.slice(page*8,page*8+8).map(q=>'**#'+q.id+'** — '+String(q.texte||'Image').slice(0,300)+(q.messageUrl?' · [Source]('+q.messageUrl+')':''));
