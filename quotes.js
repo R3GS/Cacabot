@@ -85,17 +85,31 @@ async function handleQuotesMessage(message, response) {
             const pending = quotesData.filter(q=>q.isWebhook);
             const page = Math.max(1, Number.parseInt(args[3],10)||1);
             const lines = pending.slice((page-1)*15,page*15).map(q=>'#'+q.id+' — '+String(q.authorName||'Webhook').slice(0,80));
-            await message.reply({content:'Citations de webhooks non attribuées : '+pending.length+' · Page '+page+'/'+Math.max(1,Math.ceil(pending.length/15))+'\n'+(lines.join('\n')||'Aucune.')+'\n!quote repair [numéro] @membre',allowedMentions:{parse:[]}});
+            await message.reply({content:'Citations de webhooks non attribuées : '+pending.length+' · Page '+page+'/'+Math.max(1,Math.ceil(pending.length/15))+'\n'+(lines.join('\n')||'Aucune.')+'\n!quote repair [numéro] pseudo / mention / ID',allowedMentions:{parse:[]}});
             return true;
         }
         const id = /^#?\d+$/.test(args[2]||'') ? Number(args[2].replace('#','')) : null;
-        const targetId = /^<@!?(\d{17,20})>$/.exec(args[3]||'')?.[1];
+        const query = args.slice(3).join(' ').trim();
+        const targetId = /^(?:<@!?(\d{17,20})>|(\d{17,20}))$/.exec(query);
         const quote = quotesData.find(q=>q.id===id);
-        if (!quote || (!quote.isWebhook && !quote.sourceWebhookId) || !targetId || args.length!==4) {
-            await message.reply("Usage : `!quote repair 4 @membre` (citation relayée uniquement), ou `!quote repair pending`.");
+        if (!quote || (!quote.isWebhook && !quote.sourceWebhookId) || !query) {
+            await message.reply("Usage : `!quote repair 4 pseudo`, mention ou ID Discord (citation relayée uniquement), ou `!quote repair pending`.");
             return true;
         }
-        const target = await message.guild?.members.fetch(targetId).catch(()=>null);
+        let target;
+        if (targetId) {
+            target = await message.guild?.members.fetch(targetId[1] || targetId[2]).catch(()=>null);
+        } else {
+            const members = await message.guild?.members.fetch().catch(()=>null);
+            if (!members) { await message.reply("Impossible de vérifier les membres. Utilise leur ID Discord."); return true; }
+            const normalize = value => String(value || '').trim().toLowerCase();
+            const matches = [...members.values()].filter(m => !m.user.bot && [m.displayName,m.user.username,m.user.globalName].some(n => normalize(n) === normalize(query)));
+            if (matches.length > 1) {
+                await message.reply({content:"Plusieurs membres correspondent. Utilise leur ID Discord :\n"+matches.slice(0,15).map(m=>m.user.username+" — "+m.id).join("\n"),allowedMentions:{parse:[]}});
+                return true;
+            }
+            target = matches[0];
+        }
         if (!target || target.user.bot) {
             await message.reply("Membre humain introuvable.");
             return true;
