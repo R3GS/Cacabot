@@ -5,6 +5,7 @@ const GUILD_ID = '720057528351850547';
 const ROLE_ID = '1572007430152261672';
 const CHANNEL_ID = '1572007962199851059';
 const MESSAGES = Object.freeze({
+ '01-01': "🎆 **Bonne année, Regaïa !**\n\nPour bien commencer cette nouvelle année, Cacabot vous offre quelques boosters RegaDex supplémentaires !\n\nQue cette année soit remplie de cartes légendaires, de Full Arts, de God Packs et de beaucoup moins de doublons.\n\nMerci de faire vivre la communauté. Bonne année à toutes et à tous ! 💛",
  '12-24': "**🎄 C'est le réveillon de Noël !**\n\nEn attendant que le Père Noël passe, Cacabot vous offre **2 boosters festifs** ! Parce qu'apparemment, offrir du caca emballé n'était pas une option acceptable.\n\nPassez un merveilleux réveillon ! 💗",
  '12-25': "**🎅 Joyeux Noël !**\n\nLe Père Cacabot est passé cette nuit et vous a déposé **2 boosters festifs** supplémentaires sous le sapin !\n\nEn espérant que vos tirages soient meilleurs que les cadeaux de votre tante. 🎁",
  '10-31': "**🎃 Un booster ou un sort ?**\n\nCacabot vous offre **2 boosters festifs** pour Halloween !\n\nLe véritable film d'horreur, ce sera d'obtenir six cartes communes. 👻",
