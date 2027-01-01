@@ -7215,7 +7215,7 @@ async function undercoverAction(interaction,session,op,argument){
         if(op==='undercoverTestSpeed'){if(['normal','fast','instant'].includes(argument))state.testSpeed=argument;return privateResponse(interaction,'✅ Vitesse appliquée aux prochaines étapes.');}
         if(op==='undercoverTestPreview'){
             await interaction.deferReply({flags:MessageFlags.Ephemeral});
-            const image=await undercoverFinalCanvas(session,'civil');return interaction.editReply({files:[new AttachmentBuilder(image,{name:'undercover-apercu.jpg'})]});
+            const image=await undercoverFinalCanvas(session,'civil');return interaction.editReply({attachments:[],files:[new AttachmentBuilder(image,{name:'undercover-apercu.jpg'})]});
         }
         if(op==='undercoverTestWords'&&state.step==='undercoverWords'){
             await privateResponse(interaction,'⏩ Indices terminés pour le test.');
@@ -7573,13 +7573,16 @@ async function socialAction(interaction, session, op) {
         slot.artAvailable = Boolean(art);
         const payload = socialPanel(session, slot);
         if (art) payload.files = [new AttachmentBuilder(art, { name: 'mes-cartes.png' })];
+        payload.attachments=[];
         return interaction.editReply(ArcadeVisuals.embeddedPayload(payload));
     }
     const panelUpdate = () => {
         const payload=socialPanel(session,slot);
-        const image=interaction.message?.attachments?.find(a=>a.name==='mes-cartes.png');
+        const media=ArcadeVisuals.embeddedAsset(interaction.message,{index:0,key:'image',name:'mes-cartes.png'});
+        const listed=[...(interaction.message?.attachments?.values?.()||[])].filter(a=>a.name==='mes-cartes.png');
+        const image=media?listed.find(a=>String(a.id)===String(media.id)):listed.at(-1);
         if(slot.artAvailable&&image){payload.embeds[0].setImage('attachment://'+image.name);payload.attachments=[{id:image.id}];}
-        else if(slot.artAvailable){const media=ArcadeVisuals.embeddedAsset(interaction.message,{index:0,key:'image',name:'mes-cartes.png'});if(media)payload.embeds[0].setImage(media.url);}
+        else if(slot.artAvailable&&media){payload.embeds[0].setImage(media.url);payload.attachments=[];}
         else if(!slot.artAvailable)payload.attachments=[];
         return payload;
     };

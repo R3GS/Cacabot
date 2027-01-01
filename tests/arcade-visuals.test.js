@@ -345,3 +345,42 @@ test('partial consumed lobby upload is given time and only its missing canvas is
  assert.deepEqual(h.edits[0].files.map(f=>f.name),[pic.name]);
  assert.deepEqual(fixed.components,[{id:'join'}]);assert.deepEqual(h.counts(),{posts:1,deletes:0});
 });
+
+
+test('embed refresh explicitly retains only intended standalone files, even when Discord hides consumed uploads',async()=>{
+ const h=consumedHarness(),notes={name:'notes.txt',attachment:Buffer.from('notes')};
+ let m=await V.sendVisual(h.session,{embeds:[page],files:[pic,notes]});
+ const original=m.embeds[0].image.url,notesId=[...m.attachments.keys()][0];
+ const edit=h.session.channel.messages.edit;
+ h.session.channel.messages.edit=async(id,p)=>{
+  const updated=await edit(id,p);
+  // A PATCH without an explicit retention list can expose previously consumed files.
+  if(p.embeds&&!Array.isArray(p.attachments)){const asset=V.embeddedAsset(updated,{index:0,key:'image',name:pic.name});updated.attachments.set(asset.id,{...asset,size:pic.attachment.length});}
+  return updated;
+ };
+ for(let i=0;i<5;i++){
+  m=await V.editVisual(h.session,m,{embeds:[{...page,footer:{text:'Vote '+i}}]},normalize);
+  assert.deepEqual(h.edits.at(-1).attachments,[{id:notesId}]);
+  assert.equal(m.embeds[0].image.url,original);
+  assert.deepEqual([...m.attachments.keys()],[notesId]);
+  assert.equal(h.edits.at(-1).files,undefined);
+ }
+});
+test('a same-name orphan with a different upload ID is removed without replacing the consumed canvas',async()=>{
+ const h=consumedHarness(),notes={name:'notes.txt',attachment:Buffer.from('notes')};
+ let m=await V.sendVisual(h.session,{embeds:[page],files:[pic,notes]});
+ const original=m.embeds[0].image.url,notesId=[...m.attachments.keys()][0];
+ const old={id:'999',name:pic.name,size:pic.attachment.length,url:'https://cdn.discordapp.com/attachments/1480756332373213275/999/fmk.jpg'};
+ m.attachments.set(old.id,old);
+ assert.equal(V.verified(m,{embeds:[page],files:[pic,notes]}),false);
+ m=await V.editVisual(h.session,m,{components:[]},normalize);
+ assert.deepEqual([...m.attachments.keys()],[notesId]);
+ assert.equal(m.embeds[0].image.url,original);
+ assert.equal(h.edits.at(-1).files,undefined);
+ assert(V.verified(m,{embeds:[page],files:[pic,notes]}));
+ for(let i=0;i<3;i++){
+  m=await V.editVisual(h.session,m,{embeds:[{...page,footer:{text:'Vote '+i}}],files:[pic,notes],attachments:[]},normalize);
+  assert.equal(m.embeds[0].image.url,original);
+  assert.equal(m.attachments.size,1);
+ }
+});
