@@ -389,6 +389,9 @@ async function prepareArcadeShutdown315(){
             }catch(error){console.warn('[PLAY] Annonce de redémarrage ignorée :',error?.message||error);}
             const unique=new Map(restartRefs315(session).map(([obj,key])=>[obj[key].id,obj[key]]));
             for(const msg of unique.values()){
+                // The idle panel is a persistent entry point, not an active game panel.
+                // Its message reference is already saved in the session checkpoint.
+                if(session.phase==='idle'&&msg.id===session.idleMessage315?.id)continue;
                 try{const fresh=await session.channel.messages.fetch({message:msg.id,force:true});const panel=await captureRestartPanel315(fresh,session,msg);session.restart315.panels.push(panel);}catch(error){console.warn('[PLAY] Panneau conservé pendant le redémarrage :',error?.message||error);}
             }
             // Ne supprimer aucun panneau tant que son contenu complet n'est pas durablement enregistré.
@@ -495,7 +498,12 @@ async function restoreArcade315(client){
             const plannedRestart=session.restart315;
             if(plannedRestart)await restoreRestartPanels315(session,oldDeadline);
             if(cutoff&&!publicWindowOpen(session)){session.restoring315=false;session.restarting315=false;delete session.restart315;retryRestoreChannels315.delete(id);await closeSession(session,publicClosedReason315(session));continue;}
-            if(session.phase==='idle'){session.idleMessage315=await editPlayMessage(session,session.idleMessage315,idlePayload315(session))||await channel.send(idlePayload315(session));}
+            if(session.phase==='idle'){
+                const panel=session.idleMessage315;
+                const existing=panel?.id?await fetchRestartMessage315(channel,panel.id):null;
+                session.idleMessage315=existing?await editPlayMessage(session,existing,idlePayload315(session)):await sendArcadeVisual(session,idlePayload315(session));
+                if(!session.idleMessage315)throw Error('Panneau Arcade en attente indisponible');
+            }
             else if(session.phase==='lobby'){if(session.lobby)session.lobby=await publishLobby315(session,[],session.lobby)||session.lobby;else {session.lobby=await publishLobby315(session);}}
             else if(session.phase==='ballot'&&session.ballot){session.ballot.message=await editPlayMessage(session,session.ballot.message,ballotPayload(session,session.ballot))||session.ballot.message;}
             else if(session.phase==='continue'&&session.continueMessage)session.continueMessage=await editPlayMessage(session,session.continueMessage,continuePayload(session))||session.continueMessage;
