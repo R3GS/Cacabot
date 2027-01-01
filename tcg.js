@@ -11382,14 +11382,14 @@ async function handleCarteCommand(targetResponder, authorMember, rawArg, channel
 
 async function buildFlexCardAttachment(card){
     if(!card?.filePath||!fs.existsSync(card.filePath))return null;
-    const w=250,h=350,pad=12,meta=RARITY_META[card.rarity]||RARITY_META.Commune;
+    const w=500,h=700,pad=24,meta=RARITY_META[card.rarity]||RARITY_META.Commune;
     try{
         const job=card.rarity==='Secrète'?null:marketCardJob(card,w,h,false);
         const proxy=job&&(await readMarketProxy(job)||await getOrCreateProxyImage(job.source,job.file,w,h,job.fx));
         const img=proxy?.img||await loadImage(card.filePath);
         const canvas=createCanvas(w+pad*2,h+pad*2),ctx=canvas.getContext('2d');
         ctx.imageSmoothingEnabled=true;ctx.patternQuality='best';
-        ctx.save();ctx.shadowColor=meta.hex;ctx.shadowBlur=8;
+        ctx.save();ctx.shadowColor=meta.hex;ctx.shadowBlur=16;
         ctx.drawImage(img,pad,pad,w,h);ctx.restore();
         return new AttachmentBuilder(toPng(canvas),{name:'flex_card.png'});
     }catch(error){console.warn('[TCG] Flex image :',error?.message||error);return new AttachmentBuilder(card.filePath,{name:'flex_card.png'});}
