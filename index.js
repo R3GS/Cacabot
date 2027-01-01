@@ -3093,6 +3093,15 @@ client.once('clientReady', async () => {
     // tout fonctionnement sans données validées.
     try {
         await loadAll();
+        await require('./security.js').synchroniserTribunauxExistants();
+    } catch (error) {
+        donneesChargees = false;
+        console.error('🚨 ARRÊT DE SÉCURITÉ : restauration impossible.', error);
+        process.exit(1);
+        return;
+    }
+
+    try {
         const quoteMigration = repairQuotes(quotesData, {guildId: '720057528351850547',
             provenance: client.webhookMessagesAuthors});
         if (quoteMigration.repaired || quoteMigration.reverted) {
@@ -3100,12 +3109,8 @@ client.once('clientReady', async () => {
             await saveAll().catch(error=>console.error('[QUOTES] Sauvegarde de migration à réessayer :',error?.message));
         }
         console.log('[QUOTES] Migration : '+quoteMigration.repaired+' réparées, '+quoteMigration.reverted+' attributions annulées, '+quoteMigration.unresolved+' non attribuées.');
-        await require('./security.js').synchroniserTribunauxExistants();
     } catch (error) {
-        donneesChargees = false;
-        console.error('🚨 ARRÊT DE SÉCURITÉ : restauration impossible.', error);
-        process.exit(1);
-        return;
+        console.error('[QUOTES] Migration historique non terminée :',error?.message);
     }
 
     try {
