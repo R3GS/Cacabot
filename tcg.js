@@ -7856,17 +7856,35 @@ async function boosterSetChoiceCanvas315(sets){
     return finishCanvas315(canvas,'choix_boosters.png');
 }
 
+function buildEmptyBoosterPayload(memberId, nextTs, hasNotif) {
+    const next = Number.isFinite(nextTs) && nextTs > 0
+        ? `⏱️ Ton prochain booster gratuit sera disponible <t:${Math.floor(nextTs / 1000)}:R>.`
+        : '⏱️ Le délai de recharge de ton prochain booster gratuit est indisponible.';
+    return {
+        content: `**🎁 Aucun booster à ouvrir**\n\nTu n'as actuellement aucun booster à ouvrir.\n\n${next}`,
+        embeds: [], files: [], attachments: [],
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder()
+            .setCustomId(`tcg:notif:menu:${memberId}:ephem`)
+            .setLabel(hasNotif ? 'Notifications ✓' : 'Notifications')
+            .setEmoji('🔔')
+            .setStyle(hasNotif ? ButtonStyle.Primary : ButtonStyle.Secondary))]
+    };
+}
+
 async function buildSetSelectionPayload(member, boosterType = 'normal', previewUser = null) {
-    const sets = getPlayableSets(isSandboxId(member.id));
+    const isTest = isSandboxId(member.id);
     const u = previewUser || getOrCreateTcgUser(member.id);
+    const nextTs = getNextBoosterTimestamp(u);
     const totalAvailable = getTotalAvailableBoosters(u);
     const fiveCardCount = u.inventory?.fiveCardBooster || 0;
-    const nextTs = getNextBoosterTimestamp(u);
-    const maxFree = getMaxFreeBoosters(u);
     const hasNotif = Boolean(getStoreData().notifs?.[member.id]);
-
+    // No rendering for an empty real inventory; keep admin previews unchanged.
+    if (!isTest && !previewUser && totalAvailable <= 0 && fiveCardCount <= 0) {
+        return buildEmptyBoosterPayload(member.id, nextTs, hasNotif);
+    }
+    const sets = getPlayableSets(isTest);
+    const maxFree = getMaxFreeBoosters(u);
     const selectionCanvas=await boosterSetChoiceCanvas315(sets);
-    const isTest = isSandboxId(member.id);
     const stockBreakdown = [
         u.freeBoosters > 0 ? `Gratuits **${u.freeBoosters}/${maxFree}**` : null,
         u.inventory?.weeklyBooster > 0 ? `Hebdos **${u.inventory.weeklyBooster}**` : null,
@@ -7948,10 +7966,14 @@ async function showSetSelectionPublic(interaction, member, boosterType, preserve
 }
 
 function buildOpenPromptPayload(member, u, fromHub = false) {
-    const totalAvail = getTotalAvailableBoosters(u);
     const nextTs = getNextBoosterTimestamp(u);
+    const totalAvail = getTotalAvailableBoosters(u);
+    const fiveCardCount = u.inventory?.fiveCardBooster || 0;
     const data = getStoreData();
     const hasNotif = Boolean(data.notifs?.[member.id]);
+    if (!isSandboxId(member.id) && totalAvail <= 0 && fiveCardCount <= 0) {
+        return buildEmptyBoosterPayload(member.id, nextTs, hasNotif);
+    }
     const hubSuffix = fromHub ? ':1' : '';
 
     const unactivatedReminders = [];
@@ -7972,7 +7994,6 @@ function buildOpenPromptPayload(member, u, fromHub = false) {
     if ((u.inventory?.festiveBooster || 0) > 0) extraSegments.push(`🎉 **Festifs :** \`${u.inventory.festiveBooster}/${MAX_FESTIVE_BOOSTERS}\``);
     if ((u.inventory?.masterBooster || 0) > 0) extraSegments.push(`🏆 **De Maître :** \`${u.inventory.masterBooster}\``);
     if ((u.inventory?.booster || 0) > 0) extraSegments.push(`🛒 **Bonus / Achetés :** \`${u.inventory.booster}\``);
-    const fiveCardCount = u.inventory?.fiveCardBooster || 0;
     const extraLine = extraSegments.length > 0 ? ` • ${extraSegments.join(' • ')}` : '';
     const fiveLine = fiveCardCount > 0 ? `\n🎴 **Boosters 5 cartes en stock :** \`${fiveCardCount}\`` : '';
 
