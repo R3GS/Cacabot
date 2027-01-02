@@ -3127,7 +3127,7 @@ function buildInventaireEmbed(membre) {
             items.push({status,text:`**${meta.label} ×${qte}** — ${meta.desc}`});
             options.push({
                 label: `${meta.label} (x${qte})`.slice(0, 100),
-                description: ((status===2?'Indisponible • ':status===1?'Cible requise • ':'')+meta.desc).slice(0,100),
+                description: ((status===2?'Inutile pour le moment • ':status===1?'Cible requise • ':'')+meta.desc).slice(0,100),
                 value: key
             });
         }
