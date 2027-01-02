@@ -2337,6 +2337,7 @@ function construireDiagnosticSpecialise(type, ownerId) {
     // =========================
 
 const interactionGuard315=require('./interaction-guard.js').createInteractionGuard();
+const interactionDiagnostic315=perf315.createInteractionDiagnostic(originalConsoleError);
 client.on('interactionCreate', async (interaction) => {
 const reservation315=interactionGuard315.begin(interaction);
 if(reservation315.state==='replay'){perf315.metrics.record('error:duplicate-replay',0);return;}
@@ -2344,7 +2345,7 @@ const rejectionFeedback315=reservation315.state!=='accepted'?interactionGuard315
 if(reservation315.state!=='accepted'&&!rejectionFeedback315){
     perf315.metrics.record('error:interaction-saturated',0);return;
 }
-const finishPerf315=perf315.observeInteraction(interaction);
+const finishPerf315=perf315.observeInteraction(interaction,{diagnostic:interactionDiagnostic315});
 let failedInteraction315=false;
 try {
     if(reservation315.state==='saturated'){
@@ -2381,8 +2382,8 @@ try {
         await handleTcgInteraction(interaction);
         return;
     }
-    // Roulette draws and inventory shortcuts must acknowledge before other modules.
-    if(interaction.isButton()&&(/^(roulette_tenter_|rlt_quickskip:)/.test(interaction.customId)||interaction.customId==='roulette_tour')){
+    // Persistent Roulette custom IDs go directly to their handler, including old reminders.
+    if(/^(roulette_|rlt[_:]|rltpts:|rltgive:|rchance:)/.test(interaction.customId||'')){
         await handleRouletteButton(interaction,client);return;
     }
     if (await perfPanel315.handle(interaction,perfOptions315())) return;
@@ -2450,7 +2451,7 @@ try {
     // =========================
     if (interaction.isChatInputCommand()) {
         if (interaction.guildId !== '720057528351850547') {
-            return interaction.reply({ content: "Les commandes slash de Cacabot sont exclusivement réservées au serveur Regaïa !", flags: 64 });
+            return await interaction.reply({ content: "Les commandes slash de Cacabot sont exclusivement réservées au serveur Regaïa !", flags: 64 });
         }
 
         const aliasMap = {
@@ -2532,7 +2533,7 @@ try {
         if (await handleDestinSlash(interaction)) return;
 
         if (commandName === 'horoscope') {
-            return interaction.reply({ embeds: [buildHoroscopeEmbed()] });
+            return await interaction.reply({ embeds: [buildHoroscopeEmbed()] });
         }
 
         if (await handleAnimalSlash(interaction, client)) return;
@@ -2544,7 +2545,7 @@ try {
         if (commandName === 'rltstate') {
             const cibleUser = interaction.options.getUser('membre') ?? interaction.user;
             const member = interaction.guild?.members.cache.get(cibleUser.id) ?? interaction.member;
-            return interaction.reply({ embeds: [buildRouletteStateEmbed(member, interaction.guildId)] });
+            return await interaction.reply({ embeds: [buildRouletteStateEmbed(member, interaction.guildId)] });
         }
 
         // =========================
@@ -2569,7 +2570,7 @@ try {
     // =========================
     if (interaction.isMessageContextMenuCommand()) {
         if (interaction.guildId !== '720057528351850547') {
-            return interaction.reply({ content: "Les commandes de Cacabot sont exclusivement réservées au serveur Regaïa !", flags: 64 });
+            return await interaction.reply({ content: "Les commandes de Cacabot sont exclusivement réservées au serveur Regaïa !", flags: 64 });
         }
         if (await handleToolsInteraction(interaction, client)) return;
         return;
@@ -2654,14 +2655,14 @@ try {
     // question_new_ est géré par handleSocialInteraction
 } catch (err) {
     failedInteraction315=true;
-    if (err?.code === 10062 || err?.message?.includes('Unknown interaction') || err?.message?.includes('expired')) {
+    if (perf315.isTerminalInteractionError(err)) {
         perf315.metrics.record('error:expired-interaction',0);
-        return; // Interaction expirée sur Discord, ignorer silencieusement
+        return; // Callback expiré/déjà acquitté : diagnostic local, aucune seconde tentative.
     }
     perf315.metrics.record('error:interaction',0);
     console.error('Erreur interactionCreate:', err);
     try {
-        if (!interaction.replied && !interaction.deferred) {
+        if (finishPerf315.canFallback()) {
             await interaction.reply({ content: "Une erreur est survenue lors de l'exécution.", flags: 64 }).catch(() => {});
         } else if (interaction.deferred && !interaction.replied && finishPerf315.kind()==='deferReply') {
             await interaction.editReply({content:"Une erreur est survenue lors de l’exécution.",embeds:[],components:[],attachments:[]}).catch(()=>{});
@@ -2673,7 +2674,7 @@ try {
     try{
         // A retired component or forgotten route should return feedback rather
         // than leaving Discord waiting. Never defer a modal opener globally.
-        if(!failedInteraction315&&reservation315.state==='accepted'&&finishPerf315.canFallback()&&(interaction.isMessageComponent?.()||interaction.isModalSubmit?.())){
+        if(!failedInteraction315&&reservation315.state==='accepted'&&finishPerf315.canFallback()&&(interaction.isMessageComponent?.()||interaction.isModalSubmit?.()||interaction.isCommand?.())){
             await interaction.reply({content:'Ce bouton ou formulaire n’est plus disponible. Rouvre le menu correspondant.',flags:64}).catch(()=>{});
         }
     }finally{reservation315.finish?.();finishPerf315();rejectionFeedback315?.();}

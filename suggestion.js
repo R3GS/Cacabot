@@ -303,13 +303,13 @@ async function handleSuggestionButtonUnlocked(interaction) {
         if(!interaction.isFromMessage?.()||interaction.message?.id!==msgId||Number(parts[2])!==revision){await interaction.reply({content:'La suggestion a changé. Rouvre le formulaire.',flags:64});return true;}
         const value=interaction.fields.getTextInputValue('value').trim();
         if((authorEdit||action==='sugg_adm_refuser')&&!value){await interaction.reply({content:'Merci de saisir un texte.',flags:64});return true;}
+        if(authorEdit&&value===data.texte){await interaction.reply({content:'Aucun changement.',flags:64});return true;}
+        await interaction.deferUpdate();
         if(authorEdit){
-            if(value===data.texte){await interaction.reply({content:'Aucun changement.',flags:64});return true;}
             data.texte=value.slice(0,2500);data.pour=[];data.contre=[];data.statut='en_attente';data.verrouille=false;delete data.justification;data.modifiedAt=Date.now();
         }else{applyDecision(data,statuses[action],value);}
         delete data.dashboardJob;
         data.revision=revision+1;suggestionBridge.demanderSauvegarde();
-        await interaction.deferUpdate();
         const author=interaction.guild.members.cache.get(data.authorId);
         await interaction.editReply({embeds:[buildSuggestionEmbed(data,author)],components:buildSuggestionRow(data),allowedMentions:{parse:[]}});
         await interaction.followUp({content:authorEdit?'Suggestion modifiée : les votes ont été remis à zéro.':'Décision enregistrée.',flags:64});return true;
@@ -321,6 +321,7 @@ async function handleSuggestionButtonUnlocked(interaction) {
         return interaction.reply({ content: "Les votes sont clos sur cette suggestion !", flags: 64 });
     }
 
+    await interaction.deferUpdate();
     const userId = interaction.user.id;
     const votePour = customId === 'sugg_vote_pour';
     let feedback = '';
@@ -350,7 +351,6 @@ async function handleSuggestionButtonUnlocked(interaction) {
     suggestionsData.set(msgId, data);
     suggestionBridge.demanderSauvegarde();
 
-    await interaction.deferUpdate();
     const authorMember = interaction.guild.members.cache.get(data.authorId) || await interaction.guild.members.fetch(data.authorId).catch(()=>null);
     const embed = buildSuggestionEmbed(data, authorMember);
     const rows = buildSuggestionRow(data);

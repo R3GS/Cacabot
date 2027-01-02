@@ -16512,7 +16512,7 @@ async function handleTcgInteractionInner(interaction) {
     if (action === 'store' && interaction.isButton()) {
         const ownerId = parts[3];
         const fromHub = parts[4] === '1';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const u = getOrCreateTcgUser(ownerId);
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
         const payload = buildStorePayload(actorMember, u, fromHub);
@@ -16523,7 +16523,7 @@ async function handleTcgInteractionInner(interaction) {
     if (action === 'claim' && interaction.isButton()) {
         const ownerId = parts[3];
         const fromHub = parts[4] === '1';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const u = getOrCreateTcgUser(ownerId);
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
         const payload = buildClaimPayload(actorMember, u, fromHub);
@@ -16533,7 +16533,7 @@ async function handleTcgInteractionInner(interaction) {
 
     if (action === 'buyholocancel' && interaction.isButton()) {
         const ownerId = parts[2];
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         await interaction.update({ content: '❌ Achat annulé.', embeds: [], components: [] });
         return true;
     }
@@ -16543,7 +16543,7 @@ async function handleTcgInteractionInner(interaction) {
         const fromHub = parts[3] === '1';
         const storeMsgId = parts[4] || '';
         const hubSuffix = fromHub ? ':1' : '';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
 
         const price = STORE_PRICES.holoTransform;
         const u = getOrCreateTcgUser(ownerId);
@@ -16601,7 +16601,7 @@ async function handleTcgInteractionInner(interaction) {
         const fromHub = parts[3] === '1';
         const storeMsgId = parts[4] || '';
         const hubSuffix = fromHub ? ':1' : '';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
 
         const price = STORE_PRICES.negativeTransform;
         const u = getOrCreateTcgUser(ownerId);
@@ -16796,7 +16796,7 @@ async function handleTcgInteractionInner(interaction) {
         const ownerId = parts[3];
         const fromHub = parts[4] === '1';
         const hubSuffix = fromHub ? ':1' : '';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
 
         const price = STORE_PRICES[itemKey];
         const u = getOrCreateTcgUser(ownerId);
@@ -17062,7 +17062,7 @@ async function handleTcgInteractionInner(interaction) {
         const itemKey = parts[3];
         const ownerId = parts[4];
         const fromHub = parts[5] === '1';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
 
         const backRows = [
@@ -17190,9 +17190,9 @@ async function handleTcgInteractionInner(interaction) {
         const itemKey = parts[2];
         const ownerId = parts[3];
         const fromHub = parts[4] === '1';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const u = getOrCreateTcgUser(ownerId);
-        if ((u.inventory[itemKey] || 0) <= 0) return interaction.reply({ content: "❌ Stock insuffisant.", flags: 64 }), true;
+        if ((u.inventory[itemKey] || 0) <= 0) { await interaction.reply({ content: "❌ Stock insuffisant.", flags: 64 }); return true; }
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
 
         if (itemKey === 'negativeTransform') {
@@ -17200,7 +17200,7 @@ async function handleTcgInteractionInner(interaction) {
             return true;
         }
         if (itemKey === 'luckyBooster') {
-            if (u.activeBonuses.luckyBooster) return interaction.reply({ content: "⚠️ Déjà actif sur ton prochain booster !", flags: 64 }), true;
+            if (u.activeBonuses.luckyBooster) { await interaction.reply({ content: "⚠️ Déjà actif sur ton prochain booster !", flags: 64 }); return true; }
             u.inventory.luckyBooster -= 1;
             u.activeBonuses.luckyBooster = true;
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
@@ -17209,7 +17209,7 @@ async function handleTcgInteractionInner(interaction) {
             return true;
         }
         if (itemKey === 'halfCooldown') {
-            if (u.activeBonuses.halfCooldown) return interaction.reply({ content: "⚠️ Déjà armé sur ton prochain booster !", flags: 64 }), true;
+            if (u.activeBonuses.halfCooldown) { await interaction.reply({ content: "⚠️ Déjà armé sur ton prochain booster !", flags: 64 }); return true; }
             u.inventory.halfCooldown -= 1;
             u.activeBonuses.halfCooldown = true;
             if (!isSandboxId(ownerId)) tcgBridge.demanderSauvegarde();
@@ -17244,7 +17244,7 @@ async function handleTcgInteractionInner(interaction) {
         const ownerId = parts[2];
         const page = parseInt(parts[3], 10) || 0;
         const fromHub = parts[4] === '1';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
         await sendNegativeTransformPicker(interaction, actorMember, page, fromHub);
         return true;
@@ -17252,7 +17252,7 @@ async function handleTcgInteractionInner(interaction) {
 
     if (action === 'negpick' && interaction.isStringSelectMenu()) {
         const ownerId = parts[2];
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
 
         const baseId = interaction.values[0];
         const baseCard = cardById.get(baseId);
@@ -17319,7 +17319,7 @@ async function handleTcgInteractionInner(interaction) {
         const ownerId = parts[2];
         const page = parseInt(parts[3], 10) || 0;
         const fromHub = parts[4] === '1';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
         await sendHoloTransformPicker(interaction, actorMember, page, fromHub);
         return true;
@@ -17327,7 +17327,7 @@ async function handleTcgInteractionInner(interaction) {
 
     if (action === 'holopick' && interaction.isStringSelectMenu()) {
         const ownerId = parts[2];
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
 
         const baseId = interaction.values[0];
         const baseCard = cardById.get(baseId);
@@ -17386,7 +17386,7 @@ async function handleTcgInteractionInner(interaction) {
 
         if (sub === 'pickuser' && interaction.isUserSelectMenu()) {
             const viewerId = parts[3];
-            if (!canControlTcgOwner(interaction.user.id, viewerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+            if (!canControlTcgOwner(interaction.user.id, viewerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
             const targetId = interaction.values[0];
             if (targetId === viewerId) {
                 await deferReplySilent(interaction);
@@ -17446,7 +17446,7 @@ async function handleTcgInteractionInner(interaction) {
 
         if (sub === 'cancelask' && interaction.isButton()) {
             const viewerId = parts[3];
-            if (interaction.user.id !== viewerId) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+            if (interaction.user.id !== viewerId) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
             await interaction.update({ content: '❌ Demande de consultation annulée.', embeds: [], components: [] });
             return true;
         }
@@ -17454,7 +17454,7 @@ async function handleTcgInteractionInner(interaction) {
         if (sub === 'confirm' && interaction.isButton()) {
             const targetId = parts[3];
             const viewerId = parts[4];
-            if (interaction.user.id !== viewerId) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+            if (interaction.user.id !== viewerId) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
 
             await interaction.update({ content: `📨 Demande envoyée à <@${targetId}> *(avec mention)* !`, embeds: [], components: [] });
 
@@ -17501,7 +17501,7 @@ async function handleTcgInteractionInner(interaction) {
             const ownerId = parts[3];
             const viewerId = parts[4];
             const fromHub = parts[5] === '1';
-            if (!canControlTcgOwner(interaction.user.id, viewerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+            if (!canControlTcgOwner(interaction.user.id, viewerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
 
             if(fromHub)await interaction.deferUpdate();else await deferReplySilent(interaction);
             const ownerMember = isSandboxId(ownerId)
@@ -17612,7 +17612,7 @@ async function handleTcgInteractionInner(interaction) {
         const binderMsgId = parts[2];
         const ownerId = parts[3];
         const viewerId = parts[4];
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const card = getCardByIdAny(interaction.values[0]);
         const uOwner = getOrCreateTcgUser(ownerId);
         if (!card || (uOwner.cards?.[card.id] || 0) <= 0) {
@@ -17868,7 +17868,7 @@ async function handleTcgInteractionInner(interaction) {
     if ((action === 'cartehub' || action === 'cartemissing') && interaction.isButton()) {
         const ownerId = parts[2];
         const page = parseInt(parts[3], 10) || 0;
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
         await interaction.update({
             content: null,
@@ -17881,7 +17881,7 @@ async function handleTcgInteractionInner(interaction) {
 
     if (action === 'cartemissingsel' && interaction.isStringSelectMenu()) {
         const ownerId = parts[2];
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const selected = interaction.values[0];
         if (selected.startsWith('__page:')) {
             const nextPage = parseInt(selected.slice('__page:'.length), 10) || 0;
@@ -17895,7 +17895,7 @@ async function handleTcgInteractionInner(interaction) {
             return true;
         }
         const card = cardById.get(selected);
-        if (!card) return interaction.reply({ content: "❌ Carte introuvable.", flags: 64 }), true;
+        if (!card) { await interaction.reply({ content: "❌ Carte introuvable.", flags: 64 }); return true; }
         const u = getOrCreateTcgUser(ownerId);
         const payload = (u.cards?.[card.id] || 0) > 0
             ? buildSingleCardPayload(card, ownerId)
@@ -17906,7 +17906,7 @@ async function handleTcgInteractionInner(interaction) {
 
     if (action === 'cartesearch' && interaction.isButton()) {
         const ownerId = parts[2];
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const modal = new ModalBuilder()
             .setCustomId(`tcg:cartemodalsub:${ownerId}`)
             .setTitle('Rechercher une carte RegaDex');
@@ -17923,7 +17923,7 @@ async function handleTcgInteractionInner(interaction) {
 
     if (action === 'cartemodalsub' && interaction.isModalSubmit()) {
         const ownerId = parts[2];
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const query = interaction.fields.getTextInputValue('carte_query').trim();
         const u = getOrCreateTcgUser(ownerId);
         const res = resolveCardQuery(query);
@@ -17988,7 +17988,7 @@ async function handleTcgInteractionInner(interaction) {
         const currentCardId = parts[3] || null;
         const rawSet = parts[4] || String(DEFAULT_SET_NUMBER);
         const activeSetNumber = rawSet === 'perso' ? 'perso' : (parseInt(rawSet, 10) || DEFAULT_SET_NUMBER);
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
 
         const selected = interaction.values[0];
         if (selected.startsWith('__page:') && currentCardId) {
@@ -18043,7 +18043,7 @@ async function handleTcgInteractionInner(interaction) {
         const dir = parts[2];
         const currentCardId = parts[3];
         const ownerId = parts[4];
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const u = getOrCreateTcgUser(ownerId);
         const currentCard = getCardByIdAny(currentCardId);
         const activeSetNumber = currentCard?.isPerso ? 'perso' : (currentCard?.setNumber || DEFAULT_SET_NUMBER);
@@ -18073,7 +18073,7 @@ async function handleTcgInteractionInner(interaction) {
     if (action === 'carteset' && interaction.isButton()) {
         const rawCurrentSet = parts[2] || String(DEFAULT_SET_NUMBER);
         const ownerId = parts[4];
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const u = getOrCreateTcgUser(ownerId);
         const ownedPerso = persoCatalog.filter(c => (u.cards?.[c.id] || 0) > 0);
         const activeSets = getPublicSets();
@@ -18827,7 +18827,7 @@ async function handleTcgInteractionInner(interaction) {
         const cardId = parts[2];
         const ownerId = parts[3];
         const context = parts[4] || 'card';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const card = getCardByIdAny(cardId);
         const u = getOrCreateTcgUser(ownerId);
         if (!card || (u.cards?.[card.id] || 0) <= 0) {
@@ -18878,7 +18878,7 @@ async function handleTcgInteractionInner(interaction) {
     if (action === 'flexpage' && interaction.isButton()) {
         const ownerId = parts[2];
         const page = parseInt(parts[3], 10) || 0;
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const actorMember = buildTcgMemberProxy(interaction.member, ownerId);
         await sendFlexPicker(interaction, actorMember, page);
         return true;
@@ -18886,7 +18886,7 @@ async function handleTcgInteractionInner(interaction) {
 
     if (action === 'flexset' && interaction.isStringSelectMenu()) {
         const ownerId = parts[2];
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const card = getCardByIdAny(interaction.values[0]);
         const u = getOrCreateTcgUser(ownerId);
         if (!card || (u.cards[card.id] || 0) <= 0) {
@@ -18910,7 +18910,7 @@ async function handleTcgInteractionInner(interaction) {
         const mode = parts[2];
         const ownerId = parts[3];
         const fromHub = parts[4] === '1';
-        if (!canControlTcgOwner(interaction.user.id, ownerId)) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (!canControlTcgOwner(interaction.user.id, ownerId)) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         const payload = {
             content: null,
             files: [],
@@ -18924,7 +18924,7 @@ async function handleTcgInteractionInner(interaction) {
 
     if (action === 'tradepick' && interaction.isUserSelectMenu()) {
         const initiatorId = parts[2];
-        if (interaction.user.id !== initiatorId) return interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }), true;
+        if (interaction.user.id !== initiatorId) { await interaction.reply({ content: buildTcgOwnerMismatchMessage(interaction), flags: 64 }); return true; }
         await interaction.deferUpdate();
         const targetMember = await interaction.guild.members.fetch(interaction.values[0]).catch(() => null);
         if (!targetMember || targetMember.user.bot || targetMember.id===initiatorId || !hasTcgRole(targetMember)) { await interaction.followUp({content:'Partenaire indisponible ou non éligible.',flags:64}); return true; }

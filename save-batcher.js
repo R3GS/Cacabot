@@ -5,7 +5,8 @@ function createSaveBatcher(write){
  function schedule(){
   if(running||scheduled||!pending)return;
   scheduled=true;
-  queueMicrotask(()=>{scheduled=false;void drain();});
+  // Give gateway/REST I/O a turn before synchronous snapshot serialization.
+  setImmediate(()=>{scheduled=false;void drain();});
  }
  async function drain(){
   if(running||!pending)return;

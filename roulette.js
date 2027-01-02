@@ -9164,19 +9164,20 @@ async function handleRouletteButton(interaction, client) {
             return interaction.reply({ content: "❌ Tu ne peux pas te renvoyer le malus à toi-même !", flags: 64 });
         }
 
+        await interaction.deferUpdate();
         const cible = interaction.guild?.members.cache.get(selectedId)
             || await interaction.guild?.members?.fetch?.(selectedId).catch(() => null);
         if (!cible) {
-            return interaction.reply({ content: "❌ Membre introuvable sur le serveur.", flags: 64 });
+            return interaction.followUp({ content: "❌ Membre introuvable sur le serveur.", flags: 64 });
         }
         if (cible.user?.bot) {
-            return interaction.reply({ content: "❌ Les bots sont insensibles aux malus de la roulette !", flags: 64 });
+            return interaction.followUp({ content: "❌ Les bots sont insensibles aux malus de la roulette !", flags: 64 });
         }
         if (ROULETTE_ROLE_JOUEUR_ID && !cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)) {
-            return interaction.reply({ content: `❌ **${cible.displayName}** ne participe pas à la roulette (rôle manquant) !`, flags: 64 });
+            return interaction.followUp({ content: `❌ **${cible.displayName}** ne participe pas à la roulette (rôle manquant) !`, flags: 64 });
         }
         if (estProtegeAntiAcharnement(cible.id)) {
-            return interaction.reply({
+            return interaction.followUp({
                 content: ROULETTE_ANTI_ACHARNEMENT_MSG,
                 flags: 64
             });
@@ -9198,21 +9199,23 @@ async function handleRouletteButton(interaction, client) {
                     `💀 **Le malus initial reste inchangé.**`
                 );
 
-            return interaction.reply({
+            return interaction.followUp({
                 embeds: [embedRemboursement],
                 flags: MessageFlags.Ephemeral
             });
         }
 
         if (outcomeId.startsWith('malus-') && outcomeId !== 'malus-brise-bouclier' && (rouletteBouclierActif.get(cible.id) || 0) > 0) {
-            return interaction.reply({
+            return interaction.followUp({
                 content: `🛡️ **Redirection annulée !** **${cible.displayName}** possède un **Bouclier** actif.\n↩️ Ton privilège de vote reste intact *(rien n'est utilisé)* et le malus reste inchangé.`,
                 flags: 64
             });
         }
 
         // Décrémente la charge
-        const restantes = charges - 1;
+        const chargesActuelles=rouletteVoteRedirectCharges.get(targetUserId)||0;
+        if(chargesActuelles<=0)return interaction.followUp({content:'Ce privilège a déjà été utilisé.',flags:64});
+        const restantes = chargesActuelles - 1;
         if (restantes <= 0) rouletteVoteRedirectCharges.delete(targetUserId);
         else rouletteVoteRedirectCharges.set(targetUserId, restantes);
 
@@ -9259,7 +9262,7 @@ async function handleRouletteButton(interaction, client) {
         bridge.demanderSauvegarde();
 
         const resteMsg = restantes > 0 ? ` (${restantes} charge${restantes > 1 ? 's' : ''} restante${restantes > 1 ? 's' : ''})` : ' *(c\'était ta dernière charge !)*';
-        await interaction.reply({
+        await interaction.followUp({
             content: `🎯 **${interaction.member.displayName}** utilise son privilège de vote populaire et renvoie le malus **${ROULETTE_NOMS[outcomeId] || outcomeId}** sur <@${cible.id}> !${resteMsg}\n> ${texteCible}`,
             flags: 0
         });
@@ -10013,7 +10016,13 @@ async function handleRouletteButton(interaction, client) {
             await interaction.followUp({ ...buildCooldownQuickUsePayload(member, res.finCooldown), flags: 64 });
             return true;
         }
-        await interaction.editReply({ content: null, embeds: res.embeds, components: res.components, files: res.files ?? [], attachments: [] });
+        const payload={ content: null, embeds: res.embeds, components: res.components, files: res.files ?? [], attachments: [] };
+        try{await interaction.editReply(payload);}
+        catch(error){
+            // Same already-computed draw, not a second spin. No new public message.
+            if(!interaction.message?.editable||interaction.message.flags?.has(64))throw error;
+            await interaction.message.edit(payload);
+        }
         await envoyerPingRedirection(interaction.channel, res);
         memoriserResultatRoulette(interaction.message.id, res.embeds[0], res.outcomeId, res.gifOptions);
         if (res.attenteChoix) rouletteChoixEnAttente.add(interaction.message.id);
@@ -10364,12 +10373,15 @@ async function handleRouletteButton(interaction, client) {
         if(!(rouletteInventaire.get(uid)?.[item]>0))return interaction.reply({content:'Cet objet n’est plus disponible.',flags:64});
         const selected=kind==='rlt_target'?interaction.values?.[0]:target;
         if(!selected||selected==='aucun')return interaction.reply({content:'Aucune cible éligible. Objet conservé.',flags:64});
+        const opensModal=kind==='rlt_targetok'&&['pseudoChoix','pseudoLockSemaine'].includes(item);
+        if(!opensModal)await interaction.deferUpdate();
+        const answer=payload=>opensModal?interaction.reply(payload):interaction.followUp(payload);
         const cible=interaction.guild?.members.cache.get(selected)||await interaction.guild?.members.fetch(selected).catch(()=>null);
-        if(!cible||cible.user?.bot||cible.id===uid||(ROULETTE_ROLE_JOUEUR_ID&&!cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)))return interaction.reply({content:'Choisis un.e autre membre éligible.',flags:64});
-        if(item==='redirectChoix'&&estProtegeAntiAcharnement(cible.id))return interaction.reply({content:ROULETTE_ANTI_ACHARNEMENT_MSG,flags:64});
+        if(!cible||cible.user?.bot||cible.id===uid||(ROULETTE_ROLE_JOUEUR_ID&&!cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)))return answer({content:'Choisis un.e autre membre éligible.',flags:64});
+        if(item==='redirectChoix'&&estProtegeAntiAcharnement(cible.id))return answer({content:ROULETTE_ANTI_ACHARNEMENT_MSG,flags:64});
         if(kind==='rlt_target'){
             const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('rlt_targetok:'+item+':'+uid+':'+cible.id).setLabel('Confirmer').setStyle(ButtonStyle.Success),buildRouletteCloseButton(uid));
-            return interaction.update({content:'**'+ROULETTE_ITEMS_METADATA[item].label+'**\nCible : <@'+cible.id+'>\n'+ROULETTE_ITEMS_METADATA[item].desc+'\nConfirmer cette utilisation ?',components:[row],allowedMentions:{parse:[]}});
+            return interaction.editReply({content:'**'+ROULETTE_ITEMS_METADATA[item].label+'**\nCible : <@'+cible.id+'>\n'+ROULETTE_ITEMS_METADATA[item].desc+'\nConfirmer cette utilisation ?',components:[row],allowedMentions:{parse:[]}});
         }
         if(item==='pseudoChoix'||item==='pseudoLockSemaine'){
             const duree=item==='pseudoLockSemaine'?'7j':'48h';
@@ -10377,10 +10389,10 @@ async function handleRouletteButton(interaction, client) {
             modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('nouveau_pseudo_val').setLabel('Nouveau pseudo ('+duree+')').setStyle(TextInputStyle.Short).setMaxLength(32).setRequired(true)));
             return interaction.showModal(modal);
         }
-        if(!consommerInventaireRoulette(uid,item))return interaction.reply({content:'Objet déjà utilisé.',flags:64});
+        if(!consommerInventaireRoulette(uid,item))return answer({content:'Objet déjà utilisé.',flags:64});
         const map=item==='redirectChoix'?rouletteRedirectChoixCible:item==='redirectBonusChoix'?rouletteRedirectBonusChoixCible:roulettePartageBonusChoixCible;
         ajouterCibleListe(map,uid,cible.id);bridge.demanderSauvegarde();
-        return interaction.update({content:'✅ '+ROULETTE_ITEMS_METADATA[item].label+' — cible enregistrée : <@'+cible.id+'>',components:[],allowedMentions:{parse:[]}});
+        return interaction.editReply({content:'✅ '+ROULETTE_ITEMS_METADATA[item].label+' — cible enregistrée : <@'+cible.id+'>',components:[],allowedMentions:{parse:[]}});
     }
 
     // Gestion du menu de sélection contextuel pour les bonus d'inventaire
@@ -10395,29 +10407,33 @@ async function handleRouletteButton(interaction, client) {
             bridge.demanderSauvegarde();
             return interaction.update({ content: "❌ Aucun autre membre éligible trouvé sur le serveur. Ton objet a été remis dans ton inventaire !", components: [] });
         }
+        if(!['redirectChoix','redirectBonusChoix','partageBonus','pseudoChoix','pseudoLockSemaine'].includes(actionType))return interaction.reply({content:'Objet invalide.',flags:64});
+        const opensModal=['pseudoChoix','pseudoLockSemaine'].includes(actionType);
+        if(!opensModal)await interaction.deferUpdate();
+        const answer=payload=>opensModal?interaction.reply(payload):interaction.followUp(payload);
         const cible = interaction.guild?.members.cache.get(selectedId)
             || await interaction.guild?.members?.fetch?.(selectedId).catch(() => null);
         if (!cible) {
-            return interaction.reply({ content: "❌ Membre introuvable sur le serveur.", flags: 64 });
+            return answer({ content: "❌ Membre introuvable sur le serveur.", flags: 64 });
         }
         if (cible.user?.bot) {
-            return interaction.reply({ content: "❌ Tu ne peux pas sélectionner un bot !", flags: 64 });
+            return answer({ content: "❌ Tu ne peux pas sélectionner un bot !", flags: 64 });
         }
         if (ROULETTE_ROLE_JOUEUR_ID && !cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)) {
-            return interaction.reply({ content: `❌ **${cible.displayName}** ne participe pas à la roulette (rôle manquant) ! Choisis un.e autre joueur.euse.`, flags: 64 });
+            return answer({ content: `❌ **${cible.displayName}** ne participe pas à la roulette (rôle manquant) ! Choisis un.e autre joueur.euse.`, flags: 64 });
         }
 
         if (actionType === 'redirectChoix') {
             if (cible.id === targetUserId) {
-                return interaction.reply({ content: "❌ Tu ne peux pas te renvoyer ton propre malus à toi-même !", flags: 64 });
+                return answer({ content: "❌ Tu ne peux pas te renvoyer ton propre malus à toi-même !", flags: 64 });
             }
             if (estProtegeAntiAcharnement(cible.id)) {
-                return interaction.reply({ content: ROULETTE_ANTI_ACHARNEMENT_MSG, flags: 64 });
+                return answer({ content: ROULETTE_ANTI_ACHARNEMENT_MSG, flags: 64 });
             }
             const liste = ajouterCibleListe(rouletteRedirectChoixCible, targetUserId, cible.id);
             bridge.demanderSauvegarde();
             const resumeCibles = liste.map(id => `<@${id}>`).join(', ');
-            await interaction.update({
+            await interaction.editReply({
                 content: `✅ C'est enregistré ! Le prochain malus de **${interaction.member.displayName}** sera automatiquement envoyé à : ${resumeCibles} (${liste.length} redirection${liste.length > 1 ? 's' : ''} cumulée${liste.length > 1 ? 's' : ''}) !`,
                 components: []
             });
@@ -10426,12 +10442,12 @@ async function handleRouletteButton(interaction, client) {
 
         if (actionType === 'redirectBonusChoix') {
             if (cible.id === targetUserId) {
-                return interaction.reply({ content: "❌ Tu ne peux pas te rediriger ton bonus à toi-même !", flags: 64 });
+                return answer({ content: "❌ Tu ne peux pas te rediriger ton bonus à toi-même !", flags: 64 });
             }
             const liste = ajouterCibleListe(rouletteRedirectBonusChoixCible, targetUserId, cible.id);
             bridge.demanderSauvegarde();
             const resumeCibles = liste.map(id => `<@${id}>`).join(', ');
-            await interaction.update({
+            await interaction.editReply({
                 content: `✅ C'est enregistré ! Le prochain bonus de **${interaction.member.displayName}** sera automatiquement offert à : ${resumeCibles} (${liste.length} redirection${liste.length > 1 ? 's' : ''} cumulée${liste.length > 1 ? 's' : ''}) !`,
                 components: []
             });
@@ -10440,12 +10456,12 @@ async function handleRouletteButton(interaction, client) {
 
         if (actionType === 'partageBonus') {
             if (cible.id === targetUserId) {
-                return interaction.reply({ content: "❌ Tu ne peux pas partager ton bonus avec toi-même !", flags: 64 });
+                return answer({ content: "❌ Tu ne peux pas partager ton bonus avec toi-même !", flags: 64 });
             }
             const liste = ajouterCibleListe(roulettePartageBonusChoixCible, targetUserId, cible.id);
             bridge.demanderSauvegarde();
             const resumeCibles = liste.map(id => `<@${id}>`).join(', ');
-            await interaction.update({
+            await interaction.editReply({
                 content: `✅ C'est enregistré ! Le prochain bonus de **${interaction.member.displayName}** sera automatiquement partagé avec : ${resumeCibles} (${liste.length} partage${liste.length > 1 ? 's' : ''} cumulé${liste.length > 1 ? 's' : ''}) ! 🤝`,
                 components: []
             });
@@ -10499,22 +10515,23 @@ async function handleRouletteButton(interaction, client) {
             return interaction.reply({ content: "Ce n'est pas ton objet 😌", flags: 64 });
         }
 
+        await interaction.deferUpdate();
         const selectedId = interaction.values[0];
         if (selectedId === 'aucun') {
             crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
             bridge.demanderSauvegarde();
-            return interaction.update({ content: "❌ Aucun autre membre éligible trouvé sur le serveur. Ton **Échangeur de poison** a été remis dans ton inventaire !", components: [] });
+            return interaction.editReply({ content: "❌ Aucun autre membre éligible trouvé sur le serveur. Ton **Échangeur de poison** a été remis dans ton inventaire !", components: [] });
         }
         const cible = interaction.guild?.members.cache.get(selectedId)
             || await interaction.guild?.members?.fetch?.(selectedId).catch(() => null);
-        if (!cible) return interaction.reply({ content: "❌ Membre introuvable sur le serveur.", flags: 64 });
-        if (cible.user?.bot) return interaction.reply({ content: "❌ Tu ne peux pas transférer de malus à un bot !", flags: 64 });
-        if (cible.id === targetUserId) return interaction.reply({ content: "❌ Tu ne peux pas t'envoyer ton propre malus !", flags: 64 });
+        if (!cible) return interaction.followUp({ content: "❌ Membre introuvable sur le serveur.", flags: 64 });
+        if (cible.user?.bot) return interaction.followUp({ content: "❌ Tu ne peux pas transférer de malus à un bot !", flags: 64 });
+        if (cible.id === targetUserId) return interaction.followUp({ content: "❌ Tu ne peux pas t'envoyer ton propre malus !", flags: 64 });
         if (ROULETTE_ROLE_JOUEUR_ID && !cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)) {
-            return interaction.reply({ content: `❌ **${cible.displayName}** ne participe pas à la roulette (rôle manquant) !`, flags: 64 });
+            return interaction.followUp({ content: `❌ **${cible.displayName}** ne participe pas à la roulette (rôle manquant) !`, flags: 64 });
         }
         if (estProtegeAntiAcharnement(cible.id)) {
-            return interaction.reply({ content: ROULETTE_ANTI_ACHARNEMENT_MSG, flags: 64 });
+            return interaction.followUp({ content: ROULETTE_ANTI_ACHARNEMENT_MSG, flags: 64 });
         }
 
         if (malusKey === 'differe') {
@@ -10522,7 +10539,7 @@ async function handleRouletteButton(interaction, client) {
             if (!diffActif || Date.now() >= diffActif.expiresAt) {
                 crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
                 bridge.demanderSauvegarde();
-                return interaction.update({
+                return interaction.editReply({
                     content: "⏳ Trop tard, ce malus différé vient déjà d'être exécuté ! Ton **Échangeur de poison** reste dans ton inventaire.",
                     components: []
                 });
@@ -10531,7 +10548,7 @@ async function handleRouletteButton(interaction, client) {
                 crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
                 reprogrammerMalusDiffere30s(targetUserId);
                 bridge.demanderSauvegarde();
-                return interaction.reply({
+                return interaction.followUp({
                     content: `🛡️ Impossible de transférer une exclusion ou un ban vers ${mentionRoleModoRoulette()} ! Ton **Échangeur de poison** est conservé et ton compte à rebours de 30s repart à zéro.`,
                     flags: 64
                 });
@@ -10542,7 +10559,7 @@ async function handleRouletteButton(interaction, client) {
             crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
             const resetOk = malusKey === 'differe' ? reprogrammerMalusDiffere30s(targetUserId) : false;
             bridge.demanderSauvegarde();
-            return interaction.update({
+            return interaction.editReply({
                 content:
                     `🛡️ **Transfert annulé !** **${cible.displayName}** possède un **Bouclier** actif.\n` +
                     `↩️ Ton **Échangeur de poison** est remboursé, son bouclier reste intact` +
@@ -10561,7 +10578,7 @@ async function handleRouletteButton(interaction, client) {
             `🧪 **${interaction.member.displayName}** a utilisé un **Échangeur de poison** et t'a transféré son malus **${transfertResult.nomMalus}** ! 😈`
         );
 
-        await interaction.update({
+        await interaction.editReply({
             content: `🧪 **POISON ÉCHANGÉ !** Le malus **${transfertResult.nomMalus}** a été retiré de <@${targetUserId}> et transféré sur <@${cible.id}> ! 😈`,
             components: []
         });
@@ -10579,16 +10596,19 @@ async function handleRouletteButton(interaction, client) {
         const [, targetUserId, cibleId, dureeStr, mode] = interaction.customId.split(':');
         if(interaction.user.id!==targetUserId)return interaction.reply({content:'Ce bonus ne t’appartient pas.',flags:64});
         const nouveauPseudo = interaction.fields.getTextInputValue('nouveau_pseudo_val').trim();
+        const fromMessage=interaction.isFromMessage?.();
+        if(fromMessage)await interaction.deferUpdate();
+        const answer=payload=>fromMessage?interaction.followUp(payload):interaction.reply(payload);
         const cible = interaction.guild?.members.cache.get(cibleId)
             || await interaction.guild?.members?.fetch?.(cibleId).catch(() => null);
-        if (!cible) return interaction.reply({ content: "Membre introuvable.", flags: 64 });
+        if (!cible) return answer({ content: "Membre introuvable.", flags: 64 });
 
         const originalBefore=cible.nickname??null;
         if(mode==='qol'){
-            if(cible.user?.bot||cible.id===targetUserId||(ROULETTE_ROLE_JOUEUR_ID&&!cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)))return interaction.reply({content:'Cible non éligible.',flags:64});
+            if(cible.user?.bot||cible.id===targetUserId||(ROULETTE_ROLE_JOUEUR_ID&&!cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)))return answer({content:'Cible non éligible.',flags:64});
             const item=dureeStr==='7j'?'pseudoLockSemaine':'pseudoChoix';
-            if(!nouveauPseudo||!consommerInventaireRoulette(targetUserId,item))return interaction.reply({content:'Pseudo invalide ou objet indisponible.',flags:64});
-            try{await cible.setNickname(nouveauPseudo, 'Roulette : objet');}catch(error){crediterInventaireRoulette(targetUserId,item,1);bridge.demanderSauvegarde();return interaction.reply({content:'Impossible de modifier ce pseudo. Objet conservé.',flags:64});}
+            if(!nouveauPseudo||!consommerInventaireRoulette(targetUserId,item))return answer({content:'Pseudo invalide ou objet indisponible.',flags:64});
+            try{await cible.setNickname(nouveauPseudo, 'Roulette : objet');}catch(error){crediterInventaireRoulette(targetUserId,item,1);bridge.demanderSauvegarde();return answer({content:'Impossible de modifier ce pseudo. Objet conservé.',flags:64});}
         }
         const lockExistant = roulettePseudoLock.get(cible.id);
         const originalNickname = lockExistant?.originalNickname !== undefined ? lockExistant.originalNickname : originalBefore;
@@ -10600,7 +10620,7 @@ async function handleRouletteButton(interaction, client) {
         deverrouillerSucces(targetUserId, 'baptiseur', interaction.channel);
         bridge.demanderSauvegarde();
 
-        await interaction.reply({
+        await answer({
             content: `✅ <@${cible.id}> est renommé·e en **${nouveauPseudo}** par <@${targetUserId}>, verrouillé pendant **${labelDuree}** !`,
             flags: 0
         });

@@ -140,7 +140,7 @@ test('10,000 rejected interaction responses cannot create a second unbounded RES
  let at=1000;
  const guard=createInteractionGuard({now:()=>at,maxActive:1,maxFeedback:32}),hold=guard.begin({id:'hold'});
  const gate=barrier();let sent=0,peak=0,running=0;
- const prefix=segment(fs.readFileSync(require.resolve('../index.js'),'utf8'),'const reservation315=interactionGuard315.begin(interaction);','const finishPerf315=perf315.observeInteraction(interaction);');
+ const prefix=segment(fs.readFileSync(require.resolve('../index.js'),'utf8'),'const reservation315=interactionGuard315.begin(interaction);','const finishPerf315=perf315.observeInteraction(');
  const route=vm.runInNewContext('(async function(interaction){'+prefix+'\ntry{await interaction.reply();}finally{rejectionFeedback315?.();reservation315.finish?.();}})',{interactionGuard315:guard,perf315:{metrics:{record(){}}}});
  const make=i=>({id:String(i),reply:async()=>{sent++;running++;peak=Math.max(peak,running);await gate.promise;running--;}});
  const work=Array.from({length:10000},(_,i)=>route(make(i)));

@@ -44,11 +44,25 @@ function makeMessage(content, channelId = TRADE, collector = true) {
 }
 
 test('salon échanges : les commandes TCG normales, alias et admin sont bloqués avant mutation', async () => {
-    for (const command of ['!tcg', '!regadex trade', '!tcgtrade', '!open', '!market', '!recycle', '!wrapped', '!flex', '!shop', '!carte', '!collection', '!booster give', '!givebooster', '!cartesperso', '!mpmarkettest', '!tcgadmin', '!tcgx', '!tcgtradeopen5min', '!rgxopenlast']) {
+    for (const command of ['!tcg', '!regadex trade', '!tcgtrade', '!open', '!wrapped', '!flex', '!shop', '!booster give', '!givebooster', '!cartesperso', '!mpmarkettest', '!tcgadmin', '!tcgx', '!tcgtradeopen5min', '!rgxopenlast']) {
         const { message, replies, data } = makeMessage(command);
         assert.equal(await handleTcgMessage(message), true, command);
-        assert.match(replies[0].content, /Seule la commande `!trade`/, command);
+        assert.match(replies[0].content, /Seules les commandes `!trade`/, command);
         assert.deepEqual(data, {}, command);
+    }
+});
+
+test('les commandes de consultation autorisées traversent le filtre mais exigent le rôle',async()=>{
+    for(const cmd of ['!market','!recycle','!carte','!collection','!classeur','!wishlist']){
+        const {message,replies,data}=makeMessage(cmd,TRADE,false);
+        assert.equal(await handleTcgMessage(message),true,cmd);
+        assert.match(replies[0].content,/collectionneur|rôle/,cmd);
+        assert.deepEqual(data,{},cmd);
+    }
+    for(const sub of ['classeur','carte','wishlist']){
+        const replies=[];
+        assert.equal(await handleTcgSlash({commandName:'regadex',channel:{id:TRADE},options:{getSubcommand:()=>sub},reply:async payload=>replies.push(payload)}),true);
+        assert.match(replies[0].content,/rôle/);
     }
 });
 
@@ -86,7 +100,7 @@ test('dans le salon échanges, les commandes slash RegaDex ne contournent pas !t
         const replies = [];
         const interaction = { commandName: 'regadex', channel: { id: TRADE }, options: { getSubcommand: () => sub }, reply: async payload => replies.push(payload) };
         assert.equal(await handleTcgSlash(interaction), true);
-        assert.match(replies[0].content, /uniquement `!trade`/);
+        assert.match(replies[0].content, /Utilise `!trade`/);
         assert.equal(replies[0].flags, 64);
     }
     assert.equal(await handleTcgSlash({ commandName: 'ping', channel: { id: TRADE } }), false);

@@ -502,8 +502,9 @@ async function handleActivitySlash(interaction) {
 
     if (commandName === 'profil' || commandName === 'profile') {
         const cibleUser = interaction.options.getUser('membre') ?? interaction.user;
+        await interaction.deferReply();
         await fetchServerAvatarURL(cibleUser,{},interaction.guild);
-        return interaction.reply(personalProfilePayload315(cibleUser,interaction.guild,interaction.user.id));
+        return interaction.editReply(personalProfilePayload315(cibleUser,interaction.guild,interaction.user.id));
     }
 
     if (commandName === 'top') {
@@ -520,11 +521,12 @@ async function handleActivitySlash(interaction) {
 
     if (commandName === 'avatar') {
         const cible = interaction.options.getUser('membre') ?? interaction.user;
+        await interaction.deferReply();
         const embed = new EmbedBuilder()
             .setColor(0x5865f2)
             .setTitle(`Avatar de ${cible.username}`)
             .setImage(await fetchServerAvatarURL(cible,{ dynamic: true, size: 1024 },interaction.guild));
-        return interaction.reply({ embeds: [embed] });
+        return interaction.editReply({ embeds: [embed] });
     }
 
     return false;
@@ -546,10 +548,11 @@ async function handleActivityButton(interaction) {
             return interaction.reply({ content: "Ce profil ne t'est pas destiné 😌", flags: 64 });
         }
 
+        await interaction.deferUpdate();
         const cibleUser = interaction.guild?.members.cache.get(cibleId)?.user 
                        || await interaction.client.users.fetch(cibleId).catch(() => null);
 
-        if (!cibleUser) return interaction.reply({ content: "Membre introuvable !", flags: 64 });
+        if (!cibleUser) return interaction.followUp({ content: "Membre introuvable !", flags: 64 });
 
         await fetchServerAvatarURL(cibleUser,{},interaction.guild);
         const embed = (tab === 'back') 
@@ -557,8 +560,8 @@ async function handleActivityButton(interaction) {
             : buildProfilSubEmbed(cibleUser, interaction.guild, tab);
 
         const row = buildProfilRow(cibleId, authorId, tab === 'back' ? 'profil' : tab);
-        if(tab==='back')await interaction.update({...personalProfilePayload315(cibleUser,interaction.guild,authorId),attachments:[]});
-        else await interaction.update({embeds:[embed],components:[row],attachments:[]});
+        if(tab==='back')await interaction.editReply({...personalProfilePayload315(cibleUser,interaction.guild,authorId),attachments:[]});
+        else await interaction.editReply({embeds:[embed],components:[row],attachments:[]});
         return true;
     }
 

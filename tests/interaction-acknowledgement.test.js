@@ -84,3 +84,34 @@ test('embed handler never swallows a modal belonging to another module',async()=
  assert.equal(await fn({customId:'embed_edit_main',user:{id:'member'},reply:async p=>messages.push(p)}),true);
  assert.equal(messages[0].flags,64);
 });
+
+test('callback diagnostics split gateway, route and REST delay without recording tokens or retrying expired callbacks',async()=>{
+ let now=1000;const logs=[];
+ const i={customId:'roulette_tenter_123456789012345678',createdTimestamp:100,token:'SECRET',deferUpdate:async()=>{now+=1800;throw Object.assign(Error('SECRET'),{code:10062});}};
+ const finish=observeInteraction(i,{now:()=>now,diagnostic:event=>logs.push(event)});
+ now+=200;await assert.rejects(i.deferUpdate());assert.equal(finish.canFallback(),false);finish();
+ assert.deepEqual(logs[0],{route:'interaction:roulette_tenter',phase:'ack-failed',method:'deferUpdate',code:10062,gatewayMs:900,routingMs:200,restMs:1800,ageMs:2900});
+ assert.equal(JSON.stringify(logs).includes('SECRET'),false);
+ const {createInteractionDiagnostic}=require('../performance315');const lines=[];
+ const log=createInteractionDiagnostic(line=>lines.push(line),{now:()=>now});log(logs[0]);log(logs[0]);assert.equal(lines.length,1);now+=30001;log(logs[0]);assert.equal(lines.length,2);
+});
+test('a reminder recovers a failed webhook edit without drawing twice or posting a new message',async()=>{
+ const log=[];const handle=spinHandler(async()=>{log.push('draw');return {embeds:[{}],components:[]};},createConsumedControls());
+ const i={customId:'roulette_tenter_u',user:{id:'u'},message:{id:'m',editable:true,edit:async()=>log.push('message-edit')},deferUpdate:async()=>log.push('ack'),editReply:async()=>{log.push('webhook-edit');throw Error('network');},followUp:async()=>log.push('follow')};
+ await handle(i);assert.deepEqual(log,['ack','draw','webhook-edit','message-edit']);
+ log.length=0;await handle(i);assert.deepEqual(log,['ack','follow']);
+});
+test('private reminder panels never fall back to a public channel message',async()=>{
+ let draws=0,edits=0;const handle=spinHandler(async()=>{draws++;return {embeds:[{}],components:[]};},createConsumedControls());
+ const i={customId:'roulette_tenter_u',user:{id:'u'},message:{id:'private',editable:true,flags:{has:()=>true},edit:async()=>edits++},deferUpdate:async()=>{},editReply:async()=>{throw Error('network');}};
+ await assert.rejects(handle(i),/network/);assert.equal(draws,1);assert.equal(edits,0);
+});
+test('profile, inventory targeting and suggestion state acknowledge before remote calls or mutations',()=>{
+ const activity=read('activity.js'),profile=range(activity,"if (interaction.isButton() && interaction.customId.startsWith('prof_tab_'))",'// Boutons Actif');
+ assert.ok(profile.indexOf('await interaction.deferUpdate()')<profile.indexOf('await interaction.client.users.fetch'));
+ const target=range(roulette,"    if(customId.startsWith('rlt_target:')",'    // Gestion du menu de sélection contextuel');
+ assert.ok(target.indexOf('if(!opensModal)await interaction.deferUpdate()')<target.indexOf('await interaction.guild?.members.fetch'));
+ assert.match(target,/return interaction.showModal\(modal\)/);
+ const suggestion=range(read('suggestion.js'),'    // 2. Votes des membres','// Use exactly the same embed');
+ assert.ok(suggestion.indexOf('await interaction.deferUpdate()')<suggestion.indexOf('data.pour ='));
+});
