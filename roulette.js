@@ -9063,6 +9063,126 @@ function transfererMalus(sourceId, destId, malusKey, guild) {
 }
 
 const claimRouletteControl315=require('./interaction-guard.js').createConsumedControls();
+const {createItemFlows,isEligibleTarget,eligibleTargets}=require('./roulette-item-flow');
+const rouletteItemFlows=createItemFlows();
+const itemFlowScope=i=>({owner:i.user.id,guild:i.guildId||i.guild?.id,channel:i.channelId||i.channel?.id});
+const itemFlowButton=(flow,action,label,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId(`rlt_item:${flow.id}:${action}`).setLabel(label).setStyle(style);
+const itemStock=(uid,item)=>(rouletteInventaire.get(uid)?.[item]||0)>0;
+function itemAvailabilityError(uid,item){
+    if(!Object.hasOwn(ROULETTE_ITEMS_METADATA,item)||!itemStock(uid,item))return 'Tu ne possèdes plus cet objet.';
+    if(rouletteItemStatus(uid,item)===2)return 'Cet objet ne peut pas être utilisé actuellement. Il reste dans ton inventaire.';
+    if(item==='diviseur'&&estHappyHour())return 'Le Diviseur ne s’applique pas pendant l’Happy Hour. Objet conservé.';
+    return null;
+}
+function rouletteItemTargetAllowed(flow,m){
+    if(!isEligibleTarget(m,flow.owner,ROULETTE_ROLE_JOUEUR_ID))return false;
+    if(['redirectChoix','echangeurPoison'].includes(flow.item)&&estProtegeAntiAcharnement(m.id))return false;
+    if(flow.item==='echangeurPoison'&&flow.malus==='differe'&&bridge.estModo?.(m))return false;
+    return true;
+}
+function rouletteItemTargetPayload(flow,guild){
+    const candidates=eligibleTargets(guild,flow.owner,ROULETTE_ROLE_JOUEUR_ID,m=>rouletteItemTargetAllowed(flow,m));
+    const pages=Math.max(1,Math.ceil(candidates.length/25));flow.page=Math.max(0,Math.min(flow.page||0,pages-1));
+    const rows=[];
+    if(candidates.length){
+        rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`rlt_item:${flow.id}:target`).setPlaceholder('Choisir un.e membre de la Roulette…').addOptions(candidates.slice(flow.page*25,flow.page*25+25).map(m=>({label:String(m.displayName||m.user.username||m.id).slice(0,100),value:m.id})))));
+    }
+    const nav=new ActionRowBuilder();
+    if(pages>1)nav.addComponents(itemFlowButton(flow,'prev','Précédent').setDisabled(flow.page===0),itemFlowButton(flow,'next','Suivant').setDisabled(flow.page===pages-1));
+    nav.addComponents(itemFlowButton(flow,'cancel','Annuler',ButtonStyle.Danger));rows.push(nav);
+    return {content:candidates.length?`🎯 **${ROULETTE_ITEMS_METADATA[flow.item].label}** — choisis une cible éligible (${flow.page+1}/${pages}). Aucun objet consommé.`:'Aucun autre membre éligible trouvé. Ton objet reste dans ton inventaire.',components:rows,allowedMentions:{parse:[]}};
+}
+function rouletteItemConfirmation(flow,warning=''){
+    const meta=ROULETTE_ITEMS_METADATA[flow.item];
+    return {content:`**${meta.label}**\n${meta.desc}${flow.target?'\nCible : <@'+flow.target+'>':''}${flow.malusLabel?'\nMalus : '+flow.malusLabel:''}${warning?'\n⚠️ '+warning:''}\n\nConfirmer l’utilisation de cet objet ?`,components:[new ActionRowBuilder().addComponents(itemFlowButton(flow,'confirm','Confirmer',ButtonStyle.Success),itemFlowButton(flow,'cancel','Annuler',ButtonStyle.Secondary))],allowedMentions:{parse:[]}};
+}
+function startRouletteItemFlow(interaction,item,warning='',originGift=null){
+    const stage=item==='echangeurPoison'?'malus':RLT_TARGET_ITEMS.has(item)?'target':'confirm';
+    const flow=rouletteItemFlows.create(itemFlowScope(interaction),{item,stage,page:0,originGift});
+    if(stage==='malus'){
+        const options=listerMalusActifs(flow.owner).slice(0,25).map(m=>({label:m.label.slice(0,100),description:`Reste : ~${Math.ceil(m.dureeRestante/1000)} s`,value:m.key}));
+        if(!options.length)return interaction.reply({content:'Aucun malus actif. Objet conservé.',flags:64});
+        return interaction.reply({content:'🧪 **ÉCHANGEUR DE POISON** — choisis le malus à transférer. Ton objet reste dans ton inventaire.',components:[new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`rlt_item:${flow.id}:malus`).setPlaceholder('Choisir le malus…').addOptions(options)),new ActionRowBuilder().addComponents(itemFlowButton(flow,'cancel','Annuler'))],flags:64});
+    }
+    return interaction.reply({... (stage==='target'?rouletteItemTargetPayload(flow,interaction.guild):rouletteItemConfirmation(flow,warning)),flags:64});
+}
+async function handleRouletteItemFlow(interaction,client){
+    const [,id,action]=interaction.customId.split(':');const scope=itemFlowScope(interaction);
+    let flow=rouletteItemFlows.get(id,scope);
+    const fail=content=>interaction.reply({content,flags:64});
+    if(!flow)return fail('Ce menu a expiré. Rouvre ton inventaire.');
+    if(action==='cancel'){
+        await interaction.deferUpdate();
+        if(!rouletteItemFlows.take(id,scope))return interaction.followUp({content:'Cette action est déjà terminée.',flags:64});
+        return interaction.editReply({content:'👌 Annulé, ton objet reste dans ton inventaire.',components:[]});
+    }
+    const error=itemAvailabilityError(flow.owner,flow.item);if(error)return fail(error);
+    if(action==='malus'&&flow.stage==='malus'){
+        const malus=listerMalusActifs(flow.owner).find(m=>m.key===interaction.values?.[0]);
+        if(!malus)return fail('Ce malus a expiré. Objet conservé.');
+        await interaction.deferUpdate();flow=rouletteItemFlows.get(id,scope);
+        if(!flow||flow.stage!=='malus')return interaction.followUp({content:'Cette étape est déjà terminée.',flags:64});
+        flow.malus=malus.key;flow.malusLabel=malus.label;flow.stage='target';
+        return interaction.editReply(rouletteItemTargetPayload(flow,interaction.guild));
+    }
+    if(['prev','next','target'].includes(action)&&flow.stage==='target'){
+        await interaction.deferUpdate();flow=rouletteItemFlows.get(id,scope);
+        if(!flow||flow.stage!=='target')return interaction.followUp({content:'Cette étape est déjà terminée.',flags:64});
+        if(action!=='target'){flow.page+=(action==='next'?1:-1);return interaction.editReply(rouletteItemTargetPayload(flow,interaction.guild));}
+        const target=interaction.guild?.members.cache.get(interaction.values?.[0]);
+        if(!rouletteItemTargetAllowed(flow,target))return interaction.followUp({content:'Cette cible n’est plus éligible. Objet conservé.',flags:64});
+        flow.target=target.id;flow.stage='confirm';return interaction.editReply(rouletteItemConfirmation(flow));
+    }
+    if(action==='confirm'&&flow.stage==='confirm'&&['pseudoChoix','pseudoLockSemaine'].includes(flow.item)){
+        // Modal must be the initial response; recheck target and stock on submit.
+        const target=interaction.guild?.members.cache.get(flow.target);
+        if(!rouletteItemTargetAllowed(flow,target))return fail('Cible non éligible. Objet conservé.');
+        const modal=new ModalBuilder().setCustomId(`rlt_item:${id}:pseudo`).setTitle(('Pseudo de '+target.displayName).slice(0,45));
+        modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('nouveau_pseudo_val').setLabel('Nouveau pseudo').setStyle(TextInputStyle.Short).setMaxLength(32).setRequired(true)));
+        return interaction.showModal(modal);
+    }
+    if(action==='confirm'&&flow.stage==='confirm'&&!flow.target)return false; // immediate items handled by the shared activation branch
+    if((action==='confirm'||action==='pseudo')&&flow.stage==='confirm'&&flow.target){
+        const isPseudo=['pseudoChoix','pseudoLockSemaine'].includes(flow.item);
+        if(isPseudo!==(action==='pseudo')||(isPseudo&&!interaction.isModalSubmit()))return fail('Action invalide.');
+        await interaction.deferUpdate();
+        const target=await interaction.guild?.members.fetch({user:flow.target,force:true}).catch(()=>null);
+        flow=rouletteItemFlows.get(id,scope);if(!flow||flow.stage!=='confirm')return interaction.followUp({content:'Cette action est déjà terminée.',flags:64});
+        const finish=content=>interaction.editReply({content,components:[],allowedMentions:{parse:[]}});
+        const invalid=itemAvailabilityError(flow.owner,flow.item);
+        if(invalid||!rouletteItemTargetAllowed(flow,target)){rouletteItemFlows.take(id,scope,'confirm');return finish(invalid||'Cible non éligible. Objet conservé.');}
+        const uid=flow.owner,item=flow.item;
+        if(item==='echangeurPoison'){
+            if(!listerMalusActifs(uid).some(m=>m.key===flow.malus)){rouletteItemFlows.take(id,scope,'confirm');return finish('Ce malus a expiré. Objet conservé.');}
+            if((rouletteBouclierActif.get(target.id)||0)>0){if(flow.malus==='differe')reprogrammerMalusDiffere30s(uid);rouletteItemFlows.take(id,scope,'confirm');return finish('🛡️ La cible possède un Bouclier. Ton Échangeur est conservé.');}
+        }
+        const pseudo=isPseudo?interaction.fields.getTextInputValue('nouveau_pseudo_val').trim():null;
+        if(isPseudo&&!pseudo)return interaction.followUp({content:'Pseudo invalide. Objet conservé.',flags:64});
+        // The token is consumed only at commit, after all checks. No stale replay or double debit.
+        if(!rouletteItemFlows.take(id,scope,'confirm')||!consommerInventaireRoulette(uid,item))return finish('Objet indisponible.');
+        if(isPseudo){
+            const previous=target.nickname??null,existing=roulettePseudoLock.get(target.id),duration=item==='pseudoLockSemaine'?7*24*3600000:48*3600000;
+            try{await target.setNickname(pseudo,'Roulette : objet');}catch(error){crediterInventaireRoulette(uid,item,1);return finish('Impossible de modifier ce pseudo. Objet conservé.');}
+            roulettePseudoLock.set(target.id,{until:Date.now()+duration,pseudo,originalNickname:existing?.originalNickname!==undefined?existing.originalNickname:previous});
+            deverrouillerSucces(uid,'baptiseur',interaction.channel);
+        }else if(item==='echangeurPoison'){
+            const result=transfererMalus(uid,target.id,flow.malus,interaction.guild);enregistrerRedirectRecu(target.id);
+            notifierMpInteractionRoulette(client,target.id,`🧪 **${interaction.member.displayName}** t'a transféré son malus **${result.nomMalus}** ! 😈`);
+            bridge.demanderSauvegarde();bridge.trackBattlePassProgress?.(uid,'item_consomme',1);
+            await finish(`🧪 **POISON ÉCHANGÉ !** Le malus **${result.nomMalus}** est transféré à <@${target.id}>.`);
+            await interaction.channel.send({content:`🧪 **ÉCHANGEUR DE POISON :** <@${uid}> a transféré son malus **${result.nomMalus}** à <@${target.id}> !`,flags:[MessageFlags.SuppressNotifications]}).catch(()=>{});return true;
+        }else{
+            const map=item==='redirectChoix'?rouletteRedirectChoixCible:item==='redirectBonusChoix'?rouletteRedirectBonusChoixCible:roulettePartageBonusChoixCible;
+            ajouterCibleListe(map,uid,target.id);
+        }
+        bridge.demanderSauvegarde();bridge.trackBattlePassProgress?.(uid,'item_consomme',1);
+        await finish(`✅ ${ROULETTE_ITEMS_METADATA[item].label} — cible : <@${target.id}>.`);
+        if(isPseudo)await interaction.followUp({content:`✅ <@${target.id}> est renommé·e en **${pseudo}** par <@${uid}>, verrouillé pendant ${item==='pseudoLockSemaine'?'7 jours':'48h'} !`,flags:0});
+        return true;
+    }
+    return fail('Cette étape a expiré. Rouvre ton inventaire.');
+}
+
 async function handleRouletteButton(interaction, client) {
     client = client || interaction.client;
     const customId = interaction.customId;
@@ -9269,80 +9389,27 @@ async function handleRouletteButton(interaction, client) {
         return true;
     }
 
-    if (customId.startsWith('rlt_claim_menu_')) {
-        const targetUserId = customId.split('_')[3];
-        if (interaction.user.id !== targetUserId) {
-            return interaction.reply({ content: "Ce n'est pas ton inventaire 😌", flags: 64 });
+    if (customId.startsWith('rlt_claim_menu_') || customId.startsWith('rlt_item:')) {
+        const isSelection=customId.startsWith('rlt_claim_menu_');
+        if(isSelection){
+            const uid=customId.split('_')[3],item=interaction.values?.[0];
+            if(interaction.user.id!==uid)return interaction.reply({content:'Ce n’est pas ton inventaire.',flags:64});
+            const error=itemAvailabilityError(uid,item);if(error)return interaction.reply({content:error,flags:64});
+            const active=(item==='freeRoll1Min'&&Date.now()<(rouletteFreeRollUntil.get(uid)||0))||(item==='coupTriple'&&(rouletteCoupTripleCharges.get(uid)||0)>0)||(item==='miniHH'&&(rouletteCooldownCourtCharges.get(uid)||0)>0)||(item==='trefle20'&&(rouletteJackpotBoostCharges.get(uid)||0)>0);
+            return startRouletteItemFlow(interaction,item,active?'Cet effet est déjà actif : la nouvelle utilisation le cumulera.':'');
         }
-
-        const itemChoisi = interaction.values[0];
-
-        // Sécurité anti-gaspillage : vérifications avant de consommer l'objet
-        if ((itemChoisi === 'coupTriple' || itemChoisi === 'freeRoll1Min') && ROULETTE_COOLDOWN_EXEMPT.includes(targetUserId)) {
-            return interaction.reply({
-                content: "❌ Tu es déjà exempté.e de cooldown en permanence ! Cet objet reste conservé dans ton inventaire.",
-                flags: 64
-            });
-        }
-
-        if (itemChoisi === 'ticketSkip') {
-            const finCd = rouletteCooldowns.get(targetUserId);
-            if (!finCd || Date.now() >= finCd) {
-                return interaction.reply({ content: "❌ Tu n'as aucun cooldown actif à réinitialiser ! Ton **Coupe-file** est conservé dans ton inventaire.", flags: 64 });
-            }
-        } else if (itemChoisi === 'eponge') {
-            const nowCk = Date.now();
-            let aMalus = false;
-            if (rouletteUwuUntil.has(targetUserId) && nowCk < rouletteUwuUntil.get(targetUserId)) aMalus = true;
-            if (rouletteEmojiUntil.has(targetUserId) && nowCk < rouletteEmojiUntil.get(targetUserId)) aMalus = true;
-            if (rouletteLeetUntil.has(targetUserId) && nowCk < rouletteLeetUntil.get(targetUserId)) aMalus = true;
-            if (rouletteEchoUntil.has(targetUserId) && nowCk < rouletteEchoUntil.get(targetUserId)) aMalus = true;
-            if (rouletteLettreInterdite.has(targetUserId) && nowCk < rouletteLettreInterdite.get(targetUserId).until) aMalus = true;
-            for (const fin of Object.values(rouletteTransfos.get(targetUserId) ?? {})) {
-                if (nowCk < fin) aMalus = true;
-            }
-            if (!aMalus) {
-                return interaction.reply({ content: "❌ Tu n'as aucun malus textuel actif à effacer ! Ton **Éponge à malus** est conservée dans ton inventaire.", flags: 64 });
-            }
-        }
-
-        // Confirmation si un effet identique est déjà actif
-        const dejaActifRaison =
-            (itemChoisi === 'freeRoll1Min' && Date.now() < (rouletteFreeRollUntil.get(targetUserId) || 0)) ? 'Tirage à volonté (1 min)' :
-            (itemChoisi === 'coupTriple' && (rouletteCoupTripleCharges.get(targetUserId) || 0) > 0) ? 'Coup Triple' :
-            (itemChoisi === 'miniHH' && (rouletteCooldownCourtCharges.get(targetUserId) || 0) > 0) ? 'Pass Mini Happy-Hour' :
-            (itemChoisi === 'trefle20' && (rouletteJackpotBoostCharges.get(targetUserId) || 0) > 0) ? 'Trèfle de Chance (+20%)' :
-            null;
-
-        if (dejaActifRaison) {
-            const rowConf = new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setCustomId(`rlt_claim_confirm:yes:${itemChoisi}:${targetUserId}`)
-                    .setLabel('Oui, cumuler quand même')
-                    .setEmoji('✅')
-                    .setStyle(ButtonStyle.Success),
-                new ButtonBuilder()
-                    .setCustomId(`rlt_claim_confirm:no:${targetUserId}`)
-                    .setLabel('Non, annuler')
-                    .setEmoji('❌')
-                    .setStyle(ButtonStyle.Secondary)
-            );
-            return interaction.reply({
-                content: `⚠️ Tu as déjà un effet **${dejaActifRaison}** actif ! Veux-tu vraiment activer celui-ci maintenant pour le cumuler ?`,
-                components: [rowConf],
-                flags: 64
-            });
-        }
-
-        if(RLT_TARGET_ITEMS.has(itemChoisi)){
-            if(!(rouletteInventaire.get(targetUserId)?.[itemChoisi]>0))return interaction.reply({content:'Tu ne possèdes plus cet objet.',flags:64});
-            const row=new ActionRowBuilder().addComponents(buildMenuChoixMembreRoulette(interaction.guild,targetUserId,'rlt_target:'+itemChoisi+':'+targetUserId,'Choisir un.e membre…'));
-            return interaction.reply({content:'🎯 '+ROULETTE_ITEMS_METADATA[itemChoisi].desc+' — aucun objet ne sera consommé avant confirmation.',components:[row,new ActionRowBuilder().addComponents(buildRouletteCloseButton(targetUserId))],flags:64});
-        }
-        const consomme = consommerInventaireRoulette(targetUserId, itemChoisi);
-        if (!consomme) {
-            return interaction.reply({ content: "Tu n'as plus cette récompense en réserve ou elle a déjà été activée !", flags: 64 });
-        }
+        const handled=await handleRouletteItemFlow(interaction,client);
+        if(handled!==false)return true;
+        const [,id]=customId.split(':'),scope=itemFlowScope(interaction);
+        await interaction.deferUpdate();
+        const flow=rouletteItemFlows.take(id,scope,'confirm');
+        if(!flow)return interaction.followUp({content:'Cette confirmation a déjà été utilisée.',flags:64});
+        const targetUserId=flow.owner,itemChoisi=flow.item;
+        const error=itemAvailabilityError(targetUserId,itemChoisi);
+        if(error)return interaction.editReply({content:error,components:[]});
+        if(flow.originGift&&!claimRouletteControl315(flow.originGift.id,'freeroll'))return interaction.editReply({content:'Ce cadeau a déjà été activé.',components:[]});
+        // Pinning is confirmed by the selected message, not by opening the collector.
+        if(itemChoisi!=='epingleSalon'&&!consommerInventaireRoulette(targetUserId,itemChoisi))return interaction.editReply({content:'Objet indisponible.',components:[]});
 
         let messageConfirmation = "";
 
@@ -9408,49 +9475,20 @@ async function handleRouletteButton(interaction, client) {
             const tot = (rouletteRedirectCharges.get(targetUserId) || 0) + 5;
             rouletteRedirectCharges.set(targetUserId, tot);
             messageConfirmation = `🎯 **5 REDIRECTIONS ACTIVÉES !** <@${targetUserId}> ajoute 5 redirections en réserve (${tot} au total) !`;
-        } else if (itemChoisi === 'pseudoChoix') {
-            const rowUser = new ActionRowBuilder().addComponents(
-                buildMenuChoixMembreRoulette(interaction.guild, targetUserId, `rlt_claim_sel_pseudoChoix_${targetUserId}`, '👤 Choisir le membre dont tu veux changer le pseudo...')
-            );
-            const member = interaction.guild?.members.cache.get(targetUserId) ?? interaction.member;
-            const majInv = buildInventaireEmbed(member);
-            await interaction.update({ embeds: [majInv.embed], components: majInv.row ? [majInv.row] : [] }).catch(() => {});
-            await interaction.followUp({
-                content: `✍️ **PSEUDO AU CHOIX (48h) :** Sélectionne ci-dessous le membre du serveur dont tu veux changer le pseudo :`,
-                components: [rowUser],
-                flags: 64
-            });
-            return true;
-        } else if (itemChoisi === 'pseudoLockSemaine') {
-            const rowUser = new ActionRowBuilder().addComponents(
-                buildMenuChoixMembreRoulette(interaction.guild, targetUserId, `rlt_claim_sel_pseudoLockSemaine_${targetUserId}`, '👤 Choisir le membre dont tu veux verrouiller le pseudo (7 jours)...')
-            );
-            const member = interaction.guild?.members.cache.get(targetUserId) ?? interaction.member;
-            const majInv = buildInventaireEmbed(member);
-            await interaction.update({ embeds: [majInv.embed], components: majInv.row ? [majInv.row] : [] }).catch(() => {});
-            await interaction.followUp({
-                content: `🗿 **GRAVÉ DANS LA ROCHE (7 JOURS) :** Sélectionne ci-dessous le membre du serveur dont tu veux verrouiller le pseudo :`,
-                components: [rowUser],
-                flags: 64
-            });
-            return true;
         } else if (itemChoisi === 'epingleSalon') {
             messageConfirmation = `📌 **MESSAGE ÉPINGLÉ ACTIVÉ !** <@${targetUserId}>, envoie dans ce salon le message que tu souhaites épingler définitivement (tu as **5 minutes**) !`;
             const epKey = `${interaction.channelId}:${targetUserId}`;
-            const precedentEp = rouletteEpingleCollectors.get(epKey);
-            if (precedentEp?.collector) precedentEp.collector.stop('replaced');
+            if([...rouletteEpingleCollectors.values()].some(e=>e.owner===targetUserId))return interaction.editReply({content:'Un épinglage est déjà en attente. Objet conservé.',components:[]});
 
             const collector = interaction.channel.createMessageCollector({
                 filter: m => m.author.id === targetUserId,
                 time: 5 * 60 * 1000, max: 1
             });
-            const epEntry = { collector };
+            const epEntry = { collector, owner:targetUserId };
             rouletteEpingleCollectors.set(epKey, epEntry);
 
             collector.on('collect', async (m) => {
-                if (rouletteEpingleCollectors.get(epKey) === epEntry) {
-                    rouletteEpingleCollectors.delete(epKey);
-                }
+                if(!consommerInventaireRoulette(targetUserId,'epingleSalon')){await interaction.followUp({content:'Objet indisponible, épinglage annulé.',flags:64}).catch(()=>{});return;}
                 const nowCk = Date.now();
                 const hasTextTransfo = !estSalonExcluMalusTexte(m.channel) && !estMessageExempte(m.content || '') && (
                     (rouletteLettreInterdite.has(targetUserId) && nowCk < rouletteLettreInterdite.get(targetUserId).until) ||
@@ -9477,6 +9515,7 @@ async function handleRouletteButton(interaction, client) {
                     });
                     if (syncRes?.type === 'webhook' && syncRes.msgWebhook) {
                         try { await syncRes.msgWebhook.pin(); } catch(error) { crediterInventaireRoulette(targetUserId,'epingleSalon',1);bridge.demanderSauvegarde();await interaction.followUp({content:'Épinglage impossible : bonus remboursé.',flags:64}).catch(()=>{});return; }
+                        bridge.trackBattlePassProgress?.(targetUserId,'item_consomme',1);
                         deverrouillerSucces(targetUserId, 'epingle', interaction.channel);
                         await syncRes.msgWebhook.reply('✅ Ton message a été épinglé définitivement dans ce salon !').catch(() => {});
                         return;
@@ -9484,6 +9523,7 @@ async function handleRouletteButton(interaction, client) {
                 }
 
                 try { await m.pin(); } catch(error) { crediterInventaireRoulette(targetUserId,'epingleSalon',1);bridge.demanderSauvegarde();await interaction.followUp({content:'Épinglage impossible : bonus remboursé.',flags:64}).catch(()=>{});return; }
+                bridge.trackBattlePassProgress?.(targetUserId,'item_consomme',1);
                 deverrouillerSucces(targetUserId, 'epingle', interaction.channel);
                 m.reply(`✅ Ton message a été épinglé définitivement dans ce salon !`).catch(() => {});
             });
@@ -9492,93 +9532,11 @@ async function handleRouletteButton(interaction, client) {
                     rouletteEpingleCollectors.delete(epKey);
                 }
                 if (collected.size === 0) {
-                    crediterInventaireRoulette(targetUserId, 'epingleSalon', 1);
-                    bridge.demanderSauvegarde();
                     if(reason==='shutdown'||reason==='replaced')return;
-                    interaction.followUp({ content: `⏳ Temps écoulé ! Ton bonus **Message épinglé** a été replacé dans ton inventaire (\`!rlt claim\`).`, flags: 64 }).catch(() => {});
+                    interaction.followUp({ content: `⏳ Temps écoulé ! Ton bonus **Message épinglé** est toujours dans ton inventaire (\`!rlt claim\`).`, flags: 64 }).catch(() => {});
                 }
             });
-        } else if (itemChoisi === 'redirectChoix') {
-            const rowUser = new ActionRowBuilder().addComponents(
-                buildMenuChoixMembreRoulette(interaction.guild, targetUserId, `rlt_claim_sel_redirectChoix_${targetUserId}`, '🎯 Choisir le membre qui subira ton prochain malus...')
-            );
-            const member = interaction.guild?.members.cache.get(targetUserId) ?? interaction.member;
-            const majInv = buildInventaireEmbed(member);
-            await interaction.update({ embeds: [majInv.embed], components: majInv.row ? [majInv.row] : [] }).catch(() => {});
-            await interaction.followUp({
-                content: `🎯 **REDIRECTION DE MALUS AU CHOIX :** Sélectionne ci-dessous le membre qui subira ton prochain malus à ta place :`,
-                components: [rowUser],
-                flags: 64
-            });
-            return true;
-        } else if (itemChoisi === 'redirectBonusChoix') {
-            const rowUser = new ActionRowBuilder().addComponents(
-                buildMenuChoixMembreRoulette(interaction.guild, targetUserId, `rlt_claim_sel_redirectBonusChoix_${targetUserId}`, '🎀 Choisir le membre qui recevra ton prochain bonus...')
-            );
-            const member = interaction.guild?.members.cache.get(targetUserId) ?? interaction.member;
-            const majInv = buildInventaireEmbed(member);
-            await interaction.update({ embeds: [majInv.embed], components: majInv.row ? [majInv.row] : [] }).catch(() => {});
-            await interaction.followUp({
-                content: `🎀 **REDIRECTION DE BONUS AU CHOIX :** Sélectionne ci-dessous le membre qui recevra ton prochain bonus à ta place :`,
-                components: [rowUser],
-                flags: 64
-            });
-            return true;
-        } else if (itemChoisi === 'partageBonus') {
-            const rowUser = new ActionRowBuilder().addComponents(
-                buildMenuChoixMembreRoulette(interaction.guild, targetUserId, `rlt_claim_sel_partageBonus_${targetUserId}`, '🤝 Choisir le membre avec qui partager ton prochain bonus...')
-            );
-            const member = interaction.guild?.members.cache.get(targetUserId) ?? interaction.member;
-            const majInv = buildInventaireEmbed(member);
-            await interaction.update({ embeds: [majInv.embed], components: majInv.row ? [majInv.row] : [] }).catch(() => {});
-            await interaction.followUp({
-                content: `🤝 **PARTAGE DE BONUS AU CHOIX :** Sélectionne ci-dessous le membre avec qui tu souhaites partager ton prochain bonus :`,
-                components: [rowUser],
-                flags: 64
-            });
-            return true;
-        } else if (itemChoisi === 'echangeurPoison') {
-            const malusActifs = listerMalusActifs(targetUserId);
-            if (malusActifs.length === 0) {
-                crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
-                return interaction.reply({
-                    content: "❌ **Aucun malus actif !** Tu n'as aucun malus à transférer pour le moment. Ton **Échangeur de poison** reste dans ton inventaire !",
-                    flags: 64
-                });
-            }
-
-            const optionsMalus = malusActifs.map(m => ({
-                label: m.label.slice(0, 100),
-                description: (m.dureeRestante < 60000
-                    ? `Reste : ~${Math.ceil(m.dureeRestante / 1000)} s`
-                    : `Reste : ~${Math.ceil(m.dureeRestante / 60000)} min`).slice(0, 100),
-                value: m.key
-            }));
-
-            const rowMalus = new ActionRowBuilder().addComponents(
-                new StringSelectMenuBuilder()
-                    .setCustomId(`rlt_poison_selmalus_${targetUserId}`)
-                    .setPlaceholder('🧪 Choisis le malus que tu veux refiler...')
-                    .addOptions(optionsMalus)
-            );
-
-            const member = interaction.guild?.members.cache.get(targetUserId) ?? interaction.member;
-            const majInv = buildInventaireEmbed(member);
-            await interaction.update({ embeds: [majInv.embed], components: majInv.row ? [majInv.row] : [] }).catch(() => {});
-            await interaction.followUp({
-                content: `🧪 **ÉCHANGEUR DE POISON :** Choisis d'abord le malus que tu souhaites transférer à quelqu'un :`,
-                components: [rowMalus],
-                flags: 64
-            });
-            return true;
         } else if (itemChoisi === 'diviseur') {
-            if (estHappyHour()) {
-                crediterInventaireRoulette(targetUserId, 'diviseur', 1);
-                return interaction.reply({
-                    content: "❌ C'est l'**Happy Hour** ! Le **Diviseur (2h)** ne s'applique pas pendant l'Happy Hour — il reste dans ton inventaire.",
-                    flags: 64
-                });
-            }
             const nowDiv = Date.now();
             const baseDiv = Math.max(nowDiv, rouletteDiviseurUntil.get(targetUserId) || 0);
             const finDiv = baseDiv + 2 * 60 * 60 * 1000;
@@ -9603,60 +9561,28 @@ async function handleRouletteButton(interaction, client) {
         }
 
         bridge.demanderSauvegarde();
-        if (bridge.trackBattlePassProgress) {
+        if (itemChoisi!=='epingleSalon' && !flow.originGift && bridge.trackBattlePassProgress) {
             bridge.trackBattlePassProgress(targetUserId, 'item_consomme', 1);
             if (itemChoisi === 'ticketSkip' || itemChoisi === 'eponge') {
                 bridge.trackBattlePassProgress(targetUserId, 'skip_ou_eponge', 1);
             }
         }
 
-        // Met à jour l'embed d'inventaire après consommation en conservant Accueil / Fermer
-        const member = interaction.guild?.members.cache.get(targetUserId) ?? interaction.member;
-        const isEphInv = Boolean(interaction.message?.flags?.has?.(MessageFlags.Ephemeral));
-        await interaction.update(buildRouletteInventairePayload(member, targetUserId, { home: !isEphInv, close: true })).catch(() => {});
+        if(flow.originGift?.editable){
+            const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('rlt_claim_desactive').setLabel('✅ Bonus activé !').setStyle(ButtonStyle.Success).setDisabled(true));
+            await flow.originGift.edit({components:[row]}).catch(()=>{});
+        }
+        await interaction.editReply({content:itemChoisi==='epingleSalon'?'📌 En attente de ton message. Objet conservé jusqu’à sa sélection.':'✅ Objet activé !',components:[]});
 
         await interaction.followUp({ content: messageConfirmation, flags: 0 });
         return true;
     }
 
     if (customId.startsWith('rlt_claim_freeroll_')) {
-        const targetUserId = customId.split('_')[3];
-        if (interaction.user.id !== targetUserId) {
-            return interaction.reply({ content: "Ce n'est pas ton cadeau 😌", flags: 64 });
-        }
-
-        await interaction.deferUpdate();
-        if(!claimRouletteControl315(interaction.message?.id,'freeroll'))return interaction.followUp({content:'Ce cadeau a déjà été activé.',flags:64});
-        const consomme = consommerInventaireRoulette(targetUserId, 'freeRoll1Min');
-        if (!consomme) {
-            return interaction.followUp({ content: "Tu n'as plus ce bonus en réserve ou il a déjà été activé !", flags: 64 });
-        }
-
-        const nowBtnFr = Date.now();
-        const baseBtnFr = Math.max(nowBtnFr, rouletteFreeRollUntil.get(targetUserId) || 0);
-        const baseBtnImm = Math.max(nowBtnFr, rouletteImmuniteUntil.get(targetUserId) || 0);
-        rouletteFreeRollUntil.set(targetUserId, baseBtnFr + 60 * 1000);
-        rouletteImmuniteUntil.set(targetUserId, baseBtnImm + 60 * 1000);
-        desarmerNotifRoulette(targetUserId);
-        bridge.demanderSauvegarde();
-
-        const rowDesactive = new ActionRowBuilder().addComponents(
-            new ButtonBuilder()
-                .setCustomId('rlt_claim_desactive')
-                .setLabel('✅ Bonus activé !')
-                .setStyle(ButtonStyle.Success)
-                .setDisabled(true)
-        );
-
-        if (interaction.message?.editable) {
-            await interaction.editReply({ components: [rowDesactive] }).catch(() => {});
-        }
-
-        await interaction.followUp({
-            content: `⚡ **C'EST PARTI !** <@${targetUserId}>, tu as **1 minute chrono** de tirages à volonté et sans aucun cooldown ! Fais péter \`!rlt go\` ou les boutons ! 🎰`,
-            flags: 0
-        });
-        return true;
+        const uid=customId.split('_')[3];
+        if(interaction.user.id!==uid)return interaction.reply({content:'Ce n’est pas ton cadeau.',flags:64});
+        const error=itemAvailabilityError(uid,'freeRoll1Min');if(error)return interaction.reply({content:error,flags:64});
+        return startRouletteItemFlow(interaction,'freeRoll1Min','',interaction.message);
     }
 
     if (customId.startsWith('rlt_proxy:')) {
@@ -9844,54 +9770,7 @@ async function handleRouletteButton(interaction, client) {
     }
 
     if (customId.startsWith('rlt_claim_confirm:')) {
-        const parts = customId.split(':');
-        const decision = parts[1];
-        if (decision === 'no') {
-            const ownerId = parts[2];
-            if (interaction.user.id !== ownerId) return interaction.reply({ content: "Pas pour toi 😌", flags: 64 });
-            return interaction.update({ content: '👌 D\'accord, l\'objet reste bien au chaud dans ton inventaire.', components: [] });
-        }
-        const itemChoisi = parts[2];
-        const targetUserId = parts[3];
-        if (interaction.user.id !== targetUserId) return interaction.reply({ content: "Pas pour toi 😌", flags: 64 });
-
-        const consomme = consommerInventaireRoulette(targetUserId, itemChoisi);
-        if (!consomme) {
-            return interaction.update({ content: "❌ Tu n'as plus cet objet dans ton inventaire.", components: [] });
-        }
-        let msgConf = '';
-        if (itemChoisi === 'freeRoll1Min') {
-            const nowFr = Date.now();
-            const baseFr = Math.max(nowFr, rouletteFreeRollUntil.get(targetUserId) || 0);
-            const baseImm = Math.max(nowFr, rouletteImmuniteUntil.get(targetUserId) || 0);
-            const nouvelleFin = baseFr + 60 * 1000;
-            rouletteFreeRollUntil.set(targetUserId, nouvelleFin);
-            rouletteImmuniteUntil.set(targetUserId, baseImm + 60 * 1000);
-            desarmerNotifRoulette(targetUserId);
-            msgConf = `⚡ **C'EST PARTI !** <@${targetUserId}>, **+1 minute de tirage à volonté** ajoutée (fin <t:${Math.ceil(nouvelleFin / 1000)}:R>) ! 🎰`;
-        } else if (itemChoisi === 'coupTriple') {
-            rouletteCooldowns.delete(targetUserId);
-            desarmerNotifRoulette(targetUserId);
-            const actuelles = rouletteCoupTripleCharges.get(targetUserId) || 0;
-            rouletteCoupTripleCharges.set(targetUserId, actuelles + 3);
-            msgConf = `🎰 **COUP TRIPLE CUMULÉ !** <@${targetUserId}> passe à **${actuelles + 3} tirages** sans aucun cooldown !`;
-        } else if (itemChoisi === 'miniHH') {
-            const tot = (rouletteCooldownCourtCharges.get(targetUserId) || 0) + 2;
-            rouletteCooldownCourtCharges.set(targetUserId, tot);
-            msgConf = `⚡ **MINI HAPPY-HOUR CUMULÉ !** <@${targetUserId}> passe à **${tot} tirages** à 5 minutes de cooldown !`;
-        } else if (itemChoisi === 'trefle20') {
-            const curCharges = rouletteJackpotBoostCharges.get(targetUserId) || 0;
-            const curVal = rouletteJackpotBoostValue.get(targetUserId) || 0;
-            rouletteJackpotBoostCharges.set(targetUserId, curCharges + 2);
-            rouletteJackpotBoostValue.set(targetUserId, curVal + 0.20);
-            bridge.trackBattlePassProgress?.(targetUserId, 'jackpot_haut', 1);
-            msgConf = `🍀 **TRÈFLE CUMULÉ !** <@${targetUserId}> passe à **+${Math.round((curVal + 0.20) * 100)}%** sur **${curCharges + 2} tirages** !`;
-        }
-        bridge.demanderSauvegarde();
-        bridge.trackBattlePassProgress?.(targetUserId, 'item_consomme', 1);
-        await interaction.update({ content: '✅ Objet activé !', components: [] });
-        await interaction.channel?.send({ content: msgConf, flags: [MessageFlags.SuppressNotifications] }).catch(() => {});
-        return true;
+        return interaction.reply({content:'Ancienne confirmation expirée. Rouvre ton inventaire.',flags:64});
     }
 
     if (customId.startsWith('rlt_inspect_')) {
@@ -10242,6 +10121,8 @@ async function handleRouletteButton(interaction, client) {
         if (!['ticketSkip','freeRoll1Min'].includes(itemKey)) return interaction.reply({content:'Objet invalide.',flags:64});
         await interaction.deferUpdate();
         if(!claimRouletteControl315(interaction.message?.id,'quickskip'))return interaction.followUp({content:'Cette confirmation a déjà été utilisée.',flags:64});
+        const error=itemAvailabilityError(userId,itemKey);
+        if(error)return interaction.editReply({content:error,components:[]});
         const consomme = consommerInventaireRoulette(userId, itemKey);
         if (!consomme) {
             return interaction.editReply({ content: "❌ Tu n'as plus cet objet dans ton inventaire.", components: [] });
@@ -10367,264 +10248,9 @@ async function handleRouletteButton(interaction, client) {
         return await handleSuccessGiveInteraction(interaction);
     }
 
-    if(customId.startsWith('rlt_target:')||customId.startsWith('rlt_targetok:')){
-        const [kind,item,uid,target]=customId.split(':');
-        if(interaction.user.id!==uid||!RLT_TARGET_ITEMS.has(item))return interaction.reply({content:'Ce bonus ne t’appartient pas.',flags:64});
-        if(!(rouletteInventaire.get(uid)?.[item]>0))return interaction.reply({content:'Cet objet n’est plus disponible.',flags:64});
-        const selected=kind==='rlt_target'?interaction.values?.[0]:target;
-        if(!selected||selected==='aucun')return interaction.reply({content:'Aucune cible éligible. Objet conservé.',flags:64});
-        const opensModal=kind==='rlt_targetok'&&['pseudoChoix','pseudoLockSemaine'].includes(item);
-        if(!opensModal)await interaction.deferUpdate();
-        const answer=payload=>opensModal?interaction.reply(payload):interaction.followUp(payload);
-        const cible=interaction.guild?.members.cache.get(selected)||await interaction.guild?.members.fetch(selected).catch(()=>null);
-        if(!cible||cible.user?.bot||cible.id===uid||(ROULETTE_ROLE_JOUEUR_ID&&!cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)))return answer({content:'Choisis un.e autre membre éligible.',flags:64});
-        if(item==='redirectChoix'&&estProtegeAntiAcharnement(cible.id))return answer({content:ROULETTE_ANTI_ACHARNEMENT_MSG,flags:64});
-        if(kind==='rlt_target'){
-            const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('rlt_targetok:'+item+':'+uid+':'+cible.id).setLabel('Confirmer').setStyle(ButtonStyle.Success),buildRouletteCloseButton(uid));
-            return interaction.editReply({content:'**'+ROULETTE_ITEMS_METADATA[item].label+'**\nCible : <@'+cible.id+'>\n'+ROULETTE_ITEMS_METADATA[item].desc+'\nConfirmer cette utilisation ?',components:[row],allowedMentions:{parse:[]}});
-        }
-        if(item==='pseudoChoix'||item==='pseudoLockSemaine'){
-            const duree=item==='pseudoLockSemaine'?'7j':'48h';
-            const modal=new ModalBuilder().setCustomId('rlt_modal_pseudolock:'+uid+':'+cible.id+':'+duree+':qol').setTitle(('Pseudo de '+cible.displayName).slice(0,45));
-            modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('nouveau_pseudo_val').setLabel('Nouveau pseudo ('+duree+')').setStyle(TextInputStyle.Short).setMaxLength(32).setRequired(true)));
-            return interaction.showModal(modal);
-        }
-        if(!consommerInventaireRoulette(uid,item))return answer({content:'Objet déjà utilisé.',flags:64});
-        const map=item==='redirectChoix'?rouletteRedirectChoixCible:item==='redirectBonusChoix'?rouletteRedirectBonusChoixCible:roulettePartageBonusChoixCible;
-        ajouterCibleListe(map,uid,cible.id);bridge.demanderSauvegarde();
-        return interaction.editReply({content:'✅ '+ROULETTE_ITEMS_METADATA[item].label+' — cible enregistrée : <@'+cible.id+'>',components:[],allowedMentions:{parse:[]}});
-    }
-
-    // Gestion du menu de sélection contextuel pour les bonus d'inventaire
-    if (customId.startsWith('rlt_claim_sel_')) {
-        const [, , , actionType, targetUserId] = customId.split('_');
-        if (interaction.user.id !== targetUserId) {
-            return interaction.reply({ content: "Ce n'est pas ton bonus à configurer 😌", flags: 64 });
-        }
-        const selectedId = interaction.values[0];
-        if (selectedId === 'aucun') {
-            crediterInventaireRoulette(targetUserId, actionType, 1);
-            bridge.demanderSauvegarde();
-            return interaction.update({ content: "❌ Aucun autre membre éligible trouvé sur le serveur. Ton objet a été remis dans ton inventaire !", components: [] });
-        }
-        if(!['redirectChoix','redirectBonusChoix','partageBonus','pseudoChoix','pseudoLockSemaine'].includes(actionType))return interaction.reply({content:'Objet invalide.',flags:64});
-        const opensModal=['pseudoChoix','pseudoLockSemaine'].includes(actionType);
-        if(!opensModal)await interaction.deferUpdate();
-        const answer=payload=>opensModal?interaction.reply(payload):interaction.followUp(payload);
-        const cible = interaction.guild?.members.cache.get(selectedId)
-            || await interaction.guild?.members?.fetch?.(selectedId).catch(() => null);
-        if (!cible) {
-            return answer({ content: "❌ Membre introuvable sur le serveur.", flags: 64 });
-        }
-        if (cible.user?.bot) {
-            return answer({ content: "❌ Tu ne peux pas sélectionner un bot !", flags: 64 });
-        }
-        if (ROULETTE_ROLE_JOUEUR_ID && !cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)) {
-            return answer({ content: `❌ **${cible.displayName}** ne participe pas à la roulette (rôle manquant) ! Choisis un.e autre joueur.euse.`, flags: 64 });
-        }
-
-        if (actionType === 'redirectChoix') {
-            if (cible.id === targetUserId) {
-                return answer({ content: "❌ Tu ne peux pas te renvoyer ton propre malus à toi-même !", flags: 64 });
-            }
-            if (estProtegeAntiAcharnement(cible.id)) {
-                return answer({ content: ROULETTE_ANTI_ACHARNEMENT_MSG, flags: 64 });
-            }
-            const liste = ajouterCibleListe(rouletteRedirectChoixCible, targetUserId, cible.id);
-            bridge.demanderSauvegarde();
-            const resumeCibles = liste.map(id => `<@${id}>`).join(', ');
-            await interaction.editReply({
-                content: `✅ C'est enregistré ! Le prochain malus de **${interaction.member.displayName}** sera automatiquement envoyé à : ${resumeCibles} (${liste.length} redirection${liste.length > 1 ? 's' : ''} cumulée${liste.length > 1 ? 's' : ''}) !`,
-                components: []
-            });
-            return true;
-        }
-
-        if (actionType === 'redirectBonusChoix') {
-            if (cible.id === targetUserId) {
-                return answer({ content: "❌ Tu ne peux pas te rediriger ton bonus à toi-même !", flags: 64 });
-            }
-            const liste = ajouterCibleListe(rouletteRedirectBonusChoixCible, targetUserId, cible.id);
-            bridge.demanderSauvegarde();
-            const resumeCibles = liste.map(id => `<@${id}>`).join(', ');
-            await interaction.editReply({
-                content: `✅ C'est enregistré ! Le prochain bonus de **${interaction.member.displayName}** sera automatiquement offert à : ${resumeCibles} (${liste.length} redirection${liste.length > 1 ? 's' : ''} cumulée${liste.length > 1 ? 's' : ''}) !`,
-                components: []
-            });
-            return true;
-        }
-
-        if (actionType === 'partageBonus') {
-            if (cible.id === targetUserId) {
-                return answer({ content: "❌ Tu ne peux pas partager ton bonus avec toi-même !", flags: 64 });
-            }
-            const liste = ajouterCibleListe(roulettePartageBonusChoixCible, targetUserId, cible.id);
-            bridge.demanderSauvegarde();
-            const resumeCibles = liste.map(id => `<@${id}>`).join(', ');
-            await interaction.editReply({
-                content: `✅ C'est enregistré ! Le prochain bonus de **${interaction.member.displayName}** sera automatiquement partagé avec : ${resumeCibles} (${liste.length} partage${liste.length > 1 ? 's' : ''} cumulé${liste.length > 1 ? 's' : ''}) ! 🤝`,
-                components: []
-            });
-            return true;
-        }
-
-        if (actionType === 'pseudoChoix' || actionType === 'pseudoLockSemaine') {
-            const dureeStr = actionType === 'pseudoLockSemaine' ? '7j' : '48h';
-            const modal = new ModalBuilder()
-                .setCustomId(`rlt_modal_pseudolock:${targetUserId}:${cible.id}:${dureeStr}`)
-                .setTitle(`Pseudo de ${cible.displayName}`.slice(0, 45));
-
-            const input = new TextInputBuilder()
-                .setCustomId('nouveau_pseudo_val')
-                .setLabel(`Nouveau pseudo (verrouillé ${dureeStr === '7j' ? '7 jours' : '48h'})`)
-                .setStyle(TextInputStyle.Short)
-                .setMaxLength(32)
-                .setPlaceholder('Ex : SansPlomb95')
-                .setRequired(true);
-
-            modal.addComponents(new ActionRowBuilder().addComponents(input));
-            await interaction.showModal(modal);
-            return true;
-        }
-    }
-
-    // Interception Échangeur de poison : sélection du malus
-    if (customId.startsWith('rlt_poison_selmalus_')) {
-        const targetUserId = customId.split('_')[3];
-        if (interaction.user.id !== targetUserId) {
-            return interaction.reply({ content: "Ce n'est pas ton objet 😌", flags: 64 });
-        }
-        const malusChoisi = interaction.values[0];
-        const rowUser = new ActionRowBuilder().addComponents(
-            buildMenuChoixMembreRoulette(interaction.guild, targetUserId, `rlt_poison_seluser_${targetUserId}_${malusChoisi}`, '🎯 Choisis le membre qui recevra ce malus...')
-        );
-        await interaction.update({
-            content: `🎯 **ÉCHANGEUR DE POISON :** Sélectionne maintenant le membre du serveur qui va subir ce malus à ta place :`,
-            components: [rowUser]
-        });
-        return true;
-    }
-
-    // Interception Échangeur de poison : sélection du membre
-    if (customId.startsWith('rlt_poison_seluser_')) {
-        const parts = customId.split('_');
-        const targetUserId = parts[3];
-        const malusKey = parts.slice(4).join('_');
-
-        if (interaction.user.id !== targetUserId) {
-            return interaction.reply({ content: "Ce n'est pas ton objet 😌", flags: 64 });
-        }
-
-        await interaction.deferUpdate();
-        const selectedId = interaction.values[0];
-        if (selectedId === 'aucun') {
-            crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
-            bridge.demanderSauvegarde();
-            return interaction.editReply({ content: "❌ Aucun autre membre éligible trouvé sur le serveur. Ton **Échangeur de poison** a été remis dans ton inventaire !", components: [] });
-        }
-        const cible = interaction.guild?.members.cache.get(selectedId)
-            || await interaction.guild?.members?.fetch?.(selectedId).catch(() => null);
-        if (!cible) return interaction.followUp({ content: "❌ Membre introuvable sur le serveur.", flags: 64 });
-        if (cible.user?.bot) return interaction.followUp({ content: "❌ Tu ne peux pas transférer de malus à un bot !", flags: 64 });
-        if (cible.id === targetUserId) return interaction.followUp({ content: "❌ Tu ne peux pas t'envoyer ton propre malus !", flags: 64 });
-        if (ROULETTE_ROLE_JOUEUR_ID && !cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)) {
-            return interaction.followUp({ content: `❌ **${cible.displayName}** ne participe pas à la roulette (rôle manquant) !`, flags: 64 });
-        }
-        if (estProtegeAntiAcharnement(cible.id)) {
-            return interaction.followUp({ content: ROULETTE_ANTI_ACHARNEMENT_MSG, flags: 64 });
-        }
-
-        if (malusKey === 'differe') {
-            const diffActif = rouletteMalusDifferesEnCours.get(targetUserId);
-            if (!diffActif || Date.now() >= diffActif.expiresAt) {
-                crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
-                bridge.demanderSauvegarde();
-                return interaction.editReply({
-                    content: "⏳ Trop tard, ce malus différé vient déjà d'être exécuté ! Ton **Échangeur de poison** reste dans ton inventaire.",
-                    components: []
-                });
-            }
-            if (bridge.estModo?.(cible)) {
-                crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
-                reprogrammerMalusDiffere30s(targetUserId);
-                bridge.demanderSauvegarde();
-                return interaction.followUp({
-                    content: `🛡️ Impossible de transférer une exclusion ou un ban vers ${mentionRoleModoRoulette()} ! Ton **Échangeur de poison** est conservé et ton compte à rebours de 30s repart à zéro.`,
-                    flags: 64
-                });
-            }
-        }
-
-        if ((rouletteBouclierActif.get(cible.id) || 0) > 0) {
-            crediterInventaireRoulette(targetUserId, 'echangeurPoison', 1);
-            const resetOk = malusKey === 'differe' ? reprogrammerMalusDiffere30s(targetUserId) : false;
-            bridge.demanderSauvegarde();
-            return interaction.editReply({
-                content:
-                    `🛡️ **Transfert annulé !** **${cible.displayName}** possède un **Bouclier** actif.\n` +
-                    `↩️ Ton **Échangeur de poison** est remboursé, son bouclier reste intact` +
-                    `${resetOk ? ', et ton compte à rebours de **30 secondes** repart à zéro' : ''} !`,
-                components: []
-            });
-        }
-
-        const transfertResult = transfererMalus(targetUserId, cible.id, malusKey, interaction.guild);
-        enregistrerRedirectRecu(cible.id);
-        bridge.demanderSauvegarde();
-
-        notifierMpInteractionRoulette(
-            client,
-            cible.id,
-            `🧪 **${interaction.member.displayName}** a utilisé un **Échangeur de poison** et t'a transféré son malus **${transfertResult.nomMalus}** ! 😈`
-        );
-
-        await interaction.editReply({
-            content: `🧪 **POISON ÉCHANGÉ !** Le malus **${transfertResult.nomMalus}** a été retiré de <@${targetUserId}> et transféré sur <@${cible.id}> ! 😈`,
-            components: []
-        });
-
-        const { MessageFlags } = require('discord.js');
-        await interaction.channel.send({
-            content: `🧪 **ÉCHANGEUR DE POISON :** <@${targetUserId}> s'est débarrassé de son malus **${transfertResult.nomMalus}** et l'a refilé à <@${cible.id}> !`,
-            flags: [MessageFlags.SuppressNotifications]
-        }).catch(() => {});
-        return true;
-    }
-
-    // Validation de la modal de saisie de pseudo
-    if (interaction.isModalSubmit() && interaction.customId.startsWith('rlt_modal_pseudolock:')) {
-        const [, targetUserId, cibleId, dureeStr, mode] = interaction.customId.split(':');
-        if(interaction.user.id!==targetUserId)return interaction.reply({content:'Ce bonus ne t’appartient pas.',flags:64});
-        const nouveauPseudo = interaction.fields.getTextInputValue('nouveau_pseudo_val').trim();
-        const fromMessage=interaction.isFromMessage?.();
-        if(fromMessage)await interaction.deferUpdate();
-        const answer=payload=>fromMessage?interaction.followUp(payload):interaction.reply(payload);
-        const cible = interaction.guild?.members.cache.get(cibleId)
-            || await interaction.guild?.members?.fetch?.(cibleId).catch(() => null);
-        if (!cible) return answer({ content: "Membre introuvable.", flags: 64 });
-
-        const originalBefore=cible.nickname??null;
-        if(mode==='qol'){
-            if(cible.user?.bot||cible.id===targetUserId||(ROULETTE_ROLE_JOUEUR_ID&&!cible.roles.cache.has(ROULETTE_ROLE_JOUEUR_ID)))return answer({content:'Cible non éligible.',flags:64});
-            const item=dureeStr==='7j'?'pseudoLockSemaine':'pseudoChoix';
-            if(!nouveauPseudo||!consommerInventaireRoulette(targetUserId,item))return answer({content:'Pseudo invalide ou objet indisponible.',flags:64});
-            try{await cible.setNickname(nouveauPseudo, 'Roulette : objet');}catch(error){crediterInventaireRoulette(targetUserId,item,1);bridge.demanderSauvegarde();return answer({content:'Impossible de modifier ce pseudo. Objet conservé.',flags:64});}
-        }
-        const lockExistant = roulettePseudoLock.get(cible.id);
-        const originalNickname = lockExistant?.originalNickname !== undefined ? lockExistant.originalNickname : originalBefore;
-        const dureeMs = dureeStr === '7j' ? 7 * 24 * 60 * 60 * 1000 : 48 * 60 * 60 * 1000;
-        const labelDuree = dureeStr === '7j' ? '7 jours' : '48h';
-
-        roulettePseudoLock.set(cible.id, { until: Date.now() + dureeMs, pseudo: nouveauPseudo, originalNickname });
-        await cible.setNickname(nouveauPseudo, 'Roulette : objet').catch(() => {});
-        deverrouillerSucces(targetUserId, 'baptiseur', interaction.channel);
-        bridge.demanderSauvegarde();
-
-        await answer({
-            content: `✅ <@${cible.id}> est renommé·e en **${nouveauPseudo}** par <@${targetUserId}>, verrouillé pendant **${labelDuree}** !`,
-            flags: 0
-        });
-        return true;
+    // Legacy selection flows may have already debited stock. Never replay or refund blindly.
+    if(/^(rlt_target:|rlt_targetok:|rlt_claim_sel_|rlt_poison_sel|rlt_modal_pseudolock:)/.test(customId)){
+        return interaction.reply({content:'Ancien menu expiré. Rouvre ton inventaire. Si un objet avait déjà été débité, contacte le staff.',flags:64});
     }
 
     if (customId.startsWith('rlt_result_state_')) {

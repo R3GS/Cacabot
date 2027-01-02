@@ -109,8 +109,8 @@ test('private reminder panels never fall back to a public channel message',async
 test('profile, inventory targeting and suggestion state acknowledge before remote calls or mutations',()=>{
  const activity=read('activity.js'),profile=range(activity,"if (interaction.isButton() && interaction.customId.startsWith('prof_tab_'))",'// Boutons Actif');
  assert.ok(profile.indexOf('await interaction.deferUpdate()')<profile.indexOf('await interaction.client.users.fetch'));
- const target=range(roulette,"    if(customId.startsWith('rlt_target:')",'    // Gestion du menu de sélection contextuel');
- assert.ok(target.indexOf('if(!opensModal)await interaction.deferUpdate()')<target.indexOf('await interaction.guild?.members.fetch'));
+ const target=range(roulette,'async function handleRouletteItemFlow(','async function handleRouletteButton(');
+ assert.match(target,/await interaction\.deferUpdate\(\);\s+const target=await interaction\.guild\?\.members\.fetch/);
  assert.match(target,/return interaction.showModal\(modal\)/);
  const suggestion=range(read('suggestion.js'),'    // 2. Votes des membres','// Use exactly the same embed');
  assert.ok(suggestion.indexOf('await interaction.deferUpdate()')<suggestion.indexOf('data.pour ='));
